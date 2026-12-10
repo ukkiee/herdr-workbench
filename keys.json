@@ -1,0 +1,10 @@
+{
+  "global": {
+    "cmd-o": "mod.open:workbench"
+  },
+  "layout:workbench": {
+    "cmd-k": "mod.open:workbench-commit",
+    "cmd-shift-g": "layout.toggle:git-log",
+    "cmd-shift-v": "workbench.vcs-ops"
+  }
+}

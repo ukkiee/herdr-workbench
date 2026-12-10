@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Workbench", "focusable": true, "overlay": { "kind": "popup", "at": "top", "offset": 0, "width": 1, "height": 1, "frame": "none" }, "link_handlers": [{ "kind": "file", "pattern": "." }] }

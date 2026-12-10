@@ -1,0 +1,114 @@
+name: Bug report
+description: Something in Workbench doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. You can write it in Korean.
+
+        A security problem doesn't go here: report it privately as [SECURITY.md](https://github.com/ukkiee/herdr-workbench/blob/main/SECURITY.md) says.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, with the notice or error text if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a state anyone can set up, such as a new repository with one commit, or a new markdown file with a few lines.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: herdr-version
+    attributes:
+      label: Herdr version
+      description: The output of `herdr-app --version`.
+      placeholder: herdr-app 0.x.y
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      description: The OS and its version. If the space runs on another machine, give that machine's too.
+      placeholder: macOS, Linux or Windows, with its version
+    validations:
+      required: true
+  - type: input
+    id: git-version
+    attributes:
+      label: git version
+      description: For a problem in the Git screens, the output of `git --version` on the machine the space runs on.
+      placeholder: git version 2.x.y
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - node install.mjs
+        - Herdr's layout gallery
+    validations:
+      required: true
+  - type: dropdown
+    id: space
+    attributes:
+      label: Space
+      description: The space the repository or file is in. Leave it empty for a problem in `node install.mjs`.
+      options:
+        - A space on this computer
+        - A remote space on a Linux machine
+        - A remote space on a macOS machine
+        - A remote space on a Windows machine
+    validations:
+      required: false
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happened
+      description: The screens it happened on. Pick all that apply.
+      multiple: true
+      options:
+        - Commit panel
+        - Files panel
+        - Git panel (Log, Console)
+        - VCS widget or VCS Operations popup
+        - Diff popup or Diff tab
+        - File popup or File tab
+        - A git dialog
+        - cmd-click
+        - Path picker (cmd-o)
+        - Side viewer
+        - Viewer popup
+        - Viewer tab (Open in New Tab)
+        - ">_ on a shell block"
+        - node install.mjs
+  - type: input
+    id: file-type
+    attributes:
+      label: File type
+      description: For a problem in the viewer, the extension of the file you opened, such as `md`, `ts` or `svg`.
+  - type: textarea
+    id: errors
+    attributes:
+      label: Errors from herdr-app status
+      description: Run `herdr-app status` while the problem shows and paste its `errors` list. Take out anything private, such as host names, addresses or paths.
+      render: json
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: A screenshot or a short screen recording, if it helps. Drag the files here.

@@ -1,0 +1,1414 @@
+# Workbench
+
+**English** | [한국어](README.ko.md)
+
+Git tools and a file viewer for the [Herdr](https://herdr.dev) desktop app, in one mod. Commit,
+push, browse history and branches, stash, merge, rebase, resolve conflicts and fix older commits
+without leaving the window, and open a file path an agent printed in a viewer beside its
+conversation.
+
+![Workbench's Git screens](preview.png)
+
+**Contents:** [Install](#install) · [Screens](#screens) · [Git operations](#git-operations) ·
+[Side viewer](#side-viewer) · [Language](#language) ·
+[What it runs and writes](#what-it-runs-and-writes) · [Known limits](#known-limits) ·
+[Icons and size](#icons-and-size) · [How it's built](#how-its-built) ·
+[Contributing](#contributing) · [License](#license)
+
+## Install
+
+You need Herdr 0.1.19 or later, running, with `herdr-app` on your `PATH`; `node`, which runs
+the install; and `git` 2.37 or later on every machine your spaces run on. Then:
+
+```sh
+git clone https://github.com/ukkiee/herdr-workbench
+cd herdr-workbench && node install.mjs
+```
+
+`install.mjs` makes every check before it writes anything. It stops, changing nothing, when:
+
+- **`herdr-app` isn't on your `PATH`, or says a version older than 0.1.19**
+  (`herdr-app --version`): it says `Workbench needs Herdr 0.1.19 or newer`;
+- **the app home has no `layouts/main.json`**: open Herdr once, so it writes its layouts;
+- **your `main` layout isn't shaped the way it expects**: it says which part is missing;
+- **Herdr isn't running** (`herdr-app status` fails): the layout is cloned and switched to
+  through the running app;
+- **a mod's folder in the app home is a link, or this clone's own mod folder** (the same folder
+  or one inside the other, with `HERDR_APP_HOME` set to the clone, say): a copy there would
+  delete the clone's tests. Remove the link to install a copy, or install into an app home
+  outside the clone;
+- **`herdr-app check` fails on one of this repository's two mods**: it checks them before
+  anything is copied, so the mods already installed stay as they were.
+
+Then it:
+
+- **copies the two mods** into the app home's `mods/`: `workbench`, and the launcher
+  `workbench-commit` that `cmd-k` opens to show the Commit panel. It writes only the files that
+  differ from what is installed, leaves out the tests, and removes what this repository's mod no
+  longer holds, so edit in the clone, never in the installed folder;
+- **builds the `workbench` layout** from your current `main` layout and switches to it, naming
+  what the old `workbench` layout had that the new one doesn't (see
+  [After a Herdr update](#after-a-herdr-update)). The first time, Herdr clones it: from your
+  `git-tools` layout when there is one (see
+  [If git-tools or Side Viewer is installed](#if-git-tools-or-side-viewer-is-installed)), else
+  from `main`;
+- **adds the [keys](#keys)**;
+- **on macOS, also puts a Git button and the VCS widget beside the tab bar.** Elsewhere the tab
+  bar stays as Herdr has it.
+
+It ends with `Installed.` When a step after the layout fails (writing `keys.json` or a personal
+layout, moving an older mod), it says why, does the rest, ends with
+`Installed, with the problems above.` and exits 1. An option it doesn't know stops it at once
+with exit 2, changing nothing; `--remove-old` is the only one.
+
+Everything lives in that `workbench` layout, a copy of Herdr's `main`. Herdr's own layout and
+its Changes and Files panels are left as they are. What the mod runs and writes is listed under
+[What it runs and writes](#what-it-runs-and-writes).
+
+**Run it again after `git pull` to update**, and after every Herdr update.
+
+### Install names
+
+The two mods install as `workbench` and `workbench-commit`, each name picked on its own:
+
+- **A folder of that name, or of that name and a number (`workbench-2`), that holds this mod**
+  (an earlier install, or one Herdr's gallery added) is updated in place, the lowest number
+  first.
+- **A folder of that name that holds another mod** is never written: this mod installs as the
+  first free name (`workbench-2`), and the install says so.
+- **A folder of that name that holds no file** but empty folders and the hidden files an
+  install writes beside the mod's own files before it renames them into place
+  (`.<file>.<pid>.tmp` beside a file the mod has: what a first install that stopped partway
+  leaves), counts as free: the next run installs there. A hidden file of that shape beside a
+  place the mod has no file makes the folder another mod's.
+- **Under another name** the keys take that name (`mod.open:workbench-2`,
+  `workbench-2.vcs-ops`), and so do the layout's blocks and the mod's folders in the app home
+  (`workbench/installed-as/workbench-2/`, `data/workbench-2/`). The layout keeps the name
+  `workbench`.
+- **On a volume that ignores case**, names are compared in lower case.
+
+The launcher finds the Workbench mod by what its folder holds, not by its name. Of the folders
+in `mods/` that hold it, it opens the one whose block shows the Commit panel in the layout
+shown, then one with any other block there, then the one whose name ends like its own (`workbench-commit-2` opens
+`workbench-2`), then the first by name. With none, it says `Workbench is not installed` and
+opens nothing.
+
+### If git-tools or Side Viewer is installed
+
+When the app home has the mods `git-tools` or `side-viewer`, the install carries over what they
+left:
+
+- **The layout.** With no `workbench` layout yet, Herdr clones it from your `git-tools` layout,
+  with its sizes and what it showed, and the install then rebuilds it from `main`. The
+  `git-tools` layout, what Herdr saved for it and its `layout:git-tools` keys stay.
+- **Link handlers.** `side-viewer` in `link_handlers` takes the new mod's name, in the same place
+  in the list, in the new layout and in every personal layout (each `layouts/*.json` but
+  `main`, `terminals`, `win98` and `workbench`). Only a file whose list names `side-viewer` is
+  written, whole, as JSON indented by 2 spaces, so its own layout of the text is lost; any other
+  is left byte for byte, and a file that isn't JSON is named and left as it is. When Herdr has
+  already put `workbench` in the list as well, only the first of the two stays; another name
+  listed twice stays twice.
+- **Settings.** `git-tools/settings.json` and `git-tools/console.jsonl` are copied into
+  `workbench/` when it doesn't have them yet: the new mod's own files win, and the old ones stay.
+  Nothing else is carried: `git-tools/remote-saves/` and `data/side-viewer/` stay where they are.
+  An old file that is a link is copied from the file it links to, with that file's permissions;
+  one whose file can't be read is named, and the install exits 1.
+- **The `cmd-o` key.** `"cmd-o": "mod.open:side-viewer"` under `global`, exactly that, is
+  replaced by the new one, and the install says so. A `cmd-o` you changed stays yours: the
+  install prints the binding to add by hand.
+- **The older mod folders stay** in `mods/`, and Herdr keeps running them. In a layout whose
+  `link_handlers` still name `side-viewer` as well as `workbench`, a cmd-click goes to the one
+  listed first, and the other gets it only when the first passes it on (a file it can't show):
+  put the one you want first, or take `side-viewer` out. The `git-tools` layout still shows
+  the `git-tools` mod, with its own keys. The install names them at the end.
+- **`node install.mjs --remove-old`** moves them out of `mods/` after every other step,
+  deleting nothing: to `workbench/old-mods/<UTC time>/` in the app home (a folder named as
+  `YYYY-MM-DDTHH-MM-SSZ`). It moves only a mod nothing names any more: no key in `keys.json`
+  opens it (`"mod.open:side-viewer"` or
+  `{"command": "mod.open", "args": {"name": "side-viewer"}}`) or runs its command (a
+  `layout:<name>` section counts only while
+  `layouts/<name>.json` is there), and no personal layout has it in `link_handlers` or shows
+  it in a block. One still named stays, the install lists what names it, and it exits 1; so
+  does a folder it can't move (onto another volume, say). The `git-tools` layout shows the
+  `git-tools` mod, so `git-tools` moves only once you delete `layouts/git-tools.json` (use
+  the `workbench` layout instead); its `layout:git-tools` keys then no longer count. With none
+  left it says `no older mod to move`.
+
+### From Herdr's gallery
+
+Adding it from Herdr's layout gallery copies this repository's `layouts/workbench.json` and
+`mods/workbench/` into the app home. `install.mjs` doesn't run, so:
+
+- **The layout is the same on every OS.** It is built from the `main` layout of the Herdr
+  version named in its `cloned_from`.
+- **There is no Git button.** The VCS widget sits in the Log panel's toolbar, and
+  `cmd-shift-g` or the Commit panel's toolbar shows the Git panel.
+- **The keys aren't added.** Add the `global` and `layout:workbench` sections of this
+  repository's `keys.json` to yours. If Herdr added the layout or the mod under another name
+  (next point), the section's name comes from the layout's file (`layouts/workbench-2.json` →
+  `layout:workbench-2`), and the name in `mod.open:workbench` and `workbench.vcs-ops` from
+  the `content.mod` in that file (`mod.open:workbench-2`, `workbench-2.vcs-ops`). The two
+  may differ: if you had the mod but not the layout, the section stays `layout:workbench`.
+- **`cmd-k` needs the launcher.** The layout has no block of `workbench-commit`: if
+  `mods/workbench-commit/` isn't in your app home, copy this repository's there, or `cmd-k` has
+  nothing to open.
+- **Adding it again doesn't replace what you have.** Herdr keeps your `workbench` layout and
+  mod and puts the new ones beside them under other names, such as `workbench-2`. The new mod
+  works under its new name, with its own Git console, settings and data folder; the two take
+  turns writing to a repository, read each other's changes and follow each other's tabs. To
+  keep one, remove the other's `layouts/` file and `mods/` folder.
+- **A linked mod folder needs the same name as its link.** The mod reads its name from
+  where its files really are, so a `mods/workbench` that links to a folder of another name
+  (`~/dotfiles/herdr-workbench`) breaks its dialogs, menus, Git panel and viewer. Name the
+  folder it links to as the link.
+
+Running `node install.mjs` later rebuilds the layout from your own `main`.
+
+### Keys
+
+| key | section | does |
+|---|---|---|
+| `cmd-o` | `global` | opens the [path picker](#the-path-picker-cmd-o) |
+| `cmd-k` | `layout:workbench` | opens the Commit panel, with the keys going to its list (through the launcher `workbench-commit`) |
+| `cmd-shift-g` | `layout:workbench` | shows or hides the Git panel |
+| `cmd-shift-v` | `layout:workbench` | opens the VCS Operations popup (while the Commit panel or the Log panel shows) |
+
+`cmd-o` works in every layout, the other three only in the `workbench` layout. The install
+merges them into Herdr's `keys.json` and prints what it did under `Shortcut keys`:
+
+- **Already there**: left as it is, so running it again adds nothing.
+- **A key you already use for something else** is left alone wherever it meets the new one: in
+  any section, except that a layout's key doesn't meet one in another layout's section (only
+  one layout shows at a time). The install says so; bind the action to another key in
+  `keys.json` yourself.
+- **No `keys.json` yet, or a `keys.json` that isn't valid JSON**: nothing is changed and the
+  output shows the lines to add by hand.
+- **A `keys.json` it can't write** stays as it was; the install shows the keys to add and
+  exits 1.
+- **Other keys are never touched**, and a `keys.json` that is a link stays a link.
+
+**A changed `keys.json` no longer gets new default keys.** On an upgrade Herdr gives new
+default shortcuts only to a keys file nobody edited; once these lines are in, any new default
+key has to be added by hand.
+
+### Turn on cmd-click
+
+Herdr hands cmd-clicks to a mod's link handler only in a **personal layout**, such as the
+`workbench` layout the install builds. The first time Herdr sees the mod on a personal layout,
+it adds the mod to that layout's root under the name it installed as: `"link_handlers": ["workbench"]`,
+or `["workbench-2"]` for a copy installed as `workbench-2`. The install puts it there itself
+when it makes the `workbench` layout (the first time, or in place of a `workbench.json` it
+has no note of writing, which it copies aside first; see [After a Herdr update](#after-a-herdr-update)):
+Herdr adds a mod to a layout only the first time it sees the mod, so one seen in
+another layout before would never take cmd-clicks in this one.
+
+- **A layout Herdr ships** (`main`, `terminals`, `win98`) has to be cloned first:
+  `herdr-app do layout.clone --name <name>` makes `<name>-copy` and switches to it, and
+  Herdr turns the viewer on there.
+- **Taken out of `link_handlers`** by hand, the mod stays out: add its installed name
+  (`"workbench"`, `"workbench-2"`) back to that list yourself. When the install copies aside
+  a `workbench.json` it has no note of writing (After a Herdr update), the one it builds in
+  its place gets the mod in its list; one it wrote that you changed since is copied aside too
+  but keeps its list as you left it. A layout made after Herdr already added the mod to another one needs the
+  same: Herdr adds a mod to one personal layout once.
+
+### After a Herdr update
+
+**Run `node install.mjs` again after every Herdr update** (and after `git pull` here).
+
+The `workbench` layout is a copy, so it doesn't pick up changes Herdr makes to `main`; the
+install rebuilds it from your current `main`. Changes you made by hand to
+`workbench.json` are lost then, except its `link_handlers` (the mods that take
+Ctrl/Cmd-clicks on terminal links), which stay as they were but for `side-viewer`, which
+takes the mod's name. A `workbench.json` that isn't the one this install last wrote (your own
+layout of that name, or the built one with changes you made by hand; changes to
+`link_handlers`, spacing and line ends don't count) is first copied to
+`workbench/old-layouts/<UTC time>/workbench.json` in the app home, and the install says so
+(so is JSON that isn't a layout object, such as a list of blocks);
+when that copy fails, the file is left as it is and the
+install exits 1. The install keeps a note of what it wrote in `workbench/built-layout.sha256`;
+the first run of a version that keeps it has no note yet, so it copies the file once. A
+`workbench.json` that is a link stays a link, and the file it links to keeps its permissions.
+
+Nothing else carries over, but the install names what it drops: each node of the old file
+the new one doesn't have, with the mod in it, and each top-level key. It can't tell what
+another mod's install put there from what Herdr took out of `main` in the update, so it
+puts back neither. If another mod's install added it, run that install again; if Herdr's
+`main` no longer has it, there is nothing to do.
+
+If `workbench.json` isn't
+valid JSON, the install stops without touching it: fix it, or remove it to start again
+from a copy of `main`.
+
+### Back to `main`
+
+Press `cmd-shift-l` (Herdr's layout switch) until `main` shows: each press moves to the
+next layout. Herdr's own Changes panel is there unchanged.
+
+To come back, press it until the `workbench` layout shows, or run `node install.mjs`.
+
+### Remove it
+
+Each copy is removed by the name it installed as: `workbench`, or the one the install or
+Herdr's gallery gave it, such as `workbench-2` (the install says it; the layout's
+`content.mod` and the `mods/` folder holding this mod show it). Below, `<name>` is that name.
+
+1. Switch to a layout that doesn't show it, such as `main`.
+2. In the app home, delete `mods/<name>/` and `data/<name>/`, and the copy's settings:
+   - for `workbench`, the files right in `workbench/` (`settings.json`, `console.jsonl` and
+     any `git-tools-result.*`) and `workbench/remote-saves/`, keeping
+     `workbench/installed-as/`, which holds the other copies' settings,
+     `workbench/old-mods/`, which holds the mods `--remove-old` moved, and
+     `workbench/old-layouts/`, which holds a `workbench.json` the install didn't write;
+     delete `workbench/built-layout.sha256` with the files right in `workbench/`;
+   - for another name, `workbench/installed-as/<name>/` only.
+3. Delete the layout whose blocks show `<name>`: `layouts/workbench.json` for an install, or the
+   one Herdr's gallery added, such as `layouts/workbench-2.json`. Another copy's layout stays.
+4. Delete `mods/workbench-commit/` (or the name the launcher installed as) only when no copy of
+   Workbench is left: it opens whichever copy stays.
+5. In `keys.json`, delete only the keys this mod added, and only where they still say what the
+   install wrote: `"cmd-o": "mod.open:<name>"` under `global`, and under the layout's section
+   (`layout:workbench`) `cmd-k`, `cmd-shift-g` and `cmd-shift-v` (`<name>.vcs-ops`). A key
+   you bound yourself, in that section or any other, stays; so does the section with what's
+   left in it.
+6. Take `"<name>"` out of the `link_handlers` of your personal layouts. Other mods' entries,
+   and another copy's name, stay.
+7. Herdr may also have left `layouts/.state/<layout>.json` (the layout you deleted) and these
+   keys in `shared.json`: `<name>.bus`, `<name>.lang`, `<name>.menu-rows`, `<name>.menus`,
+   `<name>.copy`, `<name>.file-popup-closed`, `<name>.conversations`, `<name>.openings` and
+   `<name>.popup`; all are safe to delete. `git-tools.bus`,
+   `git-tools.lock` and `git-tools.tabs` are shared with every other installed copy, such as a
+   `workbench-2` or a `git-tools` mod: delete them only when none is left.
+8. On another machine where you used `>_`, delete `~/.cache/<name>/`.
+
+Rollback and deleted-branch records stay in each repository until git expires them. Run
+these there to drop them at once (they can't be restored after that):
+
+```sh
+git update-ref -d refs/git-tools/rollback
+git update-ref -d refs/git-tools/deleted-branches
+```
+
+`git config --remove-section gittools` drops the favorites (and `gittools.scripted`).
+
+### Upgrading from the router
+
+On macOS the install prints a note when the router app of an older Side Viewer,
+`~/Applications/Side Viewer Router.app`, is still installed: a background app made the default
+app for the extensions, which opened cmd-clicked files. Give those extensions back to their
+apps **before you delete it**: the record it gives them back from is of no use without the app.
+
+```sh
+"$HOME/Applications/Side Viewer Router.app/Contents/MacOS/SideViewerRouter" --restore
+```
+
+1. macOS shows one confirmation window per file type. Before each, the command prints
+   `Window i/N: <extensions> (now Side Viewer Router → <app>)` (in Korean on a Mac set to
+   Korean).
+2. In each window pick the app that line names, **not Side Viewer Router**.
+3. Extensions no other app claims (`rbw` and `cp`, for example) stay with the router until
+   the app is deleted.
+4. Delete `~/Applications/Side Viewer Router.app`, then run `node install.mjs`.
+
+## Screens
+
+- **Commit panel** (Changes button, `cmd-k`)
+  - Changed and unversioned files as a checkbox tree. Only the checked files are
+    committed, whatever git has staged.
+  - Amend, Commit and Push…, Rollback…, Restore Rolled-Back Changes…, Show Diff. With
+    Amend on, the files of the last commit show at the bottom.
+  - A **Stash** tab beside **Commit** lists your stashes while there are any.
+  - During a merge, rebase, cherry-pick or revert it shows what is in progress and the
+    conflicted files with **Resolve**, and the commit button goes on with the operation.
+- **Files panel** (Files button)
+  - The focused pane's folder as a tree. Names are colored by their git status, with a
+    dot beside folders with changes inside.
+  - A search box finds files by part of their path. Press a file to open it in a **File
+    popup**; Cmd-click it (Ctrl-click on Windows and Linux) to open it beside the focused
+    pane, to edit (a **File tab**).
+  - Right-click a row for Open Beside, Open in New Tab, Copy Path and Copy Relative Path,
+    plus Show Diff on a changed file and Reveal in Finder on macOS for a space on this
+    computer.
+- **Git panel** (under the work area; the Git button beside Changes, `cmd-shift-g`): a
+  **Log** tab and a **Console** tab, and Hide. The tab behind keeps its place, and while Console
+  is in front the Log tab stops its checks, as when the panel is hidden.
+- **Under a peek** (a sub-agent clicked in the sidebar opens it over the window): the
+  Commit panel, the Files panel, the Log panel and the VCS widget keep the repository they
+  showed and start no read while its terminal has the keyboard, then catch up within 1 s
+  of it closing.
+- **Log panel** (the Git panel's Log tab)
+  - Branch tree: current branch, then favorites, then by name. Checkout, new branch,
+    merge, rebase, update, rename, compare, delete, deleted branches, fetch, favorites,
+    My Branches.
+  - Every commit with a graph. Search by text or hash, Branch / User / Date / Path
+    filters, graph and view options, Go to Hash/Branch/Tag. In a narrow Log panel the
+    filters that don't fit are behind ⋯ after the filter buttons.
+  - The selected commit's files and message.
+  - Shift- and Cmd-click pick several commits. Right-click a commit or a file for the
+    operations below.
+- **VCS widget** (left of the Git button on macOS, left end of the Log panel's toolbar
+  elsewhere)
+  - The current branch with the commits to pull (↓) and to push (↑), or the operation in
+    progress with continue ≫ and abort ■. On macOS its block is as wide as the branch
+    name.
+  - Click it for a popup right below it: Update Project, Commit, Push, New Branch, New
+    Worktree, Checkout Tag or Revision, and every recent, local and remote branch
+    (favorites first) and tag. Each branch's menu opens beside its row inside the popup.
+- **VCS Operations popup** (`cmd-shift-v`)
+  - The Git menu in one popup: Commit, Push, Update Project, Pull, Fetch, Merge, Rebase,
+    Branches, New Branch, New Tag, Reset HEAD, New Worktree, Show Git Log, Patch (Create
+    Patch, Apply Patch, Apply Patch from Clipboard), Uncommitted Changes (Stash Changes,
+    Unstash Changes, and Rollback while the Commit panel shows), Manage Remotes and Git
+    Console.
+  - The first 10 rows, Commit to New Tag, are numbered 1 to 9 and 0: press a number to
+    run that row.
+- **Progress bar**: while Workbench runs a git write (a commit, a pull, a push, a
+  fetch…) the bottom of the Commit panel and the Log panel names it over a sliding bar.
+- **Diff popup**: opens a file's diff over the window. Double-click a file, or press Enter
+  or Show Diff on it, in the Commit panel, Commit details, the Stash tab or a compare,
+  History or Update Info tab; in the Files panel, press Show Diff in a row's menu or the
+  File popup's header.
+  - **Keep Beside** (only when a pane had the focus as the popup opened) moves it to a
+    pane right of that pane, **Open in New Tab** to a Diff tab; ×, Esc or a click outside
+    closes it.
+  - While a diff kept beside has the focus, the panels show its repository.
+- **Diff tab**: one file's unified diff with line numbers, the same screen as the Diff
+  popup and a diff kept beside. A language it has rules for shows in its syntax colors,
+  and a working file's diff follows the file as it changes.
+  - These open a Diff tab directly: a double-click in the Restore Rolled-Back Changes and
+    Rebasing Commits dialogs, Show Diff in a New Tab in Commit details, Show Diff in New
+    Tab in the Stash tab, and Show Changes to Parents on a merge commit (a tab per
+    parent).
+- **File popup**: a file from the Files panel over the window, read only, with line
+  numbers and syntax colors. It follows the file and its git status as they change.
+  - Show Diff (a changed file; it comes and goes with the change) opens its Diff popup instead; **Keep Beside** and **Open in
+    New Tab** move it to a File tab, at the line you were looking at; ×, Esc or a click
+    outside closes it.
+- **File tab**: the file to edit, in a tab or a pane beside. Edit Source in Commit details
+  opens one too; Open Repository Version opens a commit's file read only.
+  - Saved only with `cmd-s` (`ctrl-s` on Windows and Linux) or Save. The header shows Save
+    and says so while there are unsaved edits, and says when the file on disk was deleted or
+    can't be read.
+  - When the file changed on disk since you started editing, saving writes nothing and
+    asks: Overwrite, or Reload from Disk and drop your edits. Without edits a change on
+    disk just loads, with the cursor and the view where they were (Cmd+Z takes it back).
+  - A save keeps the file's line ends (`\r\n` or `\n`). A deleted file, or one you can't
+    write, keeps your edits and says why.
+
+### User filter
+
+Type a few letters: the repository's authors narrow as you type. Check several people
+by clicking or with ↑ ↓ and Enter; the list keeps the commits of any of them. Enter with
+no row selected adds what you typed as a part of a name or email to match.
+
+### File icons
+
+Files and folders in the changed-file trees, the Files panel and a diff's header
+show the [Atom Material Icons](https://github.com/AtomMaterialUI/iconGenerator) icons
+(the light or dark variant with Herdr's look). See [Icons and size](#icons-and-size) for
+their license.
+
+## Git operations
+
+- **Stash** with a message, keeping the index or including untracked files. From the
+  Stash tab: apply, pop (restoring the index, or onto a new branch), drop and clear.
+- **Merge, Rebase, Pull, Update Project**: straight from a branch's menu, or from a
+  dialog with options.
+  - Update Project fetches and merges or rebases your branch (or resets it to the remote
+    branch), then an **Update Info** tab lists what came in.
+  - Update brings a branch you aren't on up to its remote branch without checking it out.
+- **Cherry-Pick** and **Revert Commit** for one commit or several, or for some files of a
+  commit (Cherry-Pick Selected Changes, Revert Selected Changes).
+- **Reset Current Branch to Here…** (soft, mixed, hard, keep) and **Reset HEAD…**. A hard
+  reset records your local changes first; Restore brings them back, staging included,
+  even onto another commit.
+- **Fix older commits**: Undo Commit, Edit Commit Message, Fixup, Squash Into, Drop
+  Commits, Squash Commits, extract or drop some files of a commit, and Interactively
+  Rebase from Here (reorder, pick, edit, reword, squash, fixup, drop in one dialog).
+  Commits already pushed to `main` or `master` can't be edited.
+- **Conflicts**: when an operation stops on conflicts, the Conflicts dialog opens. Accept
+  yours or theirs per file, resolve every simple conflict at once, or open the
+  three-pane Merge Revisions dialog and pick chunk by chunk.
+- **Smart operation**: when local changes are in the way of a checkout, merge, pull,
+  rebase, cherry-pick, revert or a history edit, see the files and let Workbench stash
+  them, run it, and put them back. Fixup and Squash Into are the exception: they commit
+  your checked changes. Force Checkout records your changes before it throws them away.
+- **New Tag, Rename branch, Push All up to Here, Push Tag.**
+- **Remotes**: Manage Remotes lists every remote with its URL (a password or token in it
+  hidden); add, edit or remove one
+  there (or edit and remove from a remote's folder in the Branch tree).
+- **Patches**
+  - Create Patch from commits (Log panel) or from the local changes you check (VCS
+    Operations popup), to a file or the clipboard.
+  - Apply Patch from a file or the clipboard, picking which of its files to apply. A
+    patch that doesn't fit is applied with a 3-way merge, and conflicts open the
+    Conflicts dialog.
+- **Compare and browse** in space tabs: two branches' own commits, the working tree
+  against a branch or a commit, two commits, a file against its commit's parents, the
+  repository at a revision, history up to a commit, Get from Revision or Branch. While
+  one of these tabs has the focus, the panels show the repository it was opened on.
+- **New Worktree** from a branch, opened as a new space.
+- **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
+  git command Workbench ran that may change the repository and its output (the start and
+  the end of a long one), under a row for each day, with passwords and tokens in URLs
+  shown as `***`. An error strip has View in Console when the console has that failure.
+  Clear All empties that console only: the log stays for the others, and Git Console or
+  View in Console shows all of it again on the console they bring forward. Soft-Wrap cuts
+  long lines to the width, in every console at once.
+
+### Undo a rollback or a branch delete
+
+**Rollback** records the files it is about to throw away inside the repository first.
+
+- **Right after it**, a row under the Commit panel says `Rolled back N files.` with
+  **Restore…**.
+- **Any time later**, the toolbar's **Restore Rolled-Back Changes…** lists the last 50
+  rollbacks. Pick one, check the files (double-click one to see its diff), press Restore.
+- **A file you changed again** since the rollback is never overwritten: it is skipped
+  and the dialog says why.
+- **A new file still on disk** as it was recorded (rolled back with
+  `Delete local copies of added files` off) counts as restored.
+- **What was staged comes back too**, so `git status` reads as it did before the
+  rollback. A file you staged something else for since keeps that staging, and the
+  dialog says so.
+
+**Deleting a branch** records it in the repository first.
+
+- **Right after it**, a row under the Log panel says `Deleted branch 'x' (1a2b3c4).` with
+  **Restore**: the branch comes back at the same commit, tracking the same remote branch,
+  without checking it out.
+- **Any time later**, the Branch tree's **Deleted Branches…** button lists the branches
+  deleted in this repository, newest first; check several and press Restore. git keeps
+  them for about 30 days.
+- **A branch of that name made meanwhile** is left alone.
+- **A branch checked out in another worktree** isn't deleted, and the error names that
+  worktree.
+
+### Force push
+
+- **Force Push** sits under the ▾ next to Push in the Push dialog. It is **always
+  `--force-with-lease`**: git refuses if someone pushed to the remote branch since your
+  last fetch. A plain `--force` is never used.
+- **It is disabled on `main` and `master`**, including a branch that pushes to a remote
+  `main` or `master`.
+- **There is no place to type a password**, passphrase or GPG PIN. A remote that asks
+  for one doesn't hang: the push fails and the dialog shows a hint to set up a credential
+  helper or SSH agent, then git's error. Your commit is already made; set it up and
+  press Push again. A push the remote or a hook refused shows git's error alone.
+
+## Side viewer
+
+Cmd-click a file path in an agent's conversation and the file opens in Herdr instead of in
+another app, also in a space on another machine: in the side viewer to the right of the
+conversation when its tab has one, else in a popup over the window.
+
+Read markdown drawn block by block, read and edit code with syntax colors, look at images,
+save with cmd+S, give a file a tab of its own, and put a document's shell command into a
+terminal's input line. `cmd-o` lists the paths a conversation printed and opens the one you
+pick, for the paths a cmd-click can't reach.
+
+![The side viewer](preview-viewer.png)
+
+- **Markdown** (`md`, `markdown`, `mdx`): rendered block by block, with code blocks as
+  cards. The header's `Rendered | Source` switch shows
+  the source, in syntax colors, which you can edit.
+- **Code and text**: an editor with line numbers and syntax colors, and you can edit them.
+  `html` is code here: you see and edit its source, not the page.
+- **Images**: drawn no wider than the pane. An `svg` also has the `Rendered | Source`
+  switch, and its source can be edited.
+- **Saving** (cmd+S): edits are saved with cmd+S or the header's `Save` button, **never on
+  their own**. The one exception is a checkbox click in a file without edits (see
+  [Edit and save](#edit-and-save)).
+- **Find** (cmd+F): in the code view, the sources and the markdown rendering, a find bar
+  under the header; Enter and Shift-Enter go through the matches (see [Find](#find-cmdf)).
+- **One viewer per tab**: a viewer already showing in the tab takes the next file, so panes
+  don't pile up, and `←` goes back to the file before. The viewer reloads when the file
+  changes on disk.
+- **Loading**: while a newly opened file is read, or an edited svg's preview is written, a
+  small turning arc shows at the top left of the body, where a notice's text starts.
+- **Viewer tab**: the header's `Open in New Tab` button gives the file a tab of its own.
+- **`>_` on shell blocks**: types a code block's command into a shell pane below the viewer,
+  without running it (except when a zsh's keys differ from the ones the viewer remembers, or
+  the terminal's interrupt character was changed, see [Known limits](#viewer)).
+- **Path picker** (`cmd-o`): a popup of the file paths in the focused conversation; pick one
+  to open it where a cmd-click would (see [The path picker](#the-path-picker-cmd-o)).
+- **Viewer popup**: with no side viewer in the conversation's tab, a cmd-click or a pick
+  opens the file in a popup over the window, for reading, and splits no pane. `Keep Beside`
+  puts it in a side viewer right of the conversation (see
+  [The viewer popup](#the-viewer-popup)).
+- **Remote spaces**: in a space on a Linux or macOS machine, the viewer shows, edits
+  and saves that machine's files, and `>_` types into a shell there (see
+  [Remote spaces](#remote-spaces)).
+- **Outside Herdr** (Finder, another terminal) files keep opening in their default apps, as
+  the system decides: Workbench changes no default app.
+
+### How a cmd-click opens a file
+
+The mod is a **link handler**: Herdr hands it the cmd-clicks on terminal links that match
+the rule in [`mods/workbench/mod.json`](mods/workbench/mod.json) (any file path), and
+[`mods/workbench/link.js`](mods/workbench/link.js) decides what to do with each. Herdr
+does this **only in a personal layout** (see [Turn on cmd-click](#turn-on-cmd-click)).
+
+- **Which files.** A path in any terminal that is a file on that terminal's machine. An
+  extension in the [list](#extensions) opens in its view; another extension, or none, opens
+  in the code view without colors when the first 4 KB are text (UTF-8, no NUL byte).
+- **Path forms.**
+  - **Absolute paths.**
+  - **`~/…`** (the home of the terminal's machine).
+  - **Paths relative** to the clicked terminal's folder.
+  - **Paths with a line number** (`a.md:12`, `a.md:12:3`, `a.md:12-20`; the number is
+    dropped).
+  - **Paths in backticks.**
+  - **Paths with ASCII punctuation** after them.
+  - **`file://` links** a program printed for that machine.
+- **Letters of another script stuck to the end fall away.** `plan.md를` and `plan.md에서.`
+  open `plan.md`, as the path picker reads them. ASCII letters or digits stuck to it
+  (`plan.md-v2`) make it no path.
+- **Bare file names don't reach the viewer.** Herdr hands `RECIPE.md` or `c.json:3` to no
+  link handler and opens one it finds in its own file preview;
+  [the path picker](#the-path-picker-cmd-o) finds them.
+- **Where it opens.** It depends on the clicked conversation, the pane you clicked in, not
+  the focused one.
+  - **A side viewer showing in that tab** takes the file, so no pane is added, and that pane
+    becomes the conversation that last sent a file to the tab.
+  - **Otherwise, or when that viewer doesn't take it within about 0.4 s**, the file opens in
+    a [viewer popup](#the-viewer-popup) over the window, and no pane is split.
+  - **A terminal a layout draws without a pane** has no conversation: a side viewer showing
+    in its space takes the file, one the layout placed too, and when none takes it within
+    about 0.4 s it opens in a viewer popup without `Keep Beside`.
+- **Everything else goes on.** A path the viewer can't show (a file outside the list that
+  isn't text, a folder), a file that doesn't exist, or a click whose popup Herdr can't open
+  goes on to Herdr's usual opener on this computer (the file's default app) and does nothing in a
+  remote space.
+- **A click that opens nothing says why.** When nothing else will open it (a path Herdr
+  didn't find on this computer, any path in a remote space, no other link handler after
+  Workbench), a notification gives the reason, in the viewer's language:
+  - **`No such file`** with the path it looked for (`No such file on <machine>` in a remote
+    space).
+  - **`Couldn't read this as a path`** when a letter, digit, `_` or `/` follows the
+    extension (`plan.md-v2`).
+  - **`Can't show this file`** for a file outside the list that isn't text.
+  - **A machine out of reach or a Windows machine**, and a popup Herdr refused, in the
+    viewer's words for them.
+- **Remote spaces.** On Linux and macOS machines a cmd-click works the same, on that
+  machine's files. On a Windows machine it opens nothing and says so.
+
+### The path picker (cmd-o)
+
+`cmd-o` opens a popup at the top of the window with the file paths the focused conversation
+printed, and opens the one you pick where a cmd-click would. It works the same in a space on
+this computer and in a [remote space](#remote-spaces).
+
+It is there for what a cmd-click can't reach: bare file names (`RECIPE.md`), paths scrolled
+off the screen, and use from the keyboard alone.
+
+- **Which paths.** From the focused terminal's screen and the **1000 lines** above it:
+  - **Absolute paths**, `~` paths and paths relative to the terminal's folder.
+  - **Paths with a line number** (`a.md:12`, `a.md:12:3`, `a.md:12-20`; the number is
+    dropped).
+  - **Paths in backticks.**
+- **Which files.** Only files with an extension in the [list](#extensions) that exist on
+  that terminal's machine, newest (lowest on screen) first, each once, **at most 30**. Each
+  row shows the file name and its folder.
+- **Older paths join later.** The screen's paths show at once; older ones from the lines
+  above join below them when Herdr has read those, which can take a few seconds in a
+  terminal left alone a while. Until then a spinner under the list says
+  `Looking further back for paths…`.
+- **Picking.** Type to keep only the paths that contain what you typed (case ignored). ↑↓
+  move, Enter or a click opens. Esc, the `Esc` button or a click beside the popup closes it
+  and changes nothing.
+- **Where it opens.** A side viewer showing in the conversation's tab takes the file, so no
+  pane is added; otherwise, or when that viewer doesn't take it within about 0.4 s, the file
+  opens in a [viewer popup](#the-viewer-popup).
+- **When it closes.** The picker closes once that is settled, within about 0.5 s. When Herdr
+  can't open the popup, a notification says so and the picker stays open for another pick.
+- **Focus.** With focus on a side viewer beside a conversation, the picker reads the
+  conversation that last sent a file to that tab (by cmd-click or this picker) while it is
+  still a terminal in the tab, else the tab's conversation (an agent's terminal first).
+  Anywhere else without a terminal (a viewer tab, another mod) it says
+  `Click a conversation terminal, then press again.`
+- **Its other lines**:
+  - **A small turning arc** while it looks, at the left where these lines start.
+  - **`This conversation shows no file path to open.`**
+  - **`No path matches.`**
+  - **The two remote notices** below.
+  - **`Couldn't look for paths: <reason>`** for any other failure (the terminal closed,
+    say).
+
+### The viewer popup
+
+With no side viewer showing in the conversation's tab, a cmd-click or a pick opens the file
+in a **viewer popup**: a dialog in the middle of the window, 0.8 of its width and height,
+over the dimmed window.
+
+It shows the file as a side viewer does, and the tab's panes stay as they are. Herdr does
+not keep it: after a restart it is gone.
+
+- **Closing.** Esc, a click outside the popup, or the header's `×` (`Close`).
+- **Read only.** The file takes no typing (only the find bar does), a checkbox click
+  changes nothing, and cmd+S does nothing, so an Esc or a stray click can't lose an edit.
+  The `Rendered | Source` switch, a code block's copy button, links and `←` work as in a
+  side viewer, and it reloads when the file changes on disk. To edit, keep it beside or
+  open it in a new tab.
+- **No `>_`** on shell blocks: a popup has no viewer pane to open a shell below. Keep it
+  beside to use `>_`.
+- **Header buttons**, left to right: `Keep Beside`, `Open in New Tab`,
+  `Open in Default App`, `Show in Finder` and `×`, as in a side viewer: `Open in Default App`
+  only on macOS and Linux, `Show in Finder` only on macOS, and neither for a file on another
+  machine.
+- **`Keep Beside`** opens a side viewer of the shown file to the right of the clicked
+  conversation and closes the popup. That conversation becomes the one that last sent a file
+  to the tab, so the tab's next cmd-clicks go to this viewer, with no popup.
+  - **A popup from a terminal without a conversation** (a layout's terminal block) has no
+    `Keep Beside`.
+  - **When the conversation pane has closed meanwhile**, a notification says
+    `Couldn't keep it beside`, the popup stays, and `Keep Beside` leaves its header.
+- **`Open in New Tab`** opens the same viewer tab as a side viewer's button (see
+  [Open in a new tab](#open-in-a-new-tab)), and the popup closes once the tab is right after
+  the current one and shown.
+  - **Until then** `Open in New Tab`, `Keep Beside`, `×` and Esc do nothing; the rest of the
+    popup, such as the `Rendered | Source` switch, still works.
+  - **When the tab can't be moved or shown**, a notification says
+    `Couldn't switch to the new tab` and then the popup closes; the tab is still open, so
+    pick it from the tab bar.
+  - **Each click opens one tab.**
+  - **A click beside the popup, or a new popup, still closes it meanwhile.** When Herdr
+    lists the tab within about 0.2 s, it is moved and shown then, unless you have switched
+    to another tab by then, which stays shown. If that fails, you switched, or the tab isn't
+    listed in time, the tab stays unshown and the same notification comes.
+- **From the top.** A viewer you keep beside or open in a new tab starts at the top of the
+  document, rendered.
+- **One popup at a time.** A new popup closes the one shown before. `cmd-o` over a popup
+  opens the path picker on top of it, and the pick opens as above: with no side viewer in
+  the tab, its popup takes the old one's place.
+- **Remote spaces.** A popup from a space on another machine shows that machine's file.
+
+### Remote spaces
+
+A side viewer reads and writes the files of the machine its space is on. In a space on
+another machine connected to Herdr, open a file with a cmd-click or `cmd-o`; links, `←` and
+viewer tabs then stay on that machine. **Linux and macOS machines are supported.**
+
+- **The same as on this computer**: markdown (rendered and source), code, images with the svg
+  switch, pictures in markdown (relative to the document's folder, or absolute, on that
+  machine), the size limits and notices, editing, cmd+S, checkboxes, `Changed on disk`, the
+  save failures, and `Open in New Tab`, which opens the tab in the same remote space and
+  takes unsaved edits along.
+- **No `Open in Default App` or `Show in Finder`** in the header: both act on this computer,
+  where the file is not.
+- **Changes show within about 3 seconds.** Every 3 seconds the viewer asks the machine for
+  the file's checksum and reads the file again only when it changed. With unsaved edits it
+  reads nothing over them and says `Changed on disk`, as on this computer.
+- **Saving** writes the file on that machine.
+  - **Just before writing, the viewer reads it again**: if it no longer holds the text last
+    read, nothing is written and the status says `Changed on disk`.
+  - **The file keeps its mode** (an executable stays executable), and a file opened through
+    a symbolic link stays a link, with its target changed.
+  - **The text passes through a copy** in the data folder on this computer, deleted once the
+    write ends.
+  - **Failures show as on this computer** (`No write permission`, `File deleted`,
+    `Too large to save`, `Couldn't save`).
+- **Links** in a remote document: markdown, code and image files open in the viewer; any
+  other file gets a notification, `Can't show this file`, with its path. `~` is that
+  machine's home. Web and mail links open on this computer (see
+  [Known limits](#viewer)).
+- **Out of reach.** When the machine can't be reached, the viewer shows
+  `Can't reach the machine <name>.` instead of `This file no longer exists.`, and the picker
+  says the same.
+  - **Unsaved edits stay** in the editor, the status beside the file name says
+    `Can't reach <name>` with the save button still there, and a save meanwhile fails the
+    same way.
+  - **Once the machine is back**, the status goes and the viewer reads the file again at its
+    next check.
+- **Just after Herdr starts**, a remote viewer whose space Herdr hasn't listed yet shows a
+  turning arc and reads and saves nothing; it reads the file once the space is listed.
+- **Windows machines are not supported.** The viewer and the picker show
+  `Files on Windows machines can't be shown yet.`, and a cmd-click there opens nothing and
+  shows the same words in a notification.
+- **`>_` types into a shell on that machine.**
+  - **The shell pane opens there**, in the folder of the conversation terminal beside the
+    viewer on that machine, the one that last sent a file to the tab first (in a viewer tab,
+    the document's folder; without either, that machine's home).
+  - **The zsh** is the one `command -v zsh` finds in that machine's login shell, else the
+    first of `/bin/zsh`, `/usr/bin/zsh`, `/usr/local/bin/zsh` and `/opt/homebrew/bin/zsh`
+    there.
+  - **With none, no pane opens** and a notification says
+    `There's no zsh on that machine, so it can't be inserted. Use the copy button and paste it.`
+  - **The command passes through a file** in `~/.cache/workbench/shell/` on that machine
+    (folder mode 700), which the shell deletes as it takes it, and the zsh's keymap through
+    a `.keymap` file beside it, which the viewer deletes once read; nothing goes into the
+    data folder on this computer.
+  - **The viewer waits longer for that shell**: 1.5 seconds after the key, 5 seconds after
+    the line that teaches it.
+- **`>_` on a machine out of reach** opens no pane and types nothing; the notification says
+  `Can't reach the machine <name>`.
+
+### Edit and save
+
+- **Where.** The markdown source, the svg source and the code view take typing. The markdown
+  rendering, images (an svg's picture too), the code block cards inside a document and the
+  notices do not.
+  - **An empty (or blank) markdown or svg file** shows `This file is empty.` on its
+    rendering side, and its `Rendered | Source` source is ready to type; back on the
+    rendering, what was typed is drawn.
+  - **An empty (or blank) code file** opens as an empty code view.
+  - **An empty `svgz` or picture** still gets only the notice. An `svgz` has no source view.
+  - **The sources wrap long lines** to the pane; the code view does not. All three have line
+    numbers.
+  - **In a [viewer popup](#the-viewer-popup)** none of them takes typing.
+- **Edited.** Once you change something, the header shows `Edited` and a `Save` button.
+  cmd+S or the button writes the file and both go away; so does undoing your change by hand.
+  cmd+S with nothing changed does nothing.
+- **Status.** That spot in the header is the file's status: a failed save or a change on
+  disk shows there too, in red, in place of `Edited`. In a narrow pane the file name and
+  folder are cut first, then the status; hover it to read all of it. Narrower still, the
+  buttons hide whole from the right end, `Save` last.
+- **Kept per file, until the pane closes.** Edits not yet saved stay with that viewer, for
+  each file: follow a link, go back, or cmd-click another file, and when you return to the
+  file your edits and their status are back. Closing the pane or quitting Herdr drops them,
+  and nothing asks first.
+- **Preview before saving.** Switch an edited source to `Rendered` and you see the document,
+  or the svg's picture, drawn from your edits. The file is not written.
+- **Changed outside.** If the file changes on disk while you have edits (an agent wrote it,
+  say), the viewer does not read it over them. The status says `Changed on disk`, and two
+  buttons take the place of `Save`: `Reload` (drop your edits and show the disk) and
+  `Overwrite` (save yours over it).
+  - **A save that finds the file changed** since the viewer last read it writes nothing and
+    shows the same.
+  - **You can keep typing meanwhile.**
+  - **Without edits the viewer reloads by itself**, as before.
+- **Save failures.** When a save fails, the status says why, `Save` stays, and your edits
+  stay:
+  - **`No write permission`**;
+  - **`File deleted`** (this also shows as soon as an edited file disappears);
+  - **`Too large to save`** (over 1 MiB, 1,048,576 bytes);
+  - **`Couldn't save`** for anything else, where hovering it shows the error.
+- **Checkboxes.** Clicking a task box (`- [ ]`) in the rendering flips it and turns that
+  source line's `[ ]` into `[x]` or back.
+  - **With no edits in the file it is saved at once**, the one exception to "never on their
+    own"; if the file changed on disk meanwhile, nothing is written and the status says
+    `Changed on disk`.
+  - **With edits, the click joins them** and stays `Edited`.
+
+### Find (cmd+F)
+
+- **Where.** The code view, the markdown and svg sources, and the markdown rendering, in a
+  side viewer, a viewer tab or a viewer popup.
+- **Opening.** cmd+F while the keyboard is in the viewer opens a find bar under the header.
+  In the code view and the sources, a selection of one line, up to 200 characters, fills it
+  in. A viewer popup has the keyboard as soon as it shows; in a side viewer or a viewer tab,
+  click in it first.
+- **Matching.** Case is ignored and what you type is found as it is, not as a pattern. In
+  the code view and the sources, typing selects the first match from the cursor on and
+  scrolls to it.
+- **In the code view and the sources**, every match also gets a thin mark on the right edge,
+  over the scrollbar, and the current one a thicker mark in a color of its own. The text
+  itself isn't painted: Herdr gives a mod no way to paint the editor's text. In a source
+  whose long lines wrap, the marks sit a little off the scrollbar's thumb.
+- **In the rendering**, every match is painted and the current one has a color of its own;
+  it scrolls to the middle of the view. Typing finds from the block at the top of the view
+  on. It finds the words as they show:
+  - **Not searched**: code block cards, link addresses and pictures. Switch to `Source`
+    for those.
+  - **One block at a time**: a match doesn't run from one paragraph, list item or table cell
+    into the next.
+  - **Near the middle**: inside a long list item, or a list or table set inside another
+    block, the current match lands near the middle of the view, not exactly on it.
+- **Moving.** Enter or `↓` goes to the next match, Shift-Enter or `↑` to the one before,
+  wrapping at the ends. The bar shows where you are, such as `3/12`; `12 found` when none
+  of them is the current one (after an edit); or `No results`. Past 10,000 matches it
+  counts `10000+`.
+- **Switching** between `Rendered` and `Source` keeps the bar and its words, and finds
+  again in what shows.
+- **Closing.** Esc or `×` closes the bar, takes the paint away and gives the keyboard back;
+  in a popup the first Esc closes only the bar. Opening another file closes it too.
+- **While you edit**, in a side viewer, the count follows your typing in the editor.
+
+### Open in a new tab
+
+The header's `Open in New Tab` button opens a **viewer tab**: a tab right after the current
+one, in the same space, holding only a side viewer of this file, and switches to it.
+
+- **The button** is the first icon on the right (after `Keep Beside` in a viewer popup),
+  there while a file is drawn, not on a notice such as `Too large to open in the viewer.` or
+  `This file no longer exists.`
+- **The tab is named after the file** and follows it through links, `←` and new files. It
+  starts with an empty history.
+- **The same file opens a new tab every time.**
+- **Unsaved edits move with the file**: the new tab shows them with their status, and the
+  viewer you left shows the disk text.
+
+### The markdown view
+
+- **Full width.** The document uses the pane's whole width, body text at 13pt, with the
+  folder (dimmed) and the file name at the top.
+- **Blocks.**
+  - **Headings** in three sizes (24, 19 and 16pt; level 4 and below bold body size), no
+    underline.
+  - **Lists** with filled dots, hollow dots one level in, numbers and checkboxes; lists of a
+    different kind separated by a blank line are drawn apart.
+  - **Tables** as wide as their content, bold header row, lines between rows only, column
+    alignment kept.
+  - **A thick rule** for `---`.
+  - **Quotes** with a bar on the left and dimmed text, the blocks inside drawn the same way.
+  - **Footnotes** as superscript numbers, listed at the end.
+  - **Links, bold, italic, inline code and strikethrough** inside a paragraph work as
+    before.
+- **Code blocks** become cards: rounded, with a border, a top-to-bottom fade on a dark theme
+  and one flat color on a light one.
+  - **Bottom left the language**: its name when known (`JavaScript`, `Python`, `HTML` and so
+    on), `Shell` for shell commands, `Mermaid` for `mermaid`, otherwise `Code`.
+  - **Bottom right a copy button** that puts the whole block on the clipboard and turns into
+    a check mark for a moment.
+  - **Syntax colors**; long lines wrap inside the card; the card is as tall as its code,
+    with no scrolling of its own, so the wheel over it scrolls the document.
+  - **Clicking a card puts no cursor in it**, and its text can't be selected or edited.
+  - **A code block in a list** is indented with the item's text, one in a quote sits inside
+    the quote's bar.
+- **`>_` on shell blocks.** A block with no language or with `sh`, `shell`, `bash`, `zsh`,
+  `fish` or `console` also has a `>_` button (not in a viewer popup). It opens a shell pane
+  below the viewer and types the command into its input line.
+  - **It does not press Enter** and does not touch the clipboard: check it, then press Enter
+    yourself.
+  - **The shell is zsh** and starts in the folder of the conversation terminal beside the
+    viewer (in a viewer tab, the document's folder). With two conversations in the tab, that
+    is the one that last sent a file to the tab (by cmd-click or the path picker) while it
+    is still there, else an agent's terminal first.
+  - **The next `>_` goes into the same shell pane** while it is open. If that shell is
+    running a program, nothing is typed and a notification says so
+    (`Not inserted into the terminal`).
+  - **When it first opens the shell pane** it writes the command to a file in the data
+    folder and sends zsh one line that teaches it a key, `ctrl+alt+F12`, puts that file's
+    command in and clears the screen, so no line is left on the shell's screen. After that
+    `>_` writes the file and presses only that key.
+  - **Text you had typed at the prompt** is moved aside with zsh's push-line and comes back
+    after the command (with vi keys too).
+  - **The line also leaves zsh's keymap** in a file beside the command's, under a mark new
+    for each press, so when a new zsh started in that pane is taught again, typed text is
+    moved aside there too with emacs keys, and erased, not run, with vi keys or when the
+    keymap is not known, as it is when that file carries another press's mark (see
+    [Known limits](#viewer)).
+  - **If the shell has not taken the file** 0.5 seconds after the key (3 seconds after the
+    line), a notification says the command did not go in
+    (`Couldn't insert into the terminal`) and the next `>_` teaches the shell again.
+  - **In a remote space** the shell and its file are on that machine (see
+    [Remote spaces](#remote-spaces)).
+- **Pictures.** A local picture on a line of its own (`![alt](path)`, relative to the
+  document's folder, or absolute) is drawn in the document: as wide as the pane at most,
+  never larger than itself, at most 420 high, centered. One that can't be read shows
+  `Couldn't read image: <path>` in its place.
+
+### Extensions
+
+The list lives in [`mods/workbench/extensions.json`](mods/workbench/extensions.json). It
+says which view and colors a file gets, and the viewer, the path picker and the link handler
+read it.
+
+| Shown as | Extensions |
+|---|---|
+| Markdown | `md` `markdown` `mdx` |
+| Image | `png` `jpg` `jpeg` `jpe` `gif` `webp` `svg` `svgz` |
+| Code | `log` `txt` `json` `jsonc` `yaml` `yml` `toml` `js` `mjs` `jscript` `javascript` `cjs` `jsx` `ts` `tsx` `mts` `cts` `css` `scss` `py` `go` `rs` `rb` `rbw` `java` `jav` `kt` `swift` `c` `h` `cpp` `cp` `c++` `cc` `cxx` `sh` `zsh` `sql` `xml` `csv` `html` `htm` `shtml` `shtm` |
+
+**A file outside the list opens too when it is text.** Another extension (`diff`, `php`,
+`sub`), or none (`src/Makefile`), opens in the code view without colors when the first 4 KB
+are UTF-8 with no NUL byte.
+
+## Language
+
+The Git screens and the viewer are Korean when your computer's first preferred language is
+Korean, and English otherwise. There is no switch in the mod.
+
+- macOS reads the system's preferred languages (the first entry of
+  `defaults read -g AppleLanguages`).
+- Linux reads the `LC_ALL`, `LC_MESSAGES` and `LANG` variables.
+- Windows reads its display language (not yet checked on a real Windows machine).
+
+A space on another machine still follows the computer the window is on.
+
+- **The Git screens**: after changing the system language, restart Herdr.
+- **The viewer** reads the language when it opens, and every viewer, viewer tabs included,
+  follows the language last read on this computer, by a new viewer or by a Git screen that
+  starts (when Herdr starts or a Git screen opens). After you change the system language,
+  viewers already open switch once one of those reads it (cmd-click a file in a tab without a
+  viewer, `Open in New Tab`, or open a Git screen); they don't read it again on their own.
+- **When it can't be read**, a viewer keeps the language it had (English the first time) and
+  asks again after 1, 3 and 10 seconds, then every 15 seconds until it gets an answer.
+
+git's own messages are shown as git writes them. Herdr's errors Workbench knows (a machine it
+can't reach, git it can't start there, too many commands at once) and a git command that never
+answered are worded in this language; the reason ssh gives stays as it came. The viewer
+doesn't translate code block labels (`Shell`, `JavaScript` and so on), file names and paths,
+the error Herdr gives (shown when hovering `Couldn't save`), and the header's `Workbench` when
+no file is open.
+
+## What it runs and writes
+
+- **Programs**
+  - `git`, in the repository of the focused pane (on the space's machine when the space
+    is on another one), and `env` to pass `GIT_TERMINAL_PROMPT=0` to git.
+  - The Files panel lists folders with `sh` (PowerShell for a folder on a Windows
+    computer) where the space runs. Reveal in Finder runs `open -R`.
+  - The viewer runs shell commands (`sh`, `stat`, `cp`, `rm`, `sleep` and the like, and
+    `herdr-app`), and reads the files you open. Its header's `Open in Default App` runs
+    `open` (macOS) or `xdg-open` (Linux), and `Show in Finder` runs `open -R`.
+  - For a cmd-click, Herdr runs the mod's `handleLink` (`link.js`), which checks that the
+    file exists with one `sh` on the clicked terminal's machine.
+  - The path picker reads the focused terminal with `hc read` and checks which paths are
+    files with one `sh` on that terminal's machine.
+  - To pick the language, on your own computer: `defaults read -g AppleLanguages`
+    (macOS), `sh -c 'printf …'` printing `LC_ALL`, `LC_MESSAGES` and `LANG` (Linux), or
+    `powershell -NoProfile -Command "(Get-UICulture).Name"` (Windows). The Git screens and the
+    viewer run the same command.
+  - Saving a merge result and applying a patch from the clipboard run `sh` where the
+    space runs (`mkdir -p`, `mktemp`, `printf`, `cp -p`, `mv`, `rm`); saving a merge
+    result also reads it with `cat` there.
+  - Apply Patch with a `~` path in a space on another machine runs `printenv HOME` there.
+  - Saving a File tab runs `sh` where the space runs (`test`, to stop at a file you
+    can't write or read). In a space on another machine it then runs, on your own
+    computer, `sh` with `hc file write --on` taking the text on its input and `rm` for
+    the copy it read.
+- **Programs on another machine**: in a remote space the viewer runs, on that machine
+  through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
+  files there.
+  - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on
+    this computer (`hc file write --on`, `hc exec --on … cat`), the `hc` on your `PATH`, else
+    `~/.local/bin/hc`.
+  - **For `>_`** it asks that machine's login shell once for zsh (`sh -l -c`), writes the
+    command file with `sh` (`mkdir`, `chmod`, `printf`), removes one the shell left with
+    `rm`, and opens a zsh pane there.
+- **Network**: nothing goes out but these.
+  - `git fetch` when you press Fetch, Pull, Update Project, Update or Checkout and
+    Update, or save a remote with Fetch from the remote on.
+  - `git pull` for Pull and the branch menus' Pull into.
+  - `git push` when you press Push, Force Push or Push Tag.
+  - The viewer opens no connection of its own. A file on another machine is read and
+    written through Herdr's connection to that machine. A web or mail link you click in a
+    document is handed to the system: `open` on macOS, `xdg-open` on Linux, the window's own
+    opener on Windows (`http` and `https` only).
+- **Your repositories**
+  - Workbench writes only when you press a button or pick a menu item (commit, rollback,
+    checkout, branches, stash, merge, rebase, pull, cherry-pick, revert, reset, history
+    edits, tags, remotes, fetch, push and the rest above).
+  - It never runs a bare `--force`.
+  - It runs `reset --hard` only for Reset with Hard picked and Update Project's Reset to
+    Remote Branch, and a forced checkout only for Force Checkout. Each records your local
+    changes first (Restore Rolled-Back Changes… lists them as Reset or Checkout) and
+    doesn't run if it can't.
+  - History edits run `git rebase -i` with a todo list Workbench writes, and never touch
+    commits already pushed to `main` or `master`.
+  - One write runs at a time per repository: while one runs, the buttons for the others
+    are off on every Workbench screen showing that repository.
+  - Your git config is left as it is, except for Workbench's own keys in the repository's
+    local config: `gittools.favorite` and `gittools.unfavorite` (favorite branches) and
+    `gittools.smart-stash` (a Smart operation's stash while its operation is stopped).
+- **Rollback records**
+  - Each Rollback adds a commit object under the private ref `refs/git-tools/rollback`
+    (with its reflog). It isn't a branch or tag and is never pushed, but **the newest
+    record shows as one commit in `git log --all`** and in tools that draw every ref
+    (like `git stash`).
+  - A record also holds what was staged, as a second commit that `git log --all` shows
+    beside the newest record.
+  - A record the ref no longer points at goes 30 days later, when git's reflog expiry
+    runs at `gc` (the default); the newest record stays as long as the ref points at it.
+    Workbench deletes none itself.
+  - It also leaves an emptied file `git-tools-rollback-index-<id>` in the git folder, one
+    for each Commit panel id that rolled back or restored there: 65 bytes in a SHA-1
+    repository, 89 in a SHA-256 one. `<id>` is kept in the copy's storage, so copies
+    opened with the same props share one; a copy that can't keep it leaves one more file
+    each run.
+- **Deleted-branch records**
+  - Before each Delete, the branch is recorded in the reflog of the private ref
+    `refs/git-tools/deleted-branches`. That ref rests on the first commit of HEAD's
+    history, so `git log --all` shows no new commit (only that ref's name on the first
+    commit).
+  - git drops a record about 30 days later, when its reflog expiry runs at `gc`;
+    Workbench deletes none itself and changes no git config for it.
+  - Records stay in that clone: `push --all` and clone don't carry them.
+  - Restoring a deleted branch also writes back its `branch.<name>.remote` and `.merge`
+    config.
+- **Files in Herdr's app home** (`~/.config/herdr-app`, or `$HERDR_APP_HOME`)
+  - `install.mjs` writes `mods/workbench/`, `mods/workbench-commit/`,
+    `layouts/workbench.json` and `workbench/built-layout.sha256` (the note of the layout it
+    wrote), and adds four keys to `keys.json`. With older mods installed it
+    also changes `side-viewer` in your personal layouts' `link_handlers` and copies two files
+    of `git-tools/` into `workbench/`; with `--remove-old` it moves `mods/git-tools/` and
+    `mods/side-viewer/`, once nothing names them, into `workbench/old-mods/`. A
+    `workbench.json` it didn't write is first copied into `workbench/old-layouts/` (see
+    [After a Herdr update](#after-a-herdr-update)).
+  - Herdr adds the mod's installed name (`workbench`) to the `link_handlers` of the personal
+    layout in use (see [Turn on cmd-click](#turn-on-cmd-click)).
+  - The mod keeps these small values in `shared.json`:
+    - `workbench.bus`: how its screens pass requests, menus' answers and news of a setting;
+    - `git-tools.bus`: how every installed copy's screens tell each other a repository changed;
+    - `git-tools.lock`: which repository a Workbench write is running on;
+    - `workbench.lang`: the system language last read, `"en"` or `"ko"`, which every viewer
+      reads;
+    - `workbench.menu-rows`: the items of an open menu that settled after it opened;
+    - `workbench.menus`: how many of its menus are open, so no tooltip covers them;
+    - `workbench.file-popup-closed`: the File popup that closed last, for the Files panel that
+      opened it;
+    - `workbench.copy`: the Commit panel id of the screens a tab or a pane opens, one for the
+      app, so they don't each leave a rollback index file;
+    - `git-tools.tabs`: its open tabs and the repository each was opened on, with the
+      installed name of the copy that opened it, so a copy closes or reuses only its own Git
+      screens. A Workbench pane this record doesn't have is a viewer;
+    - `workbench.conversations`: the conversation pane that last sent a file to each tab
+      (`{ "<tab id>": "<pane id>" }`), with tabs that are gone taken out;
+    - `workbench.openings`: each new viewer it opened, as
+      `{ "id": "<opening id>", "tab": "<tab id>" }` (`tab` is null while that tab is not
+      known, and filled in with its conversation's tab once that pane shows, when the viewer
+      starts again or takes a file; never from the focus). It keeps all of those of tabs still
+      open and the latest 50 of the rest, so a viewer that starts again (after a mod file is
+      saved or the app restarts) does not put back a conversation another file was sent from
+      since;
+    - `workbench.popup`: the overlay id of the viewer popup shown last, so the next popup
+      closes it.
+  - Installed under another name (`workbench-2`), the mod puts that name in place of
+    `workbench` in these keys. The three `git-tools.` keys keep their name: every installed
+    copy shares them, whatever its name. Its files go in `workbench/installed-as/workbench-2/`
+    and `data/workbench-2/` instead of the folders below.
+  - In a `workbench` folder there it keeps `console.jsonl` (the Git console, at most
+    512 KiB) and `settings.json` (Update Project's method, the Pull dialog's branches,
+    graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
+    again"). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    left as it is and settings aren't saved until you fix or remove it.
+  - In the same folder it briefly keeps a `git-tools-result.*` file while a merge result
+    is saved or a patch from the clipboard is applied (for a space on another machine, in
+    that machine's temporary folder instead).
+  - In the same folder a File tab saving to another machine keeps a copy of the text in
+    `remote-saves/` (readable by you alone) until `hc` has written it; one left behind
+    (a crash, a tab closed before `hc` started) goes at a later save after 10 minutes.
+  - In its data folder, `data/workbench/`, the viewer writes:
+    - **`request.json` and `answer-<id>`**, the request a cmd-click or the path picker passes
+      to a viewer already showing;
+    - **`images/`**, copies of the images you view and of the pictures inside markdown
+      documents, those from another machine too;
+    - **`remote-saves/`**, the text of a save to another machine on its way there, deleted
+      once the write ends (one left by a quit in the middle is deleted by a remote save at
+      least 10 minutes later);
+    - **`previews/`**, copies of edited svg sources, drawn before they are saved;
+    - **`handoff-<id>.json`**, the unsaved edits handed to a new viewer tab, deleted once the
+      tab has read them (one can be left behind if Herdr quits in between);
+    - **`shell/<terminal>.txt`**, the command `>_` hands to a shell pane on this computer,
+      deleted by the shell as it puts it in the input line, or by the viewer when the shell has
+      not taken it (one can be left behind if an `hc` call fails; the next `>_` replaces it);
+    - **`shell/<terminal>.keymap`**, the press's mark and the keymap of the zsh last taught
+      there, written by that line and deleted by the viewer once read (one can be left behind
+      if the shell took the line late; the next line replaces it).
+
+    A copy in `images/` or `previews/` is deleted when a newer copy of the same file replaces
+    it, or when not shown for 30 days.
+- **The clipboard**: Workbench writes to it only for Copy Revision Number, Copy Path, Copy
+  Relative Path, Create Patch to the clipboard and a code block's copy button in the viewer,
+  and reads it only for Apply Patch from Clipboard.
+- **Your files**: a File tab writes its file only when you save it. The viewer writes a file
+  when you save it or click a checkbox in it, on the machine of the viewer's space.
+- **Another machine's home**: `>_` in a remote space writes its command to
+  `~/.cache/workbench/shell/<machine>_<terminal>.txt` there (folder mode 700, file mode
+  600), deleted by the shell as it puts it in the input line, or by the viewer when the
+  shell has not taken it. The line that teaches the shell writes that press's mark and its
+  keymap to `<machine>_<terminal>.keymap` beside it, which the viewer reads and deletes once
+  the shell has taken the command.
+- **Terminal**: the `>_` button opens a zsh pane and types into it through Herdr's `hc`
+  (`hc send`, `hc keys`, `hc get`). A shell it opens gets one line binding an insert widget
+  to `ctrl+alt+F12`, and a new zsh started there gets it again.
+
+## Known limits
+
+### Screens
+
+- **One repository at a time**, the focused pane's. **Submodules** aren't shown on their
+  own.
+- **A Workbench tab's repository** is followed by the panels only once that tab has
+  recorded itself (usually as it opens); until then they follow the space's folder.
+- **A Git tab or a Diff kept beside counts as a viewer until it has recorded itself** (usually
+  as it opens): meanwhile cmd-o in it reads its tab's conversation and a file opened from that
+  conversation may go to it, but nothing closes or replaces it. With two new Workbench panes
+  in one tab at once, Keep Beside records neither, and the Diff stays a viewer for the panels.
+- **A Git tab that can't tell its pane from a viewer's never records itself**, and so counts
+  as a viewer: a Git tab opened together with a viewer tab of the same name, one opened by
+  hand (`herdr-app do tab.new` with the mod's props), and a Diff kept beside a pane that
+  closed before the Diff recorded itself. The panels follow the space's folder there.
+- **A viewer and a Git screen opened in the same tab at almost the same moment** (before
+  Herdr lists both) can have the Git screen record the viewer's pane as its own. When that
+  tab's name then fits a comparison's title, Compare Versions closes it, and the viewer's
+  unsaved edits are lost. This isn't expected when you do the two one after the other, but it
+  is unchecked in a real window.
+- **Right after you come back to a folder**, the Log panel and the VCS widget show what they
+  showed there at once but **write nothing until they have found its repository again**
+  (usually within 1 second, a few seconds in a large repository): a Fetch, Continue or other
+  write pressed meanwhile does nothing, so press it again.
+- **No menu bar menu**: the Git menu is the VCS Operations popup (`cmd-shift-v`), and it
+  **opens only while the Commit panel or the Log panel shows**. With Console in front of
+  the Git panel and no Commit panel, pick the Log tab or open the Commit panel first.
+- **At most one button per notification**, so a rebase stopped to edit says where to go
+  on (the VCS widget or the Commit panel) instead of offering Continue and Abort.
+- **F2 belongs to Herdr** (renaming a tab) before the Branch tree sees it: rename a
+  branch from its right-click menu.
+- **No submenus in the Branch tree's and the Commit list's menus**: a current branch's
+  Tracked Branch opens a second menu. In the VCS widget popup a branch's menu opens beside
+  its row, and a tag's Push Tag opens a second menu of remotes. **The Branch tree's tags
+  have no menu.**
+- **The VCS widget popup's stars** only show favorites; mark them in the Branch tree.
+- **The VCS widget cuts a long branch name** that would make it wider than 360px.
+- **Commit details hides** when the Log panel is narrower than about 930px, and **names at
+  most 12 branches** that contain the commit, then `and N more`.
+- **With a `.mailmap`**, the User filter, the Commit list, Commit details and the Push
+  dialog show the mapped names. Checking `bob` matches `bob` alone while only names are
+  checked. While a text is searched with Match Case off, or letters typed in the User
+  popup are in force (and no text is searched with Match Case on), it also matches
+  `Bob`: git has one case setting for the text and the authors.
+- **Diffs are unified only**: no side-by-side view.
+- **Diff syntax colors have gaps.** A line over 4,000 characters stays one color. On a
+  line with a character outside ASCII (an accented letter, Hangul, CJK, emoji…), text of
+  another color after it can sit a little right of its column. A hunk that starts inside
+  a block comment or a long string is colored as code until that ends: the lines above
+  the hunk aren't in the diff.
+- **A renamed file in the Commit panel** lists as a deleted file and an added file, and
+  the added file's diff is the whole file.
+- **The Merge Revisions dialog's middle pane is drawn**, not an editor with colored
+  lines: to type in the result, switch to Edit Result Directly (a plain editor without
+  colors) and switch back.
+- **The File tab's syntax colors** come from the Herdr editor's syntax set. Formats
+  it lacks (TypeScript, TOML, Terraform, Kotlin, Swift and others) borrow the closest
+  syntax, so keywords only that language has stay uncolored; formats with no close
+  syntax (Vim script, Nix, Pug, Stylus, AsciiDoc, CSV and others) show without colors.
+  The File popup colors lines as a diff does, with the same gaps.
+- **Closing a File tab drops its unsaved edits without asking**, and so do closing its
+  pane, switching the layout and quitting Herdr: Herdr gives a mod no way to stop a tab
+  from closing. A save to another machine already handed to `hc` still finishes; a tab
+  closed in the moment before that writes nothing.
+- **On another machine, a file you can't read shows as deleted**: Herdr reads it as no
+  file. Saving over it is refused.
+- **A save replaces the file with a new one** holding the same permissions: a hard link to
+  it then keeps the old text, and the file's owner and extended attributes aren't kept.
+- **Some files open read only in a File tab**: one with characters that aren't UTF-8 (or
+  that holds U+FFFD), one over 400,000 characters, and one in a space on another machine
+  when the window is on Windows or that machine has no `sh` (Windows). A file over 1 MiB
+  doesn't open. The File popup shows at most 20,000 lines.
+- **Text selection in the File popup**: none; Keep Beside or Open in New Tab to copy.
+- **The Files panel's search and tree**: the search reads its list again at most every
+  10 s while you search, so a file made meanwhile shows within about 20 s. Inside or
+  outside a repository it searches the first 20,000 files, and submodules aren't in the
+  results. The tree shows at most 500 entries per folder and 5,000 in all.
+- **The console's Soft-Wrap counts columns, it doesn't measure**: a monospace font's 0.6
+  em each, a CJK character or emoji two. The macOS emoji font draws an emoji a little wider
+  than two (about 2.2), so a cut row with many emoji can lose its end. So can one holding
+  several emoji that are text by default (`❤`, `✔`, `☺` without the picture selector),
+  which count one but may be drawn as pictures, and one in a terminal font wider than 0.6 em.
+
+### Git operations
+
+- **No place to type a password**, passphrase or GPG PIN. A remote that asks for one
+  fails at once (push, fetch, pull, update, push tag) with a hint to set up a credential
+  helper or SSH agent, then git's words.
+- **Commit amends only the last commit** and **commits whole files**, not lines.
+- **Editing the message at a stopped squash or fixup**: when another squash follows right
+  after it, the message you wrote also stands in for that next commit's message.
+- **At a rebase stopped for editing**, when you made more commits on top and then edit
+  the message and Continue, git's own Continue runs and the message you wrote isn't used.
+- **The Rebase dialog has no `--interactive`** (use Interactively Rebase from Here), and
+  **its `--update-refs` needs git 2.38 or later**.
+- **A Smart operation's stash** left by a stopped operation is put back by the Commit
+  panel's next refresh after the operation ends; with the Commit panel closed it waits.
+- **Compare with the working tree** lists tracked files only.
+- **A patch of commits that aren't next to each other** also holds the commits between
+  them.
+- **Apply Patch has no file picker** (Herdr offers a folder picker only): type the
+  patch's path, or pick its folder with 📁 in a space on this computer.
+- **A patch file over 1 MiB is refused.**
+- **Create Patch and Apply Patch have no diff pane.**
+- **Apply Patch applies a long file list in parts**: over 1,000 files, or paths that add
+  up past 60,000 when each counts as 6 times its length plus 11 (with English names,
+  about 10,000 characters of names). When git refuses a later part, the parts before it
+  stay applied.
+
+### Rollback and deleted branches
+
+- **Restore doesn't bring back the staging** of a file you staged something else for
+  since the rollback, or of a file that was in a conflict; the file itself comes back.
+- **Rolling back a submodule** takes back only its staged commit, not its checkout, so
+  Restore skips it as changed since the rollback.
+- **Restore can overwrite a file edited while it runs.** It checks for changes when it
+  starts; a file another program edits in the moment between that check and the write
+  (tens of ms to about 100 ms for a few files) is overwritten. git's own checkout has the
+  same gap.
+- **A copied or synced app home can mix up rollback records.** If Herdr's app home is
+  copied to another computer or kept in sync between two, both apps can hold the same
+  Commit panel id; if they roll back the same repository at the same moment, their
+  records can get mixed up.
+- **Deleted branches are kept for about 30 days** (git's default reflog expiry), **the
+  Deleted Branches list shows the newest 50**, and **the records stay in that clone**.
+
+### Platforms and languages
+
+- **In a space on another machine nothing watches the files**: a working file's diff,
+  a File popup and a File tab read again every 10 seconds while on screen. A file changed
+  there in the moment between a File tab's check and its write is overwritten.
+- **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
+  `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
+  its toolbar.
+- **English and Korean only**, picked from the system with no switch.
+- **Not checked on a real machine**: Windows (picking the language, the Files panel's
+  folder lists and search there, and the git operations' screens), Linux, and an English
+  macOS.
+
+### Viewer
+
+- **Remote spaces can be on Linux or macOS machines**; **Windows machines are not supported**
+  (the viewer says so).
+- **On this computer, the header's file buttons depend on the system.** `Open in Default App`
+  is on macOS (`open`) and Linux (`xdg-open`), `Show in Finder` on macOS only. On Windows
+  there is neither, and the viewer can't show this computer's files: it reads them with
+  `sh`. When one of these, or a link's address, fails to open (no such program, an error
+  from it, an address the window refuses), a notification says so, with what the program
+  said. The viewer is not checked on a real Linux or Windows computer.
+- **A Windows window without `sh`, `mkdir` and the like can't save a remote file.** With a
+  space on a Linux machine, reading works, but a save fails before anything is written there,
+  images in a markdown file aren't copied over, and `Open in New Tab` opens the file without
+  your unsaved edits (they stay in the first viewer).
+- **A Windows window without a local `sleep` may open a popup for a remote file.** A cmd-click
+  on a markdown file on another machine doesn't wait for the viewer already beside the
+  conversation, so a popup opens instead even when that viewer would have answered in time.
+- **Under WSL, a distribution with `powershell.exe` but no `powershell` keeps the language
+  unread.** Windows' display language is read with `powershell`; when the active WSL
+  distribution has only `powershell.exe`, the screens stay in English (or the language read
+  before) and keep asking.
+- **A cmd-click needs a personal layout.** In a layout Herdr ships, a cmd-click
+  never reaches the viewer (see [Turn on cmd-click](#turn-on-cmd-click)).
+- **Line numbers are ignored.** Clicking or picking `app.ts:12` shows the file from the top.
+- **A file outside the list that isn't text opens in its default app**: one whose first
+  4 KB hold a NUL byte or aren't UTF-8 (`pdf`, `zip`, text written in EUC-KR). In a remote
+  space it doesn't open, and a notification says so.
+- **A text file outside the list opens in the viewer even when the system has an app for it** (a
+  LaTeX `.cls` too). The header's `Open in Default App` hands it to that app. Only the first
+  4 KB are looked at, so a file whose UTF-8 breaks after them opens in the viewer too.
+- **The path picker lists only the extensions in the list.** A text file outside it opens
+  only with a cmd-click.
+- **Every `.ts` file opens as code**, a `.ts` video (MPEG-2) too. The header's
+  `Open in Default App` hands it to the app the system would use.
+- **TypeScript gets JavaScript's colors** (`ts`, `tsx`, `mts`, `cts`): Herdr's editor has no
+  TypeScript syntax, so types, `interface` and `declare` stay mostly uncolored, in a `.d.ts`
+  file above all.
+- **`html` is shown as code**, never drawn as a page.
+- **Not drawn in markdown**: `mermaid` diagrams (shown as a code card), math, GitHub alert
+  boxes, HTML tags, definition lists, pictures from the web (`https`), and pictures inside a
+  paragraph rather than on a line of their own. Web pictures are never fetched.
+- **No autosave and no "save changes?" prompt.** Edits not saved are gone when the pane
+  closes or Herdr quits. The one save without cmd+S is a checkbox click on a file without
+  edits.
+- **The first `>_` after starting a new zsh in the shell pane clears its screen, and can
+  take a second press.**
+  - **If you ran `zsh` there, or `exec zsh` with other arguments than the zsh taught last**,
+    the viewer sees a new zsh and sends it the line that teaches it the insert key again,
+    then `clear`.
+  - **When the arguments match** (a second `exec zsh` in a row, say), it can't tell: that
+    `>_` leaves `;7~` in the input line, a notification says
+    `Couldn't insert into the terminal`, and the next `>_` teaches the shell again.
+  - **Before that line, text typed at the prompt is cleared** by the keymap the last taught
+    zsh there had: with emacs keys it is moved aside with alt+q and comes back after the
+    command; with vi keys, or when the keymap is not known, `ctrl+c` erases it, so it is
+    lost but never run.
+  - **The viewer learns a keymap only when it teaches a zsh**, so in two cases the keymap it
+    remembers is wrong, a zsh with vi keys gets alt+q, and its typed text can run along with
+    that line. One is the same zsh changing its keys after it was taught (`bindkey -v`) and
+    being taught again, as by the `>_` after that notification. The other is a new zsh with
+    vi keys after one taught with emacs keys (say, a new zsh started with other settings).
+  - **The same can happen with vi keys, or when the keymap is not known, if the terminal's
+    interrupt character was changed** (`stty intr`): `ctrl+c` then does not clear the
+    prompt, and typed text can run along with that line.
+  - **Clear the prompt before a `>_` that teaches a zsh again**: the first after starting a
+    new zsh, and the one after that notification.
+- **`>_` needs zsh, on another machine too.** On another machine and on a Linux computer it
+  takes the one the login shell's `PATH` finds, else one in `/bin`, `/usr/bin`,
+  `/usr/local/bin` or `/opt/homebrew/bin`; macOS uses `/bin/zsh`. Where there is none, no
+  shell pane opens, only a notification; use the copy button there.
+- **No keyboard navigation** between blocks, no `cmd+E` for the source switch, no filling in
+  of `{{placeholders}}` in commands.
+- **A bare file name doesn't open in the viewer with a cmd-click.** Herdr hands `RECIPE.md`
+  or `c.json:3`, with no folder in front, to no link handler and opens one it finds in its
+  own file preview; use `cmd-o`.
+- **A cmd-click on a remote Windows machine opens nothing**, as the viewer can't show its
+  files; a notification says so. On a Windows computer itself, a click on a file there is
+  passed on without a notification: to the next link handler, and with none Herdr hands it
+  to the system, which may open it in its default app.
+- **A remote save has a gap of under a second.** The viewer reads the file there again just
+  before writing it, so a change that lands in between is overwritten without
+  `Changed on disk`.
+- **The path picker misses some paths.** It cuts a path at a space and at `,;=*`. Text in
+  backticks is also tried whole when a space sits inside it, not only at its ends, so
+  `My Docs/a.md` in backticks is found, but `a,b.md` in backticks, or `My Docs/a.md` outside
+  them, is not. A path longer than the terminal is wide, wrapped onto two lines on screen, is
+  still found.
+- **A new viewer tab doesn't take the keyboard until you click in it.** Right after
+  `Open in New Tab`, cmd+S does nothing; click anywhere in the tab, then cmd+S saves.
+- **cmd+F finds only while the keyboard is in the viewer**: click in a side viewer or a
+  viewer tab first (a viewer popup has it as soon as it shows). In the markdown rendering it
+  doesn't look in code block cards or link addresses: switch to `Source` for those.
+- **Web addresses go to the browser**, not the viewer. A web or mail link inside a markdown
+  document is handed to the system (`open` on macOS, `xdg-open` on Linux); on Windows only
+  `http` and `https` links open, through the window, and a mail link gets
+  `Can't show this file`. A link to another markdown file opens in the viewer, and a link to
+  any other local file only shows it in Finder, on macOS; elsewhere it gets
+  `Can't show this file` (in a remote space, see [Remote spaces](#remote-spaces)). A link that is only an anchor, such as `#install` in
+  this README's contents, does nothing.
+- **Too big to draw**: text over 1 MB and images over 20 MB get a notice instead. On this
+  computer the header's buttons still open the file in its default app or show it in Finder
+  where the system has them. An
+  `svg` over 1 MB is drawn but has no source switch.
+- **English and Korean only**, picked from the system's first preferred language with no
+  switch (see [Language](#language)). Viewers already open follow a changed system language only
+  once a new viewer or a Git screen that starts reads it.
+
+## Icons and size
+
+- **File and folder icons**: **Atom Material Icons** by Elior "Mallowigi" Boukhobza, MIT
+  License.
+  - Taken from
+    [`AtomMaterialUI/iconGenerator`](https://github.com/AtomMaterialUI/iconGenerator) at
+    commit `90e051eecb393c6380be18a1941c3096170c15d6` (the rules and icons of Atom
+    Material Icons 210.0.2): 1,797 file icons and 351 folder icons, closed and open.
+  - The license and the source are in
+    [`mods/workbench/icons/theme/LICENSE`](mods/workbench/icons/theme/LICENSE) and
+    [`NOTICE.md`](mods/workbench/icons/theme/NOTICE.md). Icons that depict a product's
+    logo or mark stay that owner's.
+  - They add **2,502 files, about 5.6 MB**, to the repository and to the installed mod
+    folder.
+- **Button and menu icons**: Atom Material Icons too, by the same author, MIT License.
+  - Taken unchanged from
+    [`AtomMaterialUI/a-file-icon-idea`](https://github.com/AtomMaterialUI/a-file-icon-idea)
+    at commit `12c2ce7a0dd4c00f92437034417d44dfbc8f7976` (plugin 210.0.2): 62 files,
+    about 24 KB.
+  - The license and the source are in
+    [`mods/workbench/icons/ui/LICENSE`](mods/workbench/icons/ui/LICENSE) and
+    [`NOTICE.md`](mods/workbench/icons/ui/NOTICE.md).
+  - Toolbar and menu actions and the branch rows (branch, current branch, tag, star) are
+    drawn in the icons' own colors; tree arrows, folders and the search box's magnifier
+    in the text color. A disabled button draws the same shape in one dim gray.
+  - They are drawn at 16px in 24px buttons; the 8 with a dark variant switch with the
+    button's background.
+- **A menu's check mark** is not one of these icons: it is the Commit panel checkbox's
+  tick, Workbench's own drawing, in the text color.
+- **The Diff popup's Keep Beside icon** is not from these sets either: it is Workbench's own
+  drawing, in the text color.
+- **To make them again**, run `node tools/gen-icon-theme.mjs <unpacked iconGenerator folder>`;
+  the script's header says how to get that folder.
+
+## How it's built
+
+[RECIPE.md](RECIPE.md) walks through the build screen by screen, with what to watch for.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome, in English or Korean.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, test and send a change. Report a
+security problem privately as [SECURITY.md](SECURITY.md) says, not in a public issue.
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+The repository is under the [MIT License](LICENSE). The icons in
+`mods/workbench/icons/theme/` and `mods/workbench/icons/ui/` follow the `LICENSE` and
+`NOTICE.md` in their folder (see [Icons and size](#icons-and-size)); icons that depict a
+product's logo or mark stay that owner's.
