@@ -1,7 +1,8 @@
 // bun log-path.test.mjs: Show History's request, as sent (logPathRequest) and as each copy
 // takes it (logPathAction), the filter values it leaves (withPath), a Log panel started after the
-// request was posted taking it, and one moving to another repository keeping the Path filter it
-// sets there (bun only).
+// request was posted taking it, one moving to another repository keeping the Path filter it sets
+// there, and one whose followed folder moved while it was hidden deciding it on the repository
+// moved to (bun only).
 import assert from "node:assert/strict";
 import { LOG_PATH, LOG_PATH_MS, logPathRequest, logPathAction, withPath } from "./log-path.js";
 import { sameRepo } from "../../out/lock.js";
@@ -227,6 +228,38 @@ else {
   moving.log.event(waitingRequest(LOG_PATH, SPACE), cx);
   assert.equal(moving.log.filters.values.path, "name.txt ");
   assert.deepEqual(moving.log.filterArgs.slice(-2), ["--", ":(literal)name.txt "]);
+
+  // Show History on a file of another repository, asked of a panel drawn on REPO whose followed
+  // folder moved there while it was hidden: the request comes before render's timer takes the move
+  // up (the bus is pumped as the panel shows again, and the two ring in no promised order). It is
+  // decided on the repository the search finds, so the Path filter becomes the file, with no
+  // notification.
+  const THIRD = "/work/third";
+  const hidden = start();
+  FOLDER = REPO; toplevel = () => answer(REPO);
+  await firstRead(hidden);
+  hidden.log.render(cx);
+  ring(1);
+  let thirdFound = null;
+  toplevel = (folder) => (folder === THIRD ? new Promise((go) => { thirdFound = () => go({ code: 0, stdout: `${THIRD}\n`, stderr: "" }); }) : answer(REPO));
+  FOLDER = THIRD;
+  const notesBefore = notes, from = afters.length;
+  assert.deepEqual(requestLogPath({ root: THIRD, on: null, path: `${THIRD}/c.txt` }), { ok: true });
+  hidden.log.event(waitingRequest(LOG_PATH, SPACE), cx);
+  hidden.log.render(cx);
+  // render's catchUp, then the search once the folder has stayed (later.js DWELL).
+  for (let round = 0; round < 5 && afters.length > from; round++) {
+    for (const [ms, fn] of afters.splice(from)) { await new Promise((go) => setTimeout(go, ms)); fn(cx); }
+  }
+  for (let i = 0; i < 100 && !thirdFound; i++) await new Promise((go) => setTimeout(go, 1));
+  assert.equal(typeof thirdFound, "function", "the search for the folder moved to started");
+  thirdFound();
+  for (let i = 0; i < 100 && !(hidden.log.read && hidden.log.repo?.root === THIRD); i++) await new Promise((go) => setTimeout(go, 1));
+  assert.equal(hidden.log.repo?.root, THIRD, "the search found the repository moved to");
+  hidden.log.render(cx);
+  ring(1);
+  assert.equal(hidden.log.filters.values.path, "c.txt", "a request that came before the move was taken up is decided on the repository moved to");
+  assert.equal(notes, notesBefore, "no notification of another repository");
 }
 
 console.log("ok");

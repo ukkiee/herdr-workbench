@@ -1011,7 +1011,15 @@ export default class LogView {
     if (this.drawsWidget()) this.widget.event(e, cx);
     if (e.type === OPTIONS_EVENT) { this.loadOptions(cx); return; }
     if (e.type === DETAILS_EVENT) { this.details.loadOptions(cx); return; }
-    if (e.type === LOG_PATH) { this.takeLogPath(e, Date.now(), cx); return; }
+    if (e.type === LOG_PATH) {
+      // A move of the followed folder not taken up yet (render's catchUp runs refresh in a timer,
+      // and the bus may ring first) is taken up before the request is decided: decided on the
+      // repository shown, it would be told "another repository" and taken, and the search that
+      // finds the folder's repository after it would have nothing left to act on.
+      if (!this.fixed && this.contextKey() !== this.context) this.refresh(cx);
+      this.takeLogPath(e, Date.now(), cx);
+      return;
+    }
     if (e.type !== "changed" || (e.root && e.root !== this.repo?.root)) return;
     // A write can change what the refs' state doesn't show (an operation begun, the index).
     this.facts.clear();
@@ -1021,7 +1029,8 @@ export default class LogView {
 
   // Show History on a file (panel-requests.js requestLogPath), taken at `at` ms. One that comes before the
   // search for the followed folder has ended waits for it (refresh), so it is decided on the
-  // repository found, not on the none shown meanwhile. One acted on is told taken on the bus, so
+  // repository found, not on the none shown meanwhile; event takes up a move first, so the search
+  // waited for is the folder followed now. One acted on is told taken on the bus, so
   // a copy started later doesn't act on it again.
   takeLogPath(e, at, cx) {
     const r = logPathAction(e, { fixed: Boolean(this.fixed), space: activeSpaceId(), now: at, repo: this.repo, known: this.read, sameRepo, taken: this.pathTaken });

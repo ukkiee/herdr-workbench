@@ -1325,6 +1325,12 @@ no file is open.
   folder on a machine whose `mv` is not GNU's or macOS's (busybox and the like) can move it into
   a folder a link put at the new name in between points to. New Directory… has no such gap; New
   File… makes the file with the shell's no-overwrite option.
+- **Folders above a path are followed, whoever owns them**: Paste, Duplicate…, Rename… and
+  Move to Trash… act on paths, as saving from the editor does. When another user account owns a
+  folder on the source's or the destination's path, or can write in the folder that holds it,
+  that account can swap the folder for a link before you act, and the file operation then
+  happens where the link points: a paste can copy a file out of a folder only you can read, or
+  put one into it. Workbench doesn't check who owns the folders on a path.
 - **The console's Soft-Wrap counts columns, it doesn't measure**: a monospace font's 0.6
   em each, a CJK character or emoji two. The macOS emoji font draws an emoji a little wider
   than two (about 2.2), so a cut row with many emoji can lose its end. So can one holding

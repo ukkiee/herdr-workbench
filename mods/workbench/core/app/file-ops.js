@@ -40,7 +40,9 @@
 // something there after that look, so the step that makes the new path fails on anything there
 // and follows no link (mkdir, noclobber, ln -nP, ln -sn, mv onto a folder with -T or -h): see
 // RENAME and COPY for how, and for the two moments that stay open (a file copied on a disk without
-// hard links, a rename by plain mv).
+// hard links, a rename by plain mv). Only the last name of a path is kept from being followed: a
+// folder above it that another account can swap for a link takes the operation where the link
+// points (docs/design.md, the Files panel's limits).
 
 // The scripts' own exit codes, read back by outcome().
 const CODE = { missing: 3, denied: 4, exists: 17 };
