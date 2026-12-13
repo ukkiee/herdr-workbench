@@ -882,12 +882,15 @@ export class FileView {
   }
 
   // The shown content takes the body it should have now: after its tab was pinned (rows give
-  // way to the editor) or colors were asked for. Same file, so the scroll and edits stay.
+  // way to the editor) or colors were asked for. Same file, so the edits stay. Rows giving way
+  // to the editor hand it the line they showed (rowsLine), where its cursor goes (aimNow): a new
+  // editor starts at the top.
   repaint(cx) {
     const shown = this.content;
     if (!editorOf(shown.state) || !shown.file || shown.text === undefined) return;
     const body = this.bodyFor(shown);
     if (body === bodyIn(shown)) return;
+    const line = shown.rows ? this.rowsLine() : null;
     const next = { state: shown.state, text: shown.text, language: shown.language, bytes: shown.bytes, theme: shown.theme, file: shown.file };
     if (shown.state === "svg") Object.assign(next, { path: shown.path, size: shown.size });
     if (shown.editor) {
@@ -896,6 +899,18 @@ export class FileView {
     }
     this.fill(next, body);
     this.setContent(next, cx);
+    if (line !== null && !this.aim) this.aim = { line, column: 1 };
+    this.aimNow(cx);
+  }
+
+  // The 1-based line the code rows show: the line the file was opened at (code-rows.js mark)
+  // while it is in view, else the middle line of the rows in view. Null with no rows.
+  rowsLine() {
+    const rows = this.rows;
+    if (!rows || rows.rows.length === 0) return null;
+    const { top, fit } = rows.list;
+    if (rows.mark !== null && rows.mark >= top && rows.mark < top + fit) return rows.mark + 1;
+    return Math.min(top + Math.floor((Math.max(1, fit) - 1) / 2), rows.rows.length - 1) + 1;
   }
 
   // A large pinned file's "turn colors on" (the bar over its editor).

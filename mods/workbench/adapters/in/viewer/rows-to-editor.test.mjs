@@ -1,0 +1,120 @@
+// bun rows-to-editor.test.mjs: a preview tab's code rows (code past views.js PREVIEW_BYTES)
+// giving way to the editor when the tab is kept (file-view.js repaint) keep the place the rows
+// showed: the line the file was opened at while it is still in view, else the middle line of
+// the rows in view, gets the editor's cursor, which the editor scrolls to. Herdr's modules are
+// stood in; the host hands out editors that keep their text and selection.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+if (typeof Bun === "undefined") {
+  console.log("skip: the stand-ins for Herdr's modules need bun");
+  process.exit(0);
+}
+
+const MOD = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const ANY = new Proxy(function () {}, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? undefined : k === Symbol.iterator ? function* () {} : ANY),
+  apply: () => ANY,
+  construct: () => ANY,
+});
+
+const FAKES = {
+  herdr: {
+    theme: () => new Proxy({}, { get: () => "#808080" }), settings: () => ({}), shared: () => null, setShared: () => {},
+    props: () => ({}), spaces: () => [], panes: () => [], focused: () => null, notify: () => {}, window: () => ({ platform: "macos" }),
+  },
+};
+// Every name the mod imports from Herdr's modules: the fake when there is one, else ANY.
+const imported = {};
+for (const path of readdirSync(MOD, { recursive: true }).filter((p) => p.endsWith(".js") && !p.startsWith("icons/"))) {
+  for (const m of readFileSync(join(MOD, path), "utf8").matchAll(/import \{([^}]+)\} from "(gpui-kit|gpui-base|herdr)"/g)) {
+    for (const name of m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean)) (imported[m[2]] ??= new Set()).add(name);
+  }
+}
+Bun.plugin({
+  setup(build) {
+    for (const [spec, names] of Object.entries(imported)) {
+      build.module(spec, () => ({ loader: "object", exports: Object.fromEntries([...names].map((n) => [n, FAKES[spec]?.[n] ?? ANY])) }));
+    }
+  },
+});
+
+const { FileView } = await import("./file-view.js");
+const { featuresOf } = await import("../../../core/app/viewer-popup.js");
+const { PREVIEW_BYTES } = await import("../../../core/domain/views.js");
+const { translator } = await import("../../../core/i18n/i18n.js");
+
+const cx = new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : ANY) });
+
+const FILE = "/demo/app.js";
+const LINES = 3000;
+const TEXT = Array.from({ length: LINES }, (_, i) => `const v${i + 1} = ${i + 1};`).join("\n");
+assert.ok(TEXT.length > PREVIEW_BYTES, "the file is past the preview limit");
+
+// An editor state of the host's: its text and its selection (UTF-16 offsets).
+function editorOf(value) {
+  let text = value, range = { start: 0, end: 0 };
+  return {
+    value: () => text, set_value: (next) => { text = next; range = { start: 0, end: 0 }; },
+    selected_range: () => range, set_selected_range: (next) => { range = { ...next }; },
+    replace: () => {}, release: () => {}, on: () => true,
+  };
+}
+
+// An editor pane's view of FILE in the preview tab, shown as rows FIT rows high, the file opened
+// at `opened` (or at the top). `keep()` makes the tab a kept one, as Edit and a double press do
+// (editor-pane.js pin): its view repaints.
+const FIT = 40;
+function previewOf(opened) {
+  const host = {
+    preview: true, editors: [],
+    words: () => translator("en"), features: featuresOf({}), editorKey: null,
+    previewing() { return this.preview; },
+    makeEditor(_view, options) { const editor = editorOf(options.value); this.editors.push(editor); return editor; },
+    freeEditor() {}, pin() {}, typed() {},
+  };
+  const view = new FileView(host, { id: "t1", file: null }, cx);
+  view.file = FILE;
+  if (opened) view.aimAt(opened, 1, cx);
+  view.apply(FILE, { state: "code", text: TEXT, language: "javascript", bytes: TEXT.length }, cx);
+  assert.equal(view.rowsShown(), true, "the preview shows rows");
+  assert.equal(host.editors.length, 0, "the preview makes no editor");
+  // The rows' first size report (code-rows.js render): FIT rows fit, and a line asked for scrolls.
+  Object.assign(view.rows.list, { height: FIT * 20, fit: FIT });
+  view.rows.aimNow();
+  const keep = () => {
+    host.preview = false;
+    view.repaint(cx);
+    assert.equal(host.editors.length, 1, "the kept tab gets an editor");
+    assert.equal(view.content.editor, host.editors[0]);
+    const editor = host.editors[0];
+    return editor.value().slice(0, editor.selected_range().start).split("\n").length;
+  };
+  return { view, keep };
+}
+
+// Opened at a line: the editor's cursor is on that line.
+{
+  const { keep } = previewOf(1000);
+  assert.equal(keep(), 1000, "the editor starts at the line the file was opened at");
+}
+
+// Scrolled: the cursor is on a line that was in view, not on the first line.
+{
+  const { view, keep } = previewOf(null);
+  view.rows.list.scrollTo(1500, LINES);
+  const line = keep();
+  assert.ok(line >= 1501 && line <= 1500 + FIT, `the editor starts in the rows that were in view (lines 1501 to ${1500 + FIT}), not at line ${line}`);
+}
+
+// Opened at a line, then scrolled away from it: the rows in view count, not the opened line.
+{
+  const { view, keep } = previewOf(1000);
+  view.rows.list.scrollTo(2200, LINES);
+  const line = keep();
+  assert.ok(line >= 2201 && line <= 2200 + FIT, `the editor starts in the rows that were in view (lines 2201 to ${2200 + FIT}), not at line ${line}`);
+}
+
+console.log("ok");

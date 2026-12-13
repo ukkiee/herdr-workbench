@@ -2005,7 +2005,9 @@ The mod shows files, not agents, so it has no agent statuses.
   (`pin`); Open Beside, a Cmd-press, Open in New Tab, `옆에 두기` and Edit Source open a kept
   tab (`openPinned`). A file already open is shown in its tab; a line and column from the
   request put the cursor there. Preview code over `PREVIEW_BYTES` (15 KB) is drawn as code
-  rows under `큰 파일 미리보기: 편집기 없이 보입니다` with `편집`, which keeps the tab; kept
+  rows under `큰 파일 미리보기: 편집기 없이 보입니다` with `편집`, which keeps the tab; the
+  editor that takes the rows' place puts its cursor on the line the file was opened at while
+  the rows show it, else on the middle line of the rows in view (file-view.js `rowsLine`); kept
   code over `COLOR_BYTES` (100 KB) gets an editor without colors under
   `큰 파일: 색 없이 보입니다` with `색 켜기` (views.js `bodyOf`). The bar and the editor's box are
   children of one flex column (code-view.js `renderCode`'s `top`): the box is sized by
@@ -5657,7 +5659,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (148 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (149 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
