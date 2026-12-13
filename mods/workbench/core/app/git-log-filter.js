@@ -74,7 +74,9 @@ function literal(text, anyCase = false) {
 //     commit by any one of `user` and `users` stays. since / until: dates git
 //     understands ("24 hours ago"); a bare "2026-11-01" covers that whole day.
 //     paths: [path] relative to the repository root, a file or a folder, taken
-//     literally (no wildcards).
+//     literally (no wildcards), spaces at either end included ("name.txt " is not
+//     "name.txt"): a value typed by a person is trimmed where it is typed. A leading "/" or
+//     "./" is dropped.
 //   Empty or missing fields add nothing. Every value travels inside "--option=value" or
 //   after "--", so git can't read it as an option (a value starting with "-" stays a value).
 //   The Branch filter is not here: it is the Log panel's host.branch.
@@ -94,7 +96,7 @@ export function filterArgs(filter = {}) {
   }
   const user = authors.length > 0;
   const since = dayEdge(filter.since, "00:00:00"), until = dayEdge(filter.until, "23:59:59");
-  const paths = (filter.paths ?? []).map((path) => String(path ?? "").trim().replace(/^(\.?\/)+/, "")).filter(Boolean);
+  const paths = (filter.paths ?? []).map((path) => String(path ?? "").replace(/^(\.?\/)+/, "")).filter(Boolean);
   const args = [];
   // git has one pattern syntax and one case switch for --grep and --author together.
   // So both are always extended expressions, a literal one is escaped here, and when

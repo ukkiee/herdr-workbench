@@ -83,7 +83,7 @@ const found = async (filter, branch = null) => {
   assert.deepEqual(filterArgs(), []);
   assert.deepEqual(filterArgs({}), []);
   assert.deepEqual(filterArgs({ text: "", user: "  ", since: "", until: null, paths: [] }), []);
-  assert.deepEqual(filterArgs({ text: "   ", regex: true, matchCase: true, paths: [" ", ""] }), []);
+  assert.deepEqual(filterArgs({ text: "   ", regex: true, matchCase: true, paths: [""] }), []);
   assert.deepEqual(await found({}), Object.keys(c).sort());
 }
 
@@ -262,6 +262,24 @@ const found = async (filter, branch = null) => {
   assert.deepEqual(await found({ paths: ["src/*.js"] }), [], "no wildcards");
   assert.deepEqual(await found({ paths: [":!src"] }), [], "no pathspec magic");
   assert.deepEqual(await found({ paths: ["no/such/path"] }), []);
+}
+
+// A path is taken as given, spaces at either end included: "name.txt " and "name.txt" are two
+// files, each with its own commits. Trimming a typed value is the filter row's (log-filters.js).
+{
+  const spaced = `${tmp}/spaced`;
+  mkdirSync(spaced);
+  raw(spaced, ["init", "-q", "-b", "main"]);
+  const named = new Map([[commit(spaced, "name.txt ", "spaced end", now - 3 * DAY), "end"], [commit(spaced, "name.txt", "plain", now - 2 * DAY), "plain"], [commit(spaced, " name.txt", "spaced start", now - DAY), "start"]]);
+  const pick = async (path) => {
+    const r = await readLog(git, spaced, { extra: filterArgs({ paths: [path] }) });
+    assert.equal(r.ok, true, r.err);
+    return r.commits.map((c) => named.get(c.hash));
+  };
+  assert.deepEqual(await pick("name.txt "), ["end"]);
+  assert.deepEqual(await pick("name.txt"), ["plain"]);
+  assert.deepEqual(await pick(" name.txt"), ["start"]);
+  assert.deepEqual(filterArgs({ paths: [" "] }), ["--", ":(literal) "]);
 }
 
 // Show History: a file's absolute path becomes the Path filter's value from the repository

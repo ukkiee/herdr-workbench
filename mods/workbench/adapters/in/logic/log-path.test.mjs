@@ -220,6 +220,13 @@ else {
   assert.equal(moving.log.filters.values.text, "", "the text filter of the repository left goes");
   assert.deepEqual(moving.log.filterArgs, filterArgs({ text: "", regex: false, matchCase: false, users: [], since: "", until: "", paths: ["b.txt"] }), "the list is read with the Path filter only");
   assert.equal(notes, 0);
+
+  // Show History on a file whose name ends in a space: the Path filter and the list's arguments
+  // keep the name as it is, so the history is that file's and not "name.txt"'s.
+  assert.deepEqual(requestLogPath({ root: OTHER, on: null, path: `${OTHER}/name.txt ` }), { ok: true });
+  moving.log.event(waitingRequest(LOG_PATH, SPACE), cx);
+  assert.equal(moving.log.filters.values.path, "name.txt ");
+  assert.deepEqual(moving.log.filterArgs.slice(-2), ["--", ":(literal)name.txt "]);
 }
 
 console.log("ok");

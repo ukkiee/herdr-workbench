@@ -1472,7 +1472,8 @@ layout is told the same as a peek, so the screens hold then too.
   (before macOS 15), the entry gone, no permission (`trash`'s `Code=4` and `Code=513`), or
   its own words.
 - **Show History** sets the Log panel's Path filter to the file (from the repository root),
-  replacing one typed there, and brings the Git panel's Log tab forward. When that Log panel
+  its name as it is, spaces at either end included (a typed Path value is trimmed; this one
+  is not), replacing one typed there, and brings the Git panel's Log tab forward. When that Log panel
   shows another repository, it still comes forward, a notification says `The Log panel is
   showing another repository`, and its filter stays as it was.
 
@@ -4638,9 +4639,13 @@ plain strings (`VIEWER_TABLES`).
   and Open in Associated Application `open <path>` (macOS) or `xdg-open <path>` (Linux). The
   name dialog runs one `sh -c` script on the files' machine (core/app/file-ops.js): `[ -e ]`
   and `[ -L ]` on the new path, ending with nothing done when anything is there, then
-  `: > <path>` under `set -C` (New File…), `mkdir` (New Directory…), `mv` (Rename…) or
-  `cp -RP` (Duplicate…, after one script that lists the folder for the name it proposes; Paste,
-  for each file after one such script). Move to Trash… runs `/usr/bin/trash -s <path>` on this
+  `: > <path>` under `set -C` (New File…), `mkdir` (New Directory…), `ln -nP` and `rm` of the
+  old name, or `mv -T` (GNU) / `mv -h` (macOS) for a folder or where no hard link can be made
+  (Rename…), or (Duplicate…, after one script that lists the folder for the name it proposes;
+  Paste, for each file after one such script) for a folder `mkdir -m 700`, `cp -RP <source>/. .`
+  inside it and `chmod`, for anything else `cp -RP` into a `mktemp -d` folder of its own beside
+  the new path, `ln -nP` from there and the removal of that folder (on a disk without hard
+  links `ln -sn` for a link, a `set -C` empty file then `cat` and `chmod` for a file). Move to Trash… runs `/usr/bin/trash -s <path>` on this
   computer (macOS 15 or later). Copy and Paste run `/usr/bin/osascript -l JavaScript -e <script>
   [<path>…]` on this computer, the paths as the script's arguments: Copy one write and one read
   (two of each when the read finds another number of files), Paste and a menu with Paste one

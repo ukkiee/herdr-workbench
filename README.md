@@ -1317,9 +1317,14 @@ no file is open.
   Trash at once. No undo of a rename, a duplicate or a new file.
 - **Rename… and Move to Trash… don't follow open tabs**: an editor tab of that file keeps the
   old path, as if the file were deleted on disk; its unsaved text stays in the tab.
-- **Nothing is written over, with one gap**: Rename… and Duplicate… check the new name,
-  then run `mv` or `cp`. A program that makes that name in between can still be written over.
-  New Directory… has no such gap; New File… makes the file with the shell's no-overwrite option.
+- **A link put at the new name is not followed, with two gaps**: Rename…, Duplicate… and Paste
+  check the new name, then fail when another program puts something there in between, and don't
+  follow a link put there. Two gaps stay. Duplicating or pasting a file on a disk without hard
+  links (exFAT and the like), in a folder where other users can remove your files (anyone can
+  write in it and it has no sticky bit), can follow a link put there in between. Renaming a
+  folder on a machine whose `mv` is not GNU's or macOS's (busybox and the like) can move it into
+  a folder a link put at the new name in between points to. New Directory… has no such gap; New
+  File… makes the file with the shell's no-overwrite option.
 - **The console's Soft-Wrap counts columns, it doesn't measure**: a monospace font's 0.6
   em each, a CJK character or emoji two. The macOS emoji font draws an emoji a little wider
   than two (about 2.2), so a cut row with many emoji can lose its end. So can one holding

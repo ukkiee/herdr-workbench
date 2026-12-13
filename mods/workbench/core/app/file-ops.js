@@ -35,10 +35,12 @@
 // A path that is not an absolute path, a name that is not a string, or an empty list of sources
 // throws: those come from the caller, not from what the person typed.
 //
-// Nothing is ever written over. Each script ends before touching anything when the new path is
-// taken, and mkdir and the new file's noclobber look again as they make it. A rename or a copy
-// still has a moment between the look and the mv or cp in which another program could take the
-// name; then mv or cp would write over a file, or go into a folder.
+// Nothing is ever written over, and nothing is written through a link at the new path. Each
+// script ends before touching anything when the new path is taken; another program may still put
+// something there after that look, so the step that makes the new path fails on anything there
+// and follows no link (mkdir, noclobber, ln -nP, ln -sn, mv onto a folder with -T or -h): see
+// RENAME and COPY for how, and for the two moments that stay open (a file copied on a disk without
+// hard links, a rename by plain mv).
 
 // The scripts' own exit codes, read back by outcome().
 const CODE = { missing: 3, denied: 4, exists: 17 };
@@ -73,31 +75,116 @@ ${WRITABLE}
 mkdir "$to" || exit 1
 `;
 
+// entry prints an entry's number without following a link (ls -d keeps a link to a folder from
+// being listed through), so a link and the file it points to stay two entries; `[ -ef ]` follows
+// links and takes them for one. mine: whether the user owns the entry itself, a link not followed.
+// private: whether the working folder is an empty one only the user can write in (mkdir -m 700,
+// mktemp -d), where no other program can put a link.
+const ENTRY = `entry() { ls -di "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'; }`;
+const MINE = `mine() { [ "$(ls -ldn "$1" 2>/dev/null | awk 'NR == 1 { print $3 }')" = "$(id -u)" ]; }`;
+const PRIVATE = `private() { mine . && [ "$(ls -ld . | cut -c1-10)" = drwx------ ] && [ -z "$(ls -A)" ]; }`;
+const TAKEN = `taken() { [ -e "$to" ] || [ -L "$to" ]; }`;
+// bits prints an entry's read, write and execute permissions in octal, from ls -l's letters.
+const BITS = `bits() { ls -ld "$1" | awk 'NR == 1 { m = 0; for (i = 2; i <= 10; i++) { c = substr($1, i, 1); m = m * 2 + (c != "-" && c != "S" && c != "T") } printf "%o", m }'; }`;
+// mv that renames onto a link to a folder instead of moving into that folder: -T (GNU, uutils),
+// -h (macOS, BSD). Elsewhere (busybox) plain mv.
+const NOFOLLOW_MV = `nofollow_mv() {
+  if mv --version >/dev/null 2>&1; then mv -T "$@"
+  else case $(uname) in Darwin|*BSD) mv -h "$@" ;; *) mv "$@" ;; esac; fi
+}`;
+
 // sh -c RENAME sh <dir> <to> <from> <same>. On a file system that ignores case (macOS by
 // default), a rename that changes only the case finds its own entry at the new path: with
-// <same> "same" it goes on when both names are that one entry. entry prints an entry's number
-// without following a link (ls -d keeps a link to a folder from being listed through), so a link
-// and the file it points to stay two entries; `[ -ef ]` follows links, takes them for one, and
-// mv would put the link in the file's place.
+// <same> "same" it goes on when both names are that one entry, and mv does it.
+// Otherwise the new path is never followed, as another program may put a link there after the
+// look. A file or a link gets its new name with ln -nP (link(2): fails on anything at the new
+// path, follows no link there) and loses the old one; where that cannot be (a disk without hard
+// links, a folder with the sticky bit holding another user's file) nofollow_mv renames it, which
+// may replace only what was put at the new path in between. A folder is renamed by nofollow_mv:
+// rename(2) of a folder fails on a file or a link at the new path; a folder put there with -h
+// is moved into, which the entry check tells as "failed".
 const RENAME = `dir=$1 to=$2 from=$3
-entry() { ls -di "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'; }
+${ENTRY}
+${MINE}
+${TAKEN}
+${NOFOLLOW_MV}
 ${SOURCE}
 ${PLACE}
-if [ -e "$to" ] || [ -L "$to" ]; then
+if taken; then
   { [ "$4" = same ] && at=$(entry "$from") && [ -n "$at" ] && [ "$at" = "$(entry "$to")" ]; } || exit ${CODE.exists}
+  ${WRITABLE}
+  mv "$from" "$to" || exit 1
+  exit 0
 fi
 ${WRITABLE}
-mv "$from" "$to" || exit 1
+at=$(entry "$from")
+if { [ -L "$from" ] || [ ! -d "$from" ]; } && { [ ! -k "$dir" ] || mine "$from"; }; then
+  if ln -nP "$from" "$to" 2>/dev/null; then
+    [ "$(entry "$to")" = "$at" ] || exit ${CODE.exists}
+    rm -f -- "$from" || exit 1
+    exit 0
+  fi
+  taken && exit ${CODE.exists}
+fi
+nofollow_mv "$from" "$to" || { taken && exit ${CODE.exists}; exit 1; }
+[ "$(entry "$to")" = "$at" ] || { echo "another program made $to while it was renamed" >&2; exit 1; }
 `;
 
 // sh -c COPY sh <dir> <to> <from>. -P copies links as links, inside a folder and at the top.
+// The new path is never written through, as another program may put a link there after FREE.
+// A folder: mkdir makes it (fails on anything there, follows no link), cp fills it from inside,
+// where only the user can write while it is filled, and chmod gives it the source's permissions
+// less the umask, as cp -R would. Anything else: cp makes the copy as x in a folder of the
+// script's own (mktemp -d, in dir so a hard link can reach it) and ln -nP gives it the new path.
+// On a disk without hard links a link is made anew with ln -sn (symlink(2), same refusals), and a
+// file is written into an empty file the shell's noclobber made at the new path, and given x's
+// permissions: another program
+// that can remove that file in between (a folder others can write in, without the sticky bit) can
+// still put a link in its place. The script's own folder is removed at the end, failure or not.
 const COPY = `dir=$1 to=$2 from=$3
+${ENTRY}
+${MINE}
+${PRIVATE}
+${TAKEN}
+${BITS}
 ${SOURCE}
 ${PLACE}
 ${FREE}
 ${WRITABLE}
 { [ -r "$from" ] || [ -L "$from" ]; } || exit ${CODE.denied}
-cp -RP "$from" "$to" || exit 1
+if [ -d "$from" ] && [ ! -L "$from" ]; then
+  mode=$(bits "$from") || exit 1
+  mkdir -m 700 "$to" || { taken && exit ${CODE.exists}; exit 1; }
+  cd -P "$to" && private || { echo "another program replaced $to while it was copied" >&2; exit 1; }
+  cp -RP "$from"/. .; copied=$?
+  chmod "$(printf %o "$(( 0$mode & ~0$(umask) ))")" . || exit 1
+  [ "$copied" = 0 ] || exit 1
+  exit 0
+fi
+tmp=$(mktemp -d "$dir/.copying.XXXXXX") || exit 1
+cd -P "$tmp" && private || exit 1
+place() {
+  cp -RP "$from" x || return 1
+  if ln -nP x "$to" 2>/dev/null; then
+    [ "$(entry x)" = "$(entry "$to")" ] || return ${CODE.exists}
+    return 0
+  fi
+  taken && return ${CODE.exists}
+  if [ -L x ]; then
+    t=$(readlink x && echo .) || return 1
+    ln -sn -- "\${t%??}" "$to" || { taken && return ${CODE.exists}; return 1; }
+    [ -L "$to" ] || return ${CODE.exists}
+    return 0
+  fi
+  [ -f x ] || { echo "this disk has no hard links to copy $from with" >&2; return 1; }
+  (set -C; : > "$to") 2>/dev/null || { taken && return ${CODE.exists}; return 1; }
+  { [ -f "$to" ] && [ ! -L "$to" ] && [ ! -s "$to" ] && mine "$to"; } || return ${CODE.exists}
+  cat x > "$to" && chmod "$(bits x)" "$to"
+}
+place; code=$?
+rm -f -- x
+cd / && rmdir -- "$tmp"
+exit $code
 `;
 
 // sh -c SURVEY sh <dir> <source>... : whether dir is there and can be written in, as COPY tells,

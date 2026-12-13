@@ -1,6 +1,6 @@
 // bun file-ops.test.mjs: the file operations against throwaway folders (no app needed).
 import "../../../../tools/test-env.mjs";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
@@ -45,6 +45,36 @@ function crowded() {
   return dir;
 }
 const rootUser = process.getuid?.() === 0;
+// Stand-ins: a runner whose PATH starts with a folder holding scripts named as the commands they
+// stand in for (each a sh script body, which may call the real one as $REAL_<NAME>).
+const realOf = (cmd) => execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim();
+const REAL = { REAL_CP: realOf("cp"), REAL_MV: realOf("mv"), REAL_LN: realOf("ln"), REAL_MKDIR: realOf("mkdir") };
+function standIns(scripts, env = {}) {
+  const bin = `${base}/bin-${++n}`;
+  mkdirSync(bin);
+  for (const [name, body] of Object.entries(scripts)) {
+    writeFileSync(`${bin}/${name}`, `#!/bin/sh\n${body}\n`);
+    chmodSync(`${bin}/${name}`, 0o755);
+  }
+  return (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
+    execFile(cmd, args, { cwd, env: { ...process.env, ...REAL, ...env, PATH: `${bin}:${process.env.PATH}` } }, (err, stdout, stderr) => {
+      if (err && typeof err.code !== "number") return reject(err);
+      resolve({ code: err ? err.code : 0, stdout, stderr });
+    });
+  });
+}
+// Another program putting a link at $PLANT_AT to $PLANT, once, right before the command runs:
+// in the moment between the script's look at the new path and its write.
+const PLANTING = `[ -e "$PLANT_AT" ] || [ -L "$PLANT_AT" ] || "$REAL_LN" -s "$PLANT" "$PLANT_AT"`;
+const planting = (plant, at) => standIns({
+  cp: `${PLANTING}\nexec "$REAL_CP" "$@"`,
+  mv: `${PLANTING}\nexec "$REAL_MV" "$@"`,
+  ln: `${PLANTING}\nexec "$REAL_LN" "$@"`,
+  mkdir: `${PLANTING}\nexec "$REAL_MKDIR" "$@"`,
+}, { PLANT: plant, PLANT_AT: at });
+// A disk without hard links: ln -P fails as it does there; ln -s still works.
+const NO_HARD_LINKS = `case "$1" in -*s*) ;; *) echo "ln: Operation not supported" >&2; exit 1 ;; esac`;
+const UMASK = process.umask();
 // `dir` under `mode` (chmod 500 by default: read, not write) while `body` runs, put back after so
 // the folder can be removed.
 async function locked(dir, body, mode = 0o500) {
@@ -206,6 +236,82 @@ assert.deepEqual([...REASONS].sort(), ["denied", "exists", "failed", "invalid", 
   writeFileSync(`${dir}/f.md`, "f");
   assert.deepEqual(await duplicate(exec, `${dir}/f.md`, "f 2.md"), { ok: true, path: `${dir}/f 2.md` });
   assert.equal(readFileSync(`${dir}/f 2.md`, "utf8"), "f");
+}
+
+// Copies keep what cp -R gives: the folder's permissions, hidden files at its top, the file's
+// executable bit.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/d`); writeFileSync(`${dir}/d/.top`, "t"); chmodSync(`${dir}/d`, 0o750);
+  writeFileSync(`${dir}/run.sh`, "r"); chmodSync(`${dir}/run.sh`, 0o755);
+  assert.deepEqual(await duplicate(exec, `${dir}/d`, "d 2"), { ok: true, path: `${dir}/d 2` });
+  assert.deepEqual(tree(`${dir}/d 2`), { ".top": "t" });
+  assert.equal(lstatSync(`${dir}/d 2`).mode & 0o777, 0o750 & ~UMASK);
+  assert.deepEqual(await duplicate(exec, `${dir}/run.sh`, "run 2.sh"), { ok: true, path: `${dir}/run 2.sh` });
+  assert.equal(lstatSync(`${dir}/run 2.sh`).mode & 0o777, 0o755 & ~UMASK);
+  chmodSync(`${dir}/d`, 0o755);
+  assert.deepEqual(Object.keys(tree(dir)).sort(), ["d", "d 2", "run 2.sh", "run.sh"], "no folder of the copy's own is left");
+}
+
+// A link another program puts at the new path after the script looked, to a file only the user
+// can write, is never followed: a duplicate is "exists" and a paste takes the next name; the file
+// it points to keeps its content. A link to a folder: nothing is copied or moved into it.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/private`); writeFileSync(`${dir}/private/secret`, "secret"); chmodSync(`${dir}/private/secret`, 0o600);
+  writeFileSync(`${dir}/private/a.txt`, "kept");
+  mkdirSync(`${dir}/shared`); writeFileSync(`${dir}/shared/a.txt`, "new");
+  symlinkSync("a.txt", `${dir}/shared/alias`);
+  mkdirSync(`${dir}/shared/d`); writeFileSync(`${dir}/shared/d/in`, "in");
+  const victim = tree(`${dir}/private`);
+  const gap = async (name, op, want, plant = `${dir}/private/secret`) => {
+    const at = `${dir}/shared/${name}`;
+    const result = await op(planting(plant, at));
+    assert.deepEqual(tree(`${dir}/private`), victim, name);
+    assert.deepEqual(result, want, name);
+    assert.equal(readlinkSync(at), plant, name);
+    rmSync(at);
+  };
+  const exists = { ok: false, reason: "exists" };
+  await gap("a 2.txt", (run) => duplicate(run, `${dir}/shared/a.txt`, "a 2.txt"), exists);
+  await gap("alias 2", (run) => duplicate(run, `${dir}/shared/alias`, "alias 2"), exists);
+  await gap("d 2", (run) => duplicate(run, `${dir}/shared/d`, "d 2"), exists, `${dir}/private`);
+  await gap("b.txt", (run) => rename(run, `${dir}/shared/a.txt`, "b.txt"), exists, `${dir}/private`);
+  await gap("e", (run) => rename(run, `${dir}/shared/d`, "e"), exists, `${dir}/private`);
+  mkdirSync(`${dir}/into`);
+  const pasted = await copyInto(planting(`${dir}/private/secret`, `${dir}/into/a.txt`), [`${dir}/shared/a.txt`], `${dir}/into`);
+  assert.deepEqual(pasted, { ok: true, paths: [`${dir}/into/a 2.txt`] });
+  assert.deepEqual(tree(`${dir}/private`), victim);
+  assert.deepEqual(tree(`${dir}/into`), { "a 2.txt": "new", "a.txt": { link: `${dir}/private/secret` } });
+  assert.deepEqual(tree(`${dir}/shared`), { "a.txt": "new", alias: { link: "a.txt" }, d: { in: "in" } }, "nothing moved, no folder of the copy's own left");
+}
+
+// On a disk without hard links a file, a link and a rename still work, and a link put at the new
+// path in the gap is still not followed.
+{
+  const dir = fresh();
+  const noLinks = standIns({ ln: NO_HARD_LINKS + `\nexec "$REAL_LN" "$@"` });
+  writeFileSync(`${dir}/run.sh`, "r"); chmodSync(`${dir}/run.sh`, 0o755);
+  symlinkSync("run.sh", `${dir}/alias`);
+  assert.deepEqual(await duplicate(noLinks, `${dir}/run.sh`, "run 2.sh"), { ok: true, path: `${dir}/run 2.sh` });
+  assert.equal(lstatSync(`${dir}/run 2.sh`).mode & 0o777, 0o755 & ~UMASK);
+  assert.deepEqual(await duplicate(noLinks, `${dir}/alias`, "alias 2"), { ok: true, path: `${dir}/alias 2` });
+  assert.deepEqual(await rename(noLinks, `${dir}/run 2.sh`, "moved.sh"), { ok: true, path: `${dir}/moved.sh` });
+  assert.deepEqual(tree(dir), { alias: { link: "run.sh" }, "alias 2": { link: "run.sh" }, "moved.sh": "r", "run.sh": "r" });
+  writeFileSync(`${dir}/secret`, "secret");
+  const both = standIns({ cp: `${PLANTING}\nexec "$REAL_CP" "$@"`, ln: NO_HARD_LINKS + `\nexec "$REAL_LN" "$@"` }, { PLANT: `${dir}/secret`, PLANT_AT: `${dir}/copy.sh` });
+  assert.deepEqual(await duplicate(both, `${dir}/run.sh`, "copy.sh"), { ok: false, reason: "exists" });
+  assert.equal(readFileSync(`${dir}/secret`, "utf8"), "secret");
+  assert.equal(readlinkSync(`${dir}/copy.sh`), `${dir}/secret`);
+}
+
+// A copy that fails leaves no folder of its own behind.
+{
+  const dir = fresh();
+  writeFileSync(`${dir}/a`, "a");
+  const broken = standIns({ cp: `echo "cp: boom" >&2; exit 1` });
+  assert.deepEqual(await duplicate(broken, `${dir}/a`, "b"), { ok: false, reason: "failed", detail: "cp: boom" });
+  assert.deepEqual(tree(dir), { a: "a" });
 }
 
 // copyName proposes the duplicate's name from the folder as it is now.
