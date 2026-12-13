@@ -1,4 +1,7 @@
-// bun popup-close.test.mjs: a viewer popup that goes. Closed, a copy is never freed (its
+// bun popup-close.test.mjs: when a viewer popup goes, and when it stays. The second press of the
+// double-click in the Files panel that opened it, landing beside it, does not close it (as
+// diff-popup.js strayPress says), while a single press beside it goes on to Herdr, which closes
+// it. Closed, a copy is never freed (its
 // screen and the handlers it gave Herdr point at each other, and Herdr's engine frees no
 // cycles), so after its close and main.js's letGo nothing it reaches still holds the file's text:
 // not the code rows, not the parsed markdown, not the code cards. Herdr's modules are stood in;
@@ -133,6 +136,22 @@ for (const [file, content] of [
   await popup.close(cx);
   letGo(popup);
   assert.deepEqual(holding(popup), [], `${file}: the closed popup still holds the file's text`);
+}
+
+// A press beside the popup, through the handler on the root it draws: a double-click's second
+// press stops there, a first press goes on.
+{
+  const popup = popupOf_("/demo/a.js", { state: "code", text: CODE, language: "javascript" });
+  popup.view.header = () => ({ file: null, tr: translator("en") });
+  popup.view.orphanShown = () => false;
+  popup.view.renderBody = () => element("body");
+  const out = popup.render(cx).node.handlers.on_mouse_down_out;
+  assert.equal(typeof out, "function", "the popup takes the presses beside it");
+  for (const [clicks, stops] of [[2, true], [1, false]]) {
+    let stopped = false;
+    out({ click_count: clicks }, new Proxy({}, { get: (_t, k) => (k === "stop_propagation" ? () => { stopped = true; } : k === "then" ? undefined : ANY) }));
+    assert.equal(stopped, stops, `a press of click_count ${clicks} beside the popup ${stops ? "is kept from closing it" : "closes it"}`);
+  }
 }
 
 console.log("ok");

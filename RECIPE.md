@@ -1378,7 +1378,8 @@ layout is told the same as a peek, so the screens hold then too.
   pane, else of a new editor pane right of the focused pane; with the focus on no pane (a
   layout block's terminal), it opens the popup, which then has no Keep Beside. While this
   panel's popup is open a second press does nothing (the popup the first click opened
-  stays); when the first click only closed a popup, the second opens the file's. The panel
+  stays, and a second press landing beside the popup does not close it: file-popup.js
+  `render`, diff-popup.js `strayPress`); when the first click only closed a popup, the second opens the file's. The panel
   knows its popup closed from the popup itself (shared state `workbench.file-popup-closed`,
   matched by overlay id).
 - **Keys** (after a click on a row or in the search box): ↑ ↓ move, → unfolds (or goes

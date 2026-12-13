@@ -258,8 +258,12 @@ export class ViewerPopup {
     await this.exits.closed((ms) => cx.sleep(ms));
   }
 
+  // The second press of the Files panel's double-click that opened the popup, landing beside
+  // it, is kept from closing it (diff-popup.js strayPress); a single press beside it closes it.
   render(cx) {
-    return this.view.render(cx);
+    return this.view.render(cx).on_mouse_down_out((press, cx) => {
+      if (strayPress(press)) cx.stop_propagation();
+    });
   }
 }
 
