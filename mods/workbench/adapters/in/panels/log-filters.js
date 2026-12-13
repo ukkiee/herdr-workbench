@@ -29,6 +29,7 @@ import { filterArgs, isHash, isDate, readMe, userOf, readBranchNames, readAuthor
 import { tip as tipOn, uiGlyph, darkLook, icon, iconButton, sentence, faded, heldText, WindowedList, readFailure, reworded, ICON_BUTTON, ICON } from "../shared/ui.js";
 import { MENU_CHECK, CHIP, chipWidth, foldFilters } from "../logic/ui-size.js";
 import { oneTimer } from "../logic/later.js";
+import { withPath } from "../logic/log-path.js";
 
 const EMPTY = { text: "", regex: false, matchCase: false, users: [], since: "", until: "", dateLabel: "", path: "" };
 const POPUP_W = 260, ITEM = 26, BRANCH_ROWS = 10, USER_ROWS = 10;
@@ -184,13 +185,33 @@ export default class LogFilters {
     else if (name === "path") this.set({ path: "" }, cx, false);
   }
 
+  // Show History on a file (view-log.js takeLogPath): `path`, from the repository root, takes
+  // the place of the Path filter set before; "" leaves none. The other filters stay, unless
+  // they are of a repository the panel has left: the request may be taken once the search found
+  // the new one and before render's follow saw it, so it takes the repository up first, at once
+  // (no render here), and the path set then outlives the next follow.
+  showPath(path, cx) {
+    const turn = this.takeRepo();
+    if (turn?.start) cx.timer.after(1, (cx) => this.start(turn.start, cx));
+    else if (turn?.clear) this.clearValues(cx);
+    this.values = withPath(this.values, path);
+    this.pathInput.set_value(path);
+    this.shut();
+    this.apply(cx);
+  }
+
   clearAll(cx) {
+    this.clearValues(cx);
+    this.apply(cx);
+  }
+
+  // clearAll without the list's read: the caller applies.
+  clearValues(cx) {
     this.values = { ...EMPTY, users: [], regex: this.values.regex, matchCase: this.values.matchCase };
     this.search.set_value("");
     this.shut();
     this.unnote(cx);
     if (this.host.branch) this.host.setBranch(null, cx);
-    this.apply(cx);
   }
 
   // ---- the search box
@@ -530,11 +551,22 @@ export default class LogFilters {
     if (open) this.show(open, cx);
   }
 
-  // Another repository: "me", the branch names and the values typed belonged to the old one.
+  // Another repository, from render: what takeRepo leaves to do. This runs inside render,
+  // where nothing may ask for a redraw (cx.notify throws, and cx.spawn starts its function at
+  // once, still inside render): a timer runs it after.
   follow(cx) {
+    const turn = this.takeRepo();
+    if (turn?.start) cx.timer.after(1, (cx) => this.start(turn.start, cx));
+    else if (turn?.clear) cx.timer.after(1, (cx) => this.clearAll(cx));
+  }
+
+  // The host's repository, taken up once per repository: "me", the branch names and the authors
+  // belonged to the old one. → null (the same one, or none yet), or what is left to do: { start }
+  // the props' filters, on the first repository; { clear: true } the values set on the one left.
+  takeRepo() {
     const repo = this.host.repo;
     const key = repo ? JSON.stringify([repo.root, repo.on]) : null;
-    if (!key || key === this.repoKey) return;
+    if (!key || key === this.repoKey) return null;
     const first = this.repoKey === undefined;
     this.repoKey = key;
     this.me = null; this.names = null;
@@ -543,10 +575,8 @@ export default class LogFilters {
     this.userItems();
     const initial = first ? this.initial : null;
     this.initial = null;
-    // This runs inside render, where nothing may ask for a redraw (cx.notify throws, and
-    // cx.spawn starts its function at once, still inside render): a timer runs it after.
-    if (initial) cx.timer.after(1, (cx) => this.start(initial, cx));
-    else if (!first && (this.any() || this.search.value())) cx.timer.after(1, (cx) => this.clearAll(cx));
+    if (initial) return { start: initial };
+    return !first && (this.any() || this.search.value()) ? { clear: true } : null;
   }
 
   // ---- drawing

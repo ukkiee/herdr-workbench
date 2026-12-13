@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readLog, resolveCommit } from "./git-log.js";
-import { filterArgs, isHash, isDate, readMe, userOf, readBranchNames, readAuthors, matchAuthors, DATE_PRESETS, datePreset, dateText } from "./git-log-filter.js";
+import { filterArgs, isHash, isDate, readMe, userOf, readBranchNames, readAuthors, matchAuthors, DATE_PRESETS, datePreset, dateText, repoPath } from "./git-log-filter.js";
 import { translator } from "../i18n/i18n.js";
 
 const tmp = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-filter-`));
@@ -83,7 +83,7 @@ const found = async (filter, branch = null) => {
   assert.deepEqual(filterArgs(), []);
   assert.deepEqual(filterArgs({}), []);
   assert.deepEqual(filterArgs({ text: "", user: "  ", since: "", until: null, paths: [] }), []);
-  assert.deepEqual(filterArgs({ text: "   ", regex: true, matchCase: true, paths: [" ", ""] }), []);
+  assert.deepEqual(filterArgs({ text: "   ", regex: true, matchCase: true, paths: [""] }), []);
   assert.deepEqual(await found({}), Object.keys(c).sort());
 }
 
@@ -262,6 +262,54 @@ const found = async (filter, branch = null) => {
   assert.deepEqual(await found({ paths: ["src/*.js"] }), [], "no wildcards");
   assert.deepEqual(await found({ paths: [":!src"] }), [], "no pathspec magic");
   assert.deepEqual(await found({ paths: ["no/such/path"] }), []);
+}
+
+// A path is taken as given, spaces at either end included: "name.txt " and "name.txt" are two
+// files, each with its own commits. Trimming a typed value is the filter row's (log-filters.js).
+{
+  const spaced = `${tmp}/spaced`;
+  mkdirSync(spaced);
+  raw(spaced, ["init", "-q", "-b", "main"]);
+  const named = new Map([[commit(spaced, "name.txt ", "spaced end", now - 3 * DAY), "end"], [commit(spaced, "name.txt", "plain", now - 2 * DAY), "plain"], [commit(spaced, " name.txt", "spaced start", now - DAY), "start"]]);
+  const pick = async (path) => {
+    const r = await readLog(git, spaced, { extra: filterArgs({ paths: [path] }) });
+    assert.equal(r.ok, true, r.err);
+    return r.commits.map((c) => named.get(c.hash));
+  };
+  assert.deepEqual(await pick("name.txt "), ["end"]);
+  assert.deepEqual(await pick("name.txt"), ["plain"]);
+  assert.deepEqual(await pick(" name.txt"), ["start"]);
+  assert.deepEqual(filterArgs({ paths: [" "] }), ["--", ":(literal) "]);
+}
+
+// Show History: a file's absolute path becomes the Path filter's value from the repository
+// root, and picks the same commits as that value typed.
+{
+  const from = (path) => { const r = repoPath(repo, path); assert.ok(r.ok, path); return r.path; };
+  assert.deepEqual(await found({ paths: [from(`${repo}/docs/readme.md`)] }), ["a1", "b1"]);
+  assert.deepEqual(await found({ paths: [from(`${repo}/src/`)] }), ["a2", "a3", "f1"]);
+  assert.equal(from(`${repo}//docs//readme.md`), "docs/readme.md");
+  assert.equal(from(`${repo}/-dash.txt`), "-dash.txt");
+  // The root itself: no Path filter, every commit.
+  assert.equal(from(repo), "");
+  assert.equal(from(`${repo}/`), "");
+  // Outside the root: beside it with the same start, above it, elsewhere.
+  assert.deepEqual(repoPath(repo, `${repo}x/a.txt`), { ok: false, reason: "outside" });
+  assert.deepEqual(repoPath(repo, dirname(repo)), { ok: false, reason: "outside" });
+  assert.deepEqual(repoPath(repo, "/elsewhere/a.txt"), { ok: false, reason: "outside" });
+  // Not a path that can be placed: relative, with . or .. parts (`..` would lead out), empty.
+  for (const bad of ["docs/readme.md", `${repo}/../x`, `${repo}/src/../../x`, `${repo}/./docs`, "", "/a\0b"]) {
+    assert.deepEqual(repoPath(repo, bad), { ok: false, reason: "invalid" }, bad);
+  }
+  assert.deepEqual(repoPath("", "/a"), { ok: false, reason: "invalid" });
+  assert.deepEqual(repoPath(undefined, "/a"), { ok: false, reason: "invalid" });
+  // Windows: git's C:/work/repo against a pane's C:\work\repo\…, in any case; the part kept
+  // keeps its case, with / between its parts.
+  assert.deepEqual(repoPath("C:/work/repo", "c:\\Work\\Repo\\src\\App.js"), { ok: true, path: "src/App.js" });
+  assert.deepEqual(repoPath("C:/work/repo", "C:\\work\\repo2\\a.js"), { ok: false, reason: "outside" });
+  assert.deepEqual(repoPath("//server/share/repo", "\\\\server\\share\\repo\\a.js"), { ok: true, path: "a.js" });
+  // POSIX paths keep their case: another case is another folder.
+  assert.deepEqual(repoPath("/work/repo", "/Work/repo/a.js"), { ok: false, reason: "outside" });
 }
 
 // Branch: the Log panel's branch limit, together with the filter's arguments.

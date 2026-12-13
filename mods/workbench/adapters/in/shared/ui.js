@@ -7,7 +7,8 @@
 import { div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Textarea, Scrollbar } from "gpui-base";
 import { spaces, panes, focused, machines, layout, openOverlay, closeOverlay, run, shared, setShared, settings, theme, watchFolder, notify as herdrNotify } from "herdr";
-import { makeCopy, post } from "../../out/bus.js";
+import { makeCopy } from "../../out/bus.js";
+import { BUS_SLOTS, broadcast, activeSpaceId, LOG_NODE, showLogPanel, requestLogPath, requestFilesReveal } from "./panel-requests.js";
 import { makeLocks, BEAT, sameRepo, repoName } from "../../out/lock.js";
 import { LANGS, translator, sentence } from "../../../core/i18n/i18n.js";
 import { fileIcon, folderIcon, darkColor } from "../logic/icon-theme.js";
@@ -129,10 +130,6 @@ export const watchSettled = (dir, options, cx) => watchFolderSettled(watchFolder
 
 // ---- the Workbench layout's nodes
 
-// Ids install.mjs (layout.mjs) gives the layout. The Commit panel is the `changes` child
-// of the `panel-body` stack inside `panel`, as in Herdr's own main layout.
-export const LOG_NODE = "git-log";
-
 const findNode = (node, id) => {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -154,16 +151,8 @@ export const logInFront = () => logInFrontOf(layout());
 
 export const toggleLogPanel = () => { run("layout.toggle", { id: LOG_NODE }); };
 
-// Show Git Log: the Git panel shown with the Log panel in front.
-export function showLogPanel() {
-  for (const s of showSteps(layout(), "log") ?? [{ name: "layout.show", args: { id: LOG_NODE } }]) run(s.name, s.args);
-}
-
 // Whether the shown layout has the tab bar's Git button (the Workbench layout on macOS).
 export const gitButtonPlaced = () => findNode(layout(), "git-log-button") !== null;
-
-// The id of the space this copy's window shows, or null.
-export const activeSpaceId = () => spaces().find((s) => s.active)?.id ?? null;
 
 // Shows the Commit panel and gives its list the keyboard. Showing a panel gives it no keys
 // (Herdr hands a mod the keyboard only on pane.go, mod.json "focusable"), so the panel
@@ -179,29 +168,9 @@ export function openCommitPanel() {
 
 // ---- screens talking to each other
 
-// Copies of this mod (panel, dialog, popup, tab) may share these modules, so a copy's
-// own state is never kept at module level: each copy has its side of the bus (bus.js
-// `makeCopy`, made by `subscribe` in main.js and handed to the screen as `screen.bus`).
-// What one copy tells the others (the repository changed, a popup menu's pick) goes
-// through Herdr's shared state: one small value (bus.js) holding the last few events,
-// each with a number. Setting it re-renders every shown copy; a copy's render (main.js
-// calls `bus.pump`) sees a number it hasn't handled and takes the new events in a timer
-// of its own. A hidden copy does the same when it shows again.
-//
-// Never hand anything to another copy directly (a promise or a callback kept in
-// globalThis): what the receiving code starts then runs inside the SENDER's call, belongs
-// to the sender, and is dropped unfinished when the sender closes (a panel's read would
-// hang with its loading flag on; a menu's pick would never run). Taken from its own
-// render, the work is the receiving copy's own.
-//
-// A repository change is told on the bus every installed copy of git-tools shares (mod-name.js
-// commonKey): a tab another installed copy opened shows the same repository and must read it
-// again too. The rest (requests, menus' answers, news of a setting) stays on the bus of this
-// installed copy, which is that same one under "git-tools".
-const BUS = sharedKey("bus");
-const slot = { read: () => shared(BUS), write: (value) => setShared(BUS, value) };
-const CHANGES = commonKey("bus");
-const changesSlot = { read: () => shared(CHANGES), write: (value) => setShared(CHANGES, value) };
+// The bus and the requests that bring a panel forward are panel-requests.js's, which the editor
+// pane uses too; here for the git screens, which import their parts from this file.
+export { broadcast, activeSpaceId, LOG_NODE, showLogPanel, requestLogPath, requestFilesReveal };
 
 // main.js calls this once per copy, in init: the copy's side of the bus (bus.js
 // `makeCopy`: next, stop, pump, and what openMenu and answerMenu use). Its events go to
@@ -209,22 +178,10 @@ const changesSlot = { read: () => shared(CHANGES), write: (value) => setShared(C
 // logPanel: the copy is the Git panel's Log panel (main.js), told by its id's start
 // (LOG_PANEL), so a dialog it opened can bring it forward (askOwner).
 export const LOG_PANEL = "log-panel-";
-export const subscribe = (logPanel = false) => makeCopy(slot, {
+export const subscribe = (logPanel = false) => makeCopy(BUS_SLOTS.requests, {
   ...(logPanel ? { id: `${LOG_PANEL}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` } : {}),
-  ...(CHANGES === BUS ? {} : { changes: changesSlot }),
+  ...(BUS_SLOTS.changes ? { changes: BUS_SLOTS.changes } : {}),
 });
-
-// event: { type, ...fields }: plain JSON and small (the value is saved with the person's
-// shared state). Known type: "changed" { root, by? } (a git write finished: screens
-// showing that repository read it again; without `root`, every screen does, as after
-// events went unseen). by: the request key of a write a panel ran for a dialog
-// (serveRequest), so the panel can tell that write's own "changed" from later ones.
-// Every copy gets it a moment later, the sender too if it is still there; a "changed" goes
-// to the copies of every installed git-tools.
-export function broadcast(event) {
-  post(event?.type === "changed" ? changesSlot : slot, event);
-}
-
 // ---- the file popup's close
 
 // The last popup of the Files panel's that closed, for the panel that opened it (view-files.js

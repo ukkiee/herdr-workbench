@@ -1,0 +1,34 @@
+// The git facts of one file an editor tab shows, for its menu's Show Diff and Show History: the
+// repository it is in and its git mark. It takes `exec`, so bun tests it against real
+// repositories (file-git.test.mjs).
+
+import { makeGit } from "./git.js";
+import { readMark } from "./files-data.js";
+import { repoRoot } from "../../core/app/git-root.js";
+import { underRoot, isWindowsPath } from "../../core/domain/under-root.js";
+
+// The folder a file is in. A \ ends a folder's name only in a Windows path: on macOS and Linux
+// it is a letter a file's name may hold.
+const parentOf = (path) => {
+  const at = isWindowsPath(path) ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/");
+  return path.slice(0, at) || "/";
+};
+
+// readFileGit(exec, file, { on, wait }) → { ok: true, root, path, mark } | { ok: false, err }
+//   file: the file's absolute path on machine `on` (null: this computer). wait: the copy's
+//   clock (clock.js), which gives up on the repository's question should git never answer; the
+//   mark's read goes without it, as files-data.js reads do.
+//   root: the root of the repository it is in, null when it is in none (its folder gone too), or
+//   when git names the root by another path than the file's (a link on the way), as Show History
+//   would refuse the file there. path: the file's from root, with "/" (null with no root). mark: files-data.js readMark's, null when the file is clean or
+//   ignored, has no root, or its mark could not be read.
+//   Not ok: git could not be asked where the repository is.
+export async function readFileGit(exec, file, { on = null, wait: clock } = {}) {
+  const where = await repoRoot(makeGit(exec, on, { wait: clock }), parentOf(file));
+  const none = { ok: true, root: null, path: null, mark: null };
+  if (!where.ok) return where.notRepo ? none : { ok: false, err: where.err };
+  const path = underRoot(where.root, file);
+  if (!path) return none;
+  const m = await readMark(exec, where.root, path, { on });
+  return { ok: true, root: where.root, path, mark: m.ok ? m.mark : null };
+}

@@ -2,6 +2,8 @@
 // (the configured user, the branch names, the date presets).
 // No `herdr` import: node tests it (git-log-filter.test.mjs).
 
+import { isWindowsPath, underRoot, windowsPair } from "../domain/under-root.js";
+
 // The Date filter's ready-made ranges. `since` is relative, so a list read again later
 // still means "the last 24 hours" then. `label` is the value kept and accepted
 // (props.filters.date) in every language; `key` names it on the screen.
@@ -72,7 +74,9 @@ function literal(text, anyCase = false) {
 //     commit by any one of `user` and `users` stays. since / until: dates git
 //     understands ("24 hours ago"); a bare "2026-11-01" covers that whole day.
 //     paths: [path] relative to the repository root, a file or a folder, taken
-//     literally (no wildcards).
+//     literally (no wildcards), spaces at either end included ("name.txt " is not
+//     "name.txt"): a value typed by a person is trimmed where it is typed. A leading "/" or
+//     "./" is dropped.
 //   Empty or missing fields add nothing. Every value travels inside "--option=value" or
 //   after "--", so git can't read it as an option (a value starting with "-" stays a value).
 //   The Branch filter is not here: it is the Log panel's host.branch.
@@ -92,7 +96,7 @@ export function filterArgs(filter = {}) {
   }
   const user = authors.length > 0;
   const since = dayEdge(filter.since, "00:00:00"), until = dayEdge(filter.until, "23:59:59");
-  const paths = (filter.paths ?? []).map((path) => String(path ?? "").trim().replace(/^(\.?\/)+/, "")).filter(Boolean);
+  const paths = (filter.paths ?? []).map((path) => String(path ?? "").replace(/^(\.?\/)+/, "")).filter(Boolean);
   const args = [];
   // git has one pattern syntax and one case switch for --grep and --author together.
   // So both are always extended expressions, a literal one is escaped here, and when
@@ -116,6 +120,24 @@ export function filterArgs(filter = {}) {
   // ":(literal)" turns off wildcards and the other pathspec magic (":!x" would exclude).
   if (paths.length) args.push("--", ...paths.map((path) => `:(literal)${path}`));
   return args;
+}
+
+// repoPath(root, path) → { ok: true, path } | { ok: false, reason }: an absolute `path` (as
+// a pane or the Files panel names it) as the Path filter takes it, relative to the repository
+// root `root` (under-root.js underRoot, Windows paths included: the part kept keeps its case):
+// "" for the root itself, no slash at either end. reason:
+//   "invalid"  `path` is not an absolute path, or has a . or .. part (it might lead out of
+//              the root); `root` is not a path
+//   "outside"  `path` is neither the root nor below it
+export function repoPath(root, path) {
+  const invalid = { ok: false, reason: "invalid" };
+  if (typeof root !== "string" || typeof path !== "string" || !root || path.includes("\0")) return invalid;
+  const windows = windowsPair(root, path);
+  const here = windows ? path.replace(/\\/g, "/") : path;
+  if (!(windows ? isWindowsPath(here) : here.startsWith("/"))) return invalid;
+  if (here.split("/").some((part) => part === "." || part === "..")) return invalid;
+  const below = underRoot(root, path);
+  return below === null ? { ok: false, reason: "outside" } : { ok: true, path: below };
 }
 
 // isHash(text) → boolean: 7 to 64 hex digits (64: a whole hash in a SHA-256 repository), so

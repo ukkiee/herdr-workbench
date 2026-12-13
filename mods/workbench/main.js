@@ -103,6 +103,8 @@ import CheckoutRef from "./adapters/in/dialogs/view-checkout-ref.js";
 import CreatePatch from "./adapters/in/dialogs/view-create-patch.js";
 import ApplyPatch from "./adapters/in/dialogs/view-apply-patch.js";
 import Remotes from "./adapters/in/dialogs/view-remotes.js";
+import FileName from "./adapters/in/dialogs/view-file-name.js";
+import Trash from "./adapters/in/dialogs/view-trash.js";
 
 // The Git console's recorder: one function for every copy, so each copy installs the same one.
 const recordConsole = (call) => recordGit(call, broadcast);
@@ -162,6 +164,8 @@ export const VIEWS = {
   "create-patch": CreatePatch, // Create Patch dialog on local changes (view-create-patch.js createPatchFrom)
   "apply-patch": ApplyPatch, // Apply Patch dialog, from a file or the clipboard (view-apply-patch.js openApplyPatch)
   "remotes": Remotes, // Git Remotes dialog (view-remotes.js openRemotes)
+  "file-name": FileName, // name dialog of the Files panel: new file, new folder, rename, duplicate (view-file-name.js openFileName)
+  "trash": Trash, // Move to Trash dialog of the Files panel (view-trash.js openTrash)
 };
 
 // The overlay another mod opens with props.view OPEN_COMMIT_PANEL (entry-screen.js) to show the

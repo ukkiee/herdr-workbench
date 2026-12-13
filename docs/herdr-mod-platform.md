@@ -79,6 +79,21 @@
   [실험: herdr-app 0.1.18, macOS] 설치되지 않은 프로그램도 시작 단계의 같은 오류(os error 2)라 이 글로는 둘을 가를
   수 없어 보인다. [짐작: 없는 프로그램은 대 보지 않았다] herdr-core의 `hc exec --cwd <없는 폴더>`는 글이 달라
   `cannot start folder <폴더>: …`로 폴더를 댄다. [실험: hc 0.1.23, macOS]
+- **`/usr/bin/trash -s`는 없는 파일과 옮길 권한이 없는 파일 모두 5로 끝나, 이유는 stderr 첫 줄로만 가른다.** 그 줄은
+  `<시각> trash[<pid>] # Error attempting to move <경로> to the trash folder, Error Domain=NSCocoaErrorDomain Code=<n> "<설명>" UserInfo={… 안쪽 Error Domain=NSOSStatusErrorDomain …}`
+  꼴이고, 없는 파일은 `Code=4`(안쪽 `-43`), 쓸 수 없는 폴더(500) 안의 파일은 `Code=513`(안쪽 `-5000`)이었다. 둘째 줄은
+  `Terminating due to errors.`이고, 권한이 없던 파일은 그대로 남았다. [실험: macOS 27.0] 그래서 Move to Trash는 이 코드로
+  `missing`·`denied`를 가르고, 다른 코드는 따옴표 안 설명만 보인다(`trash.js`).
+- **macOS 클립보드의 파일은 `osascript -l JavaScript`의 `NSPasteboard`로 확인 창 없이 쓰고 읽는다.** 쓰기는
+  `generalPasteboard`의 `clearContents` 뒤 `writeObjects`(`NSURL.fileURLWithPath` 배열), 읽기는
+  `readObjectsForClassesOptions`(`NSURL`, `NSPasteboardURLReadingFileURLsOnlyKey` 참)이고, 한 번에 0.09~0.10초(osascript
+  시작 포함)였다. 공백·한글 이름의 경로가 그대로 나왔고, 앞뒤의 창 목록이 같아 확인 창은 뜨지 않았다. 이렇게 쓴 두 파일은
+  Finder 폴더 창에서 cmd+V하면 복사되고(원본은 남음), Finder에서 고른 파일을 cmd+C하면 같은 읽기로 그 경로가 나온다.
+  Finder의 복사는 파일 이름 글도 함께 넣어 `pbpaste`가 이름을 내지만, 파일 URL만 쓴 클립보드에서는 `pbpaste`가 빈 글을
+  내고 0으로 끝난다. [실험: macOS 26.5] 쓰기 열일곱 번 중 두 번은 `writeObjects`가 참을 돌려주고도 클립보드에 첫 파일
+  하나만 남았고(그때 Finder 붙여넣기도 그 하나만 복사), 이유는 [미확인]이다. 그래서 쓴 뒤 다시 읽어 쓴 경로 목록과
+  견준다(다시 읽은 경로는 NFD로 오니 NFC로 맞춰서). 이 실험은 herdr-core 터미널에서 돌렸다. Herdr 앱 mod의 `exec`로 쓰고
+  읽고 Finder와 오갈 때도 확인 창은 뜨지 않았다. [실험: herdr-app 0.1.21, macOS 26.5, 실행 중인 앱]
 - **닿지 않는 기계에서는 API 이름 뒤에 기계 이름이 두 번 든 글로 거절한다.** `on`의 기계에 닿지 못한 `exec`는
   `` `herdr.exec`: <기계> is unreachable: cannot reach <기계>: ssh: connect to host <주소> port 22: Operation timed out ``로
   거절했다. [관찰: 오류 띠에 보인 글] hc도 같은 글을 쓴다: `hc exec --on <닿지 않는 기계> -- true`는 5로 끝나며 stderr에
@@ -179,6 +194,8 @@
 - **cmd+F는 다르다.** 코드 편집기(키 문맥 `Input`)가 루트의 `on_key_down`에서 `cmd-f`를 가져가고, `keys.json`의 `mod:workbench` 바인딩도 `nextCommand()`에 오지 않는다. 문맥 `<루트 문맥> > Input`의 `cx.bind_keys`는 편집기의 바인딩을 이기고 동작이 루트의 `on_action`까지 올라온다. Herdr는 팝업에서 Esc를 `on_key_down`보다 먼저 받아 닫으므로 찾기 막대의 Esc도 바인딩이다. 키맵은 앱의 것이라 Herdr가 끝날 때까지 남는다. [관찰: 다른 루트 문맥 이름] 지금의 루트 문맥 `WorkbenchEditor`에서는 cmd-F 동작을 루트에 직접 보낸 대역에서만 찾기 막대가 열렸고, 실제 창에서 cmd-F 키를 눌러 본 확인은 없다. [미확인]
 - **`cx.bind_keys`로 묶은 동작을 아무 요소도 받지 않으면(받은 처리기가 `cx.propagate()`한 경우 포함) Herdr가 그 동작 이름을 앱 명령으로 실행하려다 알림을 띄운다.** 알림 글은 "`<동작>` failed: unknown command "`<동작>`": see `herdr-app commands`; a mod's are <mod>.<command> and need the mod loaded"이다. 팝업 안에서 Esc 바인딩을 넘기면 팝업이 닫히지 않고 알림만 떴고(Herdr의 `overlay.close`도 `on_key_down`도 받지 않았다), 편집기 pane에서는 누를 때마다 알림이 하나씩 쌓였다. 저장 키를 넘겼을 때도 같은 알림이 떴고 편집기에 글자는 들어가지 않았다. 그래서 동작을 받은 처리기는 할 일이 없어도 넘기지 않는다. [관찰: macOS, 실행 중인 앱]
 - **cmd+W는 `keys.json` `global`에 묶여 있으면 mod에 오지 않는다.** 편집기 안, pane 루트(받은 뒤 `cx.propagate()`하는 경우 포함) 어디서도 루트 문맥과 그 `> Input` 문맥에 묶은 `cx.bind_keys` 동작과 루트의 `on_key_down`이 0번 받았고, `keys.json` `mod:<이름>` 구역에 넣은 `cmd-w`도 `nextCommand()`에 0번 왔다. 매번 Herdr 탭이 닫혔다. 같은 `mod:` 구역의 `cmd-e`는 왔다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] 앱 키맵이라면 더 좁은 `mod:` 구역이 `global`을 이겨야 하므로(앱 홈 `AGENTS.md` 키 절), macOS 메뉴 막대가 `keys.json`의 키를 보이고 같은 명령을 실행하면서 먼저 가져가는 것으로 본다. [짐작] `keys.json`에 하위 문맥 구역(`mod:<이름> > Input`) 표기는 없다. [문서] Herdr가 묶지 않은 `cmd-s`는 루트 문맥의 `> Input`에 묶은 `cx.bind_keys`로 편집기보다 먼저 받고, 편집기에 `s`도 들어가지 않는다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱]
+- **편집기 본문의 오른쪽 누름은 감싼 `div`의 `on_mouse_down("right")`까지 오고, 편집기는 자기 메뉴를 띄우지 않는다.** 본문 어디를 눌러도 Workbench의 잘라내기·복사·붙여넣기 메뉴만 떴다. 편집기는 오른쪽 누름에도 커서를 누른 줄로 옮기고 선택을 놓는다(줄 번호 강조가 그 줄로 간다). 그래서 메뉴는 `pressWatch`가 누르기 전에 읽은 선택을 그 안을 눌렀을 때만 쓰고, 밖을 눌렀으면 누른 뒤의 커서에 작용한다(`editor-clipboard.js` `pressRange`). 고른 단어 위를 누르면 선택이 남고, 복사는 macOS 클립보드에 그 글을 넣고, 잘라내기는 지운 뒤 cmd+Z 한 번에 글과 선택이 돌아오고, 붙여넣기는 탭에 편집 표시를 남기며 디스크 파일은 그대로다. [실험: herdr-app 0.1.21, macOS 26.5, 실행 중인 앱] 메뉴를 고르지 않고 Esc로 닫으면 편집기가 키보드를 잃었다(커서가 안 보이고 shift+→가 선택을 만들지 않음). 항목을 고른 뒤 `editor.focus()`를 부르면 돌아왔다. [실험: 같음] 팝업이 닫힐 때 Herdr가 보내는 `"focus"`가 편집기가 아니라 화면 루트로 가기 때문으로 보여, 본문 메뉴는 답이 오면 고르지 않았어도 그 편집기에 포커스를 돌려준다(`editor-pane.js`). [짐작]
+- **macOS 클립보드에 파일만 있어도 `cx.read_from_clipboard()`는 글을 돌려준다.** 파일 URL 둘만 쓴 클립보드에서 본문 메뉴의 붙여넣기가 켜졌고, 고르면 두 절대 경로가 구분자 없이 이어져 들어갔다(`…/a file.txt/…`). [실험: herdr-app 0.1.21, macOS 26.5, 실행 중인 앱]
 - **창의 UI 글꼴이 기울임을 그리지 못할 수 있다.** 한 창에서 `.italic()`을 준 탭 제목이 똑바로 그려졌고, 같은 창의 마크다운 렌더링에서 굵게와 기울임도 보통 글과 구분되지 않았다. 그래서 미리보기 탭은 기울임에 더해 한 단계 흐린 색으로 가른다(`tab-labels.js` `tabTitleColor`). 어떤 글꼴이나 설정에서 그런지는 [미확인]. [관찰: macOS, 실행 중인 앱]
 - **스크롤 위치를 정하는 호출이 없다.** `ScrollHandle.scroll_to_item(i)`은 스크롤 영역의 i번째 직계 자식을 가장 적게 굴려 보일 뿐이다. 그래서 찾기 막대는 view만큼 높고 결과에 가운데를 맞춘 보이지 않는 상자를 두고 그것을 보인다(`rendered-find.js`의 `anchorOf`). `on_size_change`가 주는 값은 창 픽셀이라 `settings().zoom`으로 나눈다. [관찰]
 - **`herdr-app check`는 파일 없이 빈 공유 상태로 한 번 그린다.** 그래서 영어 `No file to open.`만 보고, 비동기 일도 끝내지 않는다. 읽기나 누름 뒤의 화면은 check로 볼 수 없다. [관찰]

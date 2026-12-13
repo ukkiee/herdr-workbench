@@ -8,15 +8,25 @@
 //   moveKey(rows, current, key) → { current, expand, collapse, open }
 //   pressOf(row, press) → "toggle" | "preview" | "pin" | "beside" | null
 //   repeatedOpen(last, next) → whether an opening repeats the last one
-//   rowMenu({ folder, diff, beside, reveal }) → [{ key, value, rule? }]
+//   rowFacts({ on, platform, folder, diff, beside, repo }) → file-menus.js facts
+//   changedAt(e, { root, on }) → { path, open } | null: a files-changed event for this folder
+//   openTo(path) → the folders to open to show `path`, the outermost first
 //
 // Paths are from the tree's root and use "/".
+
+import { FILES_CHANGED } from "./file-name.js";
 
 // The folders a path sits in, nearest first: "a/b/c" → ["a/b", "a"].
 function ancestors(path) {
   const out = [];
   for (let at = path.lastIndexOf("/"); at > 0; at = path.lastIndexOf("/", at - 1)) out.push(path.slice(0, at));
   return out;
+}
+
+// openTo("a/b/c") → ["a", "a/b"]: the folders to open for the row `path` to show, the outermost
+// first (the panel reads an open folder only once its parent is read).
+export function openTo(path) {
+  return ancestors(path).reverse();
 }
 
 // markLookup: what a row shows, from readMarks' marks.
@@ -279,23 +289,27 @@ export function focusTarget({ keysAt, shown }) {
   return keysAt === "query" && shown ? "query" : "tree";
 }
 
-// rowMenu: the items of a tree row's or a search result's menu, in order.
-//   folder: the row is a folder. diff: the file has a git mark Show Diff can show.
-//   beside: a pane has the focus to open beside (diff-popup.js anchorPane). reveal: Finder
-//   can show the file (a macOS window, a space on this computer).
-//   → [{ key, value, rule? }]: key the label's message key, value what a pick returns, rule
-//   a line above the item. A file: Open Beside (only with a pane to open beside, as a popup
-//   shows Keep Beside), Open in New Tab, Show Diff; then, for any row, Copy Path, Copy
-//   Relative Path and Reveal in Finder.
-export function rowMenu({ folder = false, diff = false, beside = false, reveal = false } = {}) {
-  const items = [];
-  if (!folder) {
-    if (beside) items.push({ key: "files.openBeside", value: "beside" });
-    items.push({ key: "files.openInNewTab", value: "tab" });
-    if (diff) items.push({ key: "files.showDiff", value: "diff" });
-  }
-  items.push({ key: "files.copyPath", value: "path", rule: true });
-  items.push({ key: "files.copyRelativePath", value: "relative" });
-  if (reveal) items.push({ key: "files.revealInFinder", value: "reveal" });
-  return items;
+// rowFacts: file-menus.js facts for a tree row, a search result, or the empty space below the
+// rows (the panel's folder, folder true).
+//   on: the space's machine, null for this computer. platform: the window's. diff: the file has a
+//   git mark Show Diff can show. beside: a pane has the focus to open beside (diff-popup.js
+//   anchorPane). repo: the panel's folder is in a git repository. clipboard: the file clipboard
+//   holds files (file-clipboard.js readFiles), null while it is read.
+export function rowFacts({ on = null, platform = null, folder = false, diff = false, beside = false, repo = false, clipboard = null } = {}) {
+  return { remote: Boolean(on), platform, folder, diff: !folder && diff, beside: !folder && beside, repo, clipboard };
+}
+
+// changedAt: what the panel showing `root` on `on` does with a bus event, or null when it is not
+// a file-name.js FILES_CHANGED event for a folder under that root on that machine.
+//   e: { type, on, folder, path }, folder and path absolute.
+//   → { path, open }: path from the root, to select; open: the folders from the root down to
+//   it to open, the outermost first (the panel reads an open folder only once its parent is read).
+export function changedAt(e, { root, on = null }) {
+  if (e?.type !== FILES_CHANGED || (e.on ?? null) !== (on ?? null)) return null;
+  if (typeof root !== "string" || !root || typeof e.folder !== "string" || typeof e.path !== "string") return null;
+  const base = root.endsWith("/") ? root : `${root}/`;
+  const inside = (p) => p === root || p.startsWith(base);
+  if (!inside(e.folder) || !e.path.startsWith(base) || e.path.length === base.length) return null;
+  const path = e.path.slice(base.length);
+  return { path, open: openTo(path) };
 }

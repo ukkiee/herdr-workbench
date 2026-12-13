@@ -9,6 +9,9 @@
 // answer posted is handled and drawn within a look or two of that timer, not at the next render;
 // with no menu and nothing answered it does nothing, so it never redraws the window on its own.
 // A timer Herdr refuses leaves the answer to the next render's pump and the task's own notify.
+// However the body menu closes, an Esc included, the keyboard goes back to the body editor it was
+// opened from, whether Herdr's "focus" for the closed popup comes before the answer or after it;
+// a tab menu closed without a pick gives it to the shown view.
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -276,6 +279,76 @@ try {
     await task;
     assert.equal(pane.tabs.tabs.find((t) => t.id === id).pinned, true);
     assert.ok(h.counts.task > drawn, "the task draws the answer");
+  }
+
+  // The body menu, closed with Esc (null) in each order of the answer and Herdr's "focus", and
+  // with another tab shown by the time "focus" comes.
+  {
+    const keysOn = () => {
+      const h = host();
+      const { pane, bus, post, id } = paneOn(h);
+      const log = [];
+      const editor = { focus: () => log.push("editor") };
+      const view = { focus: { focus: () => log.push("view") }, bodyTarget: () => ({ editor, editable: true }) };
+      const other = { focus: { focus: () => log.push("other") }, bodyTarget: () => null };
+      pane.views.set(id, view);
+      const open = () => {
+        pane.openBodyMenu(view, { editor, editable: true, range: { start: 0, end: 0 }, text: "" }, {}, h.task);
+        return h.tasks.at(-1)(h.task);
+      };
+      return { h, pane, bus, post, id, log, view, other, open };
+    };
+    {
+      const { h, post, log, open } = keysOn();
+      const task = open();
+      post(null);
+      h.advance(LOOK);
+      await task;
+      assert.deepEqual(log, ["editor"], "Esc on the body menu gives the keyboard back to its editor");
+    }
+    {
+      const { h, pane, post, log, open } = keysOn();
+      const task = open();
+      post(null);
+      h.advance(LOOK);
+      await task;
+      pane.takeKeys();
+      assert.deepEqual(log, ["editor", "editor"], "Herdr's focus after the answer goes to the editor too");
+      pane.takeKeys();
+      assert.deepEqual(log, ["editor", "editor", "view"], "a later handover goes to the view");
+    }
+    {
+      const { h, pane, post, log, open } = keysOn();
+      const task = open();
+      pane.takeKeys();
+      post(null);
+      h.advance(LOOK);
+      await task;
+      assert.deepEqual(log, ["editor", "editor"], "Herdr's focus before the answer goes to the editor");
+      pane.takeKeys();
+      assert.equal(log.at(-1), "view", "and is not kept for a later handover");
+    }
+    {
+      const { h, pane, post, id, log, other, open } = keysOn();
+      const task = open();
+      pane.views.set(id, other);
+      post(null);
+      h.advance(LOOK);
+      await task;
+      pane.takeKeys();
+      assert.deepEqual(log, ["other"], "with another view shown the keyboard goes to that view, not the old editor");
+    }
+    // A tab menu dismissed: the shown view takes the keyboard on the answer.
+    {
+      const { h, pane, post, id, log, view } = keysOn();
+      pane.views.set(id, view);
+      pane.openTabMenu(id, {}, h.task);
+      const task = h.tasks.at(-1)(h.task);
+      post(null);
+      h.advance(LOOK);
+      await task;
+      assert.deepEqual(log, ["view"], "a dismissed tab menu gives the keyboard to the shown view");
+    }
   }
 } finally {
   rmSync(home, { recursive: true, force: true });

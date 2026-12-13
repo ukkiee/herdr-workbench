@@ -64,6 +64,7 @@ import { renderFindBar } from "./find-bar.js";
 import { markShares, findMatches, matchIndex, matchAt, findLabel, seedOf } from "../logic/find.js";
 import { renderedTextOf, findRendered, highlightsOf, changedTops, blockAt, textStartOf, anchorOf } from "../logic/rendered-find.js";
 import { lineStart, reloadEdit } from "../logic/file-edit.js";
+import { pressRange } from "../logic/editor-clipboard.js";
 import { EDITOR_CONTEXT, EDITOR_ACTIONS, editorKeys, keyStep } from "../logic/editor-keys.js";
 import { CodeRows, SCROLL_KEYS } from "../shared/code-rows.js";
 import { renderImage } from "./image-view.js";
@@ -248,6 +249,9 @@ export class FileView {
     this.aim = null;
     // Whether putText is putting a disk text in: not typing.
     this.putting = false;
+    // The body editor's selection as the last right press found it before the editor took the
+    // press (bodyMenu): { position, editor, range }, or null.
+    this.beforePress = null;
     // The find bar, while it is open: { input, target, matches, at }, and for the rendering
     // also { doc, highlights, anchor } (find.js, rendered-find.js). `target` is "editor" (the
     // code view's or a source's) or "rendering" (the markdown rendering).
@@ -1447,6 +1451,68 @@ export class FileView {
     return editable(this.content.state, this.raw) ? this.content.editor ?? null : null;
   }
 
+  // The body editor a body menu works on, and whether it takes edits: the same fact that makes
+  // the editor read only (makeEditor). Null while the body shows no editor.
+  bodyTarget() {
+    const editor = this.findEditor();
+    return editor ? { editor, editable: this.features.edit === true } : null;
+  }
+
+  // The body's right press, for a host with a body menu (editor-pane.js openBodyMenu); null for
+  // one without (a popup). The editor moves its cursor to a right press, so the selection from
+  // before it took the press is read first (before, code-view.js pressWatch), and the one handed
+  // over is that selection for a press inside it, else the one the press left
+  // (editor-clipboard.js pressRange). The text it is of goes with it, for the pick to tell
+  // whether it is still that text.
+  bodyMenu() {
+    if (typeof this.host.openBodyMenu !== "function") return null;
+    return {
+      before: (event) => {
+        this.beforePress = null;
+        if (event.button !== "right") return;
+        const editor = this.findEditor();
+        try {
+          if (editor) this.beforePress = { position: event.position, editor, range: editor.selected_range() };
+        } catch {}
+      },
+      press: (event, cx) => {
+        const target = this.bodyTarget();
+        const before = this.beforePress;
+        this.beforePress = null;
+        if (!target) return;
+        const same = before && before.editor === target.editor
+          && before.position.x === event.position.x && before.position.y === event.position.y;
+        let after, text;
+        try {
+          after = target.editor.selected_range();
+          text = target.editor.value();
+        } catch {
+          return;
+        }
+        const range = pressRange(same ? before.range : null, after);
+        if (!range) return;
+        this.host.openBodyMenu(this, { ...target, range, text }, event, cx);
+      },
+    };
+  }
+
+  // A body menu's edit (editor-pane.js bodyAction): `range` of `editor` replaced by `text` as
+  // typing would, one undo step. Says whether it was done: not when the body holds another
+  // editor by now, or the editor refused. The edit is taken as typing here when the editor's
+  // change event has not done so by the time replace returns.
+  replaceBody(editor, range, text, cx) {
+    const content = this.content;
+    if (this.findEditor() !== editor) return false;
+    try {
+      editor.set_selected_range(range);
+      editor.replace(text);
+    } catch {
+      return false;
+    }
+    if (editor.value() !== shownText(this.edits, content.file, content.text)) this.edited(editor, cx);
+    return true;
+  }
+
   // What the find bar finds in now: "editor", "rendering" (a markdown document drawn, its
   // chunks made), or null (an image, a notice).
   findTarget() {
@@ -1923,7 +1989,7 @@ export class FileView {
     if (editable(content.state, this.raw)) {
       const marks = this.find?.target === "editor" ? this.find.marks : null;
       const bar = content.plain ? this.renderBar(t, tr("editor.plain.note"), tr("editor.plain.colors"), (cx) => this.colorsOn(cx)) : null;
-      return renderCode(t, content, marks && { ...marks, ...this.marksOf(t) }, bar);
+      return renderCode(t, content, marks && { ...marks, ...this.marksOf(t) }, bar, this.bodyMenu());
     }
     if (content.state === "markdown") {
       const text = shownText(this.edits, content.file, content.text);

@@ -24,16 +24,40 @@
 // 10 s: outside a repository it is a walk of up to 20,000 files.
 //
 // Keys: ↑ ↓ ← → Enter on the tree (moveKey), ↑ ↓ Enter on the results, Esc ends the
-// search. Enter on a file opens it as a press does. A right-click opens the row menu
-// (files-tree.js rowMenu: Open Beside, Open in New Tab, Show Diff for a file with a git
-// mark, Copy Path, Copy Relative Path, Reveal in Finder).
+// search. Enter on a file opens it as a press does.
+//
+// A right-click on a row or a result opens the row menu, one on the space below the rows the
+// menu of the panel's folder: file-menus.js's "row" and "background" menus, with the picks
+// file-actions.js runFileAction carries out (FILE_ACTIONS). The name dialog (New File, New
+// Directory, Rename, Duplicate) tells the panel what it made with a "files-changed" event: the
+// panel reads its folder again and selects the new entry (event). The Move to Trash dialog sends
+// the same event for the entry it moved: the folder is read again, with no row left to select. That event is the only
+// refresh another machine's folder gets before the timer, as it has no watch.
+//
+// An editor tab's Select File in Files Panel sends a "files-reveal" request (files-reveal.js),
+// with this panel brought to the front first: the folders down to the file open and it is
+// selected (takeReveal). A copy started by that bringing forward, the panel's first showing,
+// starts after the event was posted and takes it from the events the bus still keeps (init).
+//
+// Copy and Paste use this Mac's file clipboard (file-clipboard.js), so Finder's copies paste here
+// and these paste in Finder. A menu with Paste opens with it off and turns it on once the
+// clipboard is read and holds files (tab-close.js liveMenu, ui.js openMenu's live); the pick reads
+// it again and the copies made announce themselves with "files-changed", the first one selected.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { exec, run, panes, focused, spaces, theme, window as hostWindow } from "herdr";
 import { readFolder, readMarks, readSearchList, roomFor, PER_FOLDER, TOTAL, SEARCH_LIMIT } from "../../out/files-data.js";
-import { markLookup, visibleRows, keepPressed, pressLands, stripFailure, pressFailure, failureKey, rankSearch, moveKey, pressOf, repeatedOpen, rowMenu, diffTarget, LETTER, SEARCH_SHOWN, searchShown, focusTarget } from "../logic/files-tree.js";
-import { tip, location, peeking, watchSettled, ICON, icon, uiGlyph, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, readFailure, reworded, openFilePopup, popupClosed, canOpenBeside, notify } from "../shared/ui.js";
+import { markLookup, visibleRows, keepPressed, pressLands, stripFailure, pressFailure, failureKey, rankSearch, moveKey, pressOf, repeatedOpen, rowFacts, changedAt, diffTarget, LETTER, SEARCH_SHOWN, searchShown, focusTarget } from "../logic/files-tree.js";
+import { menuItems, labeled } from "../logic/file-menus.js";
+import { liveMenu } from "../logic/tab-close.js";
+import { readFiles } from "../../out/file-clipboard.js";
+import { revealAction, FILES_REVEAL } from "../logic/files-reveal.js";
+import { tip, location, peeking, watchSettled, ICON, icon, uiGlyph, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, readFailure, reworded, openFilePopup, popupClosed, canOpenBeside, notify, requestLogPath, activeSpaceId, broadcast } from "../shared/ui.js";
+import { waitingRequest, tookRequest } from "../shared/panel-requests.js";
+import { runFileAction, failureText, FILE_ACTIONS } from "../shared/file-actions.js";
+import { openFileName } from "../dialogs/view-file-name.js";
+import { openTrash } from "../dialogs/view-trash.js";
 import { oneTimer, dwell, peekHold, each, spawnOrUndo } from "../logic/later.js";
 import { openDiff } from "../tabs/view-diff.js";
 import { openEditorTab } from "../tabs/view-file.js";
@@ -45,7 +69,6 @@ import { editorSpace } from "../../../core/app/open-file.js";
 import { besideSplit, popupFailedNotice } from "../../../core/app/viewer-popup.js";
 import { moveRecent } from "../logic/recent.js";
 import { joinPath } from "../logic/file-edit.js";
-import { canOpen, systemOpen, runOpening } from "../../../core/app/system-open.js";
 import { passNotice } from "../../../core/app/link-target.js";
 import { withSortedProps } from "../../../core/domain/props-order.js";
 
@@ -54,6 +77,8 @@ const POLL = 10000;
 // back (see remember).
 const SEEN = 8;
 const NO_LOOKUP = markLookup({});
+// The picks whose failure is a notification, with its title.
+const NOTIFIED = { history: "files.showHistory", copy: "files.copy", paste: "files.paste" };
 
 // The Commit panel's colors, so a file reads the same in both panels. Untracked files are
 // "added" here: the panel tells them apart only by the letter's tooltip.
@@ -87,6 +112,11 @@ export default class FilesView {
     this.found = new WindowedList("files-found");
     this.waits = { tree: skeletonSize("files-tree-wait"), found: skeletonSize("files-found-wait") };
     this.opening = null; // { path, how, at }: the last file opened (files-tree.js repeatedOpen)
+    // A reveal request that came before the panel had its folder, taken up once it has (refresh).
+    // Herdr starts a copy the first time it shows, after the sender posted its request: its side
+    // of the bus starts past that event (bus.js makeCopy), so it is taken from what the bus keeps.
+    this.revealWaiting = waitingRequest(FILES_REVEAL, activeSpaceId());
+    this.revealTaken = null; // the key of the reveal request acted on last (takeReveal)
     // The last request for an editor pane, settled or not: the next one waits for it (openInEditor).
     this.sending = Promise.resolve();
     // The File popup this panel opened and hasn't heard closed: { id, search, at } (search:
@@ -128,6 +158,10 @@ export default class FilesView {
     this.pending = new Set(); // folders being read after a press
     this.marks = NO_LOOKUP; this.prefix = ""; this.repoRoot = null;
     this.rows = []; this.current = null;
+    // A path the name dialog made or a reveal asked for (event), selected once a read shows it
+    // (rebuild); `revealing` while it is a reveal's, told as gone when the read lacks it. The
+    // later request takes the place of the earlier: `revealing` is null or `want`.
+    this.want = null; this.revealing = null;
     this.limited = false; this.gone = false; this.read = false; this.loading = false; this.again = false;
     this.error = null; this.rootError = null;
     // The folder read failure in the error strip, if that is what it shows, and the ones
@@ -210,6 +244,11 @@ export default class FilesView {
   // here, or one that hasn't stayed DWELL ms yet).
   refresh(cx) {
     const moved = this.enter(cx);
+    if (this.revealWaiting && this.root) {
+      const e = this.revealWaiting;
+      this.revealWaiting = null;
+      this.takeReveal(e);
+    }
     const context = this.context, root = this.root, on = this.on;
     // Under a peek nothing is read, the search list included: one refresh is made once it
     // closes (later.js peekHold). Asked before the folder: one started under a peek has none
@@ -230,6 +269,9 @@ export default class FilesView {
     this.loading = true; this.again = false;
     const platform = hostWindow()?.platform ?? null;
     spawnOrUndo(cx, () => { this.loading = false; }, async (cx) => {
+      // A path wanted before this read began is given up once it is drawn: it may be past the
+      // folder's limit, or gone again. One wanted meanwhile waits for the read after.
+      const wanted = this.want;
       try {
         const read = new Map(), loaded = new Map(), failures = [];
         for (const path of ["", ...this.open]) {
@@ -256,6 +298,7 @@ export default class FilesView {
         this.errorFailure = strip.show;
         this.error = strip.show?.error ?? null;
         this.rebuild();
+        if (wanted && this.want === wanted) { this.want = null; this.revealGone(wanted); }
         this.watch(cx);
       } finally {
         if (this.context === context) {
@@ -488,6 +531,10 @@ export default class FilesView {
     }
     this.rows = visibleRows(this.entries, this.open, failed);
     if (this.current && !this.rows.some((r) => r.path === this.current)) this.current = null;
+    if (this.want && this.select(this.want)) {
+      if (this.revealing === this.want) this.revealing = null;
+      this.want = null;
+    }
   }
 
   // Chooses a row by its path (null: none). The list scrolls to show it.
@@ -509,6 +556,12 @@ export default class FilesView {
 
   // ---- keys
 
+  // The search box empties and the tree comes back.
+  endSearch() {
+    this.query.set_value("");
+    this.searchOn = false; this.hit = null; this.rank();
+  }
+
   // One key, by its keystroke spelling; true when the panel used it. The keys reach the
   // panel from its rows and from the search box (bubbling up), so while the box has the
   // keyboard only ↑ ↓ (and Enter, Esc on results) are taken: ← → move its caret.
@@ -516,8 +569,7 @@ export default class FilesView {
     if (!this.root || this.gone || this.rootError) return false;
     if (this.searching()) {
       if (name === "escape") {
-        this.query.set_value("");
-        this.searchOn = false; this.hit = null; this.rank();
+        this.endSearch();
         return true;
       }
       if (name !== "up" && name !== "down" && name !== "enter") return false;
@@ -559,35 +611,115 @@ export default class FilesView {
     else this.takeKeys();
   }
 
-  // Reveal in Finder only where Finder can show the file: a platform with a way to show a file
-  // in its folder (system-open.js) and a space on this computer.
-  canReveal() { return canOpen("reveal", hostWindow()?.platform ?? null) && !this.on; }
-
-  // The menu of a tree row or a result (files-tree.js rowMenu). What a pick does is worked
-  // out before it opens, so a pick made after the panel moved to another folder still acts
-  // on this row.
+  // The menu of a tree row or a result (`path` from the root), or with path "" that of the
+  // space below the rows: the panel's folder. The target and what each pick reaches are fixed
+  // before it opens, so a pick made after the panel moved to another folder still acts on
+  // this row.
   rowMenu(path, folder, cx) {
+    if (!this.root) return;
+    const background = path === "";
     const diff = folder ? null : this.diffFor(path);
-    const absolute = joinPath(this.root, path), relative = `${this.prefix}${path}`, reveal = this.canReveal();
-    const items = rowMenu({ folder, diff: Boolean(diff), beside: !folder && canOpenBeside(), reveal })
-      .map(({ key, value, rule }) => ({ label: this.t(key), value, ...(rule ? { rule } : {}) }));
+    const platform = hostWindow()?.platform ?? null;
+    const place = { on: this.on, platform, folder, diff: Boolean(diff), beside: canOpenBeside(), repo: Boolean(this.repoRoot) };
+    const menu = liveMenu(({ clipboard = null }) => labeled(menuItems(background ? "background" : "row", rowFacts({ ...place, clipboard }), FILE_ACTIONS), this.t));
+    const items = menu.rows();
+    if (!items.length) return;
+    const pastes = items.some((it) => it.value === "paste");
+    const target = {
+      path: background ? this.root : joinPath(this.root, path), relative: `${this.prefix}${path}`,
+      on: this.on, folder, platform, diff, repo: this.repoRoot,
+    };
     const file = { root: this.root, on: this.on, path };
+    const host = {
+      exec,
+      open: (how) => this.openOn(file, how, cx),
+      openDiff: (d) => openDiff(d),
+      openName: (p) => openFileName({ ...p, lang: this.lang }),
+      openTrash: (p) => openTrash({ ...p, lang: this.lang }),
+      logPath: (request) => requestLogPath(request),
+      announce: (e) => broadcast(e),
+    };
+    if (pastes) {
+      cx.spawn(async () => {
+        const held = await readFiles(exec);
+        menu.settle({ clipboard: held.ok });
+      });
+    }
     cx.spawn(async (cx) => {
-      const picked = await openMenu(this.bus, items, { lang: this.lang });
+      const picked = await openMenu(this.bus, items, { lang: this.lang, ...(pastes ? { live: menu.open } : {}) });
       // The menu had the keyboard: it comes back to the tree as soon as the menu answers, not
       // only when Herdr's "focus" for the closed popup comes (command), which puts it there too.
       this.takeKeys();
-      if (picked === "beside" || picked === "tab") this.openOn(file, picked, cx);
-      else if (picked === "diff") openDiff(diff);
-      else if (picked === "path") cx.write_to_clipboard(absolute);
-      else if (picked === "relative") cx.write_to_clipboard(relative);
-      else if (picked === "reveal") {
-        const way = systemOpen("reveal", absolute, hostWindow()?.platform ?? null);
-        const r = way?.argv ? await runOpening(way, { exec, openUrl: null }) : null;
-        if (!r?.ok) { this.error = r?.detail || this.t("files.revealFailed"); this.errorFailure = null; }
-      }
+      if (!picked) return;
+      const r = await runFileAction(picked, target, host, cx);
+      if (!r.ok) this.actionFailed(picked, r);
       cx.notify();
     });
+  }
+
+  // Show History tells of its failure in a notification, as the Log panel tells of its own
+  // refusals, and so do Copy and Paste, which leave nothing on the panel to point at; the rest goes
+  // to the error strip, Finder with the panel's own words when the command said nothing.
+  actionFailed(picked, r) {
+    if (Object.hasOwn(NOTIFIED, picked)) {
+      notify({ title: this.t(NOTIFIED[picked]), body: failureText(picked, r, this.t), level: "warning" }, this.t);
+      return;
+    }
+    this.error = picked === "reveal" && r.reason === "exit" && !r.detail ? this.t("files.revealFailed") : failureText(picked, r, this.t);
+    this.errorFailure = null;
+  }
+
+  // The name dialog made, renamed or duplicated an entry, or the Move to Trash dialog moved one
+  // (file-name.js FILES_CHANGED). One in this panel's folder, on its machine, is read again with
+  // the folders down to it open, and selected once drawn; a moved one has no row, and the read
+  // gives it up.
+  event(e, cx) {
+    if (e?.type === FILES_REVEAL) {
+      // The folder followed now is taken up first: the request is judged by it, and the move's
+      // reset (enter) would otherwise drop the file the request set to select.
+      const moved = this.enter(cx), asked = this.takeReveal(e);
+      if ((moved || asked) && (this.refresh(cx) || moved)) cx.notify();
+      return;
+    }
+    const at = changedAt(e, { root: this.root, on: this.on });
+    if (!at) return;
+    for (const folder of at.open) this.open.add(folder);
+    this.want = at.path; this.revealing = null;
+    if (this.searching()) this.readList(cx, { again: true });
+    if (this.refresh(cx)) cx.notify();
+  }
+
+  // Select File in Files Panel (files-reveal.js revealAction), in the window that asked: a file
+  // under this panel's folder gets the folders down to it opened and is selected once read, the
+  // search giving the tree back first. One anywhere else (another folder, another machine) is
+  // told, as Show History tells of another repository, and the panel stays where it is: it
+  // follows the focused pane's folder. One that comes before the panel has its folder waits. One
+  // acted on is told taken on the bus, so a copy started later doesn't act on it again.
+  // → true when the folder is to be read for it (the caller refreshes).
+  takeReveal(e) {
+    const r = revealAction(e, { space: activeSpaceId(), now: Date.now(), root: this.root, on: this.on, loading: this.where().loading === true, taken: this.revealTaken });
+    if (r.act === "ignore") return false;
+    if (r.act === "wait") { this.revealWaiting = e; return false; }
+    this.revealTaken = typeof e.key === "string" ? e.key : null;
+    tookRequest(e);
+    if (r.act === "outside") {
+      notify({ title: this.t("editor.menu.revealInFiles"), body: this.t("files.reveal.outside"), level: "info" }, this.t);
+      return false;
+    }
+    if (this.searching()) this.endSearch();
+    for (const folder of r.open) this.open.add(folder);
+    this.want = r.path; this.revealing = r.path;
+    return true;
+  }
+
+  // A read gave up the reveal's path: no row has it. Told as gone (an editor tab of a file renamed
+  // or deleted since) unless its folder holds more entries than the panel lists.
+  revealGone(path) {
+    if (this.revealing !== path) return;
+    this.revealing = null;
+    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+    if (this.folders.get(parent)?.limited) return;
+    notify({ title: this.t("editor.menu.revealInFiles"), body: this.t("files.fail.missing"), level: "warning" }, this.t);
   }
 
   // ---- drawing
@@ -619,7 +751,7 @@ export default class FilesView {
     const el = row(`files-row-${r.path}`, t, { selected: r.path === this.current, depth: r.depth })
       .cursor_pointer()
       .on_click((e, cx) => { this.takeKeys(); this.press(r, cx, e); cx.notify(); })
-      .on_mouse_down("right", (_e, cx) => { this.takeKeys(); this.select(r.path); this.rowMenu(r.path, r.folder, cx); cx.notify(); })
+      .on_mouse_down("right", (_e, cx) => { this.takeKeys(); this.select(r.path); this.rowMenu(r.path, r.folder, cx); cx.stop_propagation(); cx.notify(); })
       .child(r.folder
         ? uiGlyph(r.open ? "chevron-down" : "chevron-right").text_color(t.muted)
         : div().size(ICON).flex_none());
@@ -663,7 +795,7 @@ export default class FilesView {
         if (does) this.openFile(it.path, does, cx);
         cx.notify();
       })
-      .on_mouse_down("right", (_e, cx) => { this.takeKeys(); this.chooseHit(it.path); this.rowMenu(it.path, false, cx); cx.notify(); })
+      .on_mouse_down("right", (_e, cx) => { this.takeKeys(); this.chooseHit(it.path); this.rowMenu(it.path, false, cx); cx.stop_propagation(); cx.notify(); })
       .child(fileGlyph(`${this.prefix}${it.path}`, { dark: this.dark }))
       .child(div().flex_none().max_w("70%").truncate().text_color(statusColor(mark, t))
         .when(mark === "conflict", (el) => el.font_semibold())
@@ -735,7 +867,10 @@ export default class FilesView {
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim).child(where ?? "")))
       .when(shown, (el) => el.child(this.renderSearchBox(t)))
       .child(v_flex().flex_1().min_h(0)
-        .child(div().flex_1().min_h(0).child(searching ? this.renderFound(t) : this.renderTree(t)))
+        .child(div().id("files-body").flex_1().min_h(0)
+          // The space below the rows: a row's own right-click stops before it.
+          .when(this.read && !this.gone && !this.rootError, (el) => el.on_mouse_down("right", (_e, cx) => { this.takeKeys(); this.rowMenu("", true, cx); cx.notify(); }))
+          .child(searching ? this.renderFound(t) : this.renderTree(t)))
         .children(notes.map((note, i) => div().id(`files-note-${i}`).flex_none().px(10).py(5).border_t(1).border_color(t.border).text_size(11).text_color(t.dim).child(note))))
       .when(Boolean(this.error), (el) => el.child(errorStrip("files-error", this.say(this.error), t, (_e, cx) => this.closeError(cx))));
   }

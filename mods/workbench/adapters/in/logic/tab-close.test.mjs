@@ -1,9 +1,11 @@
-// node --test: closing an editor pane's file tabs: the tab menu, the tabs still asked about
+// node --test: an editor pane's file tabs: the tab menu, the tabs still asked about
 // after an answer, and the pane closed with the last tab.
 import "../../../../../tools/test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tabMenu, askedAfter, besideProps, pressOf, paneToClose } from "./tab-close.js";
+import { tabMenu, liveMenu, askedAfter, besideProps, pressOf, paneToClose, TAB_FILE_ACTIONS } from "./tab-close.js";
+import { MENUS } from "./file-menus.js";
+import { FILE_ACTIONS } from "../shared/file-actions.js";
 import { registerTab } from "./focus-repo.js";
 import { familyOf } from "../../../core/app/pane-family.js";
 import { translator } from "../../../core/i18n/i18n.js";
@@ -19,26 +21,82 @@ const three = paneOf([
 ], 2);
 const shape = (items) => items.map((it) => [it.label, it.value, it.disabled, it.rule === true]);
 
-test("the tab menu lists this, other, all, left and right closes, a line, then Keep Tab Open", () => {
-  assert.deepEqual(shape(tabMenu(three, 2, en)), [
+// This Mac's window and file, as the editor pane hands them (openTabMenu).
+const MAC = { remote: false, platform: "macos" };
+
+test("a tab's menu on this Mac: the closes, Copy Path, Keep Tab Open, the places, then Diff and History", () => {
+  assert.deepEqual(shape(tabMenu(three, 2, en, MAC)), [
     ["Close Tab", "this", false, false],
     ["Close Other Tabs", "others", false, false],
     ["Close All Tabs", "all", false, false],
     ["Close Tabs to the Left", "left", false, false],
     ["Close Tabs to the Right", "right", false, false],
+    ["Copy Path", "path", false, true],
     ["Keep Tab Open", "keep", true, true],
+    ["Select File in Files Panel", "revealInFiles", false, true],
+    ["Reveal in Finder", "reveal", false, false],
+    ["Open in Associated Application", "defaultApp", false, false],
+    ["Compare with Same Repository Version", "diff", true, true],
+    ["Show History", "history", true, false],
   ]);
-  assert.deepEqual(tabMenu(three, 2, ko).map((it) => it.label), [
-    "탭 닫기", "다른 탭 닫기", "모든 탭 닫기", "왼쪽 탭 닫기", "오른쪽 탭 닫기", "탭을 열린 상태로 유지",
+  assert.deepEqual(tabMenu(three, 2, ko, MAC).map((it) => it.label), [
+    "탭 닫기", "다른 탭 닫기", "모든 탭 닫기", "왼쪽 탭 닫기", "오른쪽 탭 닫기", "경로 복사", "탭을 열린 상태로 유지",
+    "파일 패널에서 파일 선택", "Finder에서 표시", "연결된 애플리케이션에서 열기", "동일한 저장소 버전과 비교", "기록 표시",
   ]);
 });
 
-test("a close with no tab to take is disabled, and Keep Tab Open is there for the preview only", () => {
-  const disabled = (pane, id) => tabMenu(pane, id, en).filter((it) => it.disabled).map((it) => it.value);
+test("a close with no tab to take is disabled, and Keep Tab Open is on for the preview only", () => {
+  const disabled = (pane, id) => tabMenu(pane, id, en, MAC, { diff: true, repo: true }).filter((it) => it.disabled).map((it) => it.value);
   assert.deepEqual(disabled(three, 1), ["left", "keep"]);
   assert.deepEqual(disabled(three, 3), ["right"]);
   assert.deepEqual(disabled(paneOf([{ id: 5, file: "/w/a.js", pinned: false }], 5), 5), ["others", "left", "right"]);
   assert.deepEqual(disabled(three, 7), ["this", "others", "all", "left", "right", "keep"]);
+});
+
+test("Finder and the default app are left out for another machine's file and one whose machine is not known", () => {
+  const values = (place) => tabMenu(three, 2, en, place).map((it) => it.value);
+  const elsewhere = ["this", "others", "all", "left", "right", "path", "keep", "revealInFiles", "diff", "history"];
+  assert.deepEqual(values({ remote: true, platform: "macos" }), elsewhere);
+  assert.deepEqual(values({ remote: null, platform: "macos" }), elsewhere);
+  assert.deepEqual(values({}), elsewhere);
+});
+
+test("Diff and History turn on with the git facts, and the rows stay the same for the menu's live update", () => {
+  const rows = (git) => tabMenu(three, 2, en, MAC, git);
+  const on = (git) => rows(git).filter((it) => ["diff", "history"].includes(it.value) && !it.disabled).map((it) => it.value);
+  assert.deepEqual(on({}), []);
+  assert.deepEqual(on({ diff: true, repo: true }), ["diff", "history"]);
+  assert.deepEqual(on({ diff: false, repo: true }), ["history"]);
+  assert.deepEqual(on({ diff: false, repo: false }), []);
+  const first = rows({}).map((it) => it.value);
+  for (const git of [{ diff: true, repo: true }, { diff: false, repo: true }, { diff: false, repo: false }]) {
+    assert.deepEqual(rows(git).map((it) => it.value), first, JSON.stringify(git));
+  }
+});
+
+test("the open menu's Diff and History turn on once the git facts are read, whichever comes first", () => {
+  const on = (rows) => rows.filter((it) => ["diff", "history"].includes(it.value) && !it.disabled).map((it) => it.value);
+  const rowsOf = (git) => tabMenu(three, 2, en, MAC, git);
+  // The menu opens, then the facts come.
+  const late = liveMenu(rowsOf), sent = [];
+  assert.deepEqual(on(late.rows()), []);
+  late.open((rows) => sent.push(on(rows)));
+  assert.deepEqual(sent, [], "nothing is sent before the facts are read");
+  late.settle({ diff: true, repo: true });
+  assert.deepEqual(sent, [["diff", "history"]]);
+  // The facts come before the menu has opened: the menu opens with them, and is sent them too.
+  const early = liveMenu(rowsOf), got = [];
+  early.settle({ diff: false, repo: true });
+  assert.deepEqual(on(early.rows()), ["history"]);
+  early.open((rows) => got.push(on(rows)));
+  assert.deepEqual(got, [["history"]]);
+});
+
+test("every file pick of the tab menu is one file-actions.js carries out, and is in the tab menu", () => {
+  for (const id of TAB_FILE_ACTIONS) {
+    assert.ok(FILE_ACTIONS.includes(id), id);
+    assert.ok(MENUS.tab.includes(id), id);
+  }
 });
 
 test("after an answer, the tabs clean by now close and the unsaved ones are asked about in order", () => {
