@@ -85,9 +85,16 @@ export function writableOf(answer) {
 // with a PATH that lacks ~/.local/bin. A command that needs a redirection starts with it.
 export const FIND_HC = 'hc=$(command -v hc) || hc="$HOME/.local/bin/hc"';
 
+// Whether "Open in the default app" (kind "app") or "Show in Finder" (kind "reveal") can be
+// done for a file: they act on this computer, where a remote file is not, and only where the
+// window's `platform` has a way to do it (system-open.js canOpen). The header (headerActions)
+// and the file menus (file-menus.js) both ask this, so they never disagree.
+export function systemOpens(kind, { remote, platform }) {
+  return !remote && canOpen(kind, platform);
+}
+
 // The header's actions, left to right (header.js). "Open in the default app" and "Show in
-// Finder" act on this computer, where a remote file is not, so a remote file has neither; each
-// is there only where the window's `platform` has a way to do it (system-open.js canOpen).
+// Finder" are there where systemOpens says they can be done.
 // `newTab`: whether the content can open in a tab (views.js opensInTab).
 // `beside`, `close`: those features of the viewer's kind (viewer-popup.js featuresOf); close
 // ends the header with ×.
@@ -99,8 +106,8 @@ export function headerActions({ remote, newTab, beside = false, close = false, c
   return [
     ...(diff ? ["diff"] : []),
     ...(beside && conversation ? ["beside"] : []), ...(newTab ? ["newTab"] : []),
-    ...(!remote && canOpen("app", platform) ? ["defaultApp"] : []),
-    ...(!remote && canOpen("reveal", platform) ? ["finder"] : []),
+    ...(systemOpens("app", { remote, platform }) ? ["defaultApp"] : []),
+    ...(systemOpens("reveal", { remote, platform }) ? ["finder"] : []),
     ...(close ? ["close"] : []),
   ];
 }

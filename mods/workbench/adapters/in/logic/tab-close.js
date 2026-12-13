@@ -2,23 +2,48 @@
 // the tabs still to be asked about after an answer, and the pane that goes with the last tab.
 // No Herdr imports, so it runs under `node --test`.
 import { MOD } from "../../../core/ports/mod-name.js";
+import { CLOSE_KINDS } from "../../../core/domain/editor-tabs.js";
+import { menuItems, labeled } from "./file-menus.js";
 
-// The menu of the tab `id`, as ui.js openMenu items: the closes from the narrowest to the
-// widest, then the left and right ones, a line, and Keep Tab Open. Each close's value is its
-// editor-tabs.js CLOSE_KINDS kind; "keep" pins the preview tab. An item with no tab to close, or Keep Tab Open on a tab that is no preview, is disabled.
-// tr: the pane's translator (i18n.js).
-export function tabMenu(pane, id, tr) {
+// The picks the editor pane carries out (editor-pane.js openTabMenu): each close under its
+// editor-tabs.js CLOSE_KINDS kind and "keep", which pins the preview tab, in the pane itself;
+// the rest through file-actions.js runFileAction (FILE_ACTIONS, which tab-close.test.mjs holds
+// this list to).
+export const TAB_FILE_ACTIONS = Object.freeze(["path", "revealInFiles", "reveal", "defaultApp", "diff", "history"]);
+const TAB_HANDLED = [...CLOSE_KINDS, "keep", ...TAB_FILE_ACTIONS];
+
+// The menu of the tab `id`, as ui.js openMenu items: file-menus.js's tab menu, with the picks
+// the pane carries out. An item with no tab to close, or Keep Tab Open on a tab that is no
+// preview, is disabled.
+//   tr: the pane's translator (i18n.js).
+//   place: { remote, platform }: remote true for a file on another machine, false on this
+//   computer, null while its machine is not known (Finder and the default app are left out
+//   unless it is this computer's); platform: the window's.
+//   git: { diff, repo }: the file has a git mark Show Diff can show, it is in a repository.
+//   Each is true, false, or null while it is read. Diff and History are always listed, on only
+//   when true: the menu opens before git answers, and ui.js openMenu's live can turn a row on
+//   or off but not add or drop one, so the rows a later call gives match the first one's.
+export function tabMenu(pane, id, tr, { remote = null, platform = null } = {}, { diff = null, repo = null } = {}) {
   const at = pane.tabs.findIndex((t) => t.id === id);
-  const last = pane.tabs.length - 1;
-  const preview = at >= 0 && !pane.tabs[at].pinned;
-  return [
-    { label: tr("editor.menu.close"), value: "this", disabled: at < 0 },
-    { label: tr("editor.menu.closeOthers"), value: "others", disabled: at < 0 || last < 1 },
-    { label: tr("editor.menu.closeAll"), value: "all", disabled: at < 0 },
-    { label: tr("editor.menu.closeLeft"), value: "left", disabled: at <= 0 },
-    { label: tr("editor.menu.closeRight"), value: "right", disabled: at < 0 || at === last },
-    { label: tr("editor.menu.keepOpen"), value: "keep", disabled: !preview, rule: true },
-  ];
+  const listed = (fact) => (fact === true ? true : null);
+  const facts = { at, last: pane.tabs.length - 1, preview: at >= 0 && !pane.tabs[at].pinned, remote, platform, diff: listed(diff), repo: listed(repo) };
+  return labeled(menuItems("tab", facts, TAB_HANDLED), tr);
+}
+
+// liveMenu(rowsOf) → { rows(), open(update), settle(facts) }: a menu that opens before some of
+// its facts are read, for ui.js openMenu's live: a tab's git facts here, the file clipboard in the
+// Files panel (view-files.js). rowsOf(facts): the menu's rows for those facts ({} while unread).
+// rows(): the rows to open with; open(update): openMenu's live callback; settle(facts): the facts
+// read. The rows go to update once the menu is open and the facts are in, whichever of the two
+// comes first.
+export function liveMenu(rowsOf) {
+  let git = null, update = null;
+  const send = () => { if (update && git) update(rowsOf(git)); };
+  return {
+    rows: () => rowsOf(git ?? {}),
+    open: (set) => { update = set; send(); },
+    settle: (facts) => { git = facts; send(); },
+  };
 }
 
 // After the tab asked about first in `ask` is answered for (closed, or found clean), the rest

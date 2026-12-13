@@ -1,6 +1,7 @@
 // The words of the editor pane and its file views (editor-pane.js, file-view.js): the line
-// over a body drawn otherwise than in full, the tab menu, the question before a close and the
-// band that offers another pane's draft back. Keys start with "editor.".
+// over a body drawn otherwise than in full, the tab and body menus, the question before a close
+// and the band that offers another pane's draft back. Keys start with "editor.". The tab menu's
+// items it shares with the Files panel's row menu use that menu's words (file-menus.js).
 
 export const en = {
   "editor.rows.note": "Large file preview: shown without the editor",
@@ -14,6 +15,10 @@ export const en = {
   "editor.menu.closeLeft": "Close Tabs to the Left",
   "editor.menu.closeRight": "Close Tabs to the Right",
   "editor.menu.keepOpen": "Keep Tab Open",
+  "editor.menu.revealInFiles": "Select File in Files Panel",
+  "editor.body.cut": "Cut",
+  "editor.body.copy": "Copy",
+  "editor.body.paste": "Paste",
   "editor.ask.text": "Save the changes to {name} before closing?",
   "editor.ask.save": "Save",
   "editor.ask.discard": "Don't Save",
@@ -43,6 +48,10 @@ export const ko = {
   "editor.menu.closeLeft": "왼쪽 탭 닫기",
   "editor.menu.closeRight": "오른쪽 탭 닫기",
   "editor.menu.keepOpen": "탭을 열린 상태로 유지",
+  "editor.menu.revealInFiles": "파일 패널에서 파일 선택",
+  "editor.body.cut": "잘라내기",
+  "editor.body.copy": "복사",
+  "editor.body.paste": "붙여넣기",
   "editor.ask.text": "닫기 전에 {name}의 변경 사항을 저장하시겠습니까?",
   "editor.ask.save": "저장",
   "editor.ask.discard": "저장 안 함",

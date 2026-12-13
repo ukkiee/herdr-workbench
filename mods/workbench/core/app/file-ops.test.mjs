@@ -1,0 +1,370 @@
+// bun file-ops.test.mjs: the file operations against throwaway folders (no app needed).
+import "../../../../tools/test-env.mjs";
+import { execFile } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import assert from "node:assert/strict";
+import { REASONS, copyInto, copyName, createFile, createFolder, duplicate, freeName, nameParts, rename, validName } from "./file-ops.js";
+
+const base = realpathSync(mkdtempSync(`${tmpdir()}/workbench-file-ops-`));
+// Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
+const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
+    if (err && typeof err.code !== "number") return reject(err);
+    resolve({ code: err ? err.code : 0, stdout, stderr });
+  });
+});
+// A runner that must not be called: a name refused before anything runs.
+let calls = 0;
+const counted = (...args) => { calls++; return exec(...args); };
+const refusing = () => Promise.reject(new Error("machine dev is unreachable"));
+
+let n = 0;
+const fresh = () => { const dir = `${base}/case-${++n}`; mkdirSync(dir); return dir; };
+// What a folder holds, recursively: names, file contents and link targets, so "nothing changed"
+// is one comparison.
+function tree(dir) {
+  const out = {};
+  for (const name of readdirSync(dir).sort()) {
+    const path = `${dir}/${name}`;
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) out[name] = { link: readlinkSync(path) };
+    else if (stat.isDirectory()) out[name] = tree(path);
+    else out[name] = readFileSync(path, "utf8");
+  }
+  return out;
+}
+// A folder with a file, a folder and a link to nothing, each already named "taken".
+function crowded() {
+  const dir = fresh();
+  mkdirSync(`${dir}/file`); writeFileSync(`${dir}/file/taken`, "old");
+  mkdirSync(`${dir}/folder`); mkdirSync(`${dir}/folder/taken`); writeFileSync(`${dir}/folder/taken/in`, "kept");
+  mkdirSync(`${dir}/link`); symlinkSync(`${dir}/link/nowhere`, `${dir}/link/taken`);
+  writeFileSync(`${dir}/source`, "new");
+  mkdirSync(`${dir}/sourceDir`); writeFileSync(`${dir}/sourceDir/x`, "x");
+  return dir;
+}
+const rootUser = process.getuid?.() === 0;
+// `dir` under `mode` (chmod 500 by default: read, not write) while `body` runs, put back after so
+// the folder can be removed.
+async function locked(dir, body, mode = 0o500) {
+  chmodSync(dir, mode);
+  try { return await body(); } finally { chmodSync(dir, 0o755); }
+}
+
+// The reasons are the six the callers word.
+assert.deepEqual([...REASONS].sort(), ["denied", "exists", "failed", "invalid", "missing", "unreachable"]);
+
+// Names: the empty name, "." and "..", and a name holding "/" or NUL are refused, before any
+// command runs; any other name, spaces, quotes, "$" and a leading "-" included, is taken as it is.
+{
+  for (const bad of ["", ".", "..", "a/b", "/", "a\0b"]) assert.equal(validName(bad), false, JSON.stringify(bad));
+  for (const good of ["a", ".env", "...", " a ", "-n", "한글 파일.md"]) assert.equal(validName(good), true, good);
+  assert.throws(() => validName(undefined), TypeError);
+  const dir = fresh();
+  writeFileSync(`${dir}/f`, "f");
+  calls = 0;
+  for (const bad of ["", ".", "..", "a/b", "a\0b"]) {
+    assert.deepEqual(await createFile(counted, dir, bad), { ok: false, reason: "invalid" });
+    assert.deepEqual(await createFolder(counted, dir, bad), { ok: false, reason: "invalid" });
+    assert.deepEqual(await rename(counted, `${dir}/f`, bad), { ok: false, reason: "invalid" });
+    assert.deepEqual(await duplicate(counted, `${dir}/f`, bad), { ok: false, reason: "invalid" });
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(tree(dir), { f: "f" });
+}
+
+// A path that is not absolute is the caller's mistake, and throws.
+{
+  await assert.rejects(createFile(exec, "relative/dir", "a"), TypeError);
+  await assert.rejects(rename(exec, "a.txt", "b.txt"), TypeError);
+  await assert.rejects(copyInto(exec, ["a.txt"], base), TypeError);
+  await assert.rejects(copyInto(exec, [], base), TypeError);
+}
+
+// freeName: the name itself when free, else "stem N.ext" from 2 up, by the last dot of a file's
+// name; a leading or trailing dot is no extension, and a folder has none.
+{
+  assert.equal(freeName([], "a.txt"), "a.txt");
+  assert.equal(freeName(["a.txt"], "a.txt"), "a 2.txt");
+  assert.equal(freeName(["a.txt", "a 2.txt"], "a.txt"), "a 3.txt");
+  assert.equal(freeName(["a.txt", "a 3.txt"], "a.txt"), "a 2.txt");
+  assert.equal(freeName(["a.test.mjs"], "a.test.mjs"), "a.test 2.mjs");
+  assert.equal(freeName([".env"], ".env"), ".env 2");
+  assert.equal(freeName([".eslintrc.json"], ".eslintrc.json"), ".eslintrc 2.json");
+  assert.equal(freeName(["Makefile"], "Makefile"), "Makefile 2");
+  assert.equal(freeName(["a."], "a."), "a. 2");
+  assert.equal(freeName(["Chapter 2.md"], "Chapter 2.md"), "Chapter 2 2.md");
+  assert.equal(freeName(["v1.2"], "v1.2", { folder: true }), "v1.2 2");
+  assert.equal(freeName(["src"], "src", { folder: true }), "src 2");
+  // Taken regardless of case and Unicode normalization, as macOS's file systems compare names.
+  assert.equal(freeName(["A.TXT"], "a.txt"), "a 2.txt");
+  assert.equal(freeName(["한글.md".normalize("NFD")], "한글.md".normalize("NFC")), "한글 2.md");
+  assert.equal(freeName(new Set(["a"]), "a"), "a 2");
+  assert.deepEqual(nameParts("a.b.c"), { stem: "a.b", extension: ".c" });
+  assert.deepEqual(nameParts("a.b.c", { folder: true }), { stem: "a.b.c", extension: "" });
+}
+
+// createFile and createFolder make what they say at dir/name and answer its path; names with
+// spaces, quotes, "$", backquotes and a leading "-" land as typed.
+{
+  const dir = fresh();
+  const odd = "it's $HOME `x` \"q\".txt";
+  assert.deepEqual(await createFile(exec, dir, odd), { ok: true, path: `${dir}/${odd}` });
+  assert.deepEqual(await createFile(exec, `${dir}/`, "-n"), { ok: true, path: `${dir}/-n` });
+  assert.deepEqual(await createFolder(exec, dir, "새 폴더"), { ok: true, path: `${dir}/새 폴더` });
+  assert.deepEqual(tree(dir), { "-n": "", [odd]: "", "새 폴더": {} });
+}
+
+// Nothing is written over: a file, a folder or a link to nothing already at the new path is
+// "exists" for every operation, and the folder is as it was, nothing put into the folder.
+{
+  for (const kind of ["file", "folder", "link"]) {
+    const dir = crowded();
+    const before = tree(dir);
+    const at = `${dir}/${kind}`;
+    assert.deepEqual(await createFile(exec, at, "taken"), { ok: false, reason: "exists" }, kind);
+    assert.deepEqual(await createFolder(exec, at, "taken"), { ok: false, reason: "exists" }, kind);
+    renameSync(`${dir}/source`, `${at}/source`);
+    renameSync(`${dir}/sourceDir`, `${at}/sourceDir`);
+    const placed = tree(dir);
+    assert.deepEqual(await rename(exec, `${at}/source`, "taken"), { ok: false, reason: "exists" }, kind);
+    assert.deepEqual(await rename(exec, `${at}/sourceDir`, "taken"), { ok: false, reason: "exists" }, kind);
+    assert.deepEqual(await duplicate(exec, `${at}/source`, "taken"), { ok: false, reason: "exists" }, kind);
+    assert.deepEqual(await duplicate(exec, `${at}/sourceDir`, "taken"), { ok: false, reason: "exists" }, kind);
+    assert.deepEqual(tree(dir), placed, kind);
+    assert.equal(before[kind].taken !== undefined, true);
+    assert.equal(existsSync(`${dir}/link/nowhere`), false);
+  }
+}
+
+// rename moves the entry to its new name in the same folder; a name that only changes case
+// works on a file system that ignores case too; the same name is a success that runs nothing.
+{
+  const dir = fresh();
+  writeFileSync(`${dir}/a.txt`, "a");
+  mkdirSync(`${dir}/d`); writeFileSync(`${dir}/d/in`, "in");
+  assert.deepEqual(await rename(exec, `${dir}/a.txt`, "b.txt"), { ok: true, path: `${dir}/b.txt` });
+  assert.deepEqual(await rename(exec, `${dir}/d/`, "e"), { ok: true, path: `${dir}/e` });
+  assert.deepEqual(tree(dir), { "b.txt": "a", e: { in: "in" } });
+  assert.deepEqual(await rename(exec, `${dir}/b.txt`, "B.txt"), { ok: true, path: `${dir}/B.txt` });
+  assert.deepEqual(tree(dir), { "B.txt": "a", e: { in: "in" } });
+  calls = 0;
+  assert.deepEqual(await rename(counted, `${dir}/B.txt`, "B.txt"), { ok: true, path: `${dir}/B.txt` });
+  assert.equal(calls, 0);
+  // Another file that only differs in case is no reason to write over it.
+  writeFileSync(`${dir}/c.txt`, "c");
+  if (existsSync(`${dir}/C.TXT`)) {
+    writeFileSync(`${dir}/D.txt`, "d");
+    assert.deepEqual(await rename(exec, `${dir}/D.txt`, "c.TXT"), { ok: false, reason: "exists" });
+    assert.equal(readFileSync(`${dir}/c.txt`, "utf8"), "c");
+  }
+}
+
+// A link is never the same entry as the file it points to: a rename of one to the other's name
+// is "exists" and leaves both as they were. caseBlind stands in for a file system that minds
+// case, where "Notes.md" and "notes.md" are two entries: it runs the rename as one whose names
+// differ only in case. A link whose own name only changes case is renamed and stays a link.
+{
+  const caseBlind = (cmd, args, opts) => exec(cmd, [...args.slice(0, -1), "same"], opts);
+  const dir = fresh();
+  writeFileSync(`${dir}/keep.txt`, "KEEP");
+  mkdirSync(`${dir}/d`); writeFileSync(`${dir}/d/in`, "in");
+  symlinkSync("keep.txt", `${dir}/alias`);
+  symlinkSync("d", `${dir}/dl`);
+  const before = tree(dir);
+  for (const run of [exec, caseBlind]) {
+    const how = run === exec ? "exec" : "caseBlind";
+    assert.deepEqual(await rename(run, `${dir}/alias`, "keep.txt"), { ok: false, reason: "exists" }, how);
+    assert.deepEqual(tree(dir), before, how);
+    assert.deepEqual(await rename(run, `${dir}/keep.txt`, "alias"), { ok: false, reason: "exists" }, how);
+    assert.deepEqual(tree(dir), before, how);
+  }
+  assert.deepEqual(await rename(exec, `${dir}/alias`, "ALIAS"), { ok: true, path: `${dir}/ALIAS` });
+  assert.deepEqual(await rename(exec, `${dir}/dl`, "DL"), { ok: true, path: `${dir}/DL` });
+  assert.deepEqual(tree(dir), { ALIAS: { link: "keep.txt" }, DL: { link: "d" }, d: { in: "in" }, "keep.txt": "KEEP" });
+  // An empty folder, and a link to one, only change case too: listed through, they would show
+  // no entry to compare.
+  mkdirSync(`${dir}/empty`);
+  symlinkSync("empty", `${dir}/el`);
+  assert.deepEqual(await rename(exec, `${dir}/empty`, "Empty"), { ok: true, path: `${dir}/Empty` });
+  assert.deepEqual(await rename(exec, `${dir}/el`, "EL"), { ok: true, path: `${dir}/EL` });
+}
+
+// duplicate copies a folder with all it holds, links staying links; the source stays.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/src/deep`, { recursive: true });
+  writeFileSync(`${dir}/src/a.js`, "a");
+  writeFileSync(`${dir}/src/deep/.hidden`, "h");
+  symlinkSync("a.js", `${dir}/src/to-a`);
+  symlinkSync("nowhere", `${dir}/src/broken`);
+  const before = tree(`${dir}/src`);
+  assert.deepEqual(await duplicate(exec, `${dir}/src`, "src 2"), { ok: true, path: `${dir}/src 2` });
+  assert.deepEqual(tree(`${dir}/src 2`), before);
+  assert.deepEqual(tree(`${dir}/src`), before);
+  writeFileSync(`${dir}/f.md`, "f");
+  assert.deepEqual(await duplicate(exec, `${dir}/f.md`, "f 2.md"), { ok: true, path: `${dir}/f 2.md` });
+  assert.equal(readFileSync(`${dir}/f 2.md`, "utf8"), "f");
+}
+
+// copyName proposes the duplicate's name from the folder as it is now.
+{
+  const dir = fresh();
+  writeFileSync(`${dir}/a.txt`, "");
+  writeFileSync(`${dir}/a 2.txt`, "");
+  mkdirSync(`${dir}/v1.2`);
+  writeFileSync(`${dir}/.env`, "");
+  assert.deepEqual(await copyName(exec, `${dir}/a.txt`), { ok: true, name: "a 3.txt" });
+  assert.deepEqual(await copyName(exec, `${dir}/v1.2`), { ok: true, name: "v1.2 2" });
+  assert.deepEqual(await copyName(exec, `${dir}/.env`), { ok: true, name: ".env 2" });
+  assert.deepEqual(await copyName(exec, `${dir}/gone`), { ok: false, reason: "missing" });
+}
+
+// copyInto keeps each source's name when free, else takes freeName's next one, in the same
+// folder too; folders come with all they hold.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/from`); mkdirSync(`${dir}/to`);
+  writeFileSync(`${dir}/from/a.txt`, "new");
+  mkdirSync(`${dir}/from/pkg.v2`); writeFileSync(`${dir}/from/pkg.v2/in`, "in");
+  writeFileSync(`${dir}/to/a.txt`, "old");
+  const sources = [`${dir}/from/a.txt`, `${dir}/from/pkg.v2`];
+  assert.deepEqual(await copyInto(exec, sources, `${dir}/to`), { ok: true, paths: [`${dir}/to/a 2.txt`, `${dir}/to/pkg.v2`] });
+  assert.deepEqual(await copyInto(exec, sources, `${dir}/to`), { ok: true, paths: [`${dir}/to/a 3.txt`, `${dir}/to/pkg.v2 2`] });
+  assert.deepEqual(tree(`${dir}/to`), { "a 2.txt": "new", "a 3.txt": "new", "a.txt": "old", "pkg.v2": { in: "in" }, "pkg.v2 2": { in: "in" } });
+  assert.deepEqual(await copyInto(exec, [`${dir}/from/a.txt`], `${dir}/from`), { ok: true, paths: [`${dir}/from/a 2.txt`] });
+}
+
+// A name taken by a link to nothing, which a listing by -e alone would miss, is stepped over too.
+{
+  const dir = fresh();
+  writeFileSync(`${dir}/a.txt`, "new");
+  mkdirSync(`${dir}/to`);
+  symlinkSync("nowhere", `${dir}/to/a.txt`);
+  assert.deepEqual(await copyInto(exec, [`${dir}/a.txt`], `${dir}/to`), { ok: true, paths: [`${dir}/to/a 2.txt`] });
+  assert.equal(readlinkSync(`${dir}/to/a.txt`), "nowhere");
+}
+
+// A folder pasted into itself, or into a folder inside it, is refused before anything runs.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/d/inner`, { recursive: true });
+  calls = 0;
+  assert.deepEqual(await copyInto(counted, [`${dir}/d`], `${dir}/d`), { ok: false, reason: "invalid", at: `${dir}/d`, paths: [] });
+  assert.deepEqual(await copyInto(counted, [`${dir}/d/`], `${dir}/d/inner`), { ok: false, reason: "invalid", at: `${dir}/d`, paths: [] });
+  assert.equal(calls, 0);
+  assert.deepEqual(tree(dir), { d: { inner: {} } });
+}
+
+// "Into itself" is judged on the paths with links resolved: a folder reached through a link to
+// the source, or a source named through a link to its parent, is refused and nothing is made. A
+// link to elsewhere is no reason to refuse.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/d/inner`, { recursive: true });
+  mkdirSync(`${dir}/other`);
+  symlinkSync(`${dir}/d`, `${dir}/to-d`);
+  symlinkSync(dir, `${dir}/up`);
+  symlinkSync(`${dir}/other`, `${dir}/to-other`);
+  const before = tree(dir);
+  assert.deepEqual(await copyInto(exec, [`${dir}/d`], `${dir}/to-d/inner`), { ok: false, reason: "invalid", at: `${dir}/d`, paths: [] });
+  assert.deepEqual(await copyInto(exec, [`${dir}/d`], `${dir}/to-d`), { ok: false, reason: "invalid", at: `${dir}/d`, paths: [] });
+  assert.deepEqual(await copyInto(exec, [`${dir}/up/d`], `${dir}/d/inner`), { ok: false, reason: "invalid", at: `${dir}/up/d`, paths: [] });
+  assert.deepEqual(tree(dir), before);
+  assert.deepEqual(await copyInto(exec, [`${dir}/d`], `${dir}/to-other`), { ok: true, paths: [`${dir}/to-other/d`] });
+  assert.deepEqual(tree(`${dir}/other`), { d: { inner: {} } });
+  // A link to a folder is copied as a link, so pasting it into that folder is no loop.
+  assert.deepEqual(await copyInto(exec, [`${dir}/to-d`], `${dir}/d/inner`), { ok: true, paths: [`${dir}/d/inner/to-d`] });
+  assert.equal(readlinkSync(`${dir}/d/inner/to-d`), `${dir}/d`);
+}
+
+// The same folder named another way (its name in NFD where the disk holds NFC, as the clipboard
+// gives it back; another case on a disk that ignores case; the Data volume's path on macOS) is
+// still the source: a paste into a folder inside it is refused and nothing is made. Each case
+// runs only where the disk finds the folder under that name.
+{
+  const dir = fresh();
+  const name = "폴더".normalize("NFC");
+  mkdirSync(`${dir}/${name}/하위`, { recursive: true });
+  mkdirSync(`${dir}/Src/sub`, { recursive: true });
+  const before = tree(dir);
+  const others = [
+    [`${dir}/${name.normalize("NFD")}`, `${dir}/${name}/하위`],
+    [`${dir}/src`, `${dir}/Src/sub`],
+    [`/System/Volumes/Data${dir}/Src`, `${dir}/Src/sub`],
+  ];
+  let ran = 0;
+  for (const [source, into] of others) {
+    if (!existsSync(source) || !lstatSync(source).isDirectory()) continue;
+    ran++;
+    assert.deepEqual(await copyInto(exec, [source], into), { ok: false, reason: "invalid", at: source, paths: [] }, source);
+    assert.deepEqual(tree(dir), before, source);
+  }
+  if (!ran) console.log("skip: this disk tells every other name of a folder apart");
+}
+
+// A source that is gone is "missing": copyInto stops there, keeping the copies made before it.
+{
+  const dir = fresh();
+  writeFileSync(`${dir}/a`, "a"); mkdirSync(`${dir}/to`);
+  assert.deepEqual(await copyInto(exec, [`${dir}/a`, `${dir}/gone`, `${dir}/a`], `${dir}/to`),
+    { ok: false, reason: "missing", at: `${dir}/gone`, paths: [`${dir}/to/a`] });
+  assert.deepEqual(tree(`${dir}/to`), { a: "a" });
+  assert.deepEqual(await rename(exec, `${dir}/gone`, "b"), { ok: false, reason: "missing" });
+  assert.deepEqual(await duplicate(exec, `${dir}/gone`, "b"), { ok: false, reason: "missing" });
+  assert.deepEqual(await createFile(exec, `${dir}/no-folder`, "b"), { ok: false, reason: "missing" });
+  assert.deepEqual(await createFolder(exec, `${dir}/no-folder`, "b"), { ok: false, reason: "missing" });
+  assert.deepEqual(await copyInto(exec, [`${dir}/a`], `${dir}/no-folder`), { ok: false, reason: "missing", at: `${dir}/no-folder`, paths: [] });
+  assert.deepEqual(tree(dir), { a: "a", to: { a: "a" } });
+}
+
+// A folder the user cannot write in is "denied" for every operation, and stays as it was.
+if (rootUser) {
+  console.log("skip: running as root, where chmod 500 denies nothing");
+} else {
+  const dir = fresh();
+  mkdirSync(`${dir}/ro`); writeFileSync(`${dir}/ro/a`, "a");
+  writeFileSync(`${dir}/b`, "b");
+  const before = tree(dir);
+  await locked(`${dir}/ro`, async () => {
+    assert.deepEqual(await createFile(exec, `${dir}/ro`, "n"), { ok: false, reason: "denied" });
+    assert.deepEqual(await createFolder(exec, `${dir}/ro`, "n"), { ok: false, reason: "denied" });
+    assert.deepEqual(await rename(exec, `${dir}/ro/a`, "n"), { ok: false, reason: "denied" });
+    assert.deepEqual(await duplicate(exec, `${dir}/ro/a`, "n"), { ok: false, reason: "denied" });
+    assert.deepEqual(await copyInto(exec, [`${dir}/b`], `${dir}/ro`), { ok: false, reason: "denied", at: `${dir}/ro`, paths: [] });
+  });
+  assert.deepEqual(tree(dir), before);
+  // A source that cannot be read is "denied" too, and nothing is made.
+  chmodSync(`${dir}/b`, 0o000);
+  try {
+    assert.deepEqual(await duplicate(exec, `${dir}/b`, "c"), { ok: false, reason: "denied" });
+  } finally { chmodSync(`${dir}/b`, 0o644); }
+  assert.equal(existsSync(`${dir}/c`), false);
+}
+
+// When cp itself fails, inside a folder it was copying, the answer is "failed" with its words.
+if (!rootUser) {
+  const dir = fresh();
+  mkdirSync(`${dir}/src/closed`, { recursive: true });
+  writeFileSync(`${dir}/src/closed/secret`, "s");
+  const result = await locked(`${dir}/src/closed`, () => duplicate(exec, `${dir}/src`, "src 2"), 0o000);
+  if (existsSync(`${dir}/src 2/closed`)) chmodSync(`${dir}/src 2/closed`, 0o755);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "failed");
+  assert.match(result.detail, /closed/);
+}
+
+// A runner that rejects (the machine out of reach, no sh) is "unreachable", with its words.
+{
+  const unreachable = { ok: false, reason: "unreachable", detail: "machine dev is unreachable" };
+  assert.deepEqual(await createFile(refusing, "/x", "a"), unreachable);
+  assert.deepEqual(await createFolder(refusing, "/x", "a"), unreachable);
+  assert.deepEqual(await rename(refusing, "/x/a", "b"), unreachable);
+  assert.deepEqual(await duplicate(refusing, "/x/a", "b"), unreachable);
+  assert.deepEqual(await copyName(refusing, "/x/a"), unreachable);
+  assert.deepEqual(await copyInto(refusing, ["/x/a"], "/y"), { ...unreachable, at: "/y", paths: [] });
+}
+
+rmSync(base, { recursive: true, force: true });
+console.log("file-ops: ok");

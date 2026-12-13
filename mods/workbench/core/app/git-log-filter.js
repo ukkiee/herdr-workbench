@@ -2,6 +2,8 @@
 // (the configured user, the branch names, the date presets).
 // No `herdr` import: node tests it (git-log-filter.test.mjs).
 
+import { isWindowsPath, underRoot, windowsPair } from "../domain/under-root.js";
+
 // The Date filter's ready-made ranges. `since` is relative, so a list read again later
 // still means "the last 24 hours" then. `label` is the value kept and accepted
 // (props.filters.date) in every language; `key` names it on the screen.
@@ -116,6 +118,24 @@ export function filterArgs(filter = {}) {
   // ":(literal)" turns off wildcards and the other pathspec magic (":!x" would exclude).
   if (paths.length) args.push("--", ...paths.map((path) => `:(literal)${path}`));
   return args;
+}
+
+// repoPath(root, path) → { ok: true, path } | { ok: false, reason }: an absolute `path` (as
+// a pane or the Files panel names it) as the Path filter takes it, relative to the repository
+// root `root` (under-root.js underRoot, Windows paths included: the part kept keeps its case):
+// "" for the root itself, no slash at either end. reason:
+//   "invalid"  `path` is not an absolute path, or has a . or .. part (it might lead out of
+//              the root); `root` is not a path
+//   "outside"  `path` is neither the root nor below it
+export function repoPath(root, path) {
+  const invalid = { ok: false, reason: "invalid" };
+  if (typeof root !== "string" || typeof path !== "string" || !root || path.includes("\0")) return invalid;
+  const windows = windowsPair(root, path);
+  const here = windows ? path.replace(/\\/g, "/") : path;
+  if (!(windows ? isWindowsPath(here) : here.startsWith("/"))) return invalid;
+  if (here.split("/").some((part) => part === "." || part === "..")) return invalid;
+  const below = underRoot(root, path);
+  return below === null ? { ok: false, reason: "outside" } : { ok: true, path: below };
 }
 
 // isHash(text) → boolean: 7 to 64 hex digits (64: a whole hash in a SHA-256 repository), so

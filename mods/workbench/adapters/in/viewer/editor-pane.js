@@ -21,10 +21,10 @@
 // build's handoff (viewer-tab.js), and the history behind the header's back (history.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, nextCommand, appHome, theme, exec, run, spaces, focused, panes, notify, shared, setShared } from "herdr";
-import { noTabs, openPreview, openPinned, pin, activate, tabOf, closePlan, closeTabs, restoreText } from "../../../core/domain/editor-tabs.js";
+import { props, nextCommand, appHome, theme, exec, run, spaces, focused, panes, notify, shared, setShared, openOverlay, window as hostWindow } from "herdr";
+import { noTabs, openPreview, openPinned, pin, activate, tabOf, closePlan, closeTabs, restoreText, CLOSE_KINDS } from "../../../core/domain/editor-tabs.js";
 import { labelOf } from "../../../core/domain/document.js";
-import { tabMenu, askedAfter, pressOf, paneToClose } from "../logic/tab-close.js";
+import { tabMenu, liveMenu, askedAfter, pressOf, paneToClose } from "../logic/tab-close.js";
 import { unsaved } from "../../../core/domain/edit-state.js";
 import { lookOf, reusable, viewPlan } from "../../../core/domain/views.js";
 import { handoffFile, handoffFrom, tabProps, tabName, placeAfter, placeTab, ownTab, unplacedNotice } from "../../../core/app/viewer-tab.js";
@@ -45,6 +45,15 @@ import { CardEditors } from "../logic/card-pool.js";
 import { releasePane } from "../logic/view-life.js";
 import { newStrip, renderTabStrip } from "./tab-strip.js";
 import { withSortedProps } from "../../../core/domain/props-order.js";
+import { machineOf } from "../../../core/app/machine.js";
+import { ACTIONS, menuItems, labeled } from "../logic/file-menus.js";
+import { BODY_ACTIONS, bodyFacts, bodyStep } from "../logic/editor-clipboard.js";
+import { diffTarget } from "../logic/files-tree.js";
+import { popupOverlay as diffOverlay, diffProps, anchorPane } from "../logic/diff-popup.js";
+import { runFileAction, failureText } from "../shared/file-actions.js";
+import { requestLogPath, requestFilesReveal } from "../shared/panel-requests.js";
+import { readFileGit } from "../../out/file-git.js";
+import { makeClock } from "../../out/clock.js";
 
 // The pane's localStorage, as editor-start.js readStored and keepRestore take it. A use that
 // throws (the storage unread, the write refused) is told apart there.
@@ -68,7 +77,7 @@ const RUN = editorId(Date.now(), Math.random());
 
 // Set before init by main.js (withBus): this.bus, the copy's side of the bus, pumped in render
 // and, while a tab menu is open, in watchMenu; and this.menu(items, options), ui.js openMenu on
-// that bus, for the tab menu. The file screens' modules do not import ui.js, the git screens'
+// that bus, for the tab menu and the body menu. The file screens' modules do not import ui.js, the git screens'
 // (i18n.test.mjs).
 export default class EditorPane {
   init(given, cx) {
@@ -146,6 +155,11 @@ export default class EditorPane {
     // The tab menus open and whether an answer is waiting to be drawn (openTabMenu, watchMenu).
     this.menusOpen = 0;
     this.menuAnswered = false;
+    // The body editor a body menu took the keyboard from, until Herdr hands the keyboard back
+    // (takeKeys): { view, editor }, or null.
+    this.bodyKeys = null;
+    // The clock of the git reads a tab menu makes (openTabMenu), closed with the copy.
+    this.clock = makeClock((ms, fire) => cx.timer.after(ms, fire));
     // Refused by Herdr (past its limit of outstanding tasks), the menu's answer waits for a
     // render to be pumped and is drawn by its task alone.
     try {
@@ -420,7 +434,7 @@ export default class EditorPane {
         const command = await nextCommand();
         // pane.go gave this copy the keyboard (mod.json "focusable"), or a popup over it closed.
         if (command === "focus") {
-          this.active()?.focus.focus();
+          this.takeKeys();
           continue;
         }
         // A click inside the markdown rendering's chunks (markdown-document.js): every showing
@@ -627,25 +641,66 @@ export default class EditorPane {
   }
 
   // A right press on a tab: its menu (tab-close.js tabMenu) where the press was. Where the press
-  // was is taken now, in the press: the answer comes after the menu closes.
+  // was, the file and its machine are taken now, in the press: the answer comes after the menu
+  // closes. Show Diff and Show History open off and turn on once the file's git facts are read
+  // behind the open menu (ui.js openMenu's live); a machine not listed yet reads nothing.
   openTabMenu(id, event, cx) {
     if (!this.menu) return;
     const press = this.pressed();
     const tr = this.words();
-    const items = tabMenu(this.tabs, id, tr);
+    const pane = this.tabs;
+    const tab = pane.tabs.find((t) => t.id === id) ?? null;
+    const place = machineOf({ space: this.space }, spaces());
+    const platform = hostWindow()?.platform ?? null;
+    const where = { remote: place.unlisted ? null : place.remote, platform };
+    // The pane a Diff popup's Keep Beside splits: this one, which has the focus in the press.
+    const anchor = anchorPane({ focused: focused(), panes: panes() });
+    // The file's git facts once read: { root, diff } (diff: files-tree.js diffTarget's).
+    let git = null;
+    const menu = liveMenu((facts) => tabMenu(pane, id, tr, where, facts));
+    if (tab && !place.unlisted) {
+      cx.spawn(async () => {
+        let r = null;
+        try {
+          r = await readFileGit(exec, tab.file, { on: place.machine, wait: this.clock.wait });
+        } catch {}
+        const root = r?.ok ? r.root : null;
+        git = { root, diff: root ? diffTarget({ repoRoot: root, on: place.machine, path: r.path, mark: r.mark }) : null };
+        menu.settle({ diff: Boolean(git.diff), repo: Boolean(root) });
+      });
+    }
+    this.bodyKeys = null;
     cx.spawn(async (cx) => {
       this.menusOpen += 1;
       let picked = null;
       try {
-        picked = await this.menu(items, { at: event?.position, lang: tr.lang });
+        picked = await this.menu(menu.rows(), { at: event?.position, lang: tr.lang, live: menu.open });
       } finally {
         this.menusOpen -= 1;
       }
+      // Closed without a pick (Esc, a press beside it): the keyboard comes back as soon as the
+      // menu answers, not only when Herdr's "focus" for the closed popup comes.
+      if (!picked) this.takeKeys();
       if (picked === "keep") this.keepOpen(id, cx);
-      else if (picked) this.closeKind(picked, id, cx, press);
+      else if (CLOSE_KINDS.includes(picked)) this.closeKind(picked, id, cx, press);
+      else if (picked && tab) await this.tabAction(picked, tab, { on: place.machine, platform, git, anchor, tr }, cx);
       this.menuAnswered = true;
       cx.notify();
     });
+  }
+
+  // A file pick in a tab's menu (file-actions.js runFileAction) on that tab's file. A failure is
+  // told in a notification under the pick's name: the pane has no error line.
+  async tabAction(picked, tab, { on, platform, git, anchor, tr }, cx) {
+    const target = { path: tab.file, relative: tab.file, on, folder: false, platform, diff: git?.diff ?? null, repo: git?.root ?? null };
+    const host = {
+      exec,
+      openDiff: (diff) => openOverlay(diffOverlay("diff", diffProps(diff), { anchor, lang: tr.lang })),
+      logPath: (request) => requestLogPath(request),
+      reveal: (request) => requestFilesReveal(request),
+    };
+    const r = await runFileAction(picked, target, host, cx);
+    if (!r.ok) notify({ title: tr(ACTIONS[picked]?.key ?? picked), body: failureText(picked, r, tr), level: "warning" });
   }
 
   // The init timer's look at the tab menu. After a pick the tab row has been seen to stay as it
@@ -658,6 +713,79 @@ export default class EditorPane {
     if (!this.menuAnswered) return;
     this.menuAnswered = false;
     cx.notify();
+  }
+
+  // A right press in a view's editor (file-view.js bodyMenu): cut, copy and paste where the
+  // press was (editor-clipboard.js). target: { editor, editable, range, text }, the selection
+  // and the editor's text taken at the press. Paste is on when the clipboard holds text now; the pick reads it again.
+  // However the menu closes, picked or not, the keyboard goes back to that editor.
+  openBodyMenu(view, target, event, cx) {
+    if (!this.menu) return;
+    const tr = this.words();
+    let clip;
+    try {
+      clip = cx.read_from_clipboard();
+    } catch {}
+    const rows = labeled(menuItems("body", bodyFacts({ range: target.range, editable: target.editable, clip }), BODY_ACTIONS), tr);
+    const keys = { view, editor: target.editor };
+    this.bodyKeys = keys;
+    cx.spawn(async (cx) => {
+      this.menusOpen += 1;
+      let picked = null;
+      try {
+        picked = await this.menu(rows, { at: event?.position, lang: tr.lang });
+      } finally {
+        this.menusOpen -= 1;
+      }
+      if (picked) this.bodyAction(view, target, picked, cx);
+      // Herdr's "focus" for the closed popup may come before this answer or after it: before,
+      // it has put the keyboard on the editor already and cleared bodyKeys; after, it still finds them.
+      this.keysTo(keys);
+      this.menuAnswered = true;
+      cx.notify();
+    });
+  }
+
+  // A body menu's pick, on the text as it is now. Nothing is done when the view holds another
+  // editor by now, or the pick is off for this moment, or the text is no longer the one pressed
+  // (editor-clipboard.js bodyStep): the menu closed on a state that changed under it.
+  bodyAction(view, target, picked, cx) {
+    const editor = target.editor;
+    if (view.bodyTarget()?.editor !== editor) return;
+    let text;
+    try {
+      text = editor.value();
+    } catch {
+      return;
+    }
+    let clip;
+    try {
+      if (picked === "pasteText") clip = cx.read_from_clipboard();
+    } catch {}
+    const step = bodyStep(picked, { text, pressed: target.text, range: target.range, editable: target.editable, clip });
+    if (!step.ok) return;
+    if (step.copy !== null) cx.write_to_clipboard(step.copy);
+    if (step.insert !== null) view.replaceBody(editor, step.range, step.insert, cx);
+  }
+
+  // Herdr hands this copy the keyboard (mod.json "focusable": pane.go onto it, or a popup over it
+  // closed): to the body editor a body menu was opened from, else to the shown view.
+  takeKeys() {
+    const keys = this.bodyKeys;
+    this.bodyKeys = null;
+    if (!keys || !this.keysTo(keys)) this.active()?.focus.focus();
+  }
+
+  // The keyboard to `keys.editor`, while it is still the body editor of the shown view. Says
+  // whether it went there.
+  keysTo(keys) {
+    if (this.active() !== keys.view || keys.view.bodyTarget()?.editor !== keys.editor) return false;
+    try {
+      keys.editor.focus();
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   // Keep Tab Open: the preview tab `id` is pinned where it stands.
@@ -710,6 +838,7 @@ export default class EditorPane {
   async close(cx) {
     this.menuLook?.cancel();
     this.menuLook = null;
+    this.clock?.close();
     this.bus?.stop();
     const writes = [...this.views.values()].map((view) => view.flushDraft()).filter(Boolean);
     this.noteLine(this.active());

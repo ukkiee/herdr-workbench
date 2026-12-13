@@ -224,7 +224,8 @@ OS. The same card as the Commit panel. Top to bottom:
   `Showing the first 200 matches` (the results).
 - **Error strip** at the bottom: a folder below the top one that
   can't be read, with the command's words, or `<folder> can't be read: no permission.`;
-  Reveal in Finder failing, `Finder could not show this file.` or `open`'s words. A
+  a row menu pick that fails, in the command's words (Reveal in Finder that said nothing:
+  `Finder could not show this file.`). A
   folder's read failure closed with its `x` (Dismiss) stays closed in later refreshes while the same
   folder keeps failing the same way; another folder's failure, a changed one, or one that
   cleared and came back shows again, and so does unfolding the folder by hand, which
@@ -772,6 +773,24 @@ Modal, 760×480, title `Deleted Branches`.
   to the repository), **Cancel** (off while it runs), **Restore** (primary; off with
   nothing checked or while another write runs; a spinner while it runs).
 
+### Name and Move to Trash dialogs
+
+The Files panel's menus open these two, drawn as the New Branch dialog is.
+
+- **Name dialog**, modal 420×170, title `New File`, `New Directory`, `Rename` or
+  `Duplicate`: `Name` at 12.5px, a 30px input (`accent` border, `ansi1` when refused),
+  under it a refused name's reason at 12px `ansi1` (`'<name>' already exists.`,
+  `This name can't be used.`), any other failure as an error line in `ansi1` (`No
+  permission.`, `The file is no longer there.`, `The machine is out of reach.`, `Failed:
+  <words>`), **Cancel** and **OK** (primary, a spinner while the file operation runs). New
+  File and New Directory open empty; Rename opens with the entry's name and Duplicate with the
+  proposed one (`<name> 2.<ext>`, the next number free), each selected up to the extension.
+- **Move to Trash dialog**, modal 420×150, title `Move to Trash`: `Move '<name>' to the
+  Trash?`, for a folder `The directory and everything in it go to the Trash.` at 12px
+  `muted`, the failure as an error line in `ansi1` (`This Mac can't move files to the Trash
+  (macOS 15 or later is needed).`, `The file is no longer there.`, `No permission.`,
+  `Failed: <words>`), **Cancel** and **Move to Trash** (primary, a spinner while it moves).
+
 ### Popup menus
 
 A popup at the pointer (the Push dialog's ▾ menu: where the ▾ was pressed), `popover`,
@@ -800,7 +819,10 @@ said), wider to fit the longest label (and the check slot), up to 560px.
 | Commit details, a file | `Show Diff`, `Show Diff in a New Tab`, `Compare with Local`, `Compare Before with Local`, `Edit Source`, `Open Repository Version`, line, `Revert Selected Changes`, `Cherry-Pick Selected Changes`, `Extract Selected Changes to Separate Commit…`, `Drop Selected Changes`, `Create Patch…`, `Get from Revision`, `Show History up to Here`, `Show Changes to Parents` |
 | VCS widget popup, a branch row (›) | the Branch tree's menu for that branch, drawn inside the popup beside the row (on its left on macOS, on its right elsewhere); `Tracked Branch '<upstream>'` turns it into that remote branch's menu in place |
 | VCS widget popup, a tag | `Push Tag` (a second menu: `Push to <remote>` per remote) |
-| Files panel, a row or a search result | `Open Beside` (files, while a pane has the focus), `Open in New Tab` (files), `Show Diff` (files with a git mark other than ignored), line, `Copy Path`, `Copy Relative Path`, `Reveal in Finder` (in a macOS window, for a space on this computer) |
+| Files panel, a row or a search result | `New File…`, `New Directory…`, line, `Copy` (in a macOS window, for a space on this computer), `Copy Path`, `Copy Relative Path`, `Paste` (as Copy; off until the clipboard is read and holds files), `Open in New Tab` (files), line, `Rename…`, `Duplicate…`, line, `Move to Trash…` (in a macOS window, for a space on this computer), line, `Open in Right Split` (files, while a pane has the focus), `Reveal in Finder` (in a macOS window, for a space on this computer), `Open in Associated Application` (files, in a macOS or Linux window, for a space on this computer), line, `Compare with Same Repository Version` (files with a git mark other than ignored), `Show History` (files, with the panel's folder in a repository). New File…, New Directory…, Rename… and Duplicate… are left out for a space on this computer in a Windows window |
+| Files panel, the space below the rows | the panel's folder: `New File…`, `New Directory…`, line, `Copy Path`, `Paste`, line, `Reveal in Finder`, each where the row menu has it |
+| Editor pane, a tab | `Close Tab`, `Close Other Tabs`, `Close All Tabs`, `Close Tabs to the Left`, `Close Tabs to the Right`, line, `Copy Path`, line, `Keep Tab Open` (on for the preview tab only), line, `Select File in Files Panel`, `Reveal in Finder`, `Open in Associated Application` (both as in the Files panel, for a file on this computer), line, `Compare with Same Repository Version`, `Show History` (always listed, off until the file's git facts are read: on for a git mark other than ignored, and for a file in a repository) |
+| Editor pane, the code view or a source | `Cut` (text selected, the editor not read only), `Copy` (text selected), `Paste` (the editor not read only, text on the clipboard) |
 | Push dialog, ▾ (250px) | `Force Push` |
 
 The menus and toolbars of the Log panel are one table, `MENUS` in `log-menus.js`: the
@@ -1000,8 +1022,10 @@ Top to bottom:
   (11px `dim`, up to 160px); `●` at 10px in `accent` while it has unsaved edits; `×` (18px
   square, radius 4, 14px `muted`, `border` fill under the pointer, tooltip `닫기`). The
   tooltip on a title is the file's path. A right press opens the tab menu (`탭 닫기`,
-  `다른 탭 닫기`, `모든 탭 닫기`, `왼쪽 탭 닫기`, `오른쪽 탭 닫기`, a line,
-  `탭을 열린 상태로 유지`); a middle press closes the tab.
+  `다른 탭 닫기`, `모든 탭 닫기`, `왼쪽 탭 닫기`, `오른쪽 탭 닫기`, a line, `경로 복사`,
+  a line, `탭을 열린 상태로 유지`, a line, `파일 패널에서 파일 선택`, `Finder에서 표시`,
+  `연결된 애플리케이션에서 열기`, a line, `동일한 저장소 버전과 비교`, `기록 표시`: Popup menus,
+  above); a middle press closes the tab.
 - **Ask band**, while a tab with unsaved edits waits to close: `raised`, 12.5px, 10px side
   padding, a 1px `border` line under it: `닫기 전에 <name>의 변경 사항을 저장하시겠습니까?`
   (cut with an ellipsis), then `저장` (an `accent` border), `저장 안 함` and `취소`, 24px
@@ -1033,7 +1057,7 @@ Top to bottom:
     `hover` background under the pointer, a tooltip, 2px apart. In a file popup with a
     conversation, first `옆에 두기` (keep beside, `beside.svg`). While a markdown document,
     code, an image or an svg is drawn, `새 탭으로 열기` (open in a new tab); for every file
-    `기본 앱으로 열기` (open in the default app; macOS and Linux) and `Finder에서 보기` (show in Finder;
+    `연결된 애플리케이션에서 열기` (open in the default app; macOS and Linux) and `Finder에서 표시` (show in Finder;
     macOS only), as the window's platform allows (system-open.js `canOpen`): a Windows
     window has neither. A
     notice has only those two. A file on another machine has neither of the two
@@ -1086,7 +1110,10 @@ Top to bottom:
     wrap, in the font from the app's settings. Colors: keyword `ansi5`, string `ansi2`,
     comment `dim`, function `ansi4`, type `ansi3`, number and boolean `ansi1`, constant
     `ansi6`, operator and punctuation `muted`. An extension with no known language draws
-    without colors. The markdown source and the svg source are the same editor with soft
+    without colors. In an editor pane a right press opens the body menu (`잘라내기`, `복사`,
+    `붙여넣기`: Popup menus, above), the sources' too; a popup has none. It works on the
+    selection when the press is inside it, its ends included, else where the press put the
+    cursor; closed without a pick (Esc), the keyboard goes back to the editor. The markdown source and the svg source are the same editor with soft
     wrap on: the markdown source with `markdown`'s colors (headings, bold and list markers
     in `ansi5` and bold, inline code `ansi2`, quotes `dim`, link URLs `ansi4`), the svg
     source with `xml`'s.
@@ -1401,13 +1428,53 @@ layout is told the same as a peek, so the screens hold then too.
   shown until the new list is in, so a file made while searching shows within about
   10 to 20 s and the results don't blink; a failed read again keeps the old list. The
   first result is chosen, so Enter opens it. Emptying the box brings the tree back.
-- **Right-click** a row or a result: selects it and opens its menu. **Open Beside** (only
-  while a pane has the focus) opens the file where Cmd-click does; **Open in
-  New Tab** in a new tab's editor pane. **Show Diff** (and the file popup's) opens the file's Diff popup
+- **Right-click** a row or a result: selects it and opens its menu (Popup menus); a
+  right-click on the space below the rows opens the panel's folder's. The menu acts on the row
+  it opened on, even when the panel has moved to another folder since. **Open in Right Split**
+  (only while a pane has the focus) opens the file where Cmd-click does; **Open in
+  New Tab** in a new tab's editor pane. **Compare with Same Repository Version** (and the file popup's Show Diff) opens the file's Diff popup
   against HEAD, as the Commit panel opens a working file. **Copy Path** puts the absolute path on the clipboard
   (with `\` when the folder is written with `\` only). **Copy Relative Path** puts the
   path from the repository root with `/`, or from the panel's folder outside a
-  repository. **Reveal in Finder** runs `open -R` on the file or folder.
+  repository. **Reveal in Finder** runs `open -R` on the file or folder, **Open in Associated
+  Application** `open` or `xdg-open` on the file.
+- **New File…, New Directory…, Rename…, Duplicate…** open the name dialog (on a folder row,
+  New File… and New Directory… make the entry inside it; on a file, beside it). OK runs the
+  operation on the files' machine, on this computer or another machine, and never writes over
+  anything: a name already taken (a broken link too) is refused under the field and nothing
+  changes. A rename that only changes the case of the name goes through on a disk that ignores
+  case. Once done the dialog closes and the panel reads that folder again, opens the folders down
+  to the new entry and selects it; for another machine's folder that is its only refresh
+  before the 10 s timer. Rename… doesn't move an editor tab showing the file: the tab keeps the
+  old path, as for a file deleted on disk. A new file isn't added to git.
+- **Copy and Paste** (a macOS window, a space on this computer) use the Mac's file clipboard,
+  Finder's (`adapters/out/file-clipboard.js`, `osascript -l JavaScript` with AppKit's
+  `NSPasteboard`). Copy puts the row's file or folder there as a file URL, reads the clipboard
+  back, and writes once more when it doesn't hold the written paths, in order and nothing else
+  (compared in NFC, as the paths come back in NFD; a write that answers yes has been seen to
+  keep only the first file); a second miss is a
+  notification `Only <held> of <written> files reached the clipboard. Copy again.` A menu with
+  Paste opens with it off and turns it on once the clipboard is read and holds file URLs (ui.js
+  `openMenu`'s `live`); text on the clipboard leaves it off. Paste reads the clipboard again
+  and copies its files with `file-ops.js` `copyInto` into the folder row, beside the file row,
+  or into the panel's folder below the rows: a taken name gets the next free one (`name 2.ext`),
+  a folder into itself or a folder inside it is refused with nothing copied, the folders
+  compared as entries on disk (`[ -ef ]` up from the target), so a link, another Unicode form
+  or case, or the `/System/Volumes/Data` path doesn't get past.
+  The copies made, even before a failure, send `files-changed` for the first, which the panel
+  selects. A failure is a notification titled Copy or Paste. No Cut.
+- **Move to Trash…** (a macOS window, a space on this computer) asks first. Move to Trash or
+  Enter moves the entry with `/usr/bin/trash -s`, then the panel reads the folder again. An
+  Enter held down (`is_held`) does nothing: the one that picked the menu item, still down,
+  repeats into the dialog once it has the focus, so the move needs a new press;
+  Cancel or Esc closes it with nothing moved, and while the move runs no key or button
+  does anything. Nothing deletes for good. A failure keeps the dialog open: `trash` missing
+  (before macOS 15), the entry gone, no permission (`trash`'s `Code=4` and `Code=513`), or
+  its own words.
+- **Show History** sets the Log panel's Path filter to the file (from the repository root),
+  replacing one typed there, and brings the Git panel's Log tab forward. When that Log panel
+  shows another repository, it still comes forward, a notification says `The Log panel is
+  showing another repository`, and its filter stays as it was.
 
 ### File popup and Revision file tab
 
@@ -2003,7 +2070,7 @@ The mod shows files, not agents, so it has no agent statuses.
   press in the Files panel, a cmd-click, a pick, a markdown link and `←` open their file
   there (`openPreview`), and the next such file takes its place under a new id. Typing in
   it, a double press on its title or in the Files panel, and `탭을 열린 상태로 유지` keep it
-  (`pin`); Open Beside, a Cmd-press, Open in New Tab, `옆에 두기` and Edit Source open a kept
+  (`pin`); Open in Right Split, a Cmd-press, Open in New Tab, `옆에 두기` and Edit Source open a kept
   tab (`openPinned`). A file already open is shown in its tab; a line and column from the
   request put the cursor there. Preview code over `PREVIEW_BYTES` (15 KB) is drawn as code
   rows under `큰 파일 미리보기: 편집기 없이 보입니다` with `편집`, which keeps the tab; the
@@ -2515,10 +2582,10 @@ The mod shows files, not agents, so it has no agent statuses.
   file, ignoring one older than 60 seconds. An editor pane in its own tab renames its tab
   (`tab.rename`) to each file it shows. It starts with an empty history. Being on screen,
   it answers `workbench.show` like any viewer.
-- **Open in the default app.** Runs `open <file>` on macOS (the app macOS opens the file
+- **Open in Associated Application.** Runs `open <file>` on macOS (the app macOS opens the file
   with, as a double click in Finder would) and `xdg-open <file>` on Linux (system-open.js
   `systemOpen`, by the window's platform). A Windows window has no such button.
-- **Show in Finder.** Runs `open -R <file>`, on macOS only: Linux has no command every
+- **Reveal in Finder.** Runs `open -R <file>`, on macOS only: Linux has no command every
   desktop answers to show a file in its folder, and a Windows window has no button.
 - **Links in the markdown view.** Another markdown file opens in the same viewer and joins
   the history. `http`, `https` and `mailto` go to the system's handler: `open` on macOS,
@@ -3535,7 +3602,8 @@ repositories):
 | `git-push.js` | `PROTECTED` (`["main", "master"]`), `readPushPlan`, `readPushFiles`, `push` |
 | `git-log.js` | `readLog`, `readRefsState`, `readGitDir(git, root, { own })` (the common git folder, or with `own` the checkout's own), `refsChanged`, `stateChanged(dir, paths)` (a ref, HEAD, an operation's state files or the index moved), `resolveCommit`, `shortenMiddle`, `labelRefs`, `formatCommitTime`, `readNotPicked(git, root, branch)` → `{ ok, err, notPicked: [hash] }` (the branch's commits whose change HEAD has no copy of, `git cherry`'s "+") |
 | `git-branch.js` | `readBranches` (each local branch's `upstream` and `gone`; git's failure when git can't say which branch or commit HEAD is on), `headBranch(git, root)` → `{ ok, code, out, err, branch }` (the full ref cut, so a tag of the same name doesn't make it `heads/<name>`; `branch` null only on `symbolic-ref -q`'s exit 1, a detached HEAD; any other failure as it came, with no `branch`), `headCommit(git, root)` → `{ ok, code, out, err, hash }` (`hash` null only on `rev-parse --verify --quiet`'s exit 1, a repository without commits; any other failure as it came, with no `hash`), `trackedBranch(b)` (its upstream, null when gone), `readTags(git, root)` → `{ ok, code, out, err, tags: [name] }`, `readFavorites(git, root)`, `setFavorite(git, root, ref, on)` (the `gittools.favorite` and `gittools.unfavorite` marks), `readMyBranches(git, root)` → `{ ok, code, out, err, email, mine }` (`mine`: branches holding a commit by `user.email`), `checkout` (git's failure as it came when git can't say whether the local branch is there), `hasRef(git, root, ref)` → `{ ok, code, out, err, found }` (`found` false only on rev-parse's exit 1; any other failure as it came, with no `found`), `isAncestor(git, root, a, b)` → `{ ok, code, out, err, is }` (whether `a` is in `b`'s history; `is` false only on `merge-base --is-ancestor`'s exit 1; any other failure as it came, with no `is`; every such question in the git modules goes through it), `localNameOf(git, root, name)` → `{ ok, code, out, err, local }` (the local branch a remote branch's checkout ends on, `local` null when no remote fits; git's failure as it came when the remotes can't be read), `checkoutRevision`, `checkBranchName`, `createBranch`, `fetchAll`, `deleteBranch` (git's failure as it came when git can't say whether the branch or HEAD is there; refuses a branch checked out in another worktree before recording, `branches.checkedOutElsewhere`; records the branch first and deletes nothing when that fails; a branch it removed comes back as `deleted: { name, hash, upstream }`, `upstream` `{ remote, merge }` or null, read before `branch -D`), `restoreBranch(git, root, { name, hash, upstream })`, `readDeletedBranches(git, root)` → `{ ok, err, branches: [{ name, hash, subject, time, upstream, restorable, reason, msg? }] }` (newest first, at most 50), `restoreBranches(git, root, branches)` → `{ ok, code, out, err, msg?, restored: [{ name, hash }], skipped: [{ name, hash, reason, msg? }], untracked: [{ name, hash, err }] }` (`untracked`: restored branches whose upstream config failed, with git's words) |
-| `git-log-filter.js` | `DATE_PRESETS` (`{ label, key, since }`: `label` is the saved English name, `key` the words), `datePreset(label)`, `dateText(t, { dateLabel, since, until })`, `isDate`, `filterArgs` (`users: [{ name } \| { text }]` besides `user`), `isHash`, `readMe`, `userOf`, `readAuthors(git, root)` → `{ ok, err, authors: [{ name, emails }] }`, `matchAuthors(authors, query)`, `readBranchNames` |
+| `git-log-filter.js` | `DATE_PRESETS` (`{ label, key, since }`: `label` is the saved English name, `key` the words), `datePreset(label)`, `dateText(t, { dateLabel, since, until })`, `isDate`, `filterArgs` (`users: [{ name } \| { text }]` besides `user`), `isHash`, `readMe`, `userOf`, `readAuthors(git, root)` → `{ ok, err, authors: [{ name, emails }] }`, `matchAuthors(authors, query)`, `readBranchNames`, `repoPath(root, path)` → `{ ok: true, path }` (an absolute path as the Path filter takes it, from the root: `""` for the root itself) or `{ ok: false, reason }` (`invalid`: not an absolute path, or a . or .. part in it; `outside`: not the root or below it) |
+| `under-root.js` | `underRoot(root, path)` (the part of an absolute path below a repository root, `""` for the root itself, null outside it: the one rule `inRepo` and `repoPath` follow; paths compared as given, so a link's other name lies elsewhere), `windowsPair(root, path)` (either starts with a drive letter or a share: the pair is compared with `/` for `\` and in one case), `isWindowsPath(path)` |
 | `i18n.js` | `LANGS` (`["en", "ko"]`), `pickLang(tags)`, `readAppleLanguages(stdout)`, `readLocaleEnv(stdout)`, `systemLang(platform, read)` (→ `"ko" \| "en"`, or null when it isn't known; `platform` `"macos"`, `"linux"` or `"windows"`, where an empty answer is not known), `GIT_TABLES` (the git screens' areas), `VIEWER_TABLES` (the viewer's, the path picker's and the link handler's: `header`, `body`, `alerts`, `picker`, `find`), `TABLES` (both), `askAgainAfter(attempt)` (ms before asking for the language again: 1, 3 and 10 s, then every 15 s), `wordsOf(tr)` (a viewer module's translator; throws without one), `translator(lang, tables?)` → `t(key, args)` (`t.lang`), `sentence(t, msg, text)`, `formatTime(seconds, lang, now?)`, `formatDateTime(seconds, lang)`, `formatDay(seconds, lang, now?)` (`Today`, `Yesterday` or the date) |
 | `entry-screen.js` | `OPEN_COMMIT_PANEL` (`"open-commit-panel"`: the `props.view` of the copy that shows the Commit panel and closes itself; the launcher's mark), `isViewer(props)` (whether `main.js` starts the viewer's copy: props with no `view`, none at all included; a `view` it doesn't know is no viewer and draws the "no screen" fallback) |
 | `system-open.js` | `systemOpen(kind, target, platform)` → `{ argv }`, `{ url }` or null (`kind` `app`: macOS `open`, Linux `xdg-open`; `reveal`: macOS `open -R`; `address`: macOS `open`, Linux `xdg-open`, Windows `cx.open_url` for http and https; another kind throws), `canOpen(kind, platform)` (whether the platform has a way for it: buttons and menu items without one are left out), `linkOpening(step, platform)` (a `system` or `reveal` link step's way, or `{ unshown }`), `runOpening(way, { exec, openUrl })` → `{ ok: true }` or `{ ok: false, reason, program?, code?, detail }` (`unstarted`: exec refused to start the command; `exit`: a nonzero code, `detail` its stderr's first line; `refused`: `cx.open_url` threw; never rejects, and calls `openUrl` before it waits), `openFailureText`, `openFailedNotice(kind, failure, tr)` (the viewer's notification of a failed opening: the command's words first, else what went wrong) |
@@ -3561,11 +3629,16 @@ repositories):
 | `sent-conversation.js` | `CONVERSATIONS_KEY` (`<name>.conversations`), `OPENINGS_KEY` (`<name>.openings`), `OPENINGS_KEPT` (50), `afterRequest`, `afterStart`, `takeOpening` (each opening counts once), `rememberConversation`, `forgetConversation`, `forgottenTabOf`, `sentConversation` (a tab's sent conversation) |
 | `viewer-tab.js` | `tabProps` (with the new pane's `editor` id), `tabName`, `newTabOf`, `viewerTabOf`, `ownTab`, `handoffFile`, `handoffFrom` (an older build's handoff file, taken within 60 s), `placeAfter`, `placeNow`, `placeTab` (where a new tab goes and the commands that put it there), `unplacedNotice` |
 | `open-file.js` | `openFile` (opening a file for a cmd-click, a pick and a press in Files: the request with its opening and Herdr tab (the conversation's, else the `tab` given for the click), the wait for an answer and the file popup or the opener's `elsewhere`, run with the Herdr functions it is given; rejects an opening `request.js` `openingOf` refuses before anything is written), `popupOpening` (the file popup's overlay with the line and column), `editorTabOf({ file, space, now, random })` (the `tab.new` of a tab holding an editor pane, with a new editor id), `editorSpace({ on, spaces })` → `{ space }` or null (the space value an editor pane for a machine's file gets) |
-| `machine.js` | `spaceValue`, `machineOf` (the viewer's machine), `addressOf`, `EXISTS`, `existingOf`, `HOME_FOLDER`, `homeOf`, `NOT_WRITABLE`, `writableOf` (its answer: exits 0 and 1 only, anything else unknown), `FIND_HC`, `headerActions({ remote, newTab, beside, close, conversation, platform })` (the header's buttons: none of the two that open on this computer for a file on another machine, and only those the platform has, `canOpen`) |
+| `machine.js` | `spaceValue`, `machineOf` (the viewer's machine), `addressOf`, `EXISTS`, `existingOf`, `HOME_FOLDER`, `homeOf`, `NOT_WRITABLE`, `writableOf` (its answer: exits 0 and 1 only, anything else unknown), `FIND_HC`, `systemOpens(kind, { remote, platform })` (whether Finder or the default app can act on a file: on this computer only, where the platform has a way, `canOpen`; the header and the file menus both ask it), `headerActions({ remote, newTab, beside, close, conversation, platform })` (the header's buttons: those `systemOpens` allows) |
 | `path-picker.js` | `CHECK_LIMIT` (200), `PICK_LIMIT` (30), `HISTORY_LINES` (1000), `pathCandidates`, `pathOf`, `resolved`, `existingPaths`, `findPaths`, `filterPaths`, `conversationOf`, `openTargetOf` (where a pick opens: the tab's editor pane or a file popup), `pickedRequest`, `pickedSplit`, `readFailureOf`, `pickerFailureOf` |
 | `viewer-popup.js` | `POPUP_KEY` (`<name>.popup`), `popupProps`, `popupOf`, `popupOverlay`, `besideSplit`, `besideFailedNotice`, `popupFailedNotice`, `featuresOf` (what each kind of viewer can do, `editor` among it: a popup makes none), `popupToClose`, `popupExits` (a popup's ways out), `spaceOn(on, { spaces, focused })` → `{ space }` or null (the space a Files panel popup reads a file on machine `on` through; null when no listed space is on `on`), `showsOpened({ opened, shown })` and `shownDiff({ opened, shown, diff })` (the popup's Diff target, only while it shows the file it opened on), `POPUP_CLOSED_KEY` (`<name>.file-popup-closed`) and `closedNote(overlay, escaped, at)` (what a Files panel popup tells the panel as it closes) |
 | `pane-family.js` | `GIT_TABS` (`git-tools.tabs`), `UNNAMED_OWNERS` (`git-tools`, `workbench`: the names whose copies leave `mod` out), `ownerOf(entry, pane)` (whose a `git-tools.tabs` entry is: its `mod`, else its pane's mod when that is one of `UNNAMED_OWNERS`, else `git-tools`), `familyOf`, `panesOf` (a pane's kind: a git screen's when `git-tools.tabs` has it for this copy, else a viewer's) |
 | `remote-results.js` | `changeMark` (`cksum` marks), `failureOf` (refusal kinds), `unavailable`, `saveFailureOf` (remote save failures) |
+| `file-ops.js` | `REASONS` (`invalid`, `exists`, `missing`, `denied`, `unreachable`, `failed`), `validName`, `nameParts`, `freeName` (`name 2.ext`, `name 3.ext` … past the names there, case and Unicode form ignored), `createFile`, `createFolder`, `rename`, `duplicate`, `copyName`, `copyInto` (each with the runner, on this computer or another machine; nothing is ever overwritten: a name taken, a broken link included, leaves the files as they were; `copyInto` refuses a folder pasted into itself or a folder inside it, the folders compared as entries on disk however their paths are written) |
+| `file-name.js` | `NAME_USES` (`newFile`, `newFolder`, `rename`, `duplicate`), `FILES_CHANGED` (`"files-changed"`: the bus event a finished name dialog sends, for the Files panel to read the folder again and select the entry), `nameJob(props)` (the props checked, or null), `titleKey(use)`, `fieldOf(job, name)` → `{ value, range }` (the name field and the part selected), `startField(job)`, `proposeField(run, job)` (a duplicate's proposed name, `file-ops.js` `copyName`), `confirmName(run, job, name, announce)` → `{ close: true, path }` or `{ close: false, field?, line? }` (where a failure is shown: under the name field or as the dialog's error line), `failureText(t, failure)` (the name dialog's decisions, without Herdr) |
+| `file-trash.js` | `TRASH_INPUTS` (`confirm`, `enter`, `cancel`, `escape`), `trashJob(props)` → `{ path, folder, name }` or null (an absolute path, not `/`), `trashPress(input, { waiting, held })` → "run", "close" or "none" (Cancel and Esc close, the button and Enter move, a held Enter does nothing, nothing while a move runs), `confirmTrash(move, job, announce)` → `{ close: true }` after one `files-changed`, or `{ close: false, line }` (the dialog stays with the failure as its error line), `failureText(t, failure)` (`noTrash`, `missing` and `denied` in their own words, the rest with the detail; the Move to Trash dialog's decisions, without Herdr) |
+| `file-clipboard.js` | `OSASCRIPT` (`/usr/bin/osascript`), `WRITE`, `READ` (the JXA scripts; paths go as osascript's arguments, never in a script), `writeFiles(exec, paths)` → `{ ok: true }` or `{ ok: false, reason: "noOsascript" \| "unstarted" \| "failed" \| "partial", detail?, held?, written? }` (absolute paths only, else it throws; reads the clipboard back and writes once more when it doesn't hold the written paths in order, compared in NFC, `partial` after the second with `held` the written paths it holds), `readFiles(exec)` → `{ ok: true, paths }` or `{ ok: false, reason: "noOsascript" \| "unstarted" \| "failed" \| "empty", detail? }` (the clipboard's file URLs as paths, nothing else) |
+| `trash.js` | `TRASH` (`/usr/bin/trash`), `trashArgs(path)` → `["-s", path]` (an absolute path only, so a name starting with `-` is never an option; anything else throws), `moveToTrash(exec, path)` → `{ ok: true }` or `{ ok: false, reason: "noTrash" \| "unstarted" \| "missing" \| "denied" \| "failed", detail? }` (no `trash` on this Mac, exec refused with its words, trash's `NSCocoaErrorDomain` `Code=4` or `Code=513`, or another nonzero exit with the words its error quotes, else the first line it wrote) |
 | `write-refusal.js` | `NO_PERMISSION`, `refusalOf`, `refusalFailureOf`, `herdrMessageOf` (a refused `writeTextFile` on this computer: changed, permission, large or other) |
 | `find.js` | `MATCH_LIMIT` (10,000), `MARK_SLICES` (500), `findMatches`, `matchIndex`, `matchAt`, `seedOf`, `findLabel`, `markShares` (the find bar's matches, steps, seed, count and the marks beside the editor) |
 | `rendered-text.js` | `visibleOf` (a block's shown text and each character's source span), `labelOf` |
@@ -3580,14 +3653,18 @@ repositories):
 | `picker-size.js` | `PICKER_WIDTH` (640), `PICKER_MIN_WIDTH` (240), `PICKER_SIDE`, `PICKER_HEIGHT_SHARE` (0.8), `CARD_PAD`, `CARD_GAP`, `INPUT_HEIGHT`, `ROW`, `LIST_MAX`, `pickerWidthOf`, `listHeightOf` (the path picker card's frame, its width in the window and its list's height, at Herdr's zoom) |
 | `messages-<area>.js` | `en` and `ko` (one file per area, see "Words") |
 | `files-data.js` | `PER_FOLDER` (500), `TOTAL` (5000), `SEARCH_LIMIT` (20000), `readFolder(exec, folder, { on, platform, limit, room })` → `{ ok, entries: [{ name, dir }], limited, gone, denied, err }` (`denied`: there but without permission to list or enter it; `sh` only), `readMarks(exec, folder, { on })` → `{ ok, repo: { root, prefix } \| null, marks: { [path]: mark }, err }` (key `""`: the folder itself is inside an untracked or ignored folder), `readMark(exec, root, path, { on })` → `{ ok, mark, err }` (one file's mark, `path` from the repository's root; null: clean, ignored or not the repository's), `readSearchList(exec, folder, { on, platform, limit })` → `{ ok, repo, files: [path], limited, err }` (at most `limit` files, inside a repository or not; no submodules), `roomFor(loaded, path, total?)` (a folder's share of `TOTAL`) |
-| `files-tree.js` | `markLookup(marks)` → `{ mark(path), dot(folder) }`, `SEARCH_SHOWN` (200), `rankSearch(files, query, { limit })` → `{ items: [{ path, name, dir }], limited }`, `visibleRows(entries, open, failed?)` → `[{ path, name, folder, depth, open, loading? }]` (a `loading` row under an open folder neither read nor in `failed`), `keepPressed(read, now, open)` → Map (a refresh's folder reads with the unfolded folders read meanwhile; none below a folder that failed), `pressLands(folders, open, path)` → boolean (an unfolded folder's read goes in only while it is open and every folder above it read fine), `failureKey({ folder, error })` → string, `stripFailure(failures, closed)` → `{ show, closed }` (the first folder read failure not closed by hand), `pressFailure(failure, closed)` → `{ show, closed }` (an unfolded folder's failure shows and leaves the closed ones), `moveKey(rows, current, key)` → `{ current, expand, collapse, open }` (skips `loading` rows; `open`: the file Enter opens), `pressOf(row, press, { platform, popupOpen })` → `"toggle"`, `"preview"`, `"pin"` (a double-click's second press on a file), `"beside"` (Cmd held on a file on macOS, Ctrl on Windows and Linux) or null (a double-click's second press on a file while this panel's popup is open, a `loading` row), `TWICE_MS` (400), `repeatedOpen(last, next)` → boolean (the same file the same way within `TWICE_MS`), `LETTER` (a mark's letter; the marks Show Diff opens), `diffTarget({ repoRoot, prefix, on, path, mark })` → the Diff tab's file or null, `searchShown({ root, gone, rootError })` → boolean (the search box is drawn), `focusTarget({ keysAt, shown })` → `"query"` or `"tree"` (where Herdr's `focus` puts the keyboard: the tree while the search box isn't drawn), `rowMenu({ folder, diff, beside, reveal })` → `[{ key, value, rule? }]` (the row menu's items in order: Open Beside only with `beside`, Open in New Tab and Show Diff for files) |
+| `file-git.js` | `readFileGit(exec, file, { on })` → `{ ok: true, root, path, mark }` or `{ ok: false, err }` (the repository an editor tab's file is in and its git mark, for the tab menu's Show Diff and Show History: `root` null outside a repository, in a folder gone, or when git names the root by another path than the file's; not ok when git could not be asked) |
+| `files-tree.js` | `markLookup(marks)` → `{ mark(path), dot(folder) }`, `SEARCH_SHOWN` (200), `rankSearch(files, query, { limit })` → `{ items: [{ path, name, dir }], limited }`, `visibleRows(entries, open, failed?)` → `[{ path, name, folder, depth, open, loading? }]` (a `loading` row under an open folder neither read nor in `failed`), `keepPressed(read, now, open)` → Map (a refresh's folder reads with the unfolded folders read meanwhile; none below a folder that failed), `pressLands(folders, open, path)` → boolean (an unfolded folder's read goes in only while it is open and every folder above it read fine), `failureKey({ folder, error })` → string, `stripFailure(failures, closed)` → `{ show, closed }` (the first folder read failure not closed by hand), `pressFailure(failure, closed)` → `{ show, closed }` (an unfolded folder's failure shows and leaves the closed ones), `moveKey(rows, current, key)` → `{ current, expand, collapse, open }` (skips `loading` rows; `open`: the file Enter opens), `pressOf(row, press, { platform, popupOpen })` → `"toggle"`, `"preview"`, `"pin"` (a double-click's second press on a file), `"beside"` (Cmd held on a file on macOS, Ctrl on Windows and Linux) or null (a double-click's second press on a file while this panel's popup is open, a `loading` row), `TWICE_MS` (400), `repeatedOpen(last, next)` → boolean (the same file the same way within `TWICE_MS`), `LETTER` (a mark's letter; the marks Show Diff opens), `diffTarget({ repoRoot, prefix, on, path, mark })` → the Diff tab's file or null, `searchShown({ root, gone, rootError })` → boolean (the search box is drawn), `focusTarget({ keysAt, shown })` → `"query"` or `"tree"` (where Herdr's `focus` puts the keyboard: the tree while the search box isn't drawn), `rowFacts({ on, platform, folder, diff, beside, repo, clipboard })` → the facts the file menus (`file-menus.js` `menuItems`) are built from, `openTo(path)` → the folders to open for a row to show, outermost first, `changedAt(e, { root, on })` → `{ path, open }` or null (a `files-changed` note for this panel's machine and root: the path to select and the folders to open on the way, outermost first) |
 | `file-edit.js` | `EDIT_CHARS` (400000: the longest text the Revision file tab draws in an editor), `SHOW_LINES` (20000), `SHOW_CHARS` (400000: what code rows show at most), `joinPath(root, path)` (in the root's own separator), `touchesFile(changed, root, path, { repo })` (whether a watch batch can change the file, or with `repo` its git mark), `NOTES` (the message keys said in place of the text), `readOf(text)` → `{ kind: "gone" \| "binary" \| "text", lock: null \| "notUtf8" \| "tooLong" }`, `readRefusal(error)` → `"tooLarge"` or `"unreadable"`, `readStep(state, answer)` → `"same"`, `"text"`, `{ note }` or `{ unread }` (what a read changes on screen), `headerMarks(marks)` → the Revision file tab header's marks in order, `keyboardOf({ first, fresh, had })` (whether a new body takes the keyboard), `saveKey(platform)` → `{ keystroke, label }` (Cmd+S on macOS, Ctrl+S elsewhere), `codeLines(text, { lines, chars })` → `{ lines, cut }` (no line ends, a CRLF one included), `lineStart(text, line)` (never past the end), `reloadEdit(old, next, cursor)` → `{ start, end, text, cursor }` or null (a new text as one stretch replaced, the cursor following its line) |
 | `editor-keys.js` | `EDITOR_CONTEXT` (`WorkbenchEditor`: the key context of an editor pane's file view), `EDITOR_ACTIONS` (`find`, `closeFind`, `save`: the actions the bindings send to the view's root), `editorKeys(platform)` → `[{ keystroke, action, context }]` for `cx.bind_keys` (cmd-F, Esc and the platform's save key from `saveKey`, each under `WorkbenchEditor` and `WorkbenchEditor > Input`; no `cmd-w`, which Herdr takes), `keyStep(action, { findOpen, popup, edits })` → `"open-find"`, `"close-find"`, `"close-popup"`, `"save"` or `"none"` (what the root does with an action; none is passed on) |
 | `draft-store.js` | `writeDraft(host, fields, { id, known })` → `{ written: true, id }`, `{ written: false, unfit: true }` or `{ written: false, failure }` (under the name of `id`, with no listing first, then the drafts `known` knows deleted when the folder lists; `known` null deletes nothing), `readDraft(host, { editor, space, file })` → `{ draft, id }`, `{ draft: null }` or `{ failure }` (the newest that is a draft of them, shown and hidden together, a hidden one shown again; a folder that can't be listed is a failure), `dropDraft(host, { editor, space, file }, { known })` → `{ dropped: true }` or `{ failure }` (the known ones only, hidden ones too), `listDraftKeys(host, editor)` → `{ keys }` or `{ failure }` (the files the pane has drafts of, at its start), `readOffered(host, { editor, space, file, id })` → `{ draft }` or `{ failure }`, `dropOffered(host, { editor, space, file, id })` → `{ dropped: true }` or `{ failure }` (that draft and its line's earlier ones), `hideOffered(host, { editor, space, file, id })` → `{ hidden: true }` or `{ failure }` (the same range renamed, its time kept: out of every `orphanDrafts`, still the pane's own and swept after 30 days), `sweepDrafts(host, now)` → `{ removed }` or `{ failure }`, with `partial: true` when a folder could not be listed, `orphanDrafts(host, { editor, space, file, live })` → `{ orphans }` (each with its `id`; `partial: true` likewise) or `{ failure }`, `DraftLine(host, place, { line, now })` (one tab's writes and drops one at a time and in order, only the last one asked during another running next; `know(id)` adds a draft shown or found equal to the disk; `last(fields)` writes at once under the next number, waiting for nothing and deleting nothing, for the pane's close, and skips the step waiting and any asked after; a line's write times never go back) (`host`: `exec`, `readTextFile`, `writeTextFile`, `appHome`) |
 | `local-write.js` | `writeLocal(host, path, text, expected, { platform })` → `{ saved: true }`, `{ saved: false, disk }` or `{ saved: false, failure }` (this computer's save: a file the user cannot write is refused for permission before `writeTextFile`, which would write over it, and one the check could not tell about as `unchecked`; a Windows window writes without the check) (`host`: `exec`, `readTextFile`, `writeTextFile`) |
 | `editor-language.js` | `editorLanguage(name)` (the extension the Revision file tab hands the editor: the file's own, or a close syntax's for a language the editor lacks) |
 | `tab-labels.js` | `tabLabels(files)` → `[{ name, hint }]` (an editor pane's tab titles: `hint` is null for a name no other tab has, else the shortest end of the folder path that tells same-name files apart, `/` at the root, `.` for a bare name), `tabTitleColor(t, { shown, pinned })` (a title's theme color: a kept tab's `foreground` shown, else `muted`; the preview tab's `muted` shown, else `dim`) |
-| `tab-close.js` | `tabMenu(pane, id, tr)` → `[{ label, value, disabled, rule? }]` (a tab's right-press menu for ui.js `openMenu`: Close Tab, Close Other Tabs, Close All Tabs, Close Tabs to the Left, Close Tabs to the Right, a line, Keep Tab Open; a close with no tab to take is disabled, and Keep Tab Open is on for the preview tab only), `askedAfter(pane, ask, unsaved)` → `{ close, ask }` (after the first asked tab is answered for: the rest still held, clean ones to close at once and unsaved ones to ask about in order), `besideProps(props)` (whether an editor pane was split beside a conversation), `pressOf({ focused, panes })` → `{ tab, pane }` (the Herdr tab of a press and its one pane of this mod, or pane null), `paneToClose({ props, press, panes })` → a pane id or null (the pane the last tab's close takes with it: only a beside pane, only while its Herdr tab holds another pane, and only when that tab's one pane of this mod, git screens counted, is the same as at the press) |
+| `tab-close.js` | `TAB_FILE_ACTIONS` (the tab menu's picks `file-actions.js` `runFileAction` carries out: Copy Path, Select File in Files Panel, Finder, the default app, Show Diff, Show History), `tabMenu(pane, id, tr, { remote, platform }, { diff, repo })` → `[{ label, value, disabled, rule? }]` (a tab's right-press menu for ui.js `openMenu`, in `file-menus.js`'s `tab` order: the five closes, Copy Path, Keep Tab Open, Select File in Files Panel, Finder, the default app, Show Diff, Show History; a close with no tab to take is disabled, Keep Tab Open is on for the preview tab only, Finder and the default app are there for a file on this computer only, and Show Diff and Show History are always there, on only once the file's git facts say so), `liveMenu(rowsOf)` → `{ rows(), open(update), settle(facts) }` (the rows a menu opens with, sent again with the facts read later, a tab's git facts or the Files panel's clipboard, once the menu is open and they are read, whichever comes first), `askedAfter(pane, ask, unsaved)` → `{ close, ask }` (after the first asked tab is answered for: the rest still held, clean ones to close at once and unsaved ones to ask about in order), `besideProps(props)` (whether an editor pane was split beside a conversation), `pressOf({ focused, panes })` → `{ tab, pane }` (the Herdr tab of a press and its one pane of this mod, or pane null), `paneToClose({ props, press, panes })` → a pane id or null (the pane the last tab's close takes with it: only a beside pane, only while its Herdr tab holds another pane, and only when that tab's one pane of this mod, git screens counted, is the same as at the press) |
+| `file-menus.js` | `ACTIONS` (each file action's text key and when it shows), `MENUS` (`row`, `background`, `tab`, `body`: the order, with lines), `menuItems(menu, facts, handled)` (an action Finder, the default app, the file clipboard or the trash needs is left out for a file on another machine), `labeled(items, tr)` |
+| `editor-clipboard.js` | `BODY_ACTIONS` (`cut`, `copyText`, `pasteText`), `bodyFacts({ range, editable, clip })` (what the editor body's menu turns on, by the file menus' own rules: cut and paste only where the editor can be edited), `bodyStep(action, { text, pressed, range, editable, clip })` (the text to put and replace for a pick, or why it does nothing: an item off, a text that is not the one at the press, a range outside it; ranges in UTF-16 units, a reversed one read forward), `pressRange(before, after)` (the selection a right press works on: the one before the press when the press is inside it, ends included, else the one the press left; null when the press left none) |
+| `file-actions.js` | `FILE_ACTIONS` (the action ids a screen handles: what `menuItems` shows), `runFileAction(value, target, host, cx)` (one path for the Files panel and the editor pane; an id not in the list or no path is refused before anything runs, Finder, the default app or Move to Trash for a file on another machine answers `unavailable`, Move to Trash only opens the confirmation, Copy writes the path to the file clipboard, and Paste reads it again, copies into the folder picked or beside the file picked and announces the first copy; Copy and Paste outside a macOS window or for another machine answer `unavailable` too), `failureText(value, failure, tr)` (Show History's `outside` and `invalid`, and the file clipboard's and Paste's failures, in words of their own) |
 | `draft-tab.js` | `DRAFT_STATES` (`looking`, `read`, `unread`), `probeFor({ opened, state, probed })` (null, a whole read, while the tab has not read its draft), `tabUnsaved({ state, edited, start, key })` (edits, or a draft not read yet that may be on disk: `mayHoldDraft`), `answerable(choice, state)` (only `cancel` until the asked tab has looked for its draft), `lookTold(before, after)` (the pane hears of a first look that ends and of a later one that reads), `Landed` (the draft known on disk, unknown once a write or drop is handed to the line), `lastWrite({ entry, landed })` (whether the pane's close writes the edits once more) |
 | `icon-theme.js` | `THEME_ROOT` (`"mods/workbench/icons/theme"`), `DEFAULT_FILE_ICON` (`"file"`), `DEFAULT_FOLDER_ICON` (`"folder"`), `DEFAULT_DISABLED_PACKS` (`["ANGULAR"]`), `DEFAULT_EXCLUDE` (`["Zeit Now Ignore"]`), `ICON_MEMO_MAX` (`2048`, the paths and folder names a theme remembers, the least recently looked up going first), `makeIconTheme({ fileRules, folderRules, disabledPacks, exclude, root, memoMax })` → `{ fileIcon, folderIcon, warm, stats }`, and the shared `fileIcon(path, { dark })`, `folderIcon(name, { open })` → the icon's path, `fileIconPath(icon, { dark, root })` (an icon name's file, its `_dark` variant on a dark background when it has one), `warmIcons()` (compiles the shared rules; `main.js` init) |
 | `icon-theme-data.js` | generated: `SOURCE`, `FILE_RULES`, `FOLDER_RULES` (`{ name, pattern, priority, icon, pack? }`, in source order), `DARK_FILE_ICONS`, `CLOSED_ONLY_FOLDER_ICONS`, `SKIPPED_RULES` |
@@ -3611,7 +3688,10 @@ repositories):
 | `ui-size.js`, `focus-repo.js` | `textWidth`, `menuWidth`, `menuChecks`, `menuStates`, `MENU_TEXT`, `HINT_TEXT`, `MENU_GAP`, `MENU_CHECK`, `CHIP`, `chipWidth(label, value, narrow)` (a Log filter button's estimated px, its `x` included), `foldFilters(room, { keep, least, chips, gap, more, tail, box })` → `{ shown, least, toggles, tail }` (how many filter buttons stay in the row, the search box's least width there, and whether its toggles and Clear all filters stay in the row), `WIDGET`, `widgetWidth({ name, behind, ahead, progress })` (the VCS widget's estimated px), `TAB_BAND` (the tab bar row's bottom 35px, where the Git button and the VCS widget sit as the tab bar's own buttons do), `GIT_BUTTON` (the Git button's sizes and the row's right padding), `gitButtonWidth()` (the px those take: `layout.mjs` `BUTTON_WIDTH` holds it), `belowSpot`, `pressSpot`, `sideOf`, `dialogFills`, `dialogRoom`, `ERROR_BOX`, `ERROR_ROOM`, `widgetBlockWidth`; `whereFocused`, `peekOpen({ focused, layout })` (whether the keyboard is in a terminal over the layout, Herdr's peek: `focused()` with no pane names a terminal no block of the layout holds, hidden ones and stack children included since `layout()` leaves the layout's options out, floating blocks not; `layout` is a function, called only then), `layoutLoading({ space, machines })` (whether a missing folder is only Herdr still reading a layout: the active space's machine `loading`, or with no active space any machine `loading` or none listed), `newPanes`, `rememberTab`, `noteOpened(record, { before, after, props })` → `{ added, record }` (the new panes' ids, and the record with the pane noted under `props.claim` when they hold exactly one), `isTabScreen`, `registerTab` (→ `{ pane, record }`, `record` null when nothing changes), `paneRename(added, name)` → `{ pane, name }` for `pane.rename` when the new panes' ids hold exactly one and the name isn't empty, else null, `ownPaneRename(props, pane, panes, tabs)` → the same for a screen naming the pane it found, only while `panes()` lists that pane with no name: a Diff kept beside (`props.beside`) after its file, any other after its tab when the tab is named, else null, `panesNamed(panes, tabs, name)` (the panes of this mod in tabs called `name`, which `newTab` keeps out of its screen's guess) |
 | `console-wrap.js` | `wrapJob(rows, width, ...earlier)` (the console's rows cut a part at a time: `shown`, each command and output cut into pieces that fit a list `width` layout px wide, a command's later pieces with `more: true` and, under its time and place on a row of their own, `alone: true`, a row that fits the same object; `from` and `shift`, the row each piece came from as `from - shift`; `at`, where in that row's text it starts, -1 for a command's own row of time and place; `done`; given an earlier wrap of the same width whose rows these still have, the log read again, it takes the pieces cut of them), `wrapSome(job, budget)` (one part: rows cut until about `budget`, `SLICE` by default, was spent, the characters cut and `ROW_COST` for each row shown), `wrapTurn(job, now)` (parts until `TURN` ms passed, one at least), `wrapRows(rows, width)` → `{ rows, from, at, shift }` (all at once), `cutText(text, cols)` → `{ starts, ends }` or null when it fits, `wrapText(text, cols)` (after the last space that fits, else where the columns run out, never inside a drawn character: a surrogate pair, a mark (Unicode category M), a Hangul jamo written apart, a joined emoji, a flag), `lastSpace(s, from, end)`, `textColumns(text)` (a wide character two), `commandColumns(row, width)` (null when the time and place leave fewer than 8), `outputColumns(width)`, `rowOf(wrap, k)`, `firstOf(wrap, row)`, `pieceAt(wrap, row, offset)` (the piece holding that character of the row, to keep it at the top), `recordAt(rows, i)` → `[id, n]` (the command at or before a row and how far after it) and `rowAtRecord(rows, [id, n])` (that row again in another read, -1 with its record gone), `place(row)` (a command's `[repository (machine)]`), and the row's layout `TEXT_SIZE`, `COLUMN`, `PAD`, `INDENT`, `GAP` that `view-console.js` draws with |
 | `git-panel.js` | `gitPanel(tree)` → `{ id, stack, hidden, log, console, active }` or null (the Git panel in Herdr's `layout()`: the stack `git-log` with its children found by the screen they show, or an older layout's Log panel block; `active` is the child Herdr shows: the stack's `active` while that child is there and not hidden, else its first child not hidden), `logInFront(tree)` (whether the Log panel shows: false behind the console, null with no Log panel), `pickSteps(tree, view)` → the `layout.select` that brings `"log"` or `"console"` to the front of the stack, and `layout.show` of that child when it is hidden itself (`[]` for an older layout's block, null with no place for it; the tab line picks with it), `showSteps(tree, view)` → `pickSteps` and then `layout.show` of the panel, or null when the layout has no place for it (the console opens as a space tab), `consoleEndFor(e, { panel, tab, space })` → `"own"` for the console a `console-end` brought forward, `"end"` for a space tab's console that doesn't know its tab (to its end only), else null, `panelTabs(tree)` → `{ id, tabs, active }` for the tab line |
-| `log-frame.js` | `logFrame({ repo, notRepo, read })` → `{ columns, waiting, empty }` (what the Log panel draws while it looks for the folder's repository: `columns`, the three columns, unless the folder is outside any repository; `waiting`, no repository yet, so the filter rows are faded and Fetch and Go to Hash off; `empty`, the search ended without a repository, so no skeleton), `inRepo({ folder, on }, repo)` (the folder is the repository's root or below it, on the same machine: a move the Log panel doesn't draw at once; Windows paths compared with `/` for `\` and in one case) |
+| `log-frame.js` | `logFrame({ repo, notRepo, read })` → `{ columns, waiting, empty }` (what the Log panel draws while it looks for the folder's repository: `columns`, the three columns, unless the folder is outside any repository; `waiting`, no repository yet, so the filter rows are faded and Fetch and Go to Hash off; `empty`, the search ended without a repository, so no skeleton), `inRepo({ folder, on }, repo)` (the folder is the repository's root or below it, on the same machine, by `under-root.js` `underRoot`: a move the Log panel doesn't draw at once) |
+| `log-path.js` | `LOG_PATH` (`"log-path"`: the bus event Show History sends), `LOG_PATH_MS` (10 s: how long a request waits to be taken), `logPathRequest({ root, on, path }, { space, now, key })` → `{ ok: true, event }` (with `key`, which tells the request from every other) or `{ ok: false, reason }` (`repoPath`'s), `logPathAction(e, here)` → `{ act }` (`ignore`, also for the request `here.taken` names, `wait`, `other`, `refused` with `repoPath`'s reason, `apply` with the Path filter's `path`: what one Log panel does with the event, only the Log panel of the window that asked), `withPath(values, path)` (the filter row's values with that Path filter) |
+| `files-reveal.js` | `FILES_REVEAL` (`"files-reveal"`: the bus event Select File in Files Panel sends), `FILES_REVEAL_MS` (10 s: how long a request waits to be taken), `revealRequest({ on, path }, { space, now, key })` → `{ ok: true, event }` (with `key`, which tells the request from every other) or `{ ok: false, reason: "invalid" }`, `revealAction(e, here)` → `{ act }` (`ignore`, also for the request `here.taken` names, `wait`, `outside`, `apply` with the `path` to select and the folders to `open`: what one Files panel does with the event, only the Files panel of the window that asked; a file on another machine than the panel's is `outside`) |
+| `left-request.js` | `takenType(type)` (`"<type>-taken"`), `tookEvent(e)` → `{ type: takenType(e.type), key }` (the event a panel posts once it acted on the request `e`), `takenAlready(e, taken)` (whether `e` is the request whose key the panel acted on last; never for one with no key), `leftFor(events, type, space)` → the newest request of `type` for that window among the events the bus keeps that no copy took, or null (what a Log panel or Files panel started after the request was posted takes; `panel-requests.js` `waitingRequest` reads the bus for it) |
 | `commit-shown.js` | `SHOWN` (the Commit panel's fields render, the rows and the commit form draw from), `shownOf(panel)` (those fields as they are, and `reading`: whether a read runs), `sameShown(a, b)` (field by field by content; false when either is missing), `same(a, b)` (content equality: plain objects, arrays, Sets in any order, Maps; functions and class instances only equal themselves): a read that ends with what the last frame drew asks for no redraw |
 | `commit-included.js` | `INCLUDED_FROM` (the Commit panel's fields its Included files and locked rows come from: `changes`, `unversioned`, `picked`, `locked`), `includedCache()` → `{ on(panel), included(panel), isLocked(panel, row) }` (the checked paths, picked and locked together; the checked files of both groups in list order; whether the operation staged every path of a row), each kept until one of those fields holds another object, the row's answer by row: a frame during a merge that staged thousands of files doesn't go over them all again. What it keeps sits in the cache's own fields (lists, sets, a WeakMap, no plain object) and its methods read `this`, so a closed panel's `letGo` empties it too |
 | `recent.js` | `keepRecent(map, key, value, limit)` (the newest last; past `limit` the oldest go: what a panel keeps of the folders it left), `takeRecent(map, key)` (taken out as it is used), `moveRecent(map, from, kept, to, limit)` (a move: the folder come back to is taken out before the one left goes in, so `limit` folders are kept besides the one shown), `newestKept(map, test)` (the newest value kept that `test` takes, left in the map: the Log panel's view of a repository kept on another of its folders), `firstBatch({ commits, seen, through }, batch)` → the Commit list's first `batch` commits, or null under No Merges with merges left out past one batch (where they end in git's order is lost) |
@@ -3710,7 +3790,7 @@ home's `console.jsonl` and `settings.json`),
 `setShared` (keys `workbench.bus`, `git-tools.bus`, `workbench.copy`, `workbench.file-popup-closed`, `git-tools.lock`, `workbench.lang`,
 `workbench.menu-rows`, `workbench.menus`, `git-tools.tabs`, `workbench.popup`, `workbench.conversations`,
 `workbench.openings` and `workbench.editors`), `window` (its `platform`, for reading the system language, the
-Files panel's folder reads, Reveal in Finder and whether a file on another machine can be saved) and `settings().dark` (Herdr's look, for
+Files panel's folder reads, which items the file menus list, Reveal in Finder and whether a file on another machine can be saved) and `settings().dark` (Herdr's look, for
 the dark icon variants only when the theme's color can't be read). Also
 `localStorage` (keys `commit.grouped`, `commit.copy`, `log.branches`,
 `log.details`, `editor-tabs`), `cx.timer.after`, `cx.timer.every`, `cx.focus_handle` and
@@ -4415,12 +4495,43 @@ plain strings (`VIEWER_TABLES`).
 | `files.noMatches` | `No matching files` | `일치하는 파일 없음` |
 | `files.moreMatches` | `Showing the first {n} matches` | `일치하는 파일 중 처음 {n}개만 보입니다` |
 | `files.searchLimited` | `Searched only the first {n} files in this folder` | `이 폴더의 처음 {n}개 파일에서만 찾았습니다` |
-| `files.showDiff` | `Show Diff` | `Diff 표시` |
+| `files.showDiff` | `Compare with Same Repository Version` | `동일한 저장소 버전과 비교` |
 | `files.copyPath` | `Copy Path` | `경로 복사` |
 | `files.copyRelativePath` | `Copy Relative Path` | `상대 경로 복사` |
-| `files.revealInFinder` | `Reveal in Finder` | `Finder에서 보기` |
+| `files.showHistory` | `Show History` | `기록 표시` |
+| `files.newFile` | `New File…` | `새 파일…` |
+| `files.newFolder` | `New Directory…` | `새 디렉터리…` |
+| `files.copy` | `Copy` | `복사` |
+| `files.paste` | `Paste` | `붙여넣기` |
+| `files.rename` | `Rename…` | `이름 변경…` |
+| `files.duplicate` | `Duplicate…` | `복제…` |
+| `files.trash` | `Move to Trash…` | `휴지통으로 이동…` |
+| `files.name.newFile` | `New File` | `새 파일` |
+| `files.name.newFolder` | `New Directory` | `새 디렉터리` |
+| `files.name.rename` | `Rename` | `이름 변경` |
+| `files.name.duplicate` | `Duplicate` | `복제` |
+| `files.name.field` | `Name` | `이름` |
+| `files.name.confirm` | `OK` | `확인` |
+| `files.trash.title` | `Move to Trash` | `휴지통으로 이동` |
+| `files.trash.body` | `Move '{name}' to the Trash?` | `'{name}'을(를) 휴지통으로 이동하시겠습니까?` |
+| `files.trash.folder` | `The directory and everything in it go to the Trash.` | `디렉터리와 그 안의 모든 항목이 함께 휴지통으로 이동합니다.` |
+| `files.trash.confirm` | `Move to Trash` | `휴지통으로 이동` |
+| `files.fail.exists` | `'{name}' already exists.` | `'{name}'이(가) 이미 있습니다.` |
+| `files.fail.invalid` | `This name can't be used.` | `이 이름은 쓸 수 없습니다.` |
+| `files.fail.missing` | `The file is no longer there.` | `파일이 더 이상 없습니다.` |
+| `files.fail.denied` | `No permission.` | `권한이 없습니다.` |
+| `files.fail.unreachable` | `The machine is out of reach.` | `기계에 연결할 수 없습니다.` |
+| `files.fail.failed` | `Failed: {detail}` | `실패했습니다: {detail}` |
+| `files.fail.historyOutside` | `The file is outside the repository.` | `파일이 저장소 밖에 있습니다.` |
+| `files.fail.historyInvalid` | `Show History can't use this path.` | `기록 표시에 이 경로를 쓸 수 없습니다.` |
+| `files.fail.clipboardEmpty` | `The clipboard holds no files to paste.` | `클립보드에 붙여넣을 파일이 없습니다.` |
+| `files.fail.clipboardPartial` | `Only {held} of {written} files reached the clipboard. Copy again.` | `파일 {written}개 중 {held}개만 클립보드에 들어갔습니다. 다시 복사하세요.` |
+| `files.fail.noClipboard` | `This computer has no file clipboard (osascript is missing).` | `이 컴퓨터에서는 파일 클립보드를 쓸 수 없습니다(osascript 없음).` |
+| `files.fail.pasteInside` | `A directory can't be pasted into itself.` | `디렉터리를 자기 안에 붙여넣을 수 없습니다.` |
+| `files.reveal.outside` | `The file is outside the folder the Files panel shows.` | `파일 패널이 보는 폴더 밖의 파일입니다.` |
+| `files.fail.noTrash` | `This Mac can't move files to the Trash (macOS 15 or later is needed).` | `이 Mac에서는 휴지통으로 이동할 수 없습니다(macOS 15 이상 필요).` |
 | `files.revealFailed` | `Finder could not show this file.` | `Finder에서 이 파일을 보이지 못했습니다.` |
-| `files.openBeside` | `Open Beside` | `옆에 열기` |
+| `files.openBeside` | `Open in Right Split` | `오른쪽 분할에서 열기` |
 | `files.openInNewTab` | `Open in New Tab` | `새 탭으로 열기` |
 | `files.besideNone` | `No pane has the focus to open the file beside. Open in New Tab still works.` | `파일을 옆에 열 pane에 포커스가 없습니다. 새 탭으로는 열 수 있습니다.` |
 | `files.popup.readOnly` | `Read only` | `읽기 전용` |
@@ -4523,7 +4634,19 @@ plain strings (`VIEWER_TABLES`).
   with its own exit code) and one that walks a folder outside a
   repository for the search (stopping past 20,000 files). For a folder on a Windows
   computer, `powershell -NoProfile -Command` with `Get-ChildItem` instead (also when a
-  space's machine has no `sh`). Reveal in Finder runs `open -R <path>` on this computer, on macOS only.
+  space's machine has no `sh`). Reveal in Finder runs `open -R <path>` on this computer, on macOS only,
+  and Open in Associated Application `open <path>` (macOS) or `xdg-open <path>` (Linux). The
+  name dialog runs one `sh -c` script on the files' machine (core/app/file-ops.js): `[ -e ]`
+  and `[ -L ]` on the new path, ending with nothing done when anything is there, then
+  `: > <path>` under `set -C` (New File…), `mkdir` (New Directory…), `mv` (Rename…) or
+  `cp -RP` (Duplicate…, after one script that lists the folder for the name it proposes; Paste,
+  for each file after one such script). Move to Trash… runs `/usr/bin/trash -s <path>` on this
+  computer (macOS 15 or later). Copy and Paste run `/usr/bin/osascript -l JavaScript -e <script>
+  [<path>…]` on this computer, the paths as the script's arguments: Copy one write and one read
+  (two of each when the read finds another number of files), Paste and a menu with Paste one
+  read. An editor
+  tab's menu finds the file's repository and reads its mark as the Files panel does
+  (`rev-parse`, then `status` on that one path).
 - **For an editor pane's save**: before each save `sh -c 'test -e "$1"
   && ! test -w "$1"'` on the file, on this computer or on the machine there. For another
   machine, on this computer: `sh -c` making
@@ -4608,7 +4731,7 @@ plain strings (`VIEWER_TABLES`).
   is written only by a deleted branch's Restore, putting back that branch's
   `branch.<name>.remote` and `.merge`. The Files panel writes nothing.
 - **Outside the mod folder**: the clipboard (Copy Revision Number, Copy Path, Copy
-  Relative Path, Create Patch to the clipboard, a code card's copy), thirteen keys of the app
+  Relative Path, Create Patch to the clipboard, a code card's copy, the Files panel's Copy), thirteen keys of the app
   home's `shared.json` (through `setShared`): `workbench.bus` (the last 8 events),
   `git-tools.bus` (the last 8 repository changes, every installed copy's),
   `workbench.copy` (the app's scratch index id, `appCopyId`), `workbench.file-popup-closed` (the
@@ -4624,7 +4747,8 @@ plain strings (`VIEWER_TABLES`).
   after. Installed under another name, the mod writes that name in place of `workbench` in
   those keys but the three `git-tools.` ones, and keeps its files in
   `workbench/installed-as/<name>/` and `data/<name>/` (`mod-name.js`). Create Patch to a file writes where the person says, on the space's machine. The
-  mod reads the clipboard only for Apply Patch from Clipboard.
+  mod reads the clipboard only for Apply Patch from Clipboard, the editor body menu and the Files
+  panel's menus (its file URLs only).
   Besides its own files in the app home (`console.jsonl` and `settings.json`), the mod
   reads a file directly only for the File tab's file, the
   Conflicts dialog's working-tree file, Apply Patch's patch file, the viewer's shown file,
@@ -5631,8 +5755,8 @@ Limits and assumptions:
   usual opener, and only the path picker reaches the viewer.
 - On a Windows computer the viewer shows none of that computer's files: it reads them with
   `sh`, which Windows lacks, and reads that as a Windows machine (remote-results.js `windows`; not checked on a real
-  Windows computer). `기본 앱으로 열기` and `Finder에서 보기` show on macOS, `기본 앱으로 열기`
-  alone on Linux.
+  Windows computer). `연결된 애플리케이션에서 열기` and `Finder에서 표시` show on macOS,
+  `연결된 애플리케이션에서 열기` alone on Linux.
 - Remote spaces on Linux and macOS machines only; a Windows machine gets its notice, and a
   cmd-click there opens nothing but a notification saying so. `>_`
   needs zsh on that machine. No folder watch there (a 3-second check instead). A
@@ -5660,7 +5784,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (150 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (162 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -6126,13 +6250,17 @@ conflicting file, and an ignored folder `node_modules`)
      500 entries: `File list limited to 500 entries per folder and 5,000 total`.
 131. Click a row, then ↑ ↓ move, → unfolds a folder or goes to its first child, ← folds
      or goes to the parent, Enter folds or opens a file's File popup.
-132. Right-click the modified file: `Open Beside`, `Open in New Tab`, `Show Diff`, a line,
-     then the copies. Show Diff opens its Diff popup `HEAD → Working Tree`;
+132. Right-click the modified file: `New File…`, `New Directory…`, a line, `Copy Path`,
+     `Copy Relative Path`, `Open in New Tab`, a line, `Rename…`, `Duplicate…`, a line,
+     `Move to Trash…`, a line, `Open in Right Split`, `Reveal in Finder`, `Open in Associated
+     Application`, a line, `Compare with Same Repository Version`, `Show History`. Compare
+     with Same Repository Version opens its Diff popup `HEAD → Working Tree`;
      Copy Path puts its absolute path on the clipboard, Copy Relative Path its path from
      the repository root; Reveal in Finder shows it selected in Finder. An ignored
-     file's menu has no Show Diff.
+     file's menu has no Compare with Same Repository Version.
 133. In a space on another machine the Files panel shows that machine's folder and marks
-     (within 10 s of a change), and its menu has no Reveal in Finder.
+     (within 10 s of a change), and its menu has no Move to Trash…, Reveal in Finder or Open in
+     Associated Application.
 134. Point `HERDR_APP_HOME` at a copy whose `layouts/main.json` lacks the `files` block,
      run `node install.mjs`: it names `files`, prints `Nothing was changed.` and writes
      nothing.
@@ -6715,8 +6843,8 @@ and `b.txt` and a new file `c.txt`)
 286. Cmd-click (Ctrl-click on Windows and Linux) a file in the tree and in the search
      results: a kept tab in an editor pane beside the focused pane at once, no popup;
      Cmd-click a folder folds it. With the focus on no pane, a Cmd-click opens the popup (no
-     Keep Beside). The row menu's Open Beside and Open in New Tab open the same; Open Beside
-     isn't listed with the focus on no pane.
+     Keep Beside). The row menu's Open in Right Split and Open in New Tab open the same; Open in
+     Right Split isn't listed with the focus on no pane.
 287. With that editor pane in the focused pane's tab, press a file: it opens in the preview
      tab (its name dimmer, in italics); press another: it takes the same tab. Double-click a file:
      its tab stays (upright name, in `foreground` while shown).
@@ -6742,6 +6870,45 @@ and `b.txt` and a new file `c.txt`)
      (no skeleton, the widget's branch unchanged). Commit in that first repository from
      outside Herdr (another terminal app), then close the peek with ✕: within about 1 s the new commit is in
      the Log panel and the Commit panel, without Refresh.
+
+**File menus** (the Files panel's practice repository, in a macOS window on this computer)
+
+296. Right-click the space below the rows: `New File…`, `New Directory…`, a line, `Copy
+     Path`, `Paste`, a line, `Reveal in Finder`. Copy Path puts the panel's folder on the
+     clipboard; right-clicked again, the menu has `Paste` off, as the clipboard holds text.
+297. Right-click a folder row → New File…: `New File` with an empty `Name`. Type `n.txt`,
+     OK: the dialog closes, the folder opens and `n.txt` is selected in it, `A`. New File… on
+     that folder again with `n.txt`: `'n.txt' already exists.` under the field in `ansi1`, the
+     dialog stays and the file is unchanged. `a/b`: `This name can't be used.` Esc closes it
+     with nothing made. New Directory… `d` makes and selects a folder the same way.
+298. Rename… on `n.txt`: `Rename` with `n.txt`, `n` selected. `m.txt`: the row is renamed
+     and selected. Rename… to `M.txt`: renamed. Rename… to the name of a file beside it: `'<name>'
+     already exists.`, both files unchanged.
+299. Duplicate… on `M.txt`: `Duplicate` with `M 2.txt`, `M 2` selected; OK makes the copy beside
+     it and selects it. Duplicate… on the folder `d` holding a file: `d 2` with that file inside.
+300. Move to Trash… on `M 2.txt`: `Move to Trash`, `Move 'M 2.txt' to the Trash?`, Cancel
+     and Move to Trash. Cancel, then Esc: nothing moves. Again, picking the item with the keys
+     and holding Enter down: the dialog stays. Enter once more: the dialog closes, the row
+     goes and the file is in Finder's Trash. On the folder `d 2` the dialog adds `The directory and
+     everything in it go to the Trash.` A file in a folder made `chmod 500`: the dialog stays
+     with `No permission.` and the file stays; `chmod 755` afterwards. A file deleted from a
+     terminal while its dialog is open: `The file is no longer there.`
+301. Show History on a tracked file: the Git panel shows the Log tab, its Path filter set to
+     the file's path from the repository root and the list to that file's commits. With the Log
+     panel on another repository: the notification `The Log panel is showing another
+     repository` and the filter unchanged.
+302. Open in Associated Application on a file: it opens in its default app.
+303. In a space on another machine: New File…, Rename… and Duplicate… make and rename the
+     entries on that machine (`ls` there shows them) and the panel selects them at once.
+304. Copy on a file row, then Paste on its folder row: `<name> 2.<ext>` is made there and
+     selected. Paste below the rows copies it into the panel's folder. In a Finder window of
+     another folder, cmd-V: the file is copied there, the original stays. In Finder, select two
+     files and cmd-C, then right-click a folder row: `Paste` turns on within a moment; picking
+     it copies both and selects the first. Copy a folder, then Paste on a folder inside it,
+     once with a folder named in Korean (`폴더`, Paste on `폴더/하위`):
+     the notification `A directory can't be pasted into itself.` and nothing is made. No
+     macOS permission prompt comes at any step. In a space on another machine, and in a Linux
+     window, the menus have no Copy or Paste.
 
 ### Editor pane, path picker, file popup and link handler
 
@@ -6798,21 +6965,21 @@ its relative path with ` 파일.` after a space, and a bare file name, `RECIPE.m
    local non-markdown file only shows it in Finder.
 10. The `렌더링 | 원문` switch shows for a drawn markdown document (and an svg, step 27)
     only, never on a notice state (an empty markdown or svg rendering keeps it with its
-    notice text, step 19), and its other cell flips the view. `기본 앱으로 열기` opens the
+    notice text, step 19), and its other cell flips the view. `연결된 애플리케이션에서 열기` opens the
     file in the app Finder opens it with, and the editor pane does not change.
-    `Finder에서 보기` opens a Finder window with the file selected. Narrow the pane: name
+    `Finder에서 표시` opens a Finder window with the file selected. Narrow the pane: name
     and folder are cut short, the switch and the three buttons stay. Narrower still, the
-    buttons go whole from the right end, `Finder에서 보기` first, none drawn over another.
+    buttons go whole from the right end, `Finder에서 표시` first, none drawn over another.
 11. Open, one at a time: a text file over 1 MB with a listed extension, an image over
     20 MB, an empty `.png`, a file with mode 000, and a text file renamed to `.png`. Each
     shows its notice (`너무 커서 열 수 없습니다.` for the two large ones,
     `이 파일은 비어 있습니다.`, `이 파일을 읽을 수 없습니다.`,
-    `열 수 없는 종류의 파일입니다.`) with `기본 앱으로 열기` and `Finder에서 보기`
+    `열 수 없는 종류의 파일입니다.`) with `연결된 애플리케이션에서 열기` and `Finder에서 표시`
     working and no `새 탭으로 열기`, and `herdr-app status` reports no mod error. An empty
     markdown, svg or code file opens in its view instead; step 19 checks it.
 12. `herdr-app do pane.split --direction right --mod workbench --props '{"file":"/etc/hosts"}'`
-    shows `열 수 없는 종류의 파일입니다.` with `기본 앱으로 열기` and
-    `Finder에서 보기`.
+    shows `열 수 없는 종류의 파일입니다.` with `연결된 애플리케이션에서 열기` and
+    `Finder에서 표시`.
 13. In Finder, open one of the markdown files: it opens in its default app, and no side
     viewer opens or changes.
 14. `bun tools/check.mjs` (or `bun run check`, which runs the lint first) passes every test
@@ -6988,7 +7155,7 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
     viewer: the file popup it opens and the editor pane already open are both English
     within a few seconds. Esc, then, in the editor pane:
     - the markdown's switch reads `Rendered | Source`, and the tooltips read
-      `Open in New Tab`, `Open in Default App` and `Show in Finder`;
+      `Open in New Tab`, `Open in Associated Application` and `Reveal in Finder`;
     - type in the source: `Edited` and `Save` (tooltip `Save (⌘S)`). Run step 21's `echo`:
       `Changed on disk` with `Reload` and `Overwrite`. Narrow the pane: the name and folder
       are cut first and the buttons stay whole. Click `Reload`;
@@ -7090,10 +7257,10 @@ printf '# home\n' > ~/workbench-remote.md && echo '~/workbench-remote.md'
     `$PWD/missing.md`: nothing happens, and no popup shows.
 53. Pick `markdown-sample.md`: a file popup with the document rendered, the picture under
     `본문 이미지` drawn, the folder `/tmp/workbench-remote/docs/samples`. Its header has
-    `렌더링 | 원문`, `옆에 두기`, `새 탭으로 열기` and `×`, and no `기본 앱으로 열기` or
-    `Finder에서 보기`. Click `옆에 두기`: an editor pane opens right of the terminal with the
+    `렌더링 | 원문`, `옆에 두기`, `새 탭으로 열기` and `×`, and no `연결된 애플리케이션에서 열기` or
+    `Finder에서 표시`. Click `옆에 두기`: an editor pane opens right of the terminal with the
     document; its header has `렌더링 | 원문` and `새 탭으로 열기`, and no
-    `기본 앱으로 열기` or `Finder에서 보기`. `원문` shows the source.
+    `연결된 애플리케이션에서 열기` or `Finder에서 표시`. `원문` shows the source.
 54. Pick in turn `main.js` (code view, colors, line numbers), `box.svg` (a blue box,
     `렌더링 | 원문`, the source in xml colors) and `preview.png` (the picture). In the terminal
     run `: > empty.md; echo "$PWD/empty.md"` and pick it: folder and name,
@@ -7126,7 +7293,7 @@ printf '# home\n' > ~/workbench-remote.md && echo '~/workbench-remote.md'
     and the edit stay, and `cat readonly.md` still prints `read only` (Watch out, `test -w`).
 60. New tab. Edit `markdown-sample.md` without saving, click `새 탭으로 열기`: a tab right
     after the current one, in the same remote space, with the edit and `편집됨`, no
-    `기본 앱으로 열기` or `Finder에서 보기`, and the picture drawn. Click in the tab, then
+    `연결된 애플리케이션에서 열기` or `Finder에서 표시`, and the picture drawn. Click in the tab, then
     cmd+S: `tail` in the terminal shows the edit.
 61. `>_`, on a Linux machine. Show `code-sample.md` beside that terminal (`cmd-o` there)
     and click `>_` on `git status --short`: a shell pane opens below the viewer, with
@@ -7240,8 +7407,8 @@ not here.
 66. Opening and closing. Cmd-click the repository's `markdown-sample.md`: the pane count
     stays, and a dialog shows in the middle of the window, about 0.8 of its width and height,
     over the dimmed window, with the document rendered and its name and folder in the
-    header. Its buttons, left to right: `옆에 두기`, `새 탭으로 열기`, `기본 앱으로 열기`,
-    `Finder에서 보기`, `×`; no `편집됨` or `저장`. Esc closes it. Open it again and click
+    header. Its buttons, left to right: `옆에 두기`, `새 탭으로 열기`, `연결된 애플리케이션에서 열기`,
+    `Finder에서 표시`, `×`; no `편집됨` or `저장`. Esc closes it. Open it again and click
     outside it: it closes. Again, and `×`: it closes. `herdr-app status` reports no mod
     error and `"overlays": []`.
 67. Clicks that pass. The `.pdf` path opens in its default app and no popup shows.
@@ -7337,7 +7504,7 @@ not here.
     Diff of a file `a.js` in a new tab: the editor pane in its own tab keeps its file and the Diff tab's
     panels follow the repository.
 86. A failed opening. Open a file in the viewer, delete it from a terminal, then press
-    `Open in Default App` and `Show in Finder`: each shows a warning with what `open` said
+    `Open in Associated Application` and `Reveal in Finder`: each shows a warning with what `open` said
     (`파일을 열지 못했습니다`, `파일을 폴더에서 보여 주지 못했습니다`).
 87. Keyboard on the Git button. With the terminal just below the Git button, run
     `herdr-app do pane.go --direction up` from a terminal: note where the keyboard lands and
@@ -7345,5 +7512,31 @@ not here.
 88. Focus with no search box. Type in the Files panel's search box, then delete the
     space's folder from a terminal so the panel shows its error with no search box. Move the
     keyboard away and back with `pane.go`: the keys go to the panel, not to the hidden box.
+
+### Editor pane: tab and body menus
+
+89. In an editor pane, right-press the tab of a changed file in a repository: `탭 닫기`,
+    `다른 탭 닫기`, `모든 탭 닫기`, `왼쪽 탭 닫기`, `오른쪽 탭 닫기`, a line, `경로 복사`, a line,
+    `탭을 열린 상태로 유지` (off on a kept tab), a line, `파일 패널에서 파일 선택`, `Finder에서 표시`,
+    `연결된 애플리케이션에서 열기`, a line, `동일한 저장소 버전과 비교` and `기록 표시`, the last two off
+    and on within a moment. `경로 복사` puts the file's absolute path on the clipboard;
+    `동일한 저장소 버전과 비교` opens its Diff popup `HEAD → Working Tree`; `기록 표시` brings the
+    Log tab forward with its Path filter on the file. On a clean file outside a repository the
+    last two stay off.
+90. `파일 패널에서 파일 선택` on a file under the Files panel's folder: the Files panel comes
+    forward with the folders down to the file open and the file selected. On a file outside that
+    folder: the notification `파일 패널이 보는 폴더 밖의 파일입니다.`; on a file deleted from a
+    terminal: `파일이 더 이상 없습니다.`
+91. A tab in a space on another machine: no `Finder에서 표시` and no `연결된 애플리케이션에서 열기`;
+    `경로 복사` puts that machine's path on the clipboard.
+92. Right-press on a few selected words in a code file's editor, and again in a markdown
+    source: the menu `잘라내기`, `복사`, `붙여넣기` comes, and no menu of the editor's own.
+    `복사` puts the words on the clipboard, `잘라내기` takes them out (cmd-Z puts them back in
+    one step), `붙여넣기` puts the clipboard's text in their place. With the cursor at the end of
+    line 3, right-press before the first letter of line 1 and pick `붙여넣기`: the text goes in
+    at the start of line 1, not at line 3. A press outside the selection, or with nothing
+    selected: `잘라내기` and `복사` are off. Close the menu with Esc: the cursor shows and
+    shift-→ selects. With only files copied in Finder, `붙여넣기` puts their paths in as the
+    clipboard's text gives them (a known limit, `docs/design.md`).
 
 Clean up: `rm -rf ~/workbench-check ~/workbench-conflict.md`.

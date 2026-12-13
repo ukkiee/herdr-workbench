@@ -1,7 +1,7 @@
 // node files-tree.test.mjs: the Files panel's pure decisions (search order, marks and dots,
 // visible rows, what a refresh keeps, arrow keys).
 import assert from "node:assert/strict";
-import { markLookup, rankSearch, visibleRows, keepPressed, pressLands, moveKey, stripFailure, pressFailure, failureKey, pressOf, repeatedOpen, rowMenu, diffTarget, LETTER, searchShown, focusTarget } from "./files-tree.js";
+import { markLookup, rankSearch, visibleRows, keepPressed, pressLands, moveKey, stripFailure, pressFailure, failureKey, pressOf, repeatedOpen, rowFacts, changedAt, openTo, diffTarget, LETTER, searchShown, focusTarget } from "./files-tree.js";
 
 // The search box shows while the panel has a folder it could read, and Herdr's "focus" goes
 // back to it only then: once the folder is gone or unreadable the box is not drawn, and the
@@ -378,16 +378,38 @@ const entries = new Map([
   assert.deepEqual(Object.keys(LETTER).sort(), ["added", "conflict", "deleted", "modified"], "the marks a row shows a letter for are the ones Show Diff opens");
 }
 
-// The row menu: a file's ways to open first (Open Beside only with a pane to open beside),
-// Show Diff for a marked file, then the copies and Finder below a line.
 {
-  const values = (items) => items.map((it) => it.value);
-  assert.deepEqual(values(rowMenu({ beside: true, diff: true, reveal: true })), ["beside", "tab", "diff", "path", "relative", "reveal"]);
-  assert.deepEqual(values(rowMenu({ beside: false })), ["tab", "path", "relative"]);
-  assert.deepEqual(values(rowMenu({ folder: true, beside: true, diff: true, reveal: true })), ["path", "relative", "reveal"], "a folder opens nothing");
-  const items = rowMenu({ beside: true, diff: true });
-  assert.deepEqual(items.filter((it) => it.rule).map((it) => it.value), ["path"]);
-  assert.deepEqual(items.map((it) => it.key), ["files.openBeside", "files.openInNewTab", "files.showDiff", "files.copyPath", "files.copyRelativePath"]);
+  // A row's facts: another machine's space is remote, this computer's not; a folder opens nothing
+  // and has no git mark of its own to compare.
+  assert.deepEqual(rowFacts({ on: "devbox", platform: "macos", diff: true, beside: true, repo: true }),
+    { remote: true, platform: "macos", folder: false, diff: true, beside: true, repo: true, clipboard: null });
+  assert.deepEqual(rowFacts({ on: null, platform: "linux", folder: true, diff: true, beside: true, repo: true }),
+    { remote: false, platform: "linux", folder: true, diff: false, beside: false, repo: true, clipboard: null });
+  assert.equal(rowFacts({ platform: "macos", clipboard: true }).clipboard, true);
+  assert.equal(rowFacts({ platform: "macos", clipboard: false }).clipboard, false);
+}
+
+// A files-changed event reaches the panel showing its folder on its machine: the path from the
+// root to select, with the folders down to it to open, the outermost first.
+{
+  const e = (fields) => ({ type: "files-changed", on: null, folder: "/r/a/b", path: "/r/a/b/new.txt", ...fields });
+  assert.deepEqual(changedAt(e(), { root: "/r", on: null }), { path: "a/b/new.txt", open: ["a", "a/b"] });
+  assert.deepEqual(changedAt(e({ folder: "/r", path: "/r/top.md" }), { root: "/r", on: null }), { path: "top.md", open: [] });
+  assert.deepEqual(changedAt(e({ on: "devbox" }), { root: "/r", on: "devbox" }), { path: "a/b/new.txt", open: ["a", "a/b"] });
+  assert.deepEqual(changedAt(e({ folder: "/", path: "/x" }), { root: "/", on: null }), { path: "x", open: [] }, "the root folder itself");
+  assert.equal(changedAt(e({ on: "devbox" }), { root: "/r", on: null }), null, "another machine's folder of the same path");
+  assert.equal(changedAt(e(), { root: "/r", on: "devbox" }), null, "this computer's folder, the panel on another machine");
+  assert.equal(changedAt(e({ folder: "/rx", path: "/rx/new.txt" }), { root: "/r", on: null }), null, "a folder that only starts like the root");
+  assert.equal(changedAt(e({ folder: "/elsewhere", path: "/elsewhere/n" }), { root: "/r", on: null }), null);
+  assert.equal(changedAt(e({ path: "/r" }), { root: "/r", on: null }), null, "the root is not an entry to select");
+  assert.equal(changedAt({ ...e(), type: "changed" }, { root: "/r", on: null }), null, "another event");
+  assert.equal(changedAt(e(), { root: null, on: null }), null, "no folder shown");
+}
+
+// The folders to open for a row to show, outermost first; none for a row at the root.
+{
+  assert.deepEqual(openTo("a/b/c.js"), ["a", "a/b"]);
+  assert.deepEqual(openTo("c.js"), []);
 }
 
 console.log("ok");

@@ -328,9 +328,26 @@ apps **before you delete it**: the record it gives them back from is of no use w
     when that tab has none; press it twice to keep its tab open. Cmd-click it (Ctrl-click on
     Windows and Linux) to open it in a tab that stays, in that editor pane or in a new one
     beside the focused pane.
-  - Right-click a row for Open Beside, Open in New Tab, Copy Path and Copy Relative Path,
-    plus Show Diff on a changed file and Reveal in Finder on macOS for a space on this
-    computer.
+  - Right-click a row for New File…, New Directory…, Copy, Copy Path, Copy Relative Path, Paste,
+    Open in New Tab, Rename…, Duplicate…, Move to Trash…, Open in Right Split, Reveal in Finder,
+    Open in Associated Application, Compare with Same Repository Version (a changed file) and
+    Show History. Right-click below the rows for the folder's own: New File…, New Directory…,
+    Copy Path, Paste and Reveal in Finder. Copy, Paste, Move to Trash… and Reveal in Finder are
+    there in a macOS window for a space on this computer, Open in Associated Application in a
+    macOS or Linux window for a space on this computer.
+  - New File…, New Directory…, Rename… and Duplicate… ask for the name in a dialog and work on
+    the space's machine, another one too. They never write over anything: a name already taken
+    is refused and nothing changes. Duplicate… proposes `<name> 2.<ext>`.
+  - Copy and Paste use the Mac's clipboard, the one Finder's Copy and Paste use: a file or folder
+    copied here pastes in Finder, and files copied in Finder paste here. Paste is on only while
+    the clipboard holds files; it copies them into the folder right-clicked, beside the file
+    right-clicked, or into the panel's folder below the rows, and selects the first copy. A name
+    already taken gets the next free one (`<name> 2.<ext>`); nothing is written over. A folder
+    can't be pasted into itself, through a link either. There is no Cut.
+  - Move to Trash… asks first, then moves the file or folder to the Trash. Nothing deletes for
+    good.
+  - Show History sets the Log panel's Path filter to the file, replacing the one there, when the
+    Log panel shows the file's repository; otherwise a notification says it shows another.
 - **Git panel** (under the work area; the Git button beside Changes, `cmd-shift-g`): a
   **Log** tab and a **Console** tab, and Hide. The tab behind keeps its place, and while Console
   is in front the Log tab stops its checks, as when the panel is hidden.
@@ -368,8 +385,8 @@ apps **before you delete it**: the record it gives them back from is of no use w
   fetch…) the bottom of the Commit panel and the Log panel names it over a sliding bar.
 - **Diff popup**: opens a file's diff over the window. Double-click a file, or press Enter
   or Show Diff on it, in the Commit panel, Commit details, the Stash tab or a compare,
-  History or Update Info tab; in the Files panel, press Show Diff in a row's menu or the
-  File popup's header.
+  History or Update Info tab; in the Files panel, press Compare with Same Repository Version
+  in a row's menu or Show Diff in the File popup's header.
   - **Keep Beside** (only when a pane had the focus as the popup opened) moves it to a
     pane right of that pane, **Open in New Tab** to a Diff tab; ×, Esc or a click outside
     closes it.
@@ -559,7 +576,7 @@ conversation printed and opens the one you pick, for the paths a cmd-click can't
   [file popup](#the-file-popup) instead.
 - **Keeping a tab open.** The preview tab becomes an ordinary tab, in the same place, when you
   type in it, double-click its title, double-press the file in the Files panel, or pick
-  `Keep Tab Open` in its menu. These open a file in a tab that stays: Open Beside and a
+  `Keep Tab Open` in its menu. These open a file in a tab that stays: Open in Right Split and a
   Cmd-press in the Files panel, Open in New Tab, a popup's `Keep Beside` and Edit Source.
 - **A file already open** shows in its tab instead of opening again. A cmd-click on
   `app.ts:42:7` puts the cursor on line 42, column 7, in a new tab or an open one.
@@ -571,9 +588,17 @@ conversation printed and opens the one you pick, for the paths a cmd-click can't
 - **Closing.** `×` closes a tab. A tab with unsaved edits asks first, in a band under the
   row: `Save the changes to <name> before closing?` with `Save`, `Don't Save` and `Cancel`.
 - **The tab menu.** Right-click a tab for `Close Tab`, `Close Other Tabs`, `Close All Tabs`,
-  `Close Tabs to the Left`, `Close Tabs to the Right` and `Keep Tab Open` (on the preview
-  tab only). Clean tabs close at once and each tab with unsaved edits asks in turn; `Cancel`
+  `Close Tabs to the Left`, `Close Tabs to the Right`, `Copy Path`, `Keep Tab Open` (on the
+  preview tab only), `Select File in Files Panel`, `Reveal in Finder` and `Open in Associated
+  Application` (where the header has them), `Compare with Same Repository Version` and
+  `Show History` (both on once the file's git status is read: a changed file, a file in a
+  repository). Clean tabs close at once and each tab with unsaved edits asks in turn; `Cancel`
   leaves it and the tabs not asked about yet open.
+  - **`Select File in Files Panel`** brings the Files panel forward and selects the file. A
+    file outside the panel's folder gets a notification, and the panel stays where it is.
+- **The body menu.** Right-click in the code view or a source for `Cut`, `Copy` and `Paste`
+  on the selection when you click inside it, else where you clicked: `Cut` and `Copy` with text selected, `Paste` with text on
+  the clipboard. A popup has no body menu.
 - **The last tab.** Closing it also closes an editor pane opened beside a conversation, as
   long as the Herdr tab holds another pane and no other Workbench pane (another editor pane
   or a git screen). Any other editor pane stays, empty: one that is its Herdr tab's only pane
@@ -734,9 +759,9 @@ keep it: after a restart it is gone.
 - **No `>_`** on shell blocks: a popup has no pane to open a shell below. Keep it beside to
   use `>_`.
 - **Header buttons**, left to right: `Show Diff` (a Files panel file with changes),
-  `Keep Beside`, `Open in New Tab`, `Open in Default App`, `Show in Finder` and `×`:
-  `Open in Default App` only on macOS and Linux, `Show in Finder` only on macOS, and neither
-  for a file on another machine.
+  `Keep Beside`, `Open in New Tab`, `Open in Associated Application`, `Reveal in Finder` and
+  `×`: `Open in Associated Application` only on macOS and Linux, `Reveal in Finder` only on
+  macOS, and neither for a file on another machine.
 - **`Keep Beside`** opens an editor pane with the shown file in a tab that stays, to the
   right of the clicked conversation (from the Files panel, of the pane that had the focus),
   and closes the popup. That conversation becomes the one that last sent a file to the tab,
@@ -777,8 +802,8 @@ supported.**
   machine), the size limits and notices, editing, cmd+S, checkboxes, `Changed on disk`, the
   save failures, and `Open in New Tab`, which opens the tab in the same remote space and
   takes unsaved edits along.
-- **No `Open in Default App` or `Show in Finder`** in the header: both act on this computer,
-  where the file is not.
+- **No `Open in Associated Application` or `Reveal in Finder`** in the header or the tab menu:
+  both act on this computer, where the file is not.
 - **Changes show within about 3 seconds.** Every 3 seconds the editor pane asks the machine for
   the file's checksum and reads the file again only when it changed. With unsaved edits it
   reads nothing over them and says `Changed on disk`, as on this computer.
@@ -1037,10 +1062,18 @@ no file is open.
   - `git`, in the repository of the focused pane (on the space's machine when the space
     is on another one), and `env` to pass `GIT_TERMINAL_PROMPT=0` to git.
   - The Files panel lists folders with `sh` (PowerShell for a folder on a Windows
-    computer) where the space runs. Reveal in Finder runs `open -R`.
+    computer) where the space runs. Reveal in Finder runs `open -R`, Open in Associated
+    Application `open` (macOS) or `xdg-open` (Linux). New File…, New Directory…, Rename… and
+    Duplicate… run one `sh -c` script where the space runs: `: >` with `set -C`, `mkdir`, `mv`
+    or `cp -RP`, each after checking that nothing is at the new path. Paste runs the same
+    `cp -RP` script for each file. Move to Trash… runs `/usr/bin/trash -s <path>` on this
+    computer. Copy and Paste run `/usr/bin/osascript -l JavaScript` on this computer to write and
+    read the clipboard's files (AppKit's `NSPasteboard`); Copy reads the clipboard back after
+    writing it.
   - The editor pane runs shell commands (`sh`, `stat`, `cp`, `rm`, `sleep` and the like, and
-    `herdr-app`), and reads the files you open. Its header's `Open in Default App` runs
-    `open` (macOS) or `xdg-open` (Linux), and `Show in Finder` runs `open -R`.
+    `herdr-app`), and reads the files you open. Its header's `Open in Associated Application`
+    runs `open` (macOS) or `xdg-open` (Linux), and `Reveal in Finder` runs `open -R`. Its tab
+    menu reads the file's repository and git status with `git`.
   - For a cmd-click, Herdr runs the mod's `handleLink` (`link.js`), which checks that the
     file exists with one `sh` on the clicked terminal's machine.
   - The path picker reads the focused terminal with `hc read` and checks which paths are
@@ -1189,10 +1222,14 @@ no file is open.
     A copy in `images/` or `previews/` is deleted when a newer copy of the same file replaces
     it, or when not shown for 30 days.
 - **The clipboard**: Workbench writes to it only for Copy Revision Number, Copy Path, Copy
-  Relative Path, Create Patch to the clipboard and a code block's copy button in a markdown document,
-  and reads it only for Apply Patch from Clipboard.
+  Relative Path, Create Patch to the clipboard, a code block's copy button in a markdown document,
+  the editor body menu's Cut and Copy and the Files panel's Copy (the file itself), and reads it
+  only for Apply Patch from Clipboard, the body menu (whether Paste is on, and Paste) and the
+  Files panel's menus (whether Paste is on, and Paste: the files on it only).
 - **Your files**: an editor pane writes a file when you save it or click a checkbox in it, on
-  the machine of its space.
+  the machine of its space. The Files panel's menus make, rename and copy files and folders
+  there, and move them to this computer's Trash; none of them writes over a file or deletes for
+  good.
 - **Another machine's home**: `>_` in a remote space writes its command to
   `~/.cache/workbench/shell/<machine>_<terminal>.txt` there (folder mode 700, file mode
   600), deleted by the shell as it puts it in the input line, or by the editor pane when the
@@ -1276,6 +1313,13 @@ no file is open.
   10 s while you search, so a file made meanwhile shows within about 20 s. Inside or
   outside a repository it searches the first 20,000 files, and submodules aren't in the
   results. The tree shows at most 500 entries per folder and 5,000 in all.
+- **The Files panel's menus act on one row**: no picking several files to move to the
+  Trash at once. No undo of a rename, a duplicate or a new file.
+- **Rename… and Move to Trash… don't follow open tabs**: an editor tab of that file keeps the
+  old path, as if the file were deleted on disk; its unsaved text stays in the tab.
+- **Nothing is written over, with one gap**: Rename… and Duplicate… check the new name,
+  then run `mv` or `cp`. A program that makes that name in between can still be written over.
+  New Directory… has no such gap; New File… makes the file with the shell's no-overwrite option.
 - **The console's Soft-Wrap counts columns, it doesn't measure**: a monospace font's 0.6
   em each, a CJK character or emoji two. The macOS emoji font draws an emoji a little wider
   than two (about 2.2), so a cut row with many emoji can lose its end. So can one holding
@@ -1336,6 +1380,17 @@ no file is open.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English
   macOS.
+- **Move to Trash… needs macOS 15 or later and this computer**: it runs `/usr/bin/trash`,
+  which came with macOS 15; before that, the dialog says the Mac can't move files to the Trash.
+  A space on another machine, a Linux window and a Windows window have no Move to Trash…, so
+  the Files panel has no way to delete there.
+- **In a Windows window, a space on this computer has no New File…, New Directory…, Rename…
+  or Duplicate…**: they run `sh`, which Windows lacks. A space on another machine has them.
+- **The Files panel's Copy and Paste need a macOS window and this computer**: the clipboard's
+  files are reached through `osascript`, which only macOS has. A space on another machine, a
+  Linux window and a Windows window have neither; Copy Path still works there. Copy copies
+  one row at a time. Whether running `osascript` from Herdr ever brings up a macOS permission
+  prompt is not checked; none came when it was run from a terminal.
 
 ### Editor pane and file popup
 
@@ -1345,8 +1400,8 @@ no file is open.
   wider than the card at its edge.
 - **Remote spaces can be on Linux or macOS machines**; **Windows machines are not supported**
   (the editor pane says so).
-- **On this computer, the header's file buttons depend on the system.** `Open in Default App`
-  is on macOS (`open`) and Linux (`xdg-open`), `Show in Finder` on macOS only. On Windows
+- **On this computer, the header's file buttons depend on the system.** `Open in Associated
+  Application` is on macOS (`open`) and Linux (`xdg-open`), `Reveal in Finder` on macOS only. On Windows
   there is neither, and the editor pane can't show this computer's files: it reads them with
   `sh`. When one of these, or a link's address, fails to open (no such program, an error
   from it, an address the window refuses), a notification says so, with what the program
@@ -1370,12 +1425,12 @@ no file is open.
   4 KB hold a NUL byte or aren't UTF-8 (`pdf`, `zip`, text written in EUC-KR). In a remote
   space it doesn't open, and a notification says so.
 - **A text file outside the list opens in the editor pane even when the system has an app for it** (a
-  LaTeX `.cls` too). The header's `Open in Default App` hands it to that app. Only the first
+  LaTeX `.cls` too). The header's `Open in Associated Application` hands it to that app. Only the first
   4 KB are looked at, so a file whose UTF-8 breaks after them opens in the editor pane too.
 - **The path picker lists only the extensions in the list.** A text file outside it opens
   only with a cmd-click.
 - **Every `.ts` file opens as code**, a `.ts` video (MPEG-2) too. The header's
-  `Open in Default App` hands it to the app the system would use.
+  `Open in Associated Application` hands it to the app the system would use.
 - **TypeScript gets JavaScript's colors** (`ts`, `tsx`, `mts`, `cts`): Herdr's editor has no
   TypeScript syntax, so types, `interface` and `declare` stay mostly uncolored, in a `.d.ts`
   file above all.

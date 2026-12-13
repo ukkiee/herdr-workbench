@@ -29,6 +29,7 @@ import { filterArgs, isHash, isDate, readMe, userOf, readBranchNames, readAuthor
 import { tip as tipOn, uiGlyph, darkLook, icon, iconButton, sentence, faded, heldText, WindowedList, readFailure, reworded, ICON_BUTTON, ICON } from "../shared/ui.js";
 import { MENU_CHECK, CHIP, chipWidth, foldFilters } from "../logic/ui-size.js";
 import { oneTimer } from "../logic/later.js";
+import { withPath } from "../logic/log-path.js";
 
 const EMPTY = { text: "", regex: false, matchCase: false, users: [], since: "", until: "", dateLabel: "", path: "" };
 const POPUP_W = 260, ITEM = 26, BRANCH_ROWS = 10, USER_ROWS = 10;
@@ -182,6 +183,15 @@ export default class LogFilters {
     // "" for typed days.
     else if (name === "date") this.set({ since: "", until: "", dateLabel: "" }, cx, false);
     else if (name === "path") this.set({ path: "" }, cx, false);
+  }
+
+  // Show History on a file (view-log.js takeLogPath): `path`, from the repository root, takes
+  // the place of the Path filter set before; "" leaves none. The other filters stay.
+  showPath(path, cx) {
+    this.values = withPath(this.values, path);
+    this.pathInput.set_value(path);
+    this.shut();
+    this.apply(cx);
   }
 
   clearAll(cx) {

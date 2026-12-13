@@ -23,7 +23,7 @@ import { readRefsState, readGitDir, refsChanged, resolveCommit } from "../../../
 import { factsCache } from "../logic/facts-cache.js";
 import { fetchAll, restoreBranch, trackedBranch } from "../../../core/app/git-branch.js";
 import { remoteFailure } from "../../../core/app/git-remote.js";
-import { location, peeking, watchSettled, panelFrame, toolbar, spacer, iconButton, notice, notRepository, errorStrip, noteBar, sentence, toggleLogPanel, logInFront, broadcast, scriptedRepo, takeWrite, releaseWrite, writeBlock, writeName, writingOn, readBlocked, fromRepo, gitButtonPlaced, openMenu, progressBar, TOOLBAR_PAD, TOOLBAR_GAP, ICON_BUTTON, failure, reworded } from "../shared/ui.js";
+import { location, peeking, watchSettled, panelFrame, toolbar, spacer, iconButton, notice, notRepository, errorStrip, noteBar, sentence, toggleLogPanel, logInFront, broadcast, scriptedRepo, takeWrite, releaseWrite, writeBlock, writeName, writingOn, readBlocked, fromRepo, gitButtonPlaced, openMenu, progressBar, TOOLBAR_PAD, TOOLBAR_GAP, ICON_BUTTON, failure, reworded, activeSpaceId, notify } from "../shared/ui.js";
 import { sameRepo, writeTarget } from "../../out/lock.js";
 import { serveBranch } from "../dialogs/view-branch-new.js";
 import { serveDeletedBranches } from "../dialogs/view-deleted-branches.js";
@@ -38,6 +38,8 @@ import LogDetails, { copyRevision, checkoutCommit, newBranchAt, DETAILS_EVENT } 
 import { menuItems, writes } from "../logic/log-menus.js";
 import { logFrame, inRepo } from "../logic/log-frame.js";
 import { gitPanel } from "../logic/git-panel.js";
+import { LOG_PATH, logPathAction } from "../logic/log-path.js";
+import { waitingRequest, tookRequest } from "../shared/panel-requests.js";
 import { NONE, pickCommit, pickForMenu, keepPicked, pickedInOrder } from "../logic/log-select.js";
 import { commitWithLocal, commitVersions, fileWithLocal, beforeWithLocal, editSource, repositoryVersion, getFromCommit, changesToParents } from "../tabs/view-compare-files.js";
 import { compareWithCurrent, diffWithWorkingTree } from "../tabs/view-compare-branches.js";
@@ -260,6 +262,13 @@ export default class LogView {
     this.options = readOptions(undefined);
     this.optionsFrom = null; // the options before those taken under a peek, whose reads wait (useOptions)
     this.me = null; // the email of the user git is configured with in this.repo
+    this.pathAsked = null; // { e, at }: a Show History request waiting for the search (takeLogPath)
+    this.pathTaken = null; // the key of the Show History request acted on last (takeLogPath)
+    // Show History shows the panel and then posts its request, and Herdr starts a copy the first
+    // time it shows: a copy started that way finds the request's event behind its side of the bus
+    // (bus.js makeCopy) and takes it from the events the bus still keeps (waitingRequest).
+    const left = this.fixed ? null : waitingRequest(LOG_PATH, activeSpaceId());
+    if (left) this.pathAsked = { e: left, at: Date.now() };
     // context key → what the panel showed there when it left (see remember), newest last.
     this.seen = new Map();
     this.branches = new LogBranches();
@@ -725,6 +734,7 @@ export default class LogView {
       } finally {
         const newest = this.finding.end(turn);
         if (newest || used) this.read = true;
+        if (this.pathAsked && this.read) { const { e, at } = this.pathAsked; this.pathAsked = null; this.takeLogPath(e, at, cx); }
         this.redraw(cx);
       }
     });
@@ -1001,11 +1011,27 @@ export default class LogView {
     if (this.drawsWidget()) this.widget.event(e, cx);
     if (e.type === OPTIONS_EVENT) { this.loadOptions(cx); return; }
     if (e.type === DETAILS_EVENT) { this.details.loadOptions(cx); return; }
+    if (e.type === LOG_PATH) { this.takeLogPath(e, Date.now(), cx); return; }
     if (e.type !== "changed" || (e.root && e.root !== this.repo?.root)) return;
     // A write can change what the refs' state doesn't show (an operation begun, the index).
     this.facts.clear();
     if (this.repo) this.poll(cx);
     else if (!this.finding.busy()) this.refresh(cx);
+  }
+
+  // Show History on a file (panel-requests.js requestLogPath), taken at `at` ms. One that comes before the
+  // search for the followed folder has ended waits for it (refresh), so it is decided on the
+  // repository found, not on the none shown meanwhile. One acted on is told taken on the bus, so
+  // a copy started later doesn't act on it again.
+  takeLogPath(e, at, cx) {
+    const r = logPathAction(e, { fixed: Boolean(this.fixed), space: activeSpaceId(), now: at, repo: this.repo, known: this.read, sameRepo, taken: this.pathTaken });
+    if (r.act === "wait") { this.pathAsked = { e, at }; return; }
+    if (r.act === "ignore") return;
+    this.pathAsked = null;
+    this.pathTaken = typeof e.key === "string" ? e.key : null;
+    tookRequest(e);
+    if (r.act === "apply") this.filters.showPath(r.path, cx);
+    else if (r.act === "other") notify({ title: this.t("log.otherRepository"), level: "info" }, this.t);
   }
 
   // The copy goes (main.js close, then letGo). What letGo can't reach, being held in

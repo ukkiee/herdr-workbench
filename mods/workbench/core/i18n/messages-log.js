@@ -79,6 +79,8 @@ export const en = {
   "log.dateOrder": "The start date is after the end date.",
   "log.pathFromRoot": "Path from the repository root",
   "log.pathHint": "A file or a folder. Enter applies",
+  // Show History on a file of another repository than the Log panel's (view-log.js)
+  "log.otherRepository": "The Log panel is showing another repository",
 
   // Commit details and the commit row's menu
   "log.selectCommit": "Select commit to view changes",
@@ -212,6 +214,7 @@ export const ko = {
   "log.dateOrder": "시작 날짜가 종료 날짜보다 뒤입니다.",
   "log.pathFromRoot": "저장소 루트부터의 경로",
   "log.pathHint": "파일 또는 폴더. Enter로 적용",
+  "log.otherRepository": "로그 패널이 다른 저장소를 보고 있습니다",
 
   "log.selectCommit": "변경 사항을 확인할 커밋 선택",
   "log.files": "{n}개 파일",
