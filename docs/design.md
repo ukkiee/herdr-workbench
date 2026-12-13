@@ -2359,7 +2359,9 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   Log panel의 편집 사실 기억과 Branch tree 행, VCS popup의 `made.heads`(큰 저장소의 태그로 닫을 때마다
   1.6 MB), Merge Revisions의 `file.state`(20,000줄 파일이면 3.7 MB), 두 패치 창의 `CheckedFiles`(9,000파일이면
   3.7 MB). 사본의 `props`도 닫을 때 놓는다(`main.js`). 편집기 pane은 `letGo`를 거치지 않는 사본이라 자기
-  `close`에서 보기·편집기·맡겨 둔 카드 편집기를 한 곳에서 놓는다(`view-life.js` `releasePane`). 닫힌 파일 탭의
+  `close`에서 보기·편집기·맡겨 둔 카드 편집기를 한 곳에서 놓는다(`view-life.js` `releasePane`). 보기 팝업은 `letGo`를
+  거치지만 보기의 마크다운 문서·코드 카드·이미지 사본은 팝업이나 보기를 `host`로 두지 않아 `letGo`가 닿지 않으므로,
+  자기 `close`에서 보기를 닫힌 탭의 보기처럼 놓는다(`file-view.js` `dispose`). 닫힌 파일 탭의
   보기는 파싱 기억을 비우고 부품에 준 클로저를 끊으며, 폴더 감시와 줄 보기의 색칠을 멈춘다(`letGoView`). 모듈의 아이콘 기억
   (`icon-theme.js`)은 모듈이 사는 동안 남으므로 경로와 폴더 이름을 `ICON_MEMO_MAX`(2,048)개까지 쥐고 가장
   오래 찾지 않은 것부터 버린다. 테스트가 도는 bun과 node의 엔진은 순환을 거두므로 이 두 규칙은
@@ -2499,7 +2501,7 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   권한 낱말을 파일의 권한 실패로 읽음.
 - **순수 계산.** 그래프 레인, 트리와 3상태 체크, 버스와 잠금 값, 레이아웃 변환, 아이콘 조회, 언어
   판정과 문구, Files panel의 보이는 줄·무시와 점 판정·찾기 순위·키 이동·누름·메뉴(`files-tree.test.mjs`),
-  파일 보기의 읽기 전용 판정·자르기·다시 읽기의 단계·머리줄 표시·키보드·저장 키(`file-edit.test.mjs`), 편집기 pane의 키 바인딩과 받은 동작의 처리(`editor-keys.test.mjs`), 코드 본문이 위 막대와 한 flex 열에 들어 남은 높이를 받는지(`code-body-height.test.mjs`), 미리보기의 줄이 편집기로 바뀔 때 커서가 연 줄이나 보이던 줄에 가는지(`rows-to-editor.test.mjs`), 파일 보기가 그리는 루트의 동작 처리기가 Esc로 찾기 막대와 팝업을 닫는지와 그리는 코드 본문이 flex 열 안에 드는지(`view-wiring.test.mjs`), 새 탭을 배치하는 동안 팝업이 받은 Esc가 Files 검색창에 키보드를 돌리지 않는지(`popup-esc.test.mjs`), 새 탭으로 넘긴 저장 안 한 글을 새 pane이 초안으로 읽는지와 편집기 pane의 탭 메뉴 답을 `init`의 타이머가 그리고 메뉴가 없을 때 그 타이머가 그리지 않는지(`new-tab-draft.test.mjs`), 저장 버튼 도움말이 창 플랫폼의 저장 키를 보이는지(`save-tip.test.mjs`), 탭 제목의 색(`tab-labels.test.mjs`), Diff popup과 파일 팝업의
+  파일 보기의 읽기 전용 판정·자르기·다시 읽기의 단계·머리줄 표시·키보드·저장 키(`file-edit.test.mjs`), 편집기 pane의 키 바인딩과 받은 동작의 처리(`editor-keys.test.mjs`), 코드 본문이 위 막대와 한 flex 열에 들어 남은 높이를 받는지(`code-body-height.test.mjs`), 미리보기의 줄이 편집기로 바뀔 때 커서가 연 줄이나 보이던 줄에 가는지(`rows-to-editor.test.mjs`), 파일 보기가 그리는 루트의 동작 처리기가 Esc로 찾기 막대와 팝업을 닫는지와 그리는 코드 본문이 flex 열 안에 드는지(`view-wiring.test.mjs`), 새 탭을 배치하는 동안 팝업이 받은 Esc가 Files 검색창에 키보드를 돌리지 않는지(`popup-esc.test.mjs`), 닫힌 보기 팝업이 `letGo` 뒤에 파일 글을 쥐지 않는지(`popup-close.test.mjs`), 새 탭으로 넘긴 저장 안 한 글을 새 pane이 초안으로 읽는지와 편집기 pane의 탭 메뉴 답을 `init`의 타이머가 그리고 메뉴가 없을 때 그 타이머가 그리지 않는지(`new-tab-draft.test.mjs`), 저장 버튼 도움말이 창 플랫폼의 저장 키를 보이는지(`save-tip.test.mjs`), 탭 제목의 색(`tab-labels.test.mjs`), Diff popup과 파일 팝업의
   나가는 길(`diff-popup.test.mjs`), 병합
   덩어리와 두 충돌 창의 판단, 리베이스 계획과 편집 판정, Log panel의 메뉴 표와 여러 커밋 고르기, 그래프·
   표시 옵션의 기본값, 브랜치 순서, VCS Operations popup의 항목, 콘솔 기록의 꼴과 자르기(앞과 끝, 줄과 글자

@@ -246,9 +246,14 @@ export class ViewerPopup {
   // cancelled after this.
   // A Files panel popup tells the panel it closed, and whether Esc closed it: the panel then
   // gives its search box the keyboard back (view-files.js popupGone).
+  // A closed copy is never freed, and main.js letGo empties only what has this popup or its view
+  // as host: the view lets go of the rest (its markdown, code cards, image copies, folder watch)
+  // as an editor pane's closed tab does (file-view.js dispose), first, as the wait below may
+  // outlast the time Herdr gives close. A copy whose init stopped before its view has none.
   async close(cx) {
     this.closed = true;
     this.marks?.cancel();
+    this.view?.dispose(cx, false);
     if (this.popup?.files) setShared(POPUP_CLOSED_KEY, closedNote(props()?.overlay ?? null, this.how === "escape", Date.now()));
     await this.exits.closed((ms) => cx.sleep(ms));
   }
