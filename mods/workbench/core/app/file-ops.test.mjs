@@ -48,7 +48,7 @@ const rootUser = process.getuid?.() === 0;
 // Stand-ins: a runner whose PATH starts with a folder holding scripts named as the commands they
 // stand in for (each a sh script body, which may call the real one as $REAL_<NAME>).
 const realOf = (cmd) => execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim();
-const REAL = { REAL_CP: realOf("cp"), REAL_MV: realOf("mv"), REAL_LN: realOf("ln"), REAL_MKDIR: realOf("mkdir") };
+const REAL = { REAL_CP: realOf("cp"), REAL_MV: realOf("mv"), REAL_LN: realOf("ln"), REAL_MKDIR: realOf("mkdir"), REAL_MKTEMP: realOf("mktemp") };
 function standIns(scripts, env = {}) {
   const bin = `${base}/bin-${++n}`;
   mkdirSync(bin);
@@ -303,6 +303,29 @@ assert.deepEqual([...REASONS].sort(), ["denied", "exists", "failed", "invalid", 
   assert.deepEqual(await duplicate(both, `${dir}/run.sh`, "copy.sh"), { ok: false, reason: "exists" });
   assert.equal(readFileSync(`${dir}/secret`, "utf8"), "secret");
   assert.equal(readlinkSync(`${dir}/copy.sh`), `${dir}/secret`);
+}
+
+// Another program that swaps the folder the copy just made (the new folder, or the script's own
+// folder for a file) for a link to an empty folder only the user can write in is not followed
+// into it: nothing is copied there, its permissions stay, and the copy fails.
+{
+  const dir = fresh();
+  mkdirSync(`${dir}/src`); writeFileSync(`${dir}/src/authorized_keys`, "key"); chmodSync(`${dir}/src`, 0o755);
+  writeFileSync(`${dir}/file`, "key");
+  const SWAP = `rmdir "$made" && "$REAL_LN" -s "$VICTIM" "$made"`;
+  const swapping = (victim) => standIns({
+    mkdir: `"$REAL_MKDIR" "$@" || exit; for made; do :; done; ${SWAP}`,
+    mktemp: `made=$("$REAL_MKTEMP" "$@") || exit; ${SWAP}; echo "$made"`,
+  }, { VICTIM: victim });
+  for (const [from, name] of [[`${dir}/src`, "src 2"], [`${dir}/file`, "file 2"]]) {
+    const victim = `${dir}/victim of ${name}`;
+    mkdirSync(victim); chmodSync(victim, 0o700);
+    const result = await duplicate(swapping(victim), from, name);
+    assert.deepEqual(tree(victim), {}, name);
+    assert.equal(lstatSync(victim).mode & 0o777, 0o700, name);
+    assert.equal(result.ok, false, name);
+    assert.equal(result.reason, "failed", name);
+  }
 }
 
 // A copy that fails leaves no folder of its own behind.

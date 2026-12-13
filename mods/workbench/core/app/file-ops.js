@@ -85,6 +85,12 @@ mkdir "$to" || exit 1
 const ENTRY = `entry() { ls -di "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'; }`;
 const MINE = `mine() { [ "$(ls -ldn "$1" 2>/dev/null | awk 'NR == 1 { print $3 }')" = "$(id -u)" ]; }`;
 const PRIVATE = `private() { mine . && [ "$(ls -ld . | cut -c1-10)" = drwx------ ] && [ -z "$(ls -A)" ]; }`;
+// enter: cd into the folder $1 the script has just made, and only into that one. Its number is
+// read before cd without following a link, so a link put at $1 in between takes cd -P to a folder
+// with another number; ".. -ef dir" (device and inode) keeps a folder on another disk with the same
+// number from passing, and private a folder of another account. After enter the script writes
+// in that folder only by relative paths, so a swap of $1 after the check reaches nothing it writes.
+const ENTER = `enter() { made=$(entry "$1") && [ -n "$made" ] && cd -P "$1" && [ "$(entry .)" = "$made" ] && [ .. -ef "$dir" ] && private; }`;
 const TAKEN = `taken() { [ -e "$to" ] || [ -L "$to" ]; }`;
 // bits prints an entry's read, write and execute permissions in octal, from ls -l's letters.
 const BITS = `bits() { ls -ld "$1" | awk 'NR == 1 { m = 0; for (i = 2; i <= 10; i++) { c = substr($1, i, 1); m = m * 2 + (c != "-" && c != "S" && c != "T") } printf "%o", m }'; }`;
@@ -135,9 +141,10 @@ nofollow_mv "$from" "$to" || { taken && exit ${CODE.exists}; exit 1; }
 // sh -c COPY sh <dir> <to> <from>. -P copies links as links, inside a folder and at the top.
 // The new path is never written through, as another program may put a link there after FREE.
 // A folder: mkdir makes it (fails on anything there, follows no link), cp fills it from inside,
-// where only the user can write while it is filled, and chmod gives it the source's permissions
-// less the umask, as cp -R would. Anything else: cp makes the copy as x in a folder of the
-// script's own (mktemp -d, in dir so a hard link can reach it) and ln -nP gives it the new path.
+// where only the user can write while it is filled (enter checks it is the folder mkdir made),
+// and chmod gives it the source's permissions less the umask, as cp -R would. Anything else: cp
+// makes the copy as x in a folder of the script's own (mktemp -d, in dir so a hard link can reach
+// it) and ln -nP gives it the new path.
 // On a disk without hard links a link is made anew with ln -sn (symlink(2), same refusals), and a
 // file is written into an empty file the shell's noclobber made at the new path, and given x's
 // permissions: another program
@@ -147,6 +154,7 @@ const COPY = `dir=$1 to=$2 from=$3
 ${ENTRY}
 ${MINE}
 ${PRIVATE}
+${ENTER}
 ${TAKEN}
 ${BITS}
 ${SOURCE}
@@ -157,14 +165,14 @@ ${WRITABLE}
 if [ -d "$from" ] && [ ! -L "$from" ]; then
   mode=$(bits "$from") || exit 1
   mkdir -m 700 "$to" || { taken && exit ${CODE.exists}; exit 1; }
-  cd -P "$to" && private || { echo "another program replaced $to while it was copied" >&2; exit 1; }
+  enter "$to" || { echo "another program replaced $to while it was copied" >&2; exit 1; }
   cp -RP "$from"/. .; copied=$?
   chmod "$(printf %o "$(( 0$mode & ~0$(umask) ))")" . || exit 1
   [ "$copied" = 0 ] || exit 1
   exit 0
 fi
 tmp=$(mktemp -d "$dir/.copying.XXXXXX") || exit 1
-cd -P "$tmp" && private || exit 1
+enter "$tmp" || { echo "another program replaced $tmp before $from was copied" >&2; exit 1; }
 place() {
   cp -RP "$from" x || return 1
   if ln -nP x "$to" 2>/dev/null; then
