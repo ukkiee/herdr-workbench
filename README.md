@@ -1317,14 +1317,19 @@ no file is open.
   Trash at once. No undo of a rename, a duplicate or a new file.
 - **Rename… and Move to Trash… don't follow open tabs**: an editor tab of that file keeps the
   old path, as if the file were deleted on disk; its unsaved text stays in the tab.
-- **A link put at the new name is not followed, with two gaps**: Rename…, Duplicate… and Paste
-  check the new name, then fail when another program puts something there in between, and don't
-  follow a link put there. Two gaps stay. Duplicating or pasting a file on a disk without hard
-  links (exFAT and the like), in a folder where other users can remove your files (anyone can
-  write in it and it has no sticky bit), can follow a link put there in between. Renaming a
-  folder on a machine whose `mv` is not GNU's or macOS's (busybox and the like) can move it into
-  a folder a link put at the new name in between points to. New Directory… has no such gap; New
-  File… makes the file with the shell's no-overwrite option.
+- **A link put at the new name is not followed, and two cases are refused in shared folders**:
+  Rename…, Duplicate… and Paste check the new name, then fail when another program puts
+  something there in between, and don't follow a link put there. Two cases have no way to make
+  the new name without following such a link, so they fail with a message saying other users
+  can write in the folder. Renaming on a machine whose `mv` is not GNU's or macOS's (busybox
+  and the like) works only in a folder of yours that neither its group nor others can write in;
+  the sticky bit doesn't help, as it still lets others add a link. Duplicating or pasting a file
+  on a disk without hard links (exFAT and the like) works there too, and in a folder with the
+  sticky bit that is yours or the system's, where others can't remove your files. An access
+  list (ACL) counts only where `ls` marks it with `+`: macOS shows `@` instead on a folder
+  with extended attributes, and busybox shows neither, so the write access such a list gives is
+  missed. New Directory… has no such case; New File… makes the file with the shell's
+  no-overwrite option.
 - **Folders above a path are followed, whoever owns them**: Paste, Duplicate…, Rename… and
   Move to Trash… act on paths, as saving from the editor does. When another user account owns a
   folder on the source's or the destination's path, or can write in the folder that holds it,

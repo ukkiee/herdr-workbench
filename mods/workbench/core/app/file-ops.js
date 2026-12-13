@@ -38,11 +38,12 @@
 // Nothing is ever written over, and nothing is written through a link at the new path. Each
 // script ends before touching anything when the new path is taken; another program may still put
 // something there after that look, so the step that makes the new path fails on anything there
-// and follows no link (mkdir, noclobber, ln -nP, ln -sn, mv onto a folder with -T or -h): see
-// RENAME and COPY for how, and for the two moments that stay open (a file copied on a disk without
-// hard links, a rename by plain mv). Only the last name of a path is kept from being followed: a
-// folder above it that another account can swap for a link takes the operation where the link
-// points (docs/design.md, the Files panel's limits).
+// and follows no link (mkdir, noclobber, ln -nP, ln -sn, mv onto a folder with -T or -h). The two
+// steps that could follow one (a file copied on a disk without hard links, a rename by plain mv
+// where mv has neither -T nor -h) run only in a folder no other account can change that way, and
+// fail as "failed" elsewhere: see SHARING, RENAME and COPY. Only the last name of a path is kept
+// from being followed: a folder above it that another account can swap for a link takes the
+// operation where the link points (docs/design.md, the Files panel's limits).
 
 // The scripts' own exit codes, read back by outcome().
 const CODE = { missing: 3, denied: 4, exists: 17 };
@@ -94,11 +95,26 @@ const ENTER = `enter() { made=$(entry "$1") && [ -n "$made" ] && cd -P "$1" && [
 const TAKEN = `taken() { [ -e "$to" ] || [ -L "$to" ]; }`;
 // bits prints an entry's read, write and execute permissions in octal, from ls -l's letters.
 const BITS = `bits() { ls -ld "$1" | awk 'NR == 1 { m = 0; for (i = 2; i <= 10; i++) { c = substr($1, i, 1); m = m * 2 + (c != "-" && c != "S" && c != "T") } printf "%o", m }'; }`;
+// sharing prints how far an account other than root can change what $dir holds, from ls -ldn of
+// the folder itself (a link to it followed): "none" when it is the user's, with no write bit for
+// its group or others and no ACL mark (+); "add" when others can put new entries there but the
+// sticky bit keeps them from removing or replacing the user's, on a folder of the user's or
+// root's with no ACL mark; "all" otherwise, and when ls fails. An ACL is seen only where ls marks
+// it: macOS's ls shows @ instead when the folder also has extended attributes, and busybox's
+// shows neither.
+const SHARING = `sharing() { ls -ldn "$dir/." 2>/dev/null | awk -v me="$(id -u)" 'NR == 1 { m = $1; acl = substr(m, 11, 1) == "+"; if ($3 == me && substr(m, 6, 1) == "-" && substr(m, 9, 1) == "-" && !acl) s = "none"; else if (($3 == me || $3 == 0) && substr(m, 10, 1) ~ /[tT]/ && !acl) s = "add" } END { print s ? s : "all" }'; }`;
 // mv that renames onto a link to a folder instead of moving into that folder: -T (GNU, uutils),
-// -h (macOS, BSD). Elsewhere (busybox) plain mv.
+// -h (macOS, BSD). Elsewhere (busybox) plain mv follows a link to a folder at the new path and
+// moves into where it points, so it runs only where no other account can put one there between
+// the look and the move: sharing "none". The sticky bit is no help, as it lets others add
+// entries, and the new name is one nobody holds yet. Refused, nothing has changed.
 const NOFOLLOW_MV = `nofollow_mv() {
   if mv --version >/dev/null 2>&1; then mv -T "$@"
-  else case $(uname) in Darwin|*BSD) mv -h "$@" ;; *) mv "$@" ;; esac; fi
+  else case $(uname) in
+    Darwin|*BSD) mv -h "$@" ;;
+    *) [ "$(sharing)" = none ] || { echo "other users can write in this folder, so this machine can't rename in it safely" >&2; exit 1; }
+       mv "$@" ;;
+  esac; fi
 }`;
 
 // sh -c RENAME sh <dir> <to> <from> <same>. On a file system that ignores case (macOS by
@@ -115,6 +131,7 @@ const RENAME = `dir=$1 to=$2 from=$3
 ${ENTRY}
 ${MINE}
 ${TAKEN}
+${SHARING}
 ${NOFOLLOW_MV}
 ${SOURCE}
 ${PLACE}
@@ -147,12 +164,15 @@ nofollow_mv "$from" "$to" || { taken && exit ${CODE.exists}; exit 1; }
 // it) and ln -nP gives it the new path.
 // On a disk without hard links a link is made anew with ln -sn (symlink(2), same refusals), and a
 // file is written into an empty file the shell's noclobber made at the new path, and given x's
-// permissions: another program
-// that can remove that file in between (a folder others can write in, without the sticky bit) can
-// still put a link in its place. The script's own folder is removed at the end, failure or not.
+// permissions. Another account that could remove that file in between could put a link in its
+// place for cat to write through, so that runs only where none can: sharing "none", or "add",
+// where the sticky bit lets only the user, the folder's owner (the user or root) and root remove
+// it. Refused, nothing is made at the new path. The script's own folder is removed at the end,
+// failure or not.
 const COPY = `dir=$1 to=$2 from=$3
 ${ENTRY}
 ${MINE}
+${SHARING}
 ${PRIVATE}
 ${ENTER}
 ${TAKEN}
@@ -187,6 +207,7 @@ place() {
     return 0
   fi
   [ -f x ] || { echo "this disk has no hard links to copy $from with" >&2; return 1; }
+  case $(sharing) in none|add) ;; *) echo "other users can write in this folder, so a file can't be copied into it safely on this disk" >&2; return 1 ;; esac
   (set -C; : > "$to") 2>/dev/null || { taken && return ${CODE.exists}; return 1; }
   { [ -f "$to" ] && [ ! -L "$to" ] && [ ! -s "$to" ] && mine "$to"; } || return ${CODE.exists}
   cat x > "$to" && chmod "$(bits x)" "$to"

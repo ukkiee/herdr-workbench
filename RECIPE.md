@@ -4645,7 +4645,9 @@ plain strings (`VIEWER_TABLES`).
   Paste, for each file after one such script) for a folder `mkdir -m 700`, `cp -RP <source>/. .`
   inside it and `chmod`, for anything else `cp -RP` into a `mktemp -d` folder of its own beside
   the new path, `ln -nP` from there and the removal of that folder (on a disk without hard
-  links `ln -sn` for a link, a `set -C` empty file then `cat` and `chmod` for a file). Move to Trash… runs `/usr/bin/trash -s <path>` on this
+  links `ln -sn` for a link, a `set -C` empty file then `cat` and `chmod` for a file). That `cat`, and a rename by
+  an `mv` with neither `-T` nor `-h` (busybox), first read the folder with `ls -ldn` and `id -u`, and stop with
+  nothing done in a folder other accounts can change (`file-ops.js` `sharing`). Move to Trash… runs `/usr/bin/trash -s <path>` on this
   computer (macOS 15 or later). Copy and Paste run `/usr/bin/osascript -l JavaScript -e <script>
   [<path>…]` on this computer, the paths as the script's arguments: Copy one write and one read
   (two of each when the read finds another number of files), Paste and a menu with Paste one

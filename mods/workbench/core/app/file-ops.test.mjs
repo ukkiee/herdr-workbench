@@ -290,6 +290,7 @@ assert.deepEqual([...REASONS].sort(), ["denied", "exists", "failed", "invalid", 
 // path in the gap is still not followed.
 {
   const dir = fresh();
+  chmodSync(dir, 0o755);
   const noLinks = standIns({ ln: NO_HARD_LINKS + `\nexec "$REAL_LN" "$@"` });
   writeFileSync(`${dir}/run.sh`, "r"); chmodSync(`${dir}/run.sh`, 0o755);
   symlinkSync("run.sh", `${dir}/alias`);
@@ -303,6 +304,68 @@ assert.deepEqual([...REASONS].sort(), ["denied", "exists", "failed", "invalid", 
   assert.deepEqual(await duplicate(both, `${dir}/run.sh`, "copy.sh"), { ok: false, reason: "exists" });
   assert.equal(readFileSync(`${dir}/secret`, "utf8"), "secret");
   assert.equal(readlinkSync(`${dir}/copy.sh`), `${dir}/secret`);
+}
+
+// Where mv has neither -T nor -h (busybox and the like), a rename by plain mv is refused in a
+// folder other accounts can change: they can put a link at the new name even when the sticky bit
+// is on. On a disk without hard links, a file's copy is refused where others can remove the empty
+// file it writes into: write bits for group or others, without the sticky bit on a folder of the
+// user's. Refused, nothing changes and the answer says why; in a folder only the user can write
+// in, both still work.
+{
+  const PLAIN_MV = `[ "$1" = --version ] && exit 1\nexec "$REAL_MV" "$@"`;
+  const LINUX = "echo Linux";
+  const NO_LN = NO_HARD_LINKS + `\nexec "$REAL_LN" "$@"`;
+  const busybox = standIns({ mv: PLAIN_MV, uname: LINUX });
+  const busyboxNoLinks = standIns({ mv: PLAIN_MV, uname: LINUX, ln: NO_LN });
+  const noLinks = standIns({ ln: NO_LN });
+  const setUp = (mode) => {
+    const dir = fresh();
+    mkdirSync(`${dir}/d`); writeFileSync(`${dir}/d/in`, "in");
+    writeFileSync(`${dir}/a.txt`, "a");
+    chmodSync(dir, mode);
+    return dir;
+  };
+  const refused = (result, what) => {
+    assert.equal(result.ok, false, what);
+    assert.equal(result.reason, "failed", what);
+    assert.match(result.detail, /other users can write in this folder/, what);
+  };
+  const before = { "a.txt": "a", d: { in: "in" } };
+  for (const mode of [0o777, 0o775, 0o757, 0o1777]) {
+    const what = mode.toString(8);
+    const dir = setUp(mode);
+    refused(await rename(busybox, `${dir}/d`, "e"), `folder in ${what}`);
+    refused(await rename(busyboxNoLinks, `${dir}/a.txt`, "b.txt"), `file in ${what}`);
+    assert.deepEqual(tree(dir), before, what);
+  }
+  for (const mode of [0o777, 0o775, 0o757]) {
+    const what = mode.toString(8);
+    const dir = setUp(mode);
+    refused(await duplicate(noLinks, `${dir}/a.txt`, "a 2.txt"), `copy in ${what}`);
+    assert.deepEqual(tree(dir), before, `copy in ${what}: no file, no folder of the copy's own`);
+  }
+  // The rename the refusal keeps from happening: a link to a folder only the user can write in,
+  // put at the new name after the look, which plain mv would move the folder into.
+  {
+    const dir = setUp(0o777);
+    mkdirSync(`${dir}/private`); chmodSync(`${dir}/private`, 0o700);
+    const plantingMv = standIns({ mv: `${PLANTING}\n${PLAIN_MV}`, uname: LINUX }, { PLANT: `${dir}/private`, PLANT_AT: `${dir}/e` });
+    refused(await rename(plantingMv, `${dir}/d`, "e"), "planted");
+    assert.deepEqual(tree(`${dir}/private`), {});
+    assert.deepEqual(tree(dir), { ...before, e: { link: `${dir}/private` }, private: {} });
+  }
+  {
+    const dir = setUp(0o755);
+    assert.deepEqual(await rename(busybox, `${dir}/d`, "e"), { ok: true, path: `${dir}/e` });
+    assert.deepEqual(await rename(busyboxNoLinks, `${dir}/a.txt`, "b.txt"), { ok: true, path: `${dir}/b.txt` });
+    assert.deepEqual(tree(dir), { "b.txt": "a", e: { in: "in" } });
+  }
+  for (const mode of [0o755, 0o1777]) {
+    const dir = setUp(mode);
+    assert.deepEqual(await duplicate(noLinks, `${dir}/a.txt`, "a 2.txt"), { ok: true, path: `${dir}/a 2.txt` }, mode.toString(8));
+    assert.deepEqual(tree(dir), { ...before, "a 2.txt": "a" }, mode.toString(8));
+  }
 }
 
 // Another program that swaps the folder the copy just made (the new folder, or the script's own
