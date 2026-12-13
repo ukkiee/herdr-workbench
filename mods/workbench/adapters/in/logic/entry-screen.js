@@ -1,14 +1,15 @@
-// Which of the mod's two kinds of copy main.js starts for a copy's props: the side viewer's
-// (side-viewer.js) or a git screen (main.js VIEWS). No Herdr imports, so bun tests it
-// (entry-screen.test.mjs).
+// Which of the mod's two kinds of copy main.js starts for a copy's props: a file screen (the
+// editor pane, the file popup, the path picker) or a git screen (main.js VIEWS). No Herdr
+// imports, so bun tests it (entry-screen.test.mjs).
 
-// isViewer(props) → true for the side viewer's copies: every copy whose props carry no view.
-// Those are the path picker (mod.open, the mod.json overlay: an overlay with no view), a viewer
-// popup ({ popup: true, file, … }, viewer-popup.js popupProps), a side viewer ({ file, space, id,
-// conversation? }, path-picker.js pickedSplit), a viewer tab ({ file, viewerTab: true, … },
-// viewer-tab.js tabProps), and a layout's viewer block, with a start file ({ file }) or with no
-// props at all ({"content": {"mod": "workbench"}}), which starts as an empty viewer that takes
-// files, as the side viewer did before the two kinds were one mod. Every git screen's copy names
+// isViewer(props) → true for the file screens' copies: every copy whose props carry no view.
+// Those are the path picker (mod.open, the mod.json overlay: an overlay with no view), the file
+// popup ({ popup: true, file, … }, viewer-popup.js popupProps), and an editor pane: opened beside
+// a conversation ({ file, space, id, conversation? }, path-picker.js pickedSplit), alone in a new
+// tab ({ file, viewerTab: true, editor, … }, viewer-tab.js tabProps), or a layout's block, with a
+// start file ({ file }) or with no props at all ({"content": {"mod": "workbench"}}), which starts
+// as an empty editor pane that takes files. Props saved by panes of before are among these
+// (editor-start.js paneStart). Every git screen's copy names
 // its screen in props.view: the layout blocks layout.mjs makes (entry-screen.test.mjs checks
 // them), the overlay that opens the Commit panel (OPEN_COMMIT_PANEL) and every screen the mod
 // opens itself.

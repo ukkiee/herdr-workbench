@@ -11,7 +11,8 @@
 //   the working tree; Compare Versions uses the change colors of Commit details.
 // File diff tab (view "compare-diff"): one file between two revisions, or a revision and
 //   the working file (view-diff.js draws it).
-// The Log's Edit Source and Open Repository Version open a File tab (view-file.js).
+// The Log's Edit Source opens the file in a tab holding an editor pane, Open Repository Version
+// a File tab (view-file.js).
 //
 // props are saved with the tab: plain JSON, read again after a restart. A working-tree
 // list follows the working tree: read again on Refresh, after a git write another copy
@@ -19,7 +20,7 @@
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, theme } from "herdr";
+import { exec, spaces, theme } from "herdr";
 import { tip, ICON, uiGlyph, fileGlyph, folderGlyph, darkLook, row, toolbar, spacer, iconButton, notice, skeleton, skeletonSize, errorStrip, openMenu, openTab, openDiffPopup, broadcast, takeWrite, releaseWrite, writeBlock, appCopyId, sentence, failureOf, WindowedList, panelFrame, readFailure, shownOnce, reworded } from "../shared/ui.js";
 import { makeGit } from "../../out/git.js";
 import { readTurns } from "../logic/read-turns.js";
@@ -29,7 +30,9 @@ import { openSpaceTab } from "../shared/space-tabs.js";
 import { workingTreeFiles, versionFiles, swapState, getFromRevision, fileParent, fileParents, parentDiffs, readFileDiff } from "../../../core/app/git-compare.js";
 import { en, ko } from "../../../core/i18n/messages-compare.js";
 import { spawnOrUndo } from "../logic/later.js";
-import { openFileView } from "./view-file.js";
+import { openFileView, openEditorTab } from "./view-file.js";
+import { editorSpace } from "../../../core/app/open-file.js";
+import { joinPath } from "../logic/file-edit.js";
 
 const SHORT = 7;
 const short = (hash) => String(hash ?? "").slice(0, SHORT);
@@ -140,9 +143,16 @@ export function changesToParents(host, m, cx) {
   });
 }
 
+// Edit Source: the file as it is on disk, pinned in a new tab holding an editor pane, as Open
+// in New Tab in Files opens it. A file of a machine no listed space is on (open-file.js
+// editorSpace) has no space to give the editor pane, and opens read only in a Revision file
+// tab instead (view-file.js).
 export function editSource(host, m) {
   if (!host.repo || !m || m.folder) return;
-  openFileView(host.t, { root: host.repo.root, on: host.repo.on, path: m.path });
+  const { root, on } = host.repo;
+  const place = editorSpace({ on, spaces: spaces() });
+  if (!place) return openFileView(host.t, { root, on, path: m.path });
+  openEditorTab({ file: joinPath(root, m.path), space: place.space });
 }
 
 export function repositoryVersion(host, m) {

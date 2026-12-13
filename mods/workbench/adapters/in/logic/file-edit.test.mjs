@@ -1,7 +1,7 @@
-// node file-edit.test.mjs: what the File popup and the File tab make of a file's text, and
-// what saving does with the edits (no app, no files).
+// node file-edit.test.mjs: what the File popup and the File tab make of a file's text (no
+// app, no files).
 import assert from "node:assert/strict";
-import { EDIT_CHARS, SHOW_LINES, NOTES, joinPath, touchesFile, readOf, readRefusal, readStep, headerMarks, saveShown, keyboardOf, saveKey, codeLines, lineEnds, keepLineEnds, lineStart, reloadEdit, opened, dirty, diskRead, saveOf, overwriteOf, discard, savedAs } from "./file-edit.js";
+import { EDIT_CHARS, SHOW_LINES, NOTES, joinPath, touchesFile, readOf, readRefusal, readStep, headerMarks, keyboardOf, saveKey, codeLines, lineStart, reloadEdit } from "./file-edit.js";
 
 // A file's absolute path, in its root's own spelling.
 {
@@ -60,21 +60,6 @@ import { EDIT_CHARS, SHOW_LINES, NOTES, joinPath, touchesFile, readOf, readRefus
   assert.deepEqual(codeLines("1\n2\n3\n", { lines: 3 }), { lines: ["1", "2", "3"], cut: null }, "exactly the limit");
   assert.deepEqual(codeLines("abc\ndef\n", { chars: 5 }), { lines: ["abc", "de"], cut: "chars" });
   assert.equal(codeLines("\n".repeat(SHOW_LINES + 5)).lines.length, SHOW_LINES);
-}
-
-// Line ends: a save keeps the file's own, whatever the editor put in.
-{
-  assert.equal(lineEnds("a\r\nb\r\n"), "crlf");
-  assert.equal(lineEnds("a\nb\n"), "lf");
-  assert.equal(lineEnds("a\r\nb\n"), "mixed");
-  assert.equal(lineEnds("one line"), "none");
-  assert.equal(keepLineEnds("a\r\nb\r\n", "a\r\nnew\nb\r\n"), "a\r\nnew\r\nb\r\n");
-  assert.equal(keepLineEnds("a\r\nb", "a\r\nb\nc"), "a\r\nb\r\nc", "no final line end stays none");
-  assert.equal(keepLineEnds("a\nb\n", "a\npasted\r\nb\n"), "a\npasted\nb\n");
-  assert.equal(keepLineEnds("a\r\nb\n", "a\r\nb\nc\n"), "a\r\nb\nc\n", "a mixed file is written as edited");
-  assert.equal(keepLineEnds("one", "one\r\ntwo"), "one\r\ntwo");
-  assert.equal(keepLineEnds(null, "a\r\n"), "a\r\n");
-  assert.equal(keepLineEnds("a\r\n", "a\r\n"), "a\r\n", "already right: the same text");
 }
 
 // Where a line starts, for the editor's cursor: never past the end (the editor throws there).
@@ -215,70 +200,6 @@ function seeded(seed) {
   }
 }
 
-// A file opened, edited and saved.
-{
-  let doc = opened("a\r\nb\r\n");
-  assert.equal(dirty(doc, "a\r\nb\r\n"), false);
-  assert.equal(saveOf(doc, "a\r\nb\r\n"), null, "nothing to save");
-  const value = "a\r\nb\r\nc\n";
-  assert.equal(dirty(doc, value), true);
-  const save = saveOf(doc, value);
-  assert.deepEqual(save, { text: "a\r\nb\r\nc\r\n", expected: "a\r\nb\r\n", value });
-  doc = savedAs(doc, save, { saved: true });
-  assert.deepEqual(doc, { base: "a\r\nb\r\nc\r\n", raw: value, gone: false, conflict: null, failure: null });
-  assert.equal(dirty(doc, value), false, "the editor's text was saved, line ends put right on disk");
-  // The next read finds what was saved: nothing changes, nothing loads.
-  assert.deepEqual(diskRead(doc, "a\r\nb\r\nc\r\n", value), { doc, load: undefined });
-}
-
-// The disk changes with no edits: the new text loads. With edits: a conflict, and nothing of
-// them is lost until a choice is made.
-{
-  const doc = opened("one\n");
-  assert.deepEqual(diskRead(doc, "two\n", "one\n"), { doc: opened("two\n"), load: "two\n" });
-  assert.deepEqual(diskRead(doc, "two\n", null), { doc: opened("two\n"), load: "two\n" }, "no editor yet");
-  const mine = "one\nmine\n";
-  const met = diskRead(doc, "two\n", mine);
-  assert.equal(met.load, undefined);
-  assert.deepEqual(met.doc.conflict, { disk: "two\n" });
-  assert.equal(saveOf(met.doc, mine), null, "a plain save waits for the choice");
-  assert.deepEqual(overwriteOf(met.doc, mine), { text: mine, expected: "two\n", value: mine });
-  assert.deepEqual(discard(met.doc), { doc: opened("two\n"), load: "two\n" });
-  assert.equal(overwriteOf(doc, mine), null, "no conflict, no overwrite");
-  assert.equal(discard(doc), null);
-  // The disk goes back to what the edits started from: the conflict is over.
-  assert.equal(diskRead(met.doc, "one\n", mine).doc.conflict, null);
-  // The disk now holds the editor's text: nothing unsaved.
-  assert.deepEqual(diskRead(met.doc, mine, mine), { doc: opened(mine), load: undefined });
-}
-
-// A deleted file: without edits it stays shown, marked gone, and a save makes it again;
-// with edits it is a conflict whose only way on is to make it again.
-{
-  const doc = opened("x\n");
-  const gone = diskRead(doc, null, "x\n");
-  assert.deepEqual(gone, { doc: { ...doc, gone: true }, load: undefined });
-  assert.deepEqual(saveOf(gone.doc, "x\ny\n"), { text: "x\ny\n", expected: null, value: "x\ny\n" });
-  assert.deepEqual(diskRead(gone.doc, null, "x\n").doc, gone.doc, "still gone");
-  assert.deepEqual(diskRead(gone.doc, "back\n", "x\n"), { doc: opened("back\n"), load: "back\n" });
-  const edited = diskRead(doc, null, "x\nmine\n");
-  assert.deepEqual(edited.doc.conflict, { disk: null });
-  assert.equal(edited.load, undefined);
-  assert.equal(discard(edited.doc), null);
-  assert.deepEqual(overwriteOf(edited.doc, "x\nmine\n"), { text: "x\nmine\n", expected: null, value: "x\nmine\n" });
-}
-
-// What a write's outcome leaves.
-{
-  const doc = opened("a\n");
-  const save = saveOf(doc, "b\n");
-  assert.deepEqual(savedAs(doc, save, { saved: false, disk: "c\n" }), { ...doc, conflict: { disk: "c\n" } });
-  assert.deepEqual(savedAs(doc, save, { saved: false, disk: null }), { ...doc, conflict: { disk: null } });
-  assert.deepEqual(savedAs(doc, save, { saved: false, disk: "b\n" }), { base: "b\n", raw: "b\n", gone: false, conflict: null, failure: null }, "the disk already holds the save");
-  assert.deepEqual(savedAs(doc, save, { saved: false, failure: { reason: "permission" } }), { ...doc, failure: { reason: "permission" } });
-  assert.equal(dirty(savedAs(doc, save, { saved: false, failure: { reason: "permission" } }), "b\n"), true, "a failed save keeps the edits");
-}
-
 // What a read changes on screen. A first answer always shows, a missing file too; later the
 // same text changes nothing. A refused read with no edits shows why in place of what was read
 // before; with edits it keeps them and marks that the disk can't be read; the next good read
@@ -313,22 +234,6 @@ function seeded(seed) {
   assert.deepEqual(headerMarks({ gone: true, conflict: true, unsaved: true }), ["unsaved"], "the conflict's band says it was deleted");
   assert.deepEqual(headerMarks({ unread: true, unsaved: true }), ["unread", "unsaved"]);
   assert.deepEqual(headerMarks({}), []);
-}
-
-// The File tab's Save: drawn only with edits to save and while their save runs, never during
-// a conflict, whose band holds the choices.
-{
-  assert.equal(saveShown({}), false, "no edits: no Save");
-  assert.equal(saveShown({ unsaved: true }), true);
-  assert.equal(saveShown({ saving: true }), true, "edits undone while their save runs: it stays until the save ends");
-  assert.equal(saveShown({ unsaved: true, conflict: true }), false);
-  assert.equal(saveShown({ unsaved: true, conflict: true, saving: true }), false, "an Overwrite running spins in the band");
-  // After a save, as the tab reads it: unsaved is dirty(doc, the editor's text).
-  const value = "a\nb\n", doc = opened("a\n"), save = saveOf(doc, value);
-  const after = (outcome) => { const next = savedAs(doc, save, outcome); return saveShown({ unsaved: dirty(next, value), conflict: Boolean(next.conflict) }); };
-  assert.equal(after({ saved: true }), false, "saved: it goes");
-  assert.equal(after({ saved: false, failure: { reason: "permission" } }), true, "a failed save keeps the edits and Save");
-  assert.equal(after({ saved: false, disk: "z\n" }), false, "found changed on disk: the conflict's band instead");
 }
 
 // Who takes the keyboard when a File tab shows a body: the first one in a copy opened just

@@ -1,6 +1,7 @@
-// workbench: one mod, many screens. A copy is either the side viewer's (side-viewer.js: a
-// viewer beside a conversation, a viewer tab, a viewer popup, the path picker) or a git
-// screen's (GitTools below); entry-screen.js isViewer tells them apart by the props. For a git
+// workbench: one mod, many screens. A copy is either a file screen (editor-pane.js: an editor
+// pane beside a conversation, alone in a tab, or in a layout's block; file-popup.js: the file
+// popup, the path picker) or a git screen's (GitTools below); entry-screen.js isViewer tells
+// them apart by the props. For a git
 // screen the layout, an overlay or a tab says which screen it is with props.view; this file
 // only routes. Git screens live in view-*.js.
 //
@@ -13,7 +14,8 @@
 //   serve(e, cx)         optional: a dialog's request { key, action, args } for this copy
 //                        to run (ui.js `serveRequest`); returns true when it took it
 //   this.bus             set before init: this copy's side of the bus, for ui.js
-//                        `openMenu` and `answerMenu` (never another copy's)
+//                        `openMenu` and `answerMenu` (never another copy's); an editor
+//                        pane gets one too, for its tab menu (withBus)
 //   this.locks           set before init: this copy's side of the repository write locks
 //                        (ui.js `takeWrite`, `writeBlock`)
 //   this.wait            set before init: this copy's clock, wait(ms, ring) → stop (clock.js);
@@ -35,11 +37,13 @@
 
 import { View, div } from "gpui-kit";
 import { props, nextCommand, theme } from "herdr";
-import { subscribe, broadcast, lockSide, LOCK_BEAT, UNKNOWN, openCommitPanel, close, speakAs, fixedLang, rememberedLang, rememberLang, claimTab, tabRecorded } from "./adapters/in/shared/ui.js";
+import { popupOf } from "./core/app/viewer-popup.js";
+import { subscribe, broadcast, lockSide, LOCK_BEAT, UNKNOWN, openCommitPanel, openMenu, close, speakAs, fixedLang, rememberedLang, rememberLang, claimTab, tabRecorded } from "./adapters/in/shared/ui.js";
 import { readSystemLang } from "./adapters/out/system-lang.js";
 import { isTabScreen } from "./adapters/in/logic/focus-repo.js";
 import { isViewer, OPEN_COMMIT_PANEL } from "./adapters/in/logic/entry-screen.js";
-import SideViewer from "./adapters/in/viewer/side-viewer.js";
+import EditorPane from "./adapters/in/viewer/editor-pane.js";
+import { ViewerPopup, PickerOverlay } from "./adapters/in/viewer/file-popup.js";
 import { letGo } from "./adapters/in/logic/let-go.js";
 import { translator } from "./core/i18n/i18n.js";
 import { warmIcons } from "./adapters/in/logic/icon-theme.js";
@@ -60,10 +64,12 @@ import { recordWith } from "./adapters/out/git.js";
 import { makeClock } from "./adapters/out/clock.js";
 import { oneTimer } from "./adapters/in/logic/later.js";
 import { recordGit } from "./adapters/out/app-files.js";
+import { sweepDrafts } from "./adapters/out/draft-store.js";
+import { SweepTurn } from "./core/app/drafts.js";
+import { draftHost } from "./adapters/in/viewer/file-view.js";
 import Console from "./adapters/in/tabs/view-console.js";
 import CompareFiles, { FileDiff } from "./adapters/in/tabs/view-compare-files.js";
 import FileTab from "./adapters/in/tabs/view-file.js";
-import FilePopup from "./adapters/in/dialogs/view-file-popup.js";
 import CompareBranches from "./adapters/in/tabs/view-compare-branches.js";
 import Conflicts from "./adapters/in/dialogs/view-conflicts.js";
 import Reset from "./adapters/in/dialogs/view-reset.js";
@@ -122,8 +128,7 @@ export const VIEWS = {
   "console": Console, // Git console: the Git panel's Console tab (props.panel), else a space tab (ui.js showConsole)
   "compare-files": CompareFiles, // working tree, local and version compare tabs (space-tabs.js)
   "compare-diff": FileDiff, // one file between two revisions: opens as "diff" does
-  "compare-file": FileTab, // File tab: one file, to edit as on disk or read only as a commit has it: tab.new or pane.split { mod, props }
-  "file-popup": FilePopup, // File popup: a file the Files panel opened, read only (ui.js openFilePopup)
+  "compare-file": FileTab, // Revision file tab: one file as a commit has it, or as on disk in tabs saved before, read only: tab.new { mod, props }
   "compare-branches": CompareBranches, // branch compare tab (space-tabs.js)
   "conflicts": Conflicts, // Conflicts dialog (view-conflicts.js openConflicts)
   "reset": Reset, // Git Reset dialog (view-reset.js openReset)
@@ -318,15 +323,74 @@ class GitTools {
   }
 }
 
-// The copy Herdr starts: the side viewer or a git screen, chosen once from its props. Herdr
+// The file screen for its props: the file popup (viewer-popup.js popupProps), the path picker
+// (any other overlay: mod.open, the mod.json overlay), else an editor pane.
+// owner: the Workbench copy, which holds the cleanup's turn while its editor pane does (sweepOnce).
+function viewerCopy(given, cx, owner) {
+  if (popupOf(props()) ?? popupOf(given)) return new ViewerPopup();
+  if (props()?.overlay ?? given?.overlay) return new PickerOverlay();
+  owner.sweeper = true;
+  sweepOnce(owner, cx);
+  return withBus(new EditorPane(), cx);
+}
+
+// The editor panes' drafts not written for 30 days go (draft-store.js sweepDrafts), once each
+// time the mod loads (a start of Herdr, an install), a while after an editor pane starts, out of
+// the way of its first reads. Drafts of open panes are written as they are typed, so only those
+// left alone that long go. One pane at a time holds the turn (drafts.js SweepTurn): one closed
+// before its cleanup ended, or whose cleanup failed or could not look at every folder, leaves it to the next editor pane that
+// draws, an open one included: every editor pane asks for the turn as it draws (render), and the
+// closing pane's change of the open panes' list draws every mod again.
+const SWEEP_AFTER_MS = 10000;
+const sweeps = new SweepTurn();
+
+// A timer the host refuses gives the turn back (SweepTurn take), and the render goes on: the next
+// one asks again. A cleanup that failed or saw only part of the drafts folder gives it back too.
+function sweepOnce(owner, cx) {
+  sweeps.take(owner, () => {
+    owner.sweepTimer = cx.timer.after(SWEEP_AFTER_MS, () => {
+      owner.sweepTimer = null;
+      sweepDrafts(draftHost, Math.floor(Date.now() / 1000)).then((outcome) => sweeps.settle(owner, outcome));
+    });
+  });
+}
+
+// The copy goes: its cleanup's timer with it, and the turn back for the next pane.
+function sweepEnd(owner) {
+  owner.sweepTimer?.cancel();
+  owner.sweepTimer = null;
+  sweeps.release(owner);
+}
+
+// An editor pane's side of the bus and its menu (ui.js openMenu on that bus), set before its
+// init: the answer of a menu it opens settles in its own pump. The file screens' modules do not
+// import ui.js, so the menu is handed over here. The events meant for git screens are taken and
+// dropped, so none pile up in its queue; the loop ends when the copy's close stops the bus.
+function withBus(pane, cx) {
+  const bus = subscribe();
+  pane.bus = bus;
+  pane.menu = (items, options) => openMenu(bus, items, options);
+  cx.spawn(async () => {
+    while (await bus.next()) { /* not this copy's */ }
+  });
+  return pane;
+}
+
+// The copy Herdr starts: a file screen or a git screen, chosen once from its props. Herdr
 // calls init, render and close on this class only, so each goes to the copy it chose.
 export default class Workbench extends View {
   init(given, cx) {
-    this.copy = isViewer(props() ?? given) ? new SideViewer() : new GitTools();
+    this.copy = isViewer(props() ?? given) ? viewerCopy(given, cx, this) : new GitTools();
     this.copy.init(given, cx);
   }
 
-  render(cx) { return this.copy.render(cx); }
+  render(cx) {
+    if (this.sweeper) sweepOnce(this, cx);
+    return this.copy.render(cx);
+  }
 
-  close(cx) { return this.copy.close?.(cx); }
+  close(cx) {
+    sweepEnd(this);
+    return this.copy.close?.(cx);
+  }
 }

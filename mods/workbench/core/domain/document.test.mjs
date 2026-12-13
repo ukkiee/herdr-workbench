@@ -40,11 +40,11 @@ test("a file that is not there gets the gone notice", () => {
 test("a file with no text view is not drawn", () => {
   assert.equal(contentOf("/work/report.pdf", "%PDF", null).state, "unsupported");
   assert.equal(contentOf("/work/shot.png", "x", { view: "image", language: null }).state, "unsupported");
-  assert.equal(noticeFor("unsupported", ko),"뷰어에서 열 수 없는 종류의 파일입니다.");
+  assert.equal(noticeFor("unsupported", ko),"열 수 없는 종류의 파일입니다.");
 });
 
 test("a file too large to open and one that cannot be read get their notices", () => {
-  assert.equal(noticeFor("large", ko), "너무 커서 뷰어에서 열 수 없습니다.");
+  assert.equal(noticeFor("large", ko), "너무 커서 열 수 없습니다.");
   assert.equal(noticeFor("unreadable", ko), "이 파일을 읽을 수 없습니다.");
 });
 
@@ -59,12 +59,12 @@ test("with no file open the notice says there is none", () => {
 
 test("the notices in English", () => {
   assert.deepEqual(["large", "none", "empty", "missing", "unreadable", "unsupported"].map((state) => noticeFor(state, en)), [
-    "Too large to open in the viewer.",
+    "Too large to open.",
     "No file to open.",
     "This file is empty.",
     "This file no longer exists.",
     "Can't read this file.",
-    "The viewer can't open this kind of file.",
+    "Can't open this kind of file.",
   ]);
 });
 

@@ -6,21 +6,24 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, utimesSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REQUEST_FILE, answerFile, requestFrom, takeRequest, CLEAR_ANSWERS } from "./request.js";
+import { REQUEST_FILE, answerFile, requestFrom, takeRequest, CLEAR_ANSWERS, openingOf, OPEN_HOWS } from "./request.js";
 
 const NOW = 1_800_000_000_000;
 const AT = NOW / 1000;
-const text = (request) => JSON.stringify(request);
+// A request as open-beside.js writes it: a preview with no line, kept as the sent conversation,
+// unless the test says otherwise.
+const text = (request) => JSON.stringify({ how: "preview", remember: true, ...request });
+const PREVIEW = { how: "preview", line: null, column: null, remember: true };
 const fresh = { answered: null, now: NOW };
 
 test("a request names the file to show and the id to answer with", () => {
   const request = requestFrom(text({ id: "1800000000-4242", file: "/work/notes/plan.md", at: AT }), fresh);
-  assert.deepEqual(request, { id: "1800000000-4242", file: "/work/notes/plan.md", conversation: null });
+  assert.deepEqual(request, { id: "1800000000-4242", file: "/work/notes/plan.md", conversation: null, ...PREVIEW });
 });
 
 test("a request names the conversation pane that sent the file", () => {
   const request = requestFrom(text({ id: "a1", file: "/a.md", at: AT, conversation: "p23db72f7" }), fresh);
-  assert.deepEqual(request, { id: "a1", file: "/a.md", conversation: "p23db72f7" });
+  assert.deepEqual(request, { id: "a1", file: "/a.md", conversation: "p23db72f7", ...PREVIEW });
   const remote = requestFrom(text({ id: "a1", file: "/a.md", at: AT, conversation: "mini/p7" }), fresh);
   assert.equal(remote.conversation, "mini/p7");
 });
@@ -28,7 +31,49 @@ test("a request names the conversation pane that sent the file", () => {
 test("a request without a usable conversation is still taken, with no conversation", () => {
   for (const conversation of [undefined, null, "", 7, true, { pane: "p1" }, ["p1"]]) {
     const request = requestFrom(text({ id: "a1", file: "/a.md", at: AT, conversation }), fresh);
-    assert.deepEqual(request, { id: "a1", file: "/a.md", conversation: null }, String(conversation));
+    assert.deepEqual(request, { id: "a1", file: "/a.md", conversation: null, ...PREVIEW }, String(conversation));
+  }
+});
+
+test("a request says how the editor pane opens the file and where the cursor goes", () => {
+  const pinned = requestFrom(text({ id: "a1", file: "/src/app.ts", at: AT, how: "pin", line: 42, column: 7 }), fresh);
+  assert.deepEqual(pinned, { id: "a1", file: "/src/app.ts", conversation: null, how: "pin", line: 42, column: 7, remember: true });
+  const line = requestFrom(text({ id: "a1", file: "/src/app.ts", at: AT, line: 42 }), fresh);
+  assert.deepEqual([line.how, line.line, line.column], ["preview", 42, null]);
+  const none = requestFrom(text({ id: "a1", file: "/src/app.ts", at: AT, line: null, column: null }), fresh);
+  assert.deepEqual([none.line, none.column], [null, null]);
+});
+
+test("a request with an unknown way of opening, or none, is refused", () => {
+  assert.deepEqual(OPEN_HOWS, ["preview", "pin"]);
+  for (const how of [undefined, null, "", "Preview", "popup", "beside", "tab", 1, true, ["pin"]]) {
+    assert.equal(requestFrom(text({ id: "a1", file: "/a.md", at: AT, how }), fresh), null, String(how));
+  }
+});
+
+test("a request whose line or column is no whole number of 1 or more is refused", () => {
+  for (const bad of [0, -3, 1.5, "42", true, [42], {}]) {
+    assert.equal(requestFrom(text({ id: "a1", file: "/a.md", at: AT, line: bad }), fresh), null, `line ${JSON.stringify(bad)}`);
+    assert.equal(requestFrom(text({ id: "a1", file: "/a.md", at: AT, line: 3, column: bad }), fresh), null, `column ${JSON.stringify(bad)}`);
+  }
+  // A column says where on a line: without one it is refused too.
+  assert.equal(requestFrom(text({ id: "a1", file: "/a.md", at: AT, column: 7 }), fresh), null);
+});
+
+test("a request says whether its conversation is kept, and one that does not say so is refused", () => {
+  const kept = requestFrom(text({ id: "a1", file: "/a.md", at: AT, conversation: "p1", remember: false }), fresh);
+  assert.deepEqual([kept.conversation, kept.remember], ["p1", false]);
+  for (const remember of [undefined, null, "true", 1]) {
+    assert.equal(requestFrom(text({ id: "a1", file: "/a.md", at: AT, remember }), fresh), null, String(remember));
+  }
+});
+
+test("an opening is checked the same way before a request is written", () => {
+  assert.deepEqual(openingOf({ how: "pin", line: 42, column: 7 }), { how: "pin", line: 42, column: 7 });
+  assert.deepEqual(openingOf({ how: "preview" }), { how: "preview", line: null, column: null });
+  assert.deepEqual(openingOf({ how: "preview", line: 9 }), { how: "preview", line: 9, column: null });
+  for (const bad of [{ how: "tab" }, {}, { how: "pin", line: 0 }, { how: "pin", line: 2.5 }, { how: "pin", line: 1, column: -1 }, { how: "pin", column: 4 }]) {
+    assert.throws(() => openingOf(bad), Error, JSON.stringify(bad));
   }
 });
 
@@ -69,7 +114,7 @@ test("a request without an absolute file path is ignored", () => {
 test("a request this viewer already answered is not taken again", () => {
   const same = text({ id: "a1", file: "/a.md", at: AT });
   assert.equal(requestFrom(same, { answered: "a1", now: NOW }), null);
-  assert.deepEqual(requestFrom(same, { answered: "a0", now: NOW }), { id: "a1", file: "/a.md", conversation: null });
+  assert.deepEqual(requestFrom(same, { answered: "a0", now: NOW }), { id: "a1", file: "/a.md", conversation: null, ...PREVIEW });
 });
 
 test("a request nobody is waiting on any more is ignored", () => {
@@ -87,7 +132,7 @@ test("a request stamped slightly ahead of the viewer's clock is still taken, a f
 });
 
 test("a request without a time is ignored", () => {
-  assert.equal(requestFrom(text({ id: "a1", file: "/a.md", conversation: null }), fresh), null);
+  assert.equal(requestFrom(text({ id: "a1", file: "/a.md", conversation: null, ...PREVIEW }), fresh), null);
   assert.equal(requestFrom(text({ id: "a1", file: "/a.md", at: "soon" }), fresh), null);
 });
 
@@ -103,7 +148,7 @@ const SPACES = [
 ];
 const asked = (space) => text({ id: "a1", file: "/a.md", at: AT, ...(space === undefined ? {} : { space }) });
 const viewerIn = (space) => ({ ...fresh, space, spaces: SPACES });
-const TAKEN = { id: "a1", file: "/a.md", conversation: null };
+const TAKEN = { id: "a1", file: "/a.md", conversation: null, ...PREVIEW };
 
 test("a viewer takes a request for its own space and leaves one for another space", () => {
   assert.deepEqual(requestFrom(asked(HERE), viewerIn(HERE)), TAKEN);
@@ -136,8 +181,38 @@ test("a viewer whose space is not listed yet leaves a request without a space va
   assert.deepEqual(requestFrom(asked(UNLISTED), viewerIn(UNLISTED)), TAKEN);
 });
 
+// A Files press in a remote space sends the request; the space leaves spaces() before an
+// editor pane on this Mac reads it. That pane would read this Mac's file of the same path.
+test("a request for a space no longer listed is left by a viewer on this Mac", () => {
+  const GONE = "sp7c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f";
+  assert.equal(requestFrom(asked(GONE), viewerIn(null)), null);
+  assert.equal(requestFrom(asked(GONE), viewerIn(undefined)), null);
+  assert.equal(requestFrom(asked(GONE), viewerIn(HERE)), null);
+  assert.equal(requestFrom(asked(GONE), viewerIn(REMOTE)), null);
+});
+
 test("a request whose space value is no text is ignored", () => {
   for (const space of [7, {}, ["x"]]) assert.equal(requestFrom(asked(space), viewerIn(HERE)), null, String(space));
+});
+
+test("a request for a Herdr tab is taken only by a viewer showing that tab", () => {
+  const forTab = (tab) => text({ id: "a1", file: "/a.md", at: AT, ...(tab === undefined ? {} : { tab }) });
+  assert.deepEqual(requestFrom(forTab("t1"), { ...fresh, tab: "t1" }), TAKEN);
+  assert.equal(requestFrom(forTab("t1"), { ...fresh, tab: "t2" }), null);
+  // A viewer that names no shown tab, or a caller that gives none, leaves it too.
+  assert.equal(requestFrom(forTab("t1"), { ...fresh, tab: null }), null);
+  assert.equal(requestFrom(forTab("t1"), fresh), null);
+  // A request with no tab (a layout's terminal block) is any viewer's.
+  for (const tab of [undefined, null, ""]) assert.deepEqual(requestFrom(forTab(tab), { ...fresh, tab: "t2" }), TAKEN, String(tab));
+  for (const tab of [7, {}, ["t1"]]) assert.equal(requestFrom(forTab(tab), { ...fresh, tab: "t1" }), null, JSON.stringify(tab));
+});
+
+test("a viewer of another tab leaves the request unanswered, for the asker to open elsewhere", async () => {
+  const data = folder({ "/data/request.json": text({ id: "a1", file: "/a.md", at: AT, tab: "t1" }) });
+  assert.equal(await takeRequest(data.files, { ...here, tab: "t2" }), null);
+  assert.equal(data.held.has("/data/answer-a1"), false);
+  assert.deepEqual(await takeRequest(data.files, { ...here, tab: "t1" }), TAKEN);
+  assert.ok(data.held.has("/data/answer-a1"));
 });
 
 test("a viewer takes its own space's request from the data folder, and leaves another's unanswered", async () => {
@@ -167,14 +242,14 @@ const here = { folder: "/data", answered: null, now: NOW };
 
 test("a viewer that takes a request leaves the answer the asker waits for", async () => {
   const data = waiting();
-  assert.deepEqual(await takeRequest(data.files, here), { id: "a1", file: "/a.md", conversation: null });
+  assert.deepEqual(await takeRequest(data.files, here), { id: "a1", file: "/a.md", conversation: null, ...PREVIEW });
   assert.ok(data.held.has("/data/answer-a1"));
 });
 
 test("of two viewers showing in one tab, only the first takes the request", async () => {
   const data = waiting();
   const taken = [await takeRequest(data.files, here), await takeRequest(data.files, here)];
-  assert.deepEqual(taken, [{ id: "a1", file: "/a.md", conversation: null }, null]);
+  assert.deepEqual(taken, [{ id: "a1", file: "/a.md", conversation: null, ...PREVIEW }, null]);
 });
 
 test("a request the asker has already closed is not taken", async () => {

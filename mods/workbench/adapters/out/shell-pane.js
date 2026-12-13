@@ -10,6 +10,7 @@ import { handoffOf, keymapOf, HANDOFF_THERE, FIND_ZSH, findsZsh, zshOf, insertTe
 import { accessOf } from "./file-access.js";
 import { CONVERSATIONS_KEY, sentConversation } from "../../core/app/sent-conversation.js";
 import { paneRecords } from "./pane-records.js";
+import { withSortedProps } from "../../core/domain/props-order.js";
 
 // How long a new pane may take to show up in panes(), and a new shell to reach its prompt.
 const WAIT_MS = 5000;
@@ -86,7 +87,7 @@ export class ShellPane {
     const tab = all.find((p) => p.pane === viewer)?.tab;
     const conversation = sentConversation(conversations, tab, all)?.pane ?? null;
     const folder = shellFolder({ viewerTab, file, viewer, panes: all, shell: this.shell, conversation, home: await access.home() });
-    run("pane.split", splitOf(viewer, folder, zsh));
+    run("pane.split", withSortedProps(splitOf(viewer, folder, zsh)));
     const opened = await this.appeared(all, viewer, cx);
     if (!opened) return noticeOf({ state: "failed" }, tr);
     this.shell = { ...opened, prepared: null, keymap: null };

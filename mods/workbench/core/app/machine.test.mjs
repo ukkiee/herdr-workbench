@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spaceValue, machineOf, headerActions, EXISTS, existingOf, homeOf, NOT_WRITABLE } from "./machine.js";
+import { spaceValue, machineOf, headerActions, EXISTS, existingOf, homeOf, NOT_WRITABLE, writableOf } from "./machine.js";
 import { featuresOf, popupProps } from "./viewer-popup.js";
 
 // Space ids as `herdr-app status` and spaces() give them: this Mac's
@@ -119,6 +119,15 @@ test("a file the user cannot write is told apart before a save, a writable or ne
   }
 });
 
+// The look's answer as exec gives it: only exits 0 and 1 are answers; anything else, as a shell
+// that is not there (127) or one that failed (2), says nothing about the file.
+test("only exits 0 and 1 of the look before a save tell whether the file may be written", () => {
+  assert.equal(writableOf({ code: 0, stdout: "", stderr: "" }), "locked");
+  assert.equal(writableOf({ code: 1, stdout: "", stderr: "" }), "writable");
+  for (const code of [2, 126, 127, -1, null, undefined]) assert.equal(writableOf({ code, stdout: "", stderr: "sh: not found" }), "unknown", String(code));
+  assert.equal(writableOf(undefined), "unknown");
+});
+
 test("a file on this Mac keeps every header action", () => {
   assert.deepEqual(headerActions({ remote: false, newTab: true, platform: "macos" }), ["newTab", "defaultApp", "finder"]);
   assert.deepEqual(headerActions({ remote: false, newTab: false, platform: "macos" }), ["defaultApp", "finder"]);
@@ -141,6 +150,13 @@ test("the header starts with keep beside when the viewer's features have beside 
   const popup = featuresOf(popupProps({ file: "/a.md", space: "s1", conversation: "studio/p7" }));
   assert.deepEqual(headerActions({ remote: false, newTab: true, ...popup, conversation: "studio/p7", platform: "macos" }), ["beside", "newTab", "defaultApp", "finder", "close"]);
   assert.deepEqual(headerActions({ remote: true, newTab: true, ...popup, conversation: "studio/p7" }), ["beside", "newTab", "close"]);
+});
+
+test("a popup's file with a diff starts the header with Diff, before keep beside, as the Files panel's popup had it", () => {
+  const popup = featuresOf(popupProps({ file: "/w/a.js", space: null, conversation: "p2", files: true }));
+  assert.deepEqual(headerActions({ remote: false, newTab: true, ...popup, conversation: "p2", platform: "macos", diff: true }), ["diff", "beside", "newTab", "defaultApp", "finder", "close"]);
+  assert.deepEqual(headerActions({ remote: true, newTab: false, close: true, diff: true }), ["diff", "close"]);
+  assert.deepEqual(headerActions({ remote: false, newTab: true, ...popup, conversation: "p2", platform: "macos", diff: false }), ["beside", "newTab", "defaultApp", "finder", "close"]);
 });
 
 test("keep beside needs both the beside feature and a conversation to put the viewer beside", () => {

@@ -225,8 +225,19 @@ const PICK = { file: "/b/plan.md", space: "s3", conversation: "studio/p7" };
 const ID = `${AT}-picker-ab12`;
 
 test("a pick's request names the conversation as this screen does, for the viewers on this screen", () => {
-  assert.deepEqual(pickedRequest({ id: ID, at: AT, ...PICK }), { id: `${AT}-picker-ab12`, file: "/b/plan.md", at: AT, space: "s3", conversation: "studio/p7" });
-  assert.deepEqual(pickedRequest({ id: ID, at: AT, ...PICK, space: "s1", conversation: "p1" }).conversation, "p1");
+  assert.deepEqual(pickedRequest({ id: ID, at: AT, ...PICK, how: "preview" }), {
+    id: `${AT}-picker-ab12`, file: "/b/plan.md", at: AT, space: "s3", conversation: "studio/p7",
+    how: "preview", line: null, column: null, remember: true,
+  });
+  assert.deepEqual(pickedRequest({ id: ID, at: AT, ...PICK, how: "preview", space: "s1", conversation: "p1" }).conversation, "p1");
+});
+
+test("a request carries its opening, and one the editor pane would refuse is not written", () => {
+  const request = pickedRequest({ id: ID, at: AT, ...PICK, how: "pin", line: 42, column: 7, remember: false });
+  assert.deepEqual([request.how, request.line, request.column, request.remember], ["pin", 42, 7, false]);
+  for (const bad of [{ how: "beside" }, {}, { how: "pin", line: 0 }, { how: "pin", line: 3, column: 1.5 }, { how: "pin", remember: "yes" }]) {
+    assert.throws(() => pickedRequest({ id: ID, at: AT, ...PICK, ...bad }), Error, JSON.stringify(bad));
+  }
 });
 
 test("a pick's new viewer splits off the conversation, and its props keep the conversation without the machine and the opening's id", () => {

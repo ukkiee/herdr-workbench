@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { linkOpening, wantsHome, uriHost, linkFile, clickOutcome, opensElsewhere, passNotice, LINK_PATTERN } from "./link-target.js";
+import { linkOpening, wantsHome, uriHost, linkFile, clickOutcome, opensElsewhere, passNotice, placeOf, LINK_PATTERN } from "./link-target.js";
+import { openingOf } from "./request.js";
 
 const groups = JSON.parse(readFileSync(new URL("../../extensions.json", import.meta.url), "utf8"));
 const mod = JSON.parse(readFileSync(new URL("../../mod.json", import.meta.url), "utf8"));
@@ -200,5 +201,31 @@ test("mod.json's link rule takes every file path, so the handler decides what op
   const rule = new RegExp(LINK_PATTERN);
   for (const path of ["/a/b.md", "html/site/admin/design/index.sub:417", "/a/b.diff", "src/Makefile", "docs/adr/", "/a/도움말.cls"]) {
     assert.ok(rule.test(path), path);
+  }
+});
+
+// Herdr reads the line and column after a plain path ("src/app.ts:42:7") into link.line and
+// link.column (herdr.d.ts LinkClick).
+test("a click keeps the line and column Herdr read after the path, for the cursor", () => {
+  const link = { kind: "file", raw: "src/app.ts:42:7", path: "/home/me/work/app/src/app.ts", line: 42, column: 7 };
+  assert.deepEqual(placeOf(link), { line: 42, column: 7 });
+  assert.deepEqual(placeOf({ ...link, column: undefined }), { line: 42, column: null });
+  assert.deepEqual(placeOf({ kind: "file", raw: "src/app.ts", path: "/home/me/work/app/src/app.ts" }), { line: null, column: null });
+  // A link Herdr could not resolve still has its place.
+  assert.deepEqual(placeOf({ kind: "file", raw: "~/notes.md:3", path: null, line: 3 }), { line: 3, column: null });
+});
+
+test("a line or column that is no whole number of 1 or more is left out, and the file still opens", () => {
+  for (const bad of [0, -1, 2.5, "42", null, NaN]) {
+    assert.deepEqual(placeOf({ kind: "file", raw: "a.ts", path: "/a.ts", line: bad, column: 7 }), { line: null, column: null }, `line ${String(bad)}`);
+    assert.deepEqual(placeOf({ kind: "file", raw: "a.ts", path: "/a.ts", line: 4, column: bad }), { line: 4, column: null }, `column ${String(bad)}`);
+  }
+  assert.deepEqual(placeOf(null), { line: null, column: null });
+});
+
+test("every place a click gives is one the editor pane's request takes", () => {
+  for (const link of [{ line: 42, column: 7 }, { line: 1 }, {}, { line: 0, column: 3 }, { line: 9, column: -2 }]) {
+    const place = placeOf({ kind: "file", raw: "a.ts", path: "/a.ts", ...link });
+    assert.deepEqual(openingOf({ how: "preview", ...place }), { how: "preview", ...place }, JSON.stringify(link));
   }
 });

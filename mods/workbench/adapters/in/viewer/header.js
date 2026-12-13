@@ -12,17 +12,19 @@
 //                 { kind: "edited" | "failed" | "conflict", message, tip, buttons }
 //   remote,       whether the file is on another machine: no default app and no Finder then
 //   platform,     the window's platform (window().platform), or null: the default app and Finder
-//                 are there only where it has a way to do them (system-open.js)
+//                 are there only where it has a way to do them (system-open.js), and the save
+//                 button's tooltip names its save key (file-edit.js saveKey)
 //   features,     what the viewer's kind can do (viewer-popup.js featuresOf): its beside and
 //                 close draw keep beside and ×
 //   conversation, a viewer popup's conversation, or null: keep beside splits it
+//   diff,         whether a popup's file has a diff for the Diff button (machine.js headerActions)
 //   tr,           the viewer's translator for the buttons' words (i18n.js)
-//   onBack, onToggleRaw, onSave, onDiscard, onOverwrite, onBeside, onNewTab, onDefaultApp, onFinder,
-//   onClose: (cx) => void
+//   onBack, onToggleRaw, onSave, onDiscard, onOverwrite, onDiff, onBeside, onNewTab, onDefaultApp,
+//   onFinder, onClose: (cx) => void
 // }
 //
 // Left to right: back, file name, folder, the status, then its buttons, the "rendering | source"
-// switch and the actions (keep beside, new tab, default app, Finder, ×).
+// switch and the actions (Diff, keep beside, new tab, default app, Finder, ×).
 //
 // Narrowing takes room in this order: the name and the folder, then the status, then whole
 // buttons from the right end; the save button goes last. The texts sit in a flex_1 group, whose
@@ -35,12 +37,13 @@ import { labelOf } from "../../../core/domain/document.js";
 import { switchable, opensInTab } from "../../../core/domain/views.js";
 import { headerActions } from "../../../core/app/machine.js";
 import { ASSETS, TITLE } from "../../../core/ports/mod-name.js";
+import { saveKey } from "../logic/file-edit.js";
 
 export function renderHeader(t, header) {
   const { file, canGoBack, state, status } = header;
   const label = file ? labelOf(file, header.home) : { name: TITLE, folder: "" };
   const edited = Boolean(file && status);
-  const actions = file ? headerActions({ remote: header.remote === true, newTab: opensInTab(state), beside: header.features?.beside === true, close: header.features?.close === true, conversation: header.conversation ?? null, platform: header.platform ?? null }) : [];
+  const actions = file ? headerActions({ remote: header.remote === true, newTab: opensInTab(state), beside: header.features?.beside === true, close: header.features?.close === true, conversation: header.conversation ?? null, platform: header.platform ?? null, diff: header.diff === true }) : [];
   // Each button with the room before it: 6px after the status and between its buttons, 8px
   // before the switch and the actions, 2px between actions.
   const buttons = [
@@ -86,12 +89,12 @@ function renderStatusText(t, status) {
 }
 
 // The status's buttons: save, or for a conflict "read again" and "overwrite".
-function renderStatus(t, { status, tr, onSave, onDiscard, onOverwrite }) {
-  return status.buttons.map((button) => STATUS_BUTTONS[button](t, { tr, onSave, onDiscard, onOverwrite }));
+function renderStatus(t, { status, tr, platform, onSave, onDiscard, onOverwrite }) {
+  return status.buttons.map((button) => STATUS_BUTTONS[button](t, { tr, platform, onSave, onDiscard, onOverwrite }));
 }
 
 const STATUS_BUTTONS = {
-  save: (t, { tr, onSave }) => renderTextButton(t, "side-viewer-save", tr("header.save"), tr("header.saveTip"), onSave),
+  save: (t, { tr, platform, onSave }) => renderTextButton(t, "side-viewer-save", tr("header.save"), tr("header.saveTip", { key: saveKey(platform ?? null).label }), onSave),
   discard: (t, { tr, onDiscard }) => renderTextButton(t, "side-viewer-discard", tr("header.discard"), tr("header.discardTip"), onDiscard),
   overwrite: (t, { tr, onOverwrite }) => renderTextButton(t, "side-viewer-overwrite", tr("header.overwrite"), tr("header.overwriteTip"), onOverwrite),
 };
@@ -120,13 +123,14 @@ function renderCell(t, id, label, selected, onToggleRaw) {
     .child(label);
 }
 
-// A popup's "Keep beside", "Open in a new tab", "Open in the default app", "Show in Finder" and a
-// popup's ×, those of `actions` (machine.js headerActions) that apply.
-function renderActions(t, { tr, onBeside, onNewTab, onDefaultApp, onFinder, onClose }, actions) {
-  return actions.map((action) => ACTIONS[action](t, { tr, onBeside, onNewTab, onDefaultApp, onFinder, onClose }));
+// A popup's "Diff", "Keep beside", "Open in a new tab", "Open in the default app", "Show in
+// Finder" and a popup's ×, those of `actions` (machine.js headerActions) that apply.
+function renderActions(t, { tr, onDiff, onBeside, onNewTab, onDefaultApp, onFinder, onClose }, actions) {
+  return actions.map((action) => ACTIONS[action](t, { tr, onDiff, onBeside, onNewTab, onDefaultApp, onFinder, onClose }));
 }
 
 const ACTIONS = {
+  diff: (t, { tr, onDiff }) => renderButton(t, "side-viewer-diff", "ui/icons/expui/vcs/diff", tr("editor.popup.diff"), (event, cx) => onDiff(event, cx)),
   beside: (t, { tr, onBeside }) => renderButton(t, "side-viewer-beside", "beside", tr("header.beside"), (_event, cx) => onBeside(cx)),
   newTab: (t, { tr, onNewTab }) => renderButton(t, "side-viewer-new-tab", "new-tab", tr("header.newTab"), (_event, cx) => onNewTab(cx)),
   defaultApp: (t, { tr, onDefaultApp }) => renderButton(t, "side-viewer-default-app", "default-app", tr("header.defaultApp"), (_event, cx) => onDefaultApp(cx)),

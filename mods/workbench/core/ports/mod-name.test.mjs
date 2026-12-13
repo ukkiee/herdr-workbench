@@ -269,6 +269,10 @@ function fakeApp(root) {
     'd="${1:-${TMPDIR:-/tmp}}"; mkdir -p "$d" && mktemp "${d%/}/git-tools-result.XXXXXXXX"',
   ];
   const ALLOWED = new Set(KEPT_STRINGS);
+  // The editor's key actions (editor-keys.js) are one name in every installed copy: the keymap is
+  // the app's, so copies under other names bind the same keys under the same context to them.
+  const KEY_ACTIONS = new Set(["workbench_editor_find", "workbench_editor_close_find", "workbench_editor_save"]);
+  const KEYS_FILE = join("adapters", "in", "logic", "editor-keys.js");
   // A bare "git-tools": KEPT in mod-name.js.
   const BARE = new Set([join("core", "ports", "mod-name.js")]);
   const found = [], seen = new Set();
@@ -280,7 +284,8 @@ function fakeApp(root) {
     for (const [, , quoted, template] of strings) {
       const text = quoted ?? template;
       if (ALLOWED.has(text)) seen.add(text);
-      if (text.includes(SHIPPED) && f !== join("core", "ports", "mod-name.js")) found.push(`${f}: ${text}`);
+      const keyAction = f === KEYS_FILE && KEY_ACTIONS.has(text);
+      if (text.includes(SHIPPED) && f !== join("core", "ports", "mod-name.js") && !keyAction) found.push(`${f}: ${text}`);
       const elementId = text === "side-viewer" || text.startsWith("side-viewer-"), module = text.endsWith("/side-viewer.js");
       if (text.includes("side-viewer") && !elementId && !module) found.push(`${f}: ${text}`);
       if (!text.includes("git-tools")) continue;

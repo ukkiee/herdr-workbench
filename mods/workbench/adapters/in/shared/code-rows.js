@@ -13,15 +13,19 @@
 //   this.code.render(t, cx)      the rows; their colors are worked out a part per timer turn
 //   this.code.act(name)          a scroll by name (SCROLL_KEYS' values) → whether it moved
 //   this.code.top()              the 1-based line at the top of the view
-//   this.code.scrollToLine(line) the view starting at that line
+//   this.code.scrollToLine(line) that line marked, in the middle of the view once its height
+//                                is known (line-aim.js aimedRows); past the end, the last line
 //   this.code.cut                "lines" | "chars" | null: what show left out
+//   this.code.stop()             the screen goes: the paint stops, a part already waiting for
+//                                its timer does nothing, and the lines go
 
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings } from "herdr";
-import { WindowedList } from "./ui.js";
+import { WindowedList } from "./windowed-list.js";
 import { oneTimer } from "../logic/later.js";
 import { codeLines } from "../logic/file-edit.js";
+import { aimedRows } from "../logic/line-aim.js";
 import { diffSyntax, paintJob, paintSome, KINDS, pieceStart, pieceKind, layers } from "../logic/diff-syntax.js";
 
 export const LINE = 20; // row height
@@ -76,6 +80,11 @@ export class CodeRows {
     this.host = host;
     this.list = new WindowedList(id, { rowHeight: LINE });
     this.text = null; // the text shown, to tell a read that changed nothing
+    this.path = null; // the file shown: another one starts at the top, unmarked
+    // The 0-based row of the line the view was opened at, drawn marked, or null; and the
+    // 1-based line still to be scrolled to once the list knows how many rows fit (render).
+    this.mark = null;
+    this.aim = null;
     this.rows = []; this.digits = 1; this.widest = 0; this.cut = null;
     this.left = 0; // columns scrolled sideways
     this.width = 0; this.sideways = 0;
@@ -84,6 +93,12 @@ export class CodeRows {
   }
 
   show(text, path) {
+    if (path !== this.path) {
+      this.path = path;
+      this.mark = null;
+      this.aim = null;
+      this.list.top = 0;
+    }
     if (text === this.text) return;
     this.text = text;
     const { lines, cut } = codeLines(text);
@@ -99,8 +114,27 @@ export class CodeRows {
     this.paint = paintJob(diffSyntax(path), this.rows);
   }
 
+  stop() {
+    this.paint = null;
+    this.rows = [];
+    this.text = null;
+  }
+
   top() { return this.list.top + 1; }
-  scrollToLine(line) { return this.list.scrollTo(Math.max(0, line - 1), this.rows.length); }
+  scrollToLine(line) {
+    this.aim = line;
+    this.mark = aimedRows({ line, count: this.rows.length, fit: this.list.fit }).mark;
+    this.aimNow();
+  }
+
+  // The view moves to the line asked for once the list has its height: before its first size
+  // report it holds one row, and the middle of the view is not known.
+  aimNow() {
+    if (this.aim === null || !(this.list.height > 0)) return;
+    const { top } = aimedRows({ line: this.aim, count: this.rows.length, fit: this.list.fit });
+    this.aim = null;
+    this.list.scrollTo(top, this.rows.length);
+  }
 
   // One part of the paint, in a timer. The rows in view are drawn again once they have
   // their colors; the next part waits for the next turn, so the screen keeps drawing between.
@@ -145,8 +179,9 @@ export class CodeRows {
     const to = this.left + look.columns + 8;
     const colors = this.paint?.colors[i];
     const parts = colors ? layers(text, colors, this.left, to) : null;
-    return h_flex().h(LINE).w_full().flex_none().items_center()
-      .child(div().w(look.gutter).flex_none().pr(12).text_right().text_color(t.dim).child(String(i + 1)))
+    const marked = i === this.mark;
+    return h_flex().h(LINE).w_full().flex_none().items_center().when(marked, (row) => row.bg(t.selected))
+      .child(div().w(look.gutter).flex_none().pr(12).text_right().text_color(marked ? t.foreground : t.dim).child(String(i + 1)))
       .child(parts ? stacked(parts, look.palette)
         : colors ? h_flex().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().children(painted(text, colors, this.left, to, look.palette))
         : div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_color(t.foreground).child(text.slice(this.left, to)));
@@ -155,6 +190,8 @@ export class CodeRows {
   render(t, cx) {
     // Nothing may start inside render but a timer: the next part of the paint is one.
     if (this.paint && !this.paint.done && !this.painter.busy()) this.painter.after(cx, 0, (cx) => this.paintMore(cx));
+    // The list's size report redraws, and this draw scrolls to a line asked for before it.
+    this.aimNow();
     const look = { gutter: this.gutter(), columns: this.columns(), palette: KINDS.map((kind) => t[SYNTAX[kind]]) };
     // Only the lines are in the terminal's font; notices stay in the interface's.
     return div().id(`${this.id}-body`).size_full().min_h(0).min_w(0).overflow_hidden()

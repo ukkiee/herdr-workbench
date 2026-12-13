@@ -31,7 +31,7 @@ dependency (a dev one).
 
 ## How the code is laid out
 
-- **Two mods, plain JS**, under `mods/`: `workbench`, the Git screens and the side viewer, and
+- **Two mods, plain JS**, under `mods/`: `workbench`, the Git screens and the editor pane, and
   `workbench-commit`, the launcher `cmd-k` opens. No dependencies and no build step. Mod files
   are `.js`, as Herdr loads them; scripts and tests are `.mjs`. Herdr runs the mods in QuickJS,
   which lacks some of what bun and node have. The lint blocks the globals `setTimeout`,
@@ -54,7 +54,7 @@ dependency (a dev one).
 - **The Git screens notify through `ui.js` `notify(n, t)`**, which hides a URL's credentials
   in git's words as error strips do and words the omitted line in the screen's language: the
   lint fails an import of Herdr's `notify` in the mod but in `ui.js`, the viewer's
-  `side-viewer.js`, `link.js` and `adapters/out/shell-pane.js`, and `failure-fields.test.mjs`
+  files in `adapters/in/viewer/`, `link.js` and `adapters/out/shell-pane.js`, and `failure-fields.test.mjs`
   a call without the `t`.
 - **Decisions go in the git and pure modules** (`core/`, `adapters/in/logic/`), not in the
   screens, because what the screens look like and do has no automated tests (four tests run

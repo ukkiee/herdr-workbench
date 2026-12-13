@@ -1,7 +1,7 @@
 // node files-tree.test.mjs: the Files panel's pure decisions (search order, marks and dots,
 // visible rows, what a refresh keeps, arrow keys).
 import assert from "node:assert/strict";
-import { markLookup, rankSearch, visibleRows, keepPressed, pressLands, moveKey, stripFailure, pressFailure, failureKey, pressOf, rowMenu, diffTarget, LETTER, searchShown, focusTarget } from "./files-tree.js";
+import { markLookup, rankSearch, visibleRows, keepPressed, pressLands, moveKey, stripFailure, pressFailure, failureKey, pressOf, repeatedOpen, rowMenu, diffTarget, LETTER, searchShown, focusTarget } from "./files-tree.js";
 
 // The search box shows while the panel has a folder it could read, and Herdr's "focus" goes
 // back to it only then: once the folder is gone or unreadable the box is not drawn, and the
@@ -314,11 +314,11 @@ const entries = new Map([
   assert.equal(closed.size, 2);
 }
 
-// What a press does: a file opens its File popup, or with the platform's open-beside key
-// held (Cmd on macOS, Ctrl on Windows and Linux, where the platform key is the Windows or
-// Super key) a File tab beside; a folder folds or unfolds either way. The second press of a
-// double-click does nothing while the popup this panel opened is open (the first press
-// opened it), and opens when none is: the first press then went to closing another popup.
+// What a press does: a file opens as a preview (the editor pane's preview tab, else a File
+// popup), or with the platform's open-beside key held (Cmd on macOS, Ctrl on Windows and
+// Linux, where the platform key is the Windows or Super key) pinned beside; a folder folds or
+// unfolds either way. The second press of a double-click pins the file, and does nothing
+// while the popup this panel opened is open (the first press opened it: no editor pane).
 // A "reading" row does nothing.
 {
   const file = { path: "a.txt", name: "a.txt", folder: false, depth: 0, open: false };
@@ -327,26 +327,42 @@ const entries = new Map([
   const click = (count, held = {}) => ({ click_count: count, modifiers: { platform: false, shift: false, control: false, alt: false, function: false, ...held } });
   const cmd = { platform: true }, ctrl = { control: true };
   const mac = { platform: "macos" }, win = { platform: "windows" }, linux = { platform: "linux" };
-  assert.equal(pressOf(file, click(1), mac), "popup");
-  assert.equal(pressOf(result, click(1), mac), "popup", "a search result is a file");
+  assert.equal(pressOf(file, click(1), mac), "preview");
+  assert.equal(pressOf(result, click(1), mac), "preview", "a search result is a file");
   assert.equal(pressOf(file, click(1, cmd), mac), "beside");
   assert.equal(pressOf(result, click(1, cmd), mac), "beside");
-  assert.equal(pressOf(file, click(1, ctrl), mac), "popup", "Ctrl is no open-beside key on macOS");
+  assert.equal(pressOf(file, click(1, ctrl), mac), "preview", "Ctrl is no open-beside key on macOS");
   assert.equal(pressOf(file, click(1, ctrl), win), "beside");
   assert.equal(pressOf(file, click(1, ctrl), linux), "beside");
-  assert.equal(pressOf(file, click(1, cmd), win), "popup", "the Windows key is no open-beside key");
-  assert.equal(pressOf(file, click(1, cmd), linux), "popup", "nor Super");
+  assert.equal(pressOf(file, click(1, cmd), win), "preview", "the Windows key is no open-beside key");
+  assert.equal(pressOf(file, click(1, cmd), linux), "preview", "nor Super");
   assert.equal(pressOf(file, click(1, cmd)), "beside", "an unknown platform is taken for macOS");
   assert.equal(pressOf(file, click(2), { ...mac, popupOpen: true }), null);
   assert.equal(pressOf(file, click(2, cmd), { ...mac, popupOpen: true }), null);
-  assert.equal(pressOf(file, click(2), { ...mac, popupOpen: false }), "popup");
+  assert.equal(pressOf(file, click(2), { ...mac, popupOpen: false }), "pin");
+  assert.equal(pressOf(result, click(2), { ...mac, popupOpen: false }), "pin", "a search result pins too");
+  assert.equal(pressOf(file, click(3), mac), "pin", "a third press still pins");
   assert.equal(pressOf(file, click(2, ctrl), { ...win, popupOpen: false }), "beside");
   assert.equal(pressOf(folder, click(1), mac), "toggle");
   assert.equal(pressOf(folder, click(1, cmd), mac), "toggle", "cmd on a folder is a plain press");
   assert.equal(pressOf(folder, click(1, ctrl), win), "toggle");
   assert.equal(pressOf(folder, click(2), { ...mac, popupOpen: true }), "toggle");
   assert.equal(pressOf({ path: "src/", name: "", folder: false, depth: 1, open: false, loading: true }, click(1), mac), null);
-  assert.equal(pressOf(file, undefined, mac), "popup", "a key press");
+  assert.equal(pressOf(file, undefined, mac), "preview", "a key press");
+}
+
+// The same file opened the same way within 400 ms opens once (Enter in the search box can
+// come twice for one press); a double-click's pin is another way, so it is never held back by
+// its first press's preview.
+{
+  const at = 1_800_000_000_000;
+  const last = { path: "src/a.js", how: "preview", at };
+  assert.equal(repeatedOpen(null, last), false, "nothing opened before");
+  assert.equal(repeatedOpen(last, { path: "src/a.js", how: "preview", at: at + 399 }), true);
+  assert.equal(repeatedOpen(last, { path: "src/a.js", how: "preview", at: at + 400 }), false);
+  assert.equal(repeatedOpen(last, { path: "src/a.js", how: "pin", at: at + 120 }), false, "the second press of a double-click pins");
+  assert.equal(repeatedOpen(last, { path: "src/b.js", how: "preview", at: at + 10 }), false, "another file");
+  assert.equal(repeatedOpen({ path: "src/a.js", how: "pin", at }, { path: "src/a.js", how: "pin", at: at + 50 }), true);
 }
 
 // Show Diff's target: a file with a mark git can compare, as the Commit panel opens it (the

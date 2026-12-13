@@ -1,5 +1,5 @@
-// What the File popup and the File tab make of a file's text, and what saving does with the
-// File tab's edits. Pure: no herdr import (file-edit.test.mjs).
+// What the File popup and the File tab make of a file's text. Pure: no herdr import
+// (file-edit.test.mjs).
 //
 // A file is read with readTextFile: the whole file as UTF-8 text, or a refusal (over 1 MiB,
 // not a regular file, no permission), or null when there is no file. The File tab edits only
@@ -11,12 +11,9 @@
 //   joinPath(root, path), touchesFile(changed, root, path, { repo })
 //   readOf(text) → { kind: "gone" | "binary" | "text", lock }
 //   readRefusal(error) → "tooLarge" | "unreadable"
-//   readStep(state, answer), headerMarks(marks), saveShown(state), keyboardOf(body),
-//   saveKey(platform)
+//   readStep(state, answer), headerMarks(marks), keyboardOf(body), saveKey(platform)
 //   codeLines(text, { lines, chars }) → { lines, cut }
-//   lineEnds(text), keepLineEnds(original, edited), lineStart(text, line)
-//   opened(text), dirty(doc, value), diskRead(doc, disk, value), saveOf(doc, value),
-//   overwriteOf(doc, value), discard(doc), savedAs(doc, save, outcome)
+//   lineStart(text, line), reloadEdit(old, next, cursor)
 
 // The longest file the File tab edits, in characters: the editor holds the whole text, and
 // what a released editor held may not come back to the heap all mods share.
@@ -103,14 +100,6 @@ export function headerMarks({ rev = false, lock = false, gone = false, conflict 
   return [gone && !conflict && "gone", unread && "unread", unsaved && "unsaved"].filter(Boolean);
 }
 
-// saveShown({ unsaved, conflict, saving }) → whether the File tab's header draws Save: only
-// while there are edits to save, and on while their save runs (its spinner), so it goes when
-// the save leaves nothing unsaved and stays when it fails with the edits kept. Never during a
-// conflict: its band's Overwrite (or Save Again) and Reload from Disk are the choices then.
-export function saveShown({ unsaved = false, conflict = false, saving = false } = {}) {
-  return !conflict && (unsaved || saving);
-}
-
 // keyboardOf({ first, fresh, had }) → whether a body the File tab just made (an editor, the
 // rows) takes the keyboard: the copy's first one only when the copy was opened just now
 // (`fresh`: not one Herdr made again on a restart), a later one only when the body it
@@ -145,30 +134,6 @@ export function codeLines(text, { lines = SHOW_LINES, chars = SHOW_CHARS } = {})
     at = next;
   }
   return { lines: out, cut };
-}
-
-// lineEnds(text) → "crlf" (every line ends in "\r\n"), "lf" (every one in "\n" alone),
-// "mixed", or "none" (one line).
-export function lineEnds(text) {
-  let crlf = false, lf = false;
-  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
-    if (at > 0 && text.charCodeAt(at - 1) === 13) crlf = true;
-    else lf = true;
-    if (crlf && lf) return "mixed";
-  }
-  return crlf ? "crlf" : lf ? "lf" : "none";
-}
-
-// keepLineEnds(original, edited) → the edited text with the line ends of the file it came
-// from: a file of "\r\n" lines keeps them (a line typed or pasted in gets one too), a file
-// of "\n" lines keeps those. A file that mixes them, or has one line, is written as edited.
-// The editor keeps the line ends it was given; what Enter puts in a CRLF file is not known
-// (docs/herdr-mod-platform.md), so a save puts the file's own back.
-export function keepLineEnds(original, edited) {
-  const style = typeof original === "string" ? lineEnds(original) : "none";
-  if (style === "crlf") return edited.replace(/\r?\n/g, "\r\n");
-  if (style === "lf") return edited.replace(/\r\n/g, "\n");
-  return edited;
 }
 
 // lineStart(text, line) → where 1-based line `line` starts in `text`, in UTF-16 code units
@@ -362,81 +327,4 @@ function commonEnd(a, b, room) {
   while (i + CHUNK <= room && a.slice(a.length - i - CHUNK, a.length - i) === b.slice(b.length - i - CHUNK, b.length - i)) i += CHUNK;
   while (i < room && a.charCodeAt(a.length - 1 - i) === b.charCodeAt(b.length - 1 - i)) i += 1;
   return i;
-}
-
-// ---- the File tab's file
-//
-// doc: { base, raw, gone, conflict, failure }
-//   base: the disk's text the edits start from: what a save expects to find there.
-//   raw: the editor's text `base` was saved from (a save may change its line ends:
-//   keepLineEnds); after a read it is `base` itself.
-//   gone: the last read found no file there, and there were no edits.
-//   conflict: { disk }: the file on disk changed while there were edits, or a save found it
-//   changed (disk: its text now, null when it was deleted). Saving waits for a choice:
-//   overwriteOf or discard.
-//   failure: { reason, detail? }: why the last save wrote nothing (file-write.js refusalOf).
-
-// opened(text) → the doc of a file just read.
-export function opened(text) {
-  return { base: text, raw: text, gone: false, conflict: null, failure: null };
-}
-
-// dirty(doc, value) → whether the editor's text `value` holds edits not on disk.
-export function dirty(doc, value) {
-  return typeof value === "string" && value !== doc.base && value !== doc.raw;
-}
-
-// diskRead(doc, disk, value) → { doc, load }: a new read of the file (disk: its text, or null
-// when it is gone) beside the editor's text `value` (null: no editor yet). load is the text to
-// put in the editor, or undefined to leave it.
-//   With no edits the file is followed: its new text loads; a deleted file stays shown,
-//   marked gone. With edits nothing of them is lost: a disk that changed from `base` is a
-//   conflict, and a disk that holds the editor's text leaves nothing unsaved.
-export function diskRead(doc, disk, value) {
-  if (disk !== null && disk === value) return { doc: opened(disk), load: undefined };
-  const same = disk === null ? doc.gone : !doc.gone && disk === doc.base;
-  if (same) return { doc: doc.conflict ? { ...doc, conflict: null } : doc, load: undefined };
-  if (!dirty(doc, value)) {
-    if (disk === null) return { doc: { ...doc, gone: true, conflict: null }, load: undefined };
-    return { doc: opened(disk), load: disk };
-  }
-  return { doc: { ...doc, conflict: { disk } }, load: undefined };
-}
-
-// saveOf(doc, value) → { text, expected, value } to write, or null: no edits, or a conflict
-// waiting for overwriteOf or discard. text: `value` with the file's line ends; expected: what
-// the disk must still hold (null: no file, so the save makes it again).
-export function saveOf(doc, value) {
-  if (doc.conflict || !dirty(doc, value)) return null;
-  return { text: keepLineEnds(doc.base, value), expected: doc.gone ? null : doc.base, value };
-}
-
-// overwriteOf(doc, value) → the save that puts the edits over what the conflict found on
-// disk (or makes the deleted file again), or null without a conflict. Should the disk have
-// changed once more since, that save finds it so: another conflict.
-export function overwriteOf(doc, value) {
-  if (!doc.conflict) return null;
-  return { text: keepLineEnds(doc.base, value), expected: doc.conflict.disk, value };
-}
-
-// discard(doc) → { doc, load }: the edits dropped for what the conflict found on disk, or
-// null without a conflict or when the file was deleted (nothing to load: overwriteOf makes
-// it again).
-export function discard(doc) {
-  const disk = doc.conflict?.disk;
-  if (typeof disk !== "string") return null;
-  return { doc: opened(disk), load: disk };
-}
-
-// savedAs(doc, save, outcome) → the doc after a write of `save` (saveOf, overwriteOf).
-//   outcome: { saved: true }, { saved: false, disk } (the disk didn't hold save.expected:
-//   disk is its text now, null when gone) or { saved: false, failure }.
-//   Saved, the disk holds save.text. A refused write whose disk already holds save.text is
-//   the same. A changed disk is a conflict; a failure keeps every edit and says why.
-export function savedAs(doc, save, outcome) {
-  if (outcome?.saved || (outcome && "disk" in outcome && outcome.disk === save.text)) {
-    return { base: save.text, raw: save.value, gone: false, conflict: null, failure: null };
-  }
-  if (outcome && "disk" in outcome) return { ...doc, conflict: { disk: outcome.disk }, failure: null };
-  return { ...doc, failure: outcome?.failure ?? { reason: "other", detail: "" } };
 }

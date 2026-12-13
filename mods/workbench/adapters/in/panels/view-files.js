@@ -4,9 +4,11 @@
 // watch (this computer) and a 10 s timer (everywhere), like the Commit panel; the timer
 // keeps reading while the panel is hidden. Each space and folder keeps its open folders.
 //
-// A file pressed opens in a File popup over the window (view-file-popup.js); with cmd held,
-// in a File tab's pane right of the focused pane, to edit (view-file.js), where the popup's
-// Keep Beside puts it. The tree stays as it is.
+// A file pressed opens in the preview tab of the editor pane in the focused pane's tab, and a
+// double press pins it there (editor-pane.js, through a request: open-file.js); in a tab with no
+// editor pane it opens in a File popup over the window (view-file-popup.js). With cmd held it
+// opens pinned in that editor pane, else in a new editor pane right of the focused pane. Open
+// in New Tab opens a tab holding an editor pane. The tree stays as it is.
 //
 // props: { view: "files" }: the `files` block of the Workbench layout.
 //
@@ -28,24 +30,29 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { exec, theme, window as hostWindow } from "herdr";
+import { exec, run, panes, focused, spaces, theme, window as hostWindow } from "herdr";
 import { readFolder, readMarks, readSearchList, roomFor, PER_FOLDER, TOTAL, SEARCH_LIMIT } from "../../out/files-data.js";
-import { markLookup, visibleRows, keepPressed, pressLands, stripFailure, pressFailure, failureKey, rankSearch, moveKey, pressOf, rowMenu, diffTarget, LETTER, SEARCH_SHOWN, searchShown, focusTarget } from "../logic/files-tree.js";
+import { markLookup, visibleRows, keepPressed, pressLands, stripFailure, pressFailure, failureKey, rankSearch, moveKey, pressOf, repeatedOpen, rowMenu, diffTarget, LETTER, SEARCH_SHOWN, searchShown, focusTarget } from "../logic/files-tree.js";
 import { tip, location, peeking, watchSettled, ICON, icon, uiGlyph, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, readFailure, reworded, openFilePopup, popupClosed, canOpenBeside, notify } from "../shared/ui.js";
 import { oneTimer, dwell, peekHold, each, spawnOrUndo } from "../logic/later.js";
 import { openDiff } from "../tabs/view-diff.js";
-import { openFileView, openFileBeside } from "../tabs/view-file.js";
+import { openEditorTab } from "../tabs/view-file.js";
+import { anchorPane } from "../logic/diff-popup.js";
+import { openBeside } from "../../out/open-beside.js";
+import { paneRecords } from "../../out/pane-records.js";
+import { openTargetOf } from "../../../core/app/path-picker.js";
+import { editorSpace } from "../../../core/app/open-file.js";
+import { besideSplit, popupFailedNotice } from "../../../core/app/viewer-popup.js";
 import { moveRecent } from "../logic/recent.js";
 import { joinPath } from "../logic/file-edit.js";
 import { canOpen, systemOpen, runOpening } from "../../../core/app/system-open.js";
+import { passNotice } from "../../../core/app/link-target.js";
+import { withSortedProps } from "../../../core/domain/props-order.js";
 
 const POLL = 10000;
 // How many folders besides the one shown the tree is kept for, to show at once on coming
 // back (see remember).
 const SEEN = 8;
-// ms: Enter in the search box can come twice for one press (the box's submit, and the key
-// reaching the panel); the second opens nothing.
-const TWICE = 400;
 const NO_LOOKUP = markLookup({});
 
 // The Commit panel's colors, so a file reads the same in both panels. Untracked files are
@@ -79,7 +86,9 @@ export default class FilesView {
     this.list = new WindowedList("files-tree");
     this.found = new WindowedList("files-found");
     this.waits = { tree: skeletonSize("files-tree-wait"), found: skeletonSize("files-found-wait") };
-    this.opening = null; // { path, at }: the last file opened, for TWICE
+    this.opening = null; // { path, how, at }: the last file opened (files-tree.js repeatedOpen)
+    // The last request for an editor pane, settled or not: the next one waits for it (openInEditor).
+    this.sending = Promise.resolve();
     // The File popup this panel opened and hasn't heard closed: { id, search, at } (search:
     // Enter in the search box opened it; at: when). Its close is read in render (ui.js
     // popupClosed) and taken in a timer.
@@ -361,8 +370,8 @@ export default class FilesView {
   }
 
   // Enter in the box: the chosen result opens, as a press opens it.
-  openHit(_cx, path = this.hit) {
-    if (path) this.openFile(path, "popup", { search: true });
+  openHit(cx, path = this.hit) {
+    if (path) this.openFile(path, "preview", cx, { search: true });
   }
 
   // This panel's File popup closed (closed: ui.js popupClosed). Closed by Esc after Enter in
@@ -382,29 +391,88 @@ export default class FilesView {
     return { platform: hostWindow()?.platform ?? null, popupOpen: Boolean(this.popup) };
   }
 
-  // Opens a file of the tree or the results (`path` from the root). how: "popup" (a File
-  // popup: a press, Enter), "beside" (a File tab's pane right of the focused pane: a press
-  // with the open-beside key, Open Beside) or "tab" (Open in New Tab). With no pane to open
-  // beside, "beside" opens the popup, which then has no Keep Beside either. The same file
-  // asked for twice within TWICE ms opens once. search: Enter in the search box asked.
-  openFile(path, how = "popup", { search = false } = {}) {
+  // Opens a file of the tree or the results (`path` from the root), as `how` says (files-tree.js
+  // pressOf): "preview" (a press, Enter), "pin" (a double press), "beside" (a press with the
+  // open-beside key, Open Beside), "tab" (Open in New Tab). The same file asked for the same way
+  // twice within TWICE_MS opens once (files-tree.js repeatedOpen). search: Enter in the search
+  // box asked.
+  openFile(path, how, cx, { search = false } = {}) {
     if (!this.root || !path) return;
-    const now = Date.now();
-    if (this.opening?.path === path && now - this.opening.at < TWICE) return;
-    this.opening = { path, at: now };
-    const file = { root: this.root, on: this.on, path };
-    if (how === "tab") return openFileView(this.t, file);
-    if (how === "beside") {
+    const next = { path, how, at: Date.now() };
+    if (repeatedOpen(this.opening, next)) return;
+    this.opening = next;
+    this.openOn({ root: this.root, on: this.on, path }, how, cx, search);
+  }
+
+  // Opens `file` ({ root, on, path }) as openFile says. A file of a machine no listed space is on
+  // (open-file.js editorSpace) has no editor pane to go to, nor a File popup (showPopup).
+  openOn(file, how, cx, search = false) {
+    const place = editorSpace({ on: file.on, spaces: spaces() });
+    if (!place) return this.showPopup(file, search);
+    const target = { file: joinPath(file.root, file.path), space: place.space };
+    if (how === "tab") return openEditorTab(target);
+    this.openInEditor(file, target, how, cx, search);
+  }
+
+  // "preview", "pin" and "beside" go to the editor pane of the focused pane's tab, asked by a
+  // request (open-file.js openFile), "beside" pinned. In a tab with no editor pane, or when none
+  // takes the request: "beside" splits a new editor pane right of the focused pane, holding the
+  // file pinned; the others, and "beside" with no pane focused, open the File popup, which then
+  // has no Keep Beside either. The focused pane is the request's conversation, kept as the tab's
+  // sent conversation only when it is a terminal: the panel's folder is that terminal's.
+  // Requests go one at a time, as link.js sends them: two at once would both write
+  // request.json, and the second, finding the first's, would open elsewhere. With no editor pane
+  // in the tab the popup opens in the press, no request made.
+  openInEditor(file, target, how, cx, search) {
+    const all = panes();
+    const shown = focused();
+    const conversation = anchorPane({ focused: shown, panes: all });
+    const beside = how === "beside";
+    const elsewhere = () => {
+      if (!beside || !this.splitEditor(target, conversation)) this.showPopup(file, search);
+    };
+    const fail = (error) => notify(beside
+      ? { title: this.t("files.popup.besideFailed"), body: String(error?.message ?? error), level: "warning" }
+      : popupFailedNotice(error, this.t), this.t);
+    if (conversation && openTargetOf({ conversation, panes: all, records: paneRecords() }).popup) {
       try {
-        if (openFileBeside(file)) return;
+        elsewhere();
       } catch (error) {
-        notify({ title: this.t("files.popup.besideFailed"), body: String(error?.message ?? error), level: "warning" }, this.t);
-        return;
+        fail(error);
       }
+      return;
     }
+    const remember = Boolean(all.find((p) => p.pane === conversation)?.terminal);
+    // The tab is taken now: the request may wait for an earlier one, and another tab may be shown
+    // by then.
+    const opening = { ...target, conversation, tab: shown?.tab ?? null, kind: "files", how: beside ? "pin" : how, remember, elsewhere, fail };
+    cx.spawn(async (cx) => {
+      const turn = this.sending.then(() => openBeside({ ...opening, sleep: (ms) => cx.sleep(ms) }));
+      this.sending = turn.catch(() => null);
+      await turn.catch(fail);
+      cx.notify();
+    });
+  }
+
+  // The File popup of `file`, read only, with Show Diff for a file with a git mark. A file of a
+  // machine no listed space is on (its space left the list while the panel showed it) opens
+  // nowhere, as this computer's file of that path would show instead, and a notification says
+  // the machine can't be reached.
+  showPopup(file, search) {
     const repo = this.repoRoot ? { root: this.repoRoot, prefix: this.prefix } : null;
-    const id = openFilePopup({ ...file, repo, diff: this.diffFor(path) });
+    const id = openFilePopup({ root: file.root, on: file.on, path: file.path, repo, diff: this.diffFor(file.path) });
     this.popup = id ? { id, search, at: Date.now() } : null;
+    if (!id) notify(passNotice({ reason: "unreachable", machine: file.on }, this.t), this.t);
+  }
+
+  // A new editor pane right of `conversation` holding `target` pinned, as a viewer popup's Keep
+  // Beside splits one (viewer-popup.js besideSplit). False with no pane to split beside; throws
+  // when Herdr refuses the split.
+  splitEditor(target, conversation) {
+    const split = besideSplit({ ...target, conversation }, { panes: panes(), now: Date.now(), random: Math.random() });
+    if (!split) return false;
+    run("pane.split", withSortedProps(split));
+    return true;
   }
 
   // ---- rows
@@ -436,7 +504,7 @@ export default class FilesView {
     this.select(r.path);
     const does = pressOf(r, e, this.pressing());
     if (does === "toggle") this.toggle(r.path, cx);
-    else if (does) this.openFile(r.path, does);
+    else if (does) this.openFile(r.path, does, cx);
   }
 
   // ---- keys
@@ -455,7 +523,7 @@ export default class FilesView {
       if (name !== "up" && name !== "down" && name !== "enter") return false;
       const move = moveKey(this.ranked?.items ?? [], this.hit, name);
       this.chooseHit(move.current);
-      if (move.open) this.openFile(move.open, "popup", { search: true });
+      if (move.open) this.openFile(move.open, "preview", cx, { search: true });
       return true;
     }
     if (!["up", "down", "left", "right", "enter"].includes(name)) return false;
@@ -464,7 +532,7 @@ export default class FilesView {
     if (move.current) this.select(move.current);
     if (move.expand && !this.open.has(move.expand)) this.toggle(move.expand, cx);
     if (move.collapse && this.open.has(move.collapse)) this.toggle(move.collapse, cx);
-    if (move.open) this.openFile(move.open);
+    if (move.open) this.openFile(move.open, "preview", cx);
     return true;
   }
 
@@ -509,7 +577,7 @@ export default class FilesView {
       // The menu had the keyboard: it comes back to the tree as soon as the menu answers, not
       // only when Herdr's "focus" for the closed popup comes (command), which puts it there too.
       this.takeKeys();
-      if (picked === "beside" || picked === "tab") this.openPicked(file, picked);
+      if (picked === "beside" || picked === "tab") this.openOn(file, picked, cx);
       else if (picked === "diff") openDiff(diff);
       else if (picked === "path") cx.write_to_clipboard(absolute);
       else if (picked === "relative") cx.write_to_clipboard(relative);
@@ -520,17 +588,6 @@ export default class FilesView {
       }
       cx.notify();
     });
-  }
-
-  // Open Beside and Open in New Tab from the row menu: the file the menu opened on, though
-  // the panel may have moved on since.
-  openPicked(file, how) {
-    if (how === "tab") return openFileView(this.t, file);
-    try {
-      if (!openFileBeside(file)) notify({ title: this.t("files.popup.besideFailed"), body: this.t("files.besideNone"), level: "warning" }, this.t);
-    } catch (error) {
-      notify({ title: this.t("files.popup.besideFailed"), body: String(error?.message ?? error), level: "warning" }, this.t);
-    }
   }
 
   // ---- drawing
@@ -603,7 +660,7 @@ export default class FilesView {
         this.takeKeys();
         this.chooseHit(it.path);
         const does = pressOf(it, e, this.pressing());
-        if (does) this.openFile(it.path, does);
+        if (does) this.openFile(it.path, does, cx);
         cx.notify();
       })
       .on_mouse_down("right", (_e, cx) => { this.takeKeys(); this.chooseHit(it.path); this.rowMenu(it.path, false, cx); cx.notify(); })

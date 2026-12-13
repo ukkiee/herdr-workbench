@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { familyOf, panesOf, ownerOf, GIT_TABS, UNNAMED_OWNERS } from "./pane-family.js";
+import { viewerModules } from "../../../../tools/viewer-modules.mjs";
 
 const modPane = (pane, tab, extra = {}) => ({ pane, terminal: null, mod: "workbench", tab, title: "Workbench", name: null, focused: false, zoomed: false, ...extra });
 const termPane = (pane, tab) => ({ pane, terminal: `t-${pane}`, tab, cwd: "/w" });
@@ -70,4 +71,28 @@ test("a viewer tab named like a git tab is not among the git screens' panes", ()
   const records = { git: { "p-old": git() } };
   assert.deepEqual(panesOf(panes, records, "git").map((p) => p.tab), ["t-old"]);
   assert.deepEqual(panesOf(panes, records, "viewer").map((p) => p.tab), ["t-note"]);
+});
+
+
+// An editor pane (editor-pane.js) never records itself among the git screens, whatever its props
+// (a new pane's editor id, an older side viewer's or viewer tab's), so it reads as a viewer: the
+// git screens' tab replacing and Show Console close only "git" panes (space-tabs.js), never the
+// editor pane and the unsaved text in it.
+test("an editor pane reads as a viewer and is never among the git screens' panes, beside a git tab or in a tab named like one", () => {
+  const records = { git: { "p-log": git(), "p-cmp": git() } };
+  const editor = modPane("p-ed", "t1", { title: "Workbench" });
+  const named = modPane("p-ed2", "t-cmp2", { name: "Compare Versions" });
+  const panes = [termPane("p0", "t1"), editor, modPane("p-log", "t2"), modPane("p-cmp", "t-cmp"), named];
+  assert.equal(familyOf(editor, records), "viewer");
+  assert.equal(familyOf(named, records), "viewer");
+  assert.deepEqual(panesOf(panes, records, "git").map((p) => p.pane), ["p-log", "p-cmp"]);
+  assert.deepEqual(panesOf(panes, records, "viewer").map((p) => p.pane), ["p-ed", "p-ed2"]);
+});
+
+test("no module of the editor pane writes the git screens' record", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const modules = [...viewerModules(root)];
+  assert.ok(modules.includes("adapters/in/viewer/editor-pane.js") && modules.includes("adapters/in/viewer/file-view.js"), "the editor pane's modules are listed");
+  const writers = modules.filter((f) => /setShared\(\s*GIT_TABS|\b(?:claimTab|registerTab|noteOpened)\(/.test(readFileSync(join(root, f), "utf8")));
+  assert.deepEqual(writers, []);
 });

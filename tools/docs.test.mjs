@@ -176,10 +176,9 @@ const flat = (text) => text.replace(/\s+/g, " ").trim();
     "file-access.js": "the viewer's shown file",
     "listed-extensions.js": "the mod's `extensions.json`",
     "open-beside.js": "the opener's `request.json` and `answer-<id>`",
-    "side-viewer.js": "the viewer's `request.json`, handoff file and svg preview",
+    "file-view.js": "the viewer's `request.json`, handoff file and svg preview",
     "view-apply-patch.js": "Apply Patch's patch file",
     "view-conflicts.js": "the Conflicts dialog's working-tree file",
-    "view-file-popup.js": "the File popup's file",
     "view-file.js": "the File tab's file",
   };
   const readers = Object.entries(code)

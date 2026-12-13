@@ -3,6 +3,8 @@
 //
 // Only a file with unsaved edits has an entry: { disk, text }, where `disk` is the file's
 // text as last read before the edit (the `expected` of its save) and `text` the edited text.
+// While a save of the file is under way the entry also carries `writing`, the text that save
+// writes (startSave), until the save ends (saved, unwritten, overtaken).
 // A file without an entry shows what is on disk. An entry may also carry `bar`, what is wrong
 // with the edits, which the header's status shows in place of 편집됨 (statusOf):
 // { kind: "conflict", disk } when the disk now holds `disk` instead, or
@@ -29,7 +31,9 @@ export function typed(edits, file, disk, text) {
   if (!file) return edits;
   const entry = edits[file];
   const base = entry?.disk ?? disk;
-  if (text === base && !holds(entry)) return without(edits, file);
+  // During a save the disk is about to hold `writing`, so typing back to the text read before
+  // is still an edit: saved() keeps it against the saved text.
+  if (text === base && !holds(entry) && entry?.writing === undefined) return without(edits, file);
   return { ...edits, [file]: { ...entry, disk: base, text } };
 }
 
@@ -50,6 +54,28 @@ export function saved(edits, file, text) {
   return { ...edits, [file]: { disk: text, text: entry.text } };
 }
 
+// A save of `file` ended without writing (refused or failed): the disk still holds what it held,
+// so an edit typed back to the text read before is no edit any more. writeFailed calls it. A save
+// stopped because the disk had changed goes to overtaken instead.
+export function unwritten(edits, file) {
+  const entry = file ? edits[file] : null;
+  if (entry?.writing === undefined) return edits;
+  if (entry.text === entry.disk && !holds(entry)) return without(edits, file);
+  const { disk, text, bar } = entry;
+  return { ...edits, [file]: bar ? { disk, text, bar } : { disk, text } };
+}
+
+// A save of `file` was not written because the disk no longer held the text it expected, and the
+// disk holds `disk` (diskRead's `text`). The save under way ends, and the edits stand against that
+// disk as diskRead says. An edit typed back to the text read before stays an edit: that text is
+// not on disk any more, or not known to be.
+export function overtaken(edits, file, disk) {
+  const entry = file ? edits[file] : null;
+  if (entry?.writing === undefined) return diskRead(edits, file, disk).edits;
+  const rest = entry.bar ? { disk: entry.disk, text: entry.text, bar: entry.bar } : { disk: entry.disk, text: entry.text };
+  return diskRead({ ...edits, [file]: rest }, file, disk).edits;
+}
+
 // A read of `file` found `text` on disk: a string, null when the file is gone, or undefined
 // when it could not be read. Returns { edits, step }. "show": put the read on screen.
 // "keep": the file has edits, which stay on screen as they are; a disk that no longer
@@ -58,8 +84,13 @@ export function diskRead(edits, file, text) {
   const entry = file ? edits[file] : null;
   if (!entry) return { edits, step: "show" };
   if (text === undefined) return { edits, step: "keep" };
-  // The disk caught up with the edit, as when the viewer's own save is read back.
-  if (text === entry.text) return { edits: without(edits, file), step: "show" };
+  // The disk caught up with the edit, as when the viewer's own save is read back. During a save
+  // of another text (typed back meanwhile) the disk is about to change again: the edit stays
+  // until that save ends.
+  if (text === entry.text) {
+    if (entry.writing !== undefined && entry.writing !== text) return { edits, step: "keep" };
+    return { edits: without(edits, file), step: "show" };
+  }
   // The disk is back to the text the edit started from: a `bar` about the disk (changed or
   // deleted) goes, and so does a save that could not reach the machine, which this read just
   // reached. Any other failed save's `bar` stays, since nothing has been saved since.
@@ -96,19 +127,23 @@ export function startSave(edits, file) {
   const write = saveOf(edits, file);
   if (!write) return { edits, write: null };
   if (utf8Bytes(write.text) > SAVE_LIMIT) return { edits: withBar(edits, file, { kind: "failed", reason: "large" }), write: null };
-  return { edits, write };
+  return { edits: { ...edits, [file]: { ...edits[file], writing: write.text } }, write };
 }
 
 // A save of `file` to the machine `machine` (null: this Mac) failed: `failure` is
 // { reason, detail? }, from remote-results.js saveFailureOf on another machine or
 // write-refusal.js refusalFailureOf on this Mac. The edits stay, and the header's status says
-// why, the machine being out of reach among the reasons. A file that changed or went away is
-// not a failure: its read goes to diskRead.
+// why, the machine being out of reach among the reasons, and "unchecked" when the look before
+// the write could not tell whether the file may be written. A file that changed or went away
+// is not a failure: its read goes to diskRead.
 export function writeFailed(edits, file, failure, machine) {
   if (!file || !edits[file]) return edits;
+  // The save under way, if it was this one, ended without writing.
+  edits = unwritten(edits, file);
+  if (!edits[file]) return edits;
   const reason = failure?.reason;
   if (reason === "unreachable") return withBar(edits, file, { kind: "failed", reason, machine });
-  if (reason === "permission" || reason === "large") return withBar(edits, file, { kind: "failed", reason });
+  if (reason === "permission" || reason === "large" || reason === "unchecked") return withBar(edits, file, { kind: "failed", reason });
   return withBar(edits, file, { kind: "failed", reason: "other", detail: failure?.detail });
 }
 
@@ -134,6 +169,7 @@ const MESSAGES = {
   conflict: "header.conflict",
   deleted: "header.deleted",
   permission: "header.permission",
+  unchecked: "header.unchecked",
   large: "header.large",
   other: "header.failed",
 };
@@ -205,8 +241,9 @@ function holds(entry) {
 }
 
 function withBar(edits, file, bar) {
-  const { disk, text } = edits[file];
-  return { ...edits, [file]: bar ? { disk, text, bar } : { disk, text } };
+  const { disk, text, writing } = edits[file];
+  const entry = writing === undefined ? { disk, text } : { disk, text, writing };
+  return { ...edits, [file]: bar ? { ...entry, bar } : entry };
 }
 
 function without(edits, file) {

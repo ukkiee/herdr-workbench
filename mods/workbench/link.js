@@ -1,6 +1,7 @@
-// The cmd-click handler (mod.json link_handlers). A click on a path the side viewer can show
-// opens it in the side viewer of the clicked conversation's tab, else in a viewer popup, as a
-// pick in the path picker does (open-beside.js). Anything else, and a popup Herdr refuses,
+// The cmd-click handler (mod.json link_handlers). A click on a path the viewer can show opens
+// it in the preview tab of the editor pane of the clicked conversation's tab, with the cursor on
+// the line and column after the path ("src/app.ts:42:7"), else in a viewer popup, as a pick in
+// the path picker does (open-beside.js). Anything else, and a popup Herdr refuses,
 // passes on: to a later link handler, else on this Mac to Herdr's usual opener, the file's
 // default app, for a path Herdr resolved. A click nothing else will open gets a notification
 // saying why. link-target.js decides; this file asks Herdr.
@@ -9,7 +10,7 @@ import { accessOf } from "./adapters/out/file-access.js";
 import { readListed } from "./adapters/out/listed-extensions.js";
 import { failureOf, unavailable } from "./core/ports/remote-results.js";
 import { openBeside } from "./adapters/out/open-beside.js";
-import { linkOpening, linkFile, clickOutcome, opensElsewhere, passNotice, wantsHome, uriHost } from "./core/app/link-target.js";
+import { linkOpening, linkFile, clickOutcome, opensElsewhere, passNotice, wantsHome, uriHost, placeOf } from "./core/app/link-target.js";
 import { readProbe, PROBE } from "./core/app/file-probe.js";
 import { LANGS, translator } from "./core/i18n/i18n.js";
 import { sharedKey } from "./core/ports/mod-name.js";
@@ -56,7 +57,7 @@ async function handle({ link, source }) {
   }
   let refusal = null;
   try {
-    const opened = await openBeside({ ...opening, file, kind: "link", sleep, fail: (error) => { refusal = error; } });
+    const opened = await openBeside({ ...opening, file, ...placeOf(link), how: "preview", kind: "link", sleep, fail: (error) => { refusal = error; } });
     return opened ? "handled" : pass({ reason: "popup", error: refusal });
   } catch (error) {
     return pass({ reason: "failed", error });

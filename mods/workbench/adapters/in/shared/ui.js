@@ -24,12 +24,16 @@ import { shareText, shareAnswer, shownText as shownWithin, shownUrl as shownUrlW
 import { en as consoleEn, ko as consoleKo } from "../../../core/i18n/messages-console.js";
 import { MOD, sharedKey, commonKey } from "../../../core/ports/mod-name.js";
 import { GIT_TABS, panesOf } from "../../../core/app/pane-family.js";
+import { popupOverlay as viewerPopupOverlay, spaceOn, POPUP_CLOSED_KEY } from "../../../core/app/viewer-popup.js";
+import { joinPath } from "../logic/file-edit.js";
 import { paneRecords } from "../../out/pane-records.js";
+import { ROW, WindowedList } from "./windowed-list.js";
+import { withSortedProps } from "../../../core/domain/props-order.js";
 
 // The name Herdr knows this mod by, "git-tools" unless the gallery installed it under
 // another (mod-name.js).
 export { MOD };
-export const ROW = 24;
+export { ROW, WindowedList };
 // The shape of a named icon (ui-icons.js), for svg(): drawn in the text color. A colored
 // icon goes through uiGlyph or iconButton instead.
 export const icon = (name) => iconShape(name);
@@ -221,15 +225,12 @@ export function broadcast(event) {
   post(event?.type === "changed" ? changesSlot : slot, event);
 }
 
-// ---- the File popup's close
+// ---- the file popup's close
 
-// The last File popup that closed, for the Files panel that opened it (view-files.js keeps its
-// popup's overlay id): { overlay, escaped, at }. A value of its own, not a bus event: a popup
-// closes for every file looked at, and the bus keeps only its last few events for every
-// screen. at: when it closed (Date.now()), since overlay ids may come again after a restart.
-const POPUP_CLOSED = sharedKey("file-popup-closed");
-export const tellPopupClosed = (overlay, escaped) => setShared(POPUP_CLOSED, { overlay, escaped: Boolean(escaped), at: Date.now() });
-export const popupClosed = () => shared(POPUP_CLOSED) ?? null;
+// The last popup of the Files panel's that closed, for the panel that opened it (view-files.js
+// keeps its popup's overlay id): { overlay, escaped, at }, which the popup writes as it closes
+// (file-popup.js, viewer-popup.js closedNote).
+export const popupClosed = () => shared(POPUP_CLOSED_KEY) ?? null;
 
 // ---- one git write at a time per repository
 
@@ -610,7 +611,7 @@ export function newTab(name, props) {
     props.tabName = name;
     props.existing = panesNamed(before, spaces().flatMap((s) => s.tabs ?? []), name);
   }
-  run("tab.new", { name, mod: MOD, props });
+  run("tab.new", withSortedProps({ name, mod: MOD, props }));
   namePane(paneRename(notePanes(before, props), name));
 }
 
@@ -626,7 +627,7 @@ export function splitPane(args, name = null) {
   const tab = before.find((p) => p.pane === args.pane)?.tab;
   const existing = tab === undefined ? [] : before.filter((p) => p.mod === MOD && p.tab === tab).map((p) => p.pane);
   const props = { ...args.props, claim: claimKey(), existing };
-  run("pane.split", { ...args, props });
+  run("pane.split", withSortedProps({ ...args, props }));
   namePane(paneRename(notePanes(before, props), name));
 }
 
@@ -652,9 +653,19 @@ const focusedPane = () => anchorPane({ focused: focused(), panes: panes() });
 // canOpenBeside() → whether openBeside has a pane to open beside now.
 export const canOpenBeside = () => Boolean(focusedPane());
 
-// openFilePopup(props): the File popup (view-file-popup.js) of { root, on, path, diff }, over
-// the window, as openDiffPopup opens a Diff popup.
-export const openFilePopup = (props) => openDiffPopup("file-popup", props);
+// openFilePopup({ root, on, path, repo, diff }) → the overlay id: the viewer popup
+// (viewer-popup.js, file-popup.js) of the file `path` of the Files panel's folder `root` on
+// machine `on` (null: this computer), over the window. Its keep beside splits the pane that
+// has the focus now. repo: { root, prefix } of the repository root is in, or null; diff: what
+// its Diff button opens (files-tree.js diffTarget), or null.
+// Null, with no popup, when no listed space is on `on` (viewer-popup.js spaceOn): the popup
+// would read this computer's file of that path.
+export function openFilePopup({ root, on = null, path, repo = null, diff = null }) {
+  const place = spaceOn(on, { spaces: spaces(), focused: focused() });
+  if (!place) return null;
+  const git = repo ? { root: repo.root, path: `${repo.prefix ?? ""}${path}`, on } : null;
+  return openOverlay(viewerPopupOverlay({ file: joinPath(root, path), space: place.space, conversation: focusedPane(), files: true, git, diff }));
+}
 
 // openBeside(view, props, name) → whether it opened: the screen `view` with `props` in a pane
 // right of the pane that has the focus, named `name`, where a popup's Keep Beside puts it
@@ -1123,102 +1134,3 @@ export function strokePath(draw, color, width = 1.5) {
 
 // ---- the windowed list
 
-// A list that draws only the rows in view, with its own wheel handling and scroll
-// thumb. Rows are ordinary elements, so a row can hold a checkbox, a chevron and its
-// own click and right-click handlers (the virtual list can't).
-// Keep one per list on the screen (not made in render):
-//   this.list = new WindowedList("changes");
-//   this.list.render(rows.length, (i) => rowFor(rows[i]), t)
-// Every row must be `rowHeight` tall. Moving the selection: list.reveal(index, count).
-// list.onWheel = (rows, cx) => …: called from the wheel handler for each whole row of
-// wheel input, whether or not the list moved (rows > 0: down).
-export class WindowedList {
-  constructor(id, { rowHeight = ROW } = {}) {
-    this.id = id;
-    this.rowHeight = rowHeight;
-    this.top = 0; // index of the first row drawn
-    // Times scrollTo moved the list: wheel, thumb, reveal and scrollBy all go through it.
-    // Setting top directly does not count. An owner compares it to tell a scroll since.
-    this.moves = 0;
-    this.fit = 1; // whole rows that fit
-    this.height = 0;
-    this.wheel = 0;
-    this.drag = null;
-  }
-
-  limit(count) { return Math.max(0, count - this.fit); }
-
-  scrollTo(top, count) {
-    const next = Math.max(0, Math.min(Math.round(top), this.limit(count)));
-    const moved = next !== this.top;
-    this.top = next;
-    if (moved) this.moves++;
-    return moved;
-  }
-
-  scrollBy(rows, count) { return this.scrollTo(this.top + rows, count); }
-
-  // Scrolls just enough to show a row (for arrow keys).
-  reveal(index, count) {
-    if (index < 0) return false;
-    if (index < this.top) return this.scrollTo(index, count);
-    if (index >= this.top + this.fit) return this.scrollTo(index - this.fit + 1, count);
-    return false;
-  }
-
-  // Rows drawn from top, of `count` rows: the whole ones that fit and one more, which fills
-  // the part-row gap at the bottom (the box clips it).
-  drawn(count) { return Math.max(0, Math.min(count - this.top, this.fit + 1)); }
-
-  // Rows from the first the list wants held: those drawn and `margin` below them. An owner
-  // that reads its rows again to this many lands where nearEnd is still false.
-  want(margin) { return this.top + this.fit + 1 + margin; }
-
-  // True when fewer rows are held than want(margin): the last rows are near, time to read
-  // the next batch.
-  nearEnd(count, margin = 50) { return count < this.want(margin); }
-
-  render(count, renderRow, t) {
-    const h = this.rowHeight;
-    this.top = Math.max(0, Math.min(this.top, this.limit(count)));
-    const shown = this.drawn(count);
-    const rows = [];
-    for (let i = 0; i < shown; i++) rows.push(renderRow(this.top + i));
-    const scrolls = count > this.fit && this.height > 0;
-    const thumb = scrolls ? Math.max(24, (this.height * this.fit) / count) : 0;
-    const travel = Math.max(1, this.height - thumb), limit = Math.max(1, this.limit(count));
-    return div().id(this.id).relative().size_full().min_h(0).overflow_hidden()
-      .on_size_change((size, cx) => {
-        const fit = Math.max(1, Math.floor(size.height / h));
-        if (fit === this.fit && size.height === this.height) return;
-        this.fit = fit; this.height = size.height;
-        cx.notify();
-      })
-      .on_scroll_wheel((e, cx) => {
-        // Pixels from touchpads and wheels alike; rows move once a full row has built up.
-        this.wheel -= e.delta.y;
-        const steps = Math.trunc(this.wheel / h);
-        if (!steps) return;
-        this.wheel -= steps * h;
-        if (this.scrollBy(steps, count)) cx.notify();
-        // Told even when the list can't move (at its end): the owner may read on.
-        this.onWheel?.(steps, cx);
-      })
-      // The thumb is dragged from the whole list's box: moves only arrive while hovered,
-      // and a release outside the box never arrives. A move event doesn't say whether the
-      // button is still down, so the drag ends at the release here or at the next press
-      // anywhere (in the box but off the thumb, or outside it).
-      .on_mouse_move((e, cx) => {
-        if (!this.drag) return;
-        if (this.scrollTo(this.drag.top + ((e.position.y - this.drag.y) * limit) / travel, count)) cx.notify();
-      })
-      .on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
-      .on_mouse_down("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
-      .on_mouse_down_out((_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
-      .child(v_flex().w_full().children(rows))
-      .when(scrolls, (el) => el.child(
-        div().id(`${this.id}-thumb`).absolute().right(1).w(6).rounded(3).h(thumb).top((travel * this.top) / limit)
-          .bg(this.drag ? t.muted : t.border).hover((s) => s.bg(t.muted))
-          .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.drag = { y: e.position.y, top: this.top }; cx.notify(); })));
-  }
-}

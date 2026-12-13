@@ -50,7 +50,7 @@ oxlint를 설치합니다.
   실패합니다. 새 폴더는 두 곳에 함께 더합니다. `.oxlintrc.json` 파일에 그 폴더의
   override를, 그 테스트의 폴더 목록에 그 폴더를.
 - **Git 화면은 `ui.js` `notify(n, t)`로 알립니다.** 오류 띠처럼 git 글의 URL 자격 증명을 가리고,
-  생략 줄을 화면의 언어로 씁니다. mod에서 `ui.js`, 뷰어의 `side-viewer.js`, `link.js`,
+  생략 줄을 화면의 언어로 씁니다. mod에서 `ui.js`, 편집기 pane의 `adapters/in/viewer/` 파일들, `link.js`,
   `adapters/out/shell-pane.js` 말고 다른 파일이 Herdr의 `notify`를 import하면 린트가, `t` 없이
   부르면 `failure-fields.test.mjs`가 실패합니다.
 - **판단은 git 모듈과 순수 모듈**(`core/`, `adapters/in/logic/`)에 둡니다. 화면의 모양과
