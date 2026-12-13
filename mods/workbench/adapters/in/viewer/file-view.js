@@ -147,6 +147,15 @@ function cursorOf(editor) {
   }
 }
 
+// The 1-based line and column of an editor's cursor, counted in its text (unsaved edits
+// included), as aimNow takes them.
+function placeOf(editor) {
+  const text = editor.value();
+  const at = Math.min(cursorOf(editor), text.length);
+  const line = lineOf(text, at);
+  return { line, column: at - lineStart(text, line) + 1 };
+}
+
 // set_selected_range throws for a place outside the text: the callers keep it inside.
 function placeCursor(editor, at) {
   try {
@@ -883,14 +892,16 @@ export class FileView {
 
   // The shown content takes the body it should have now: after its tab was pinned (rows give
   // way to the editor) or colors were asked for. Same file, so the edits stay. Rows giving way
-  // to the editor hand it the line they showed (rowsLine), where its cursor goes (aimNow): a new
-  // editor starts at the top.
+  // to the editor hand it the line they showed (rowsLine), and an editor giving way to another
+  // (colors on) hands it its cursor's place (placeOf); the new cursor goes there (aimNow), as a
+  // new editor starts at the top. A place already asked for (aimAt) goes first.
   repaint(cx) {
     const shown = this.content;
     if (!editorOf(shown.state) || !shown.file || shown.text === undefined) return;
     const body = this.bodyFor(shown);
     if (body === bodyIn(shown)) return;
     const line = shown.rows ? this.rowsLine() : null;
+    const place = shown.editor ? placeOf(shown.editor) : line !== null ? { line, column: 1 } : null;
     const next = { state: shown.state, text: shown.text, language: shown.language, bytes: shown.bytes, theme: shown.theme, file: shown.file };
     if (shown.state === "svg") Object.assign(next, { path: shown.path, size: shown.size });
     if (shown.editor) {
@@ -899,7 +910,7 @@ export class FileView {
     }
     this.fill(next, body);
     this.setContent(next, cx);
-    if (line !== null && !this.aim) this.aim = { line, column: 1 };
+    if (place && !this.aim) this.aim = place;
     this.aimNow(cx);
   }
 

@@ -1,7 +1,9 @@
 // bun rows-to-editor.test.mjs: a preview tab's code rows (code past views.js PREVIEW_BYTES)
 // giving way to the editor when the tab is kept (file-view.js repaint) keep the place the rows
 // showed: the line the file was opened at while it is still in view, else the middle line of
-// the rows in view, gets the editor's cursor, which the editor scrolls to. Herdr's modules are
+// the rows in view, gets the editor's cursor, which the editor scrolls to. A kept tab's editor
+// without colors giving way to a colored one (colorsOn) hands it its cursor's place the same way.
+// Herdr's modules are
 // stood in; the host hands out editors that keep their text and selection.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -43,7 +45,7 @@ Bun.plugin({
 
 const { FileView } = await import("./file-view.js");
 const { featuresOf } = await import("../../../core/app/viewer-popup.js");
-const { PREVIEW_BYTES } = await import("../../../core/domain/views.js");
+const { PREVIEW_BYTES, COLOR_BYTES } = await import("../../../core/domain/views.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 const cx = new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : ANY) });
@@ -115,6 +117,69 @@ function previewOf(opened) {
   view.rows.list.scrollTo(2200, LINES);
   const line = keep();
   assert.ok(line >= 2201 && line <= 2200 + FIT, `the editor starts in the rows that were in view (lines 2201 to ${2200 + FIT}), not at line ${line}`);
+}
+
+// A kept tab's code past COLOR_BYTES opens in an editor without colors; "turn colors on"
+// (colorsOn) gives it a new editor, whose cursor goes where the cursor was in the editor before,
+// counted in that editor's text, unsaved edits included.
+const BIG = Array.from({ length: 8000 }, (_, i) => `const big${i + 1} = ${i + 1};`).join("\n");
+assert.ok(BIG.length > COLOR_BYTES, "the file is past the color limit");
+
+// The 1-based line and column of an editor's cursor.
+function placeOf(editor) {
+  const before = editor.value().slice(0, editor.selected_range().start).split("\n");
+  return { line: before.length, column: before.at(-1).length + 1 };
+}
+
+// The UTF-16 offset of 1-based `line` and `column` in `text`.
+function offsetOf(text, line, column) {
+  const lines = text.split("\n");
+  return lines.slice(0, line - 1).reduce((sum, l) => sum + l.length + 1, 0) + column - 1;
+}
+
+function keptOf() {
+  const host = {
+    editors: [],
+    words: () => translator("en"), features: featuresOf({}), editorKey: null,
+    previewing() { return false; },
+    makeEditor(_view, options) { const editor = editorOf(options.value); this.editors.push(editor); return editor; },
+    freeEditor() {}, pin() {}, typed() {},
+  };
+  const view = new FileView(host, { id: "t1", file: null }, cx);
+  view.file = FILE;
+  view.apply(FILE, { state: "code", text: BIG, language: "javascript", bytes: BIG.length }, cx);
+  assert.equal(host.editors.length, 1, "the kept tab gets an editor");
+  assert.equal(view.content.plain, true, "the editor has no colors");
+  const colorsOn = () => {
+    view.colorsOn(cx);
+    assert.equal(host.editors.length, 2, "colors on makes a new editor");
+    assert.equal(view.content.editor, host.editors[1]);
+    assert.equal(view.content.plain, false, "the new editor has colors");
+    return placeOf(host.editors[1]);
+  };
+  return { view, editor: host.editors[0], colorsOn };
+}
+
+// The cursor moved down the file: the colored editor's cursor is on the same line and column.
+{
+  const { editor, colorsOn } = keptOf();
+  const at = offsetOf(BIG, 5000, 7);
+  editor.set_selected_range({ start: at, end: at });
+  assert.deepEqual(colorsOn(), { line: 5000, column: 7 }, "the colored editor keeps the cursor's place");
+}
+
+// Unsaved lines typed above the cursor: the place is counted in the edited text, which the
+// colored editor shows.
+{
+  const { view, editor, colorsOn } = keptOf();
+  const text = "// one\n// two\n// three\n" + BIG;
+  editor.set_value(text);
+  view.edited(editor, cx);
+  const at = offsetOf(text, 6003, 4);
+  editor.set_selected_range({ start: at, end: at });
+  const place = colorsOn();
+  assert.equal(view.content.editor.value(), text, "the colored editor shows the unsaved edits");
+  assert.deepEqual(place, { line: 6003, column: 4 }, "the colored editor keeps the cursor's place in the edited text");
 }
 
 console.log("ok");
