@@ -860,9 +860,7 @@ export class FileView {
       this.host.freeEditor(this, shown.editor);
       shown.editor = null;
     }
-    this.fill(next, body);
-    this.setContent(next, cx);
-    this.aimNow(cx);
+    this.showFilled(next, body, cx);
   }
 
   // Gives content of an editor state its body (bodyFor): code rows, or an editor, made here,
@@ -893,8 +891,8 @@ export class FileView {
   // The shown content takes the body it should have now: after its tab was pinned (rows give
   // way to the editor) or colors were asked for. Same file, so the edits stay. Rows giving way
   // to the editor hand it the line they showed (rowsLine), and an editor giving way to another
-  // (colors on) hands it its cursor's place (placeOf); the new cursor goes there (aimNow), as a
-  // new editor starts at the top. A place already asked for (aimAt) goes first.
+  // (colors on) hands it its cursor's place (placeOf); the new cursor goes there (showFilled),
+  // as a new editor starts at the top. A place already asked for (aimAt) goes first.
   repaint(cx) {
     const shown = this.content;
     if (!editorOf(shown.state) || !shown.file || shown.text === undefined) return;
@@ -908,10 +906,20 @@ export class FileView {
       this.host.freeEditor(this, shown.editor);
       shown.editor = null;
     }
-    this.fill(next, body);
-    this.setContent(next, cx);
     if (place && !this.aim) this.aim = place;
-    this.aimNow(cx);
+    this.showFilled(next, body, cx);
+  }
+
+  // Shows `next` with its body (fill) and puts the cursor where it was asked for (aimNow). The
+  // editor is made last, and its cursor goes in at the next step: making a large colored editor
+  // (EditorState.new) can take longer than Herdr lets one step run, and Herdr then stops the
+  // step at the JS it runs after that call (docs/herdr-mod-platform.md). Rows make no editor
+  // and scroll at once.
+  showFilled(next, body, cx) {
+    this.setContent(next, cx);
+    this.fill(next, body);
+    if (next.editor) cx.timer.after(0, (cx) => this.aimNow(cx));
+    else this.aimNow(cx);
   }
 
   // The 1-based line the code rows show: the line the file was opened at (code-rows.js mark)
