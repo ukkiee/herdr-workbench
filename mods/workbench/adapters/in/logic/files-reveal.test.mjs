@@ -1,6 +1,6 @@
 // node --test: Select File in Files Panel's request, as sent (revealRequest) and as each Files
-// panel takes it (revealAction), and a Files panel started after the request was posted taking it
-// (bun only).
+// panel takes it (revealAction), a Files panel started after the request was posted taking it, and
+// one that follows another folder by then judging it by that folder (bun only).
 import "../../../../../tools/test-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -72,7 +72,7 @@ test("the request a panel acted on last, come again, is ignored, and only that o
 // starts with its side of the bus, then its first read of the folder ends. The panel imports
 // Herdr's modules, which only the app has: bun's module plugin puts stand-ins in their place, with
 // a shared state the bus really goes through. The folder is a real one, read by sh.
-test("a Files panel shown for the first time by the request selects the file, and a later copy doesn't again", { skip: typeof Bun === "undefined" && "the Files panel's start needs bun's stand-ins for Herdr's modules" }, async () => {
+test("a Files panel shown for the first time by the request selects the file, a later copy doesn't again, and one that moved selects it in its new folder", { skip: typeof Bun === "undefined" && "the Files panel's start needs bun's stand-ins for Herdr's modules" }, async () => {
   const MOD = join(dirname(fileURLToPath(import.meta.url)), "../../..");
   const ANY = new Proxy(function () {}, {
     get: (_t, k) => (k === Symbol.toPrimitive ? (hint) => (hint === "number" ? 0 : "") : k === "then" ? undefined : k === Symbol.iterator ? function* () {} : ANY),
@@ -86,6 +86,8 @@ test("a Files panel shown for the first time by the request selects the file, an
   mkdirSync(join(ROOT, "src/ui"), { recursive: true });
   writeFileSync(join(ROOT, "src/ui/a.js"), "");
   writeFileSync(join(ROOT, "b.js"), "");
+  const OTHER = mkdtempSync(join(tmpdir(), "files-reveal-other-"));
+  writeFileSync(join(OTHER, "c.js"), "");
   const STATE = new Map(); // Herdr's shared state
   let notes = 0; // notifications shown
   const run = (cmd, args, opts) => {
@@ -121,6 +123,7 @@ test("a Files panel shown for the first time by the request selects the file, an
 
   const { default: Files } = await import("../panels/view-files.js");
   const { subscribe, requestFilesReveal } = await import("../shared/ui.js");
+  const { waitingRequest } = await import("../shared/panel-requests.js");
   const { translator } = await import("../../../core/i18n/i18n.js");
 
   // The host's context: timers are kept and run when a check calls them; tasks start at once.
@@ -132,12 +135,13 @@ test("a Files panel shown for the first time by the request selects the file, an
   const ring = (ms) => { const due = afters.filter((a) => a[0] === ms); afters = afters.filter((a) => a[0] !== ms); for (const [, fn] of due) fn(cx); };
 
   // A Files panel copy starting, as main.js starts one: its side of the bus first, then the
-  // screen, which follows ROOT (the focused pane's folder, in the app).
+  // screen, which follows FOLDER (the focused pane's folder, in the app).
+  let FOLDER = ROOT;
   function start() {
     const bus = subscribe(true);
     const files = new Files();
     files.bus = bus; files.wait = () => () => {}; files.lang = "en"; files.t = translator("en");
-    files.where = () => ({ folder: ROOT, on: null, space: SPACE, loading: false });
+    files.where = () => ({ folder: FOLDER, on: null, space: SPACE, loading: false });
     files.init({ view: "files" }, cx);
     return { files, bus };
   }
@@ -147,9 +151,24 @@ test("a Files panel shown for the first time by the request selects the file, an
     bus.pump(cx);
     const pumped = afters.length > before;
     ring(0);
-    for (let i = 0; i < 200 && (!files.read || files.loading); i++) await new Promise((go) => setTimeout(go, 2));
-    assert.ok(files.read && !files.loading, "the first read ended");
+    await readEnd(files, "the first read ended");
     return pumped;
+  }
+  async function readEnd(files, what) {
+    for (let i = 0; i < 200 && (!files.read || files.loading); i++) await new Promise((go) => setTimeout(go, 2));
+    assert.ok(files.read && !files.loading, what);
+  }
+  // The request, come to a panel that already follows `folder`: the panel takes the event
+  // before any timer took the move up (render's and the bus's timers ring in no promised order),
+  // then the folder stays and is read.
+  async function revealAfterMove(files, folder, path) {
+    FOLDER = folder;
+    assert.deepEqual(requestFilesReveal({ on: null, path }), { ok: true });
+    const mark = afters.length;
+    files.event(waitingRequest(FILES_REVEAL, SPACE), cx);
+    // The folder moved to is read once it has stayed (later.js DWELL).
+    for (const [ms, fn] of afters.splice(mark)) { await new Promise((go) => setTimeout(go, ms)); fn(cx); }
+    await readEnd(files, "the folder moved to was read");
   }
 
   try {
@@ -166,7 +185,19 @@ test("a Files panel shown for the first time by the request selects the file, an
     assert.equal(later.files.current, null, "a request taken already is not taken again");
     assert.deepEqual([...later.files.open], []);
     assert.equal(notes, 0);
+
+    // The panel follows another folder by the time the request comes: the request is judged by
+    // that folder and its file is selected there, below the folder left and beside it.
+    const moving = start();
+    await firstRead(moving);
+    await revealAfterMove(moving.files, join(ROOT, "src"), join(ROOT, "src/ui/a.js"));
+    assert.equal(moving.files.current, "ui/a.js", "a file below the folder left is selected in the folder moved to");
+    assert.equal(notes, 0);
+    await revealAfterMove(moving.files, OTHER, join(OTHER, "c.js"));
+    assert.equal(moving.files.current, "c.js", "a file beside the folder left is selected, not told outside");
+    assert.equal(notes, 0);
   } finally {
     rmSync(ROOT, { recursive: true, force: true });
+    rmSync(OTHER, { recursive: true, force: true });
   }
 });

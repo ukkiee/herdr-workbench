@@ -42,6 +42,10 @@ assert.deepEqual(await readFileGit(exec, `${base}/gone/a.txt`), { ok: true, root
 symlinkSync(repo, `${base}/link`);
 assert.deepEqual(await readFileGit(exec, `${base}/link/src/changed.js`), { ok: true, root: null, path: null, mark: null });
 
+// A \ in a file's name, as macOS and Linux allow: the name's, not a folder's end.
+writeFileSync(`${repo}/back\\slash.txt`, "s\n");
+assert.deepEqual(await readFileGit(exec, `${repo}/back\\slash.txt`), { ok: true, root: repo, path: "back\\slash.txt", mark: "added" });
+
 // git that can't be started is a failure, told apart from "no repository".
 const refused = await readFileGit(async () => { throw new Error("spawn git ENOENT"); }, `${repo}/src/changed.js`);
 assert.equal(refused.ok, false);

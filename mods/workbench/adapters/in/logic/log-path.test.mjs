@@ -1,6 +1,7 @@
 // bun log-path.test.mjs: Show History's request, as sent (logPathRequest) and as each copy
-// takes it (logPathAction), the filter values it leaves (withPath), and a Log panel started after
-// the request was posted taking it (bun only).
+// takes it (logPathAction), the filter values it leaves (withPath), a Log panel started after the
+// request was posted taking it, and one moving to another repository keeping the Path filter it
+// sets there (bun only).
 import assert from "node:assert/strict";
 import { LOG_PATH, LOG_PATH_MS, logPathRequest, logPathAction, withPath } from "./log-path.js";
 import { sameRepo } from "../../out/lock.js";
@@ -101,6 +102,9 @@ else {
   }
 
   const REPO = "/work/app";
+  let FOLDER = REPO; // the folder the Log panel follows (the focused pane's, in the app)
+  const answer = (root) => Promise.resolve({ code: 0, stdout: `${root}\n`, stderr: "" });
+  let toplevel = () => answer(REPO); // git's answer to the search in `folder`
   let STATE = new Map(); // Herdr's shared state
   let notes = 0; // notifications shown
   const FAKES = {
@@ -110,8 +114,8 @@ else {
       props: () => ({ view: "log" }), settings: () => ({}),
       shared: (k) => STATE.get(k) ?? null, setShared: (k, v) => { STATE.set(k, JSON.parse(JSON.stringify(v))); },
       spaces: () => [{ id: "s1", active: true }], panes: () => [], focused: () => null, layout: () => null,
-      // The search for the followed folder's repository finds REPO; git's other reads never answer.
-      exec: (_cmd, args) => (args.includes("--show-toplevel") ? Promise.resolve({ code: 0, stdout: `${REPO}\n`, stderr: "" }) : never()),
+      // The search for the followed folder's repository is answered by toplevel; git's other reads never answer.
+      exec: (_cmd, args, opts) => (args.includes("--show-toplevel") ? toplevel(args.includes("-C") ? args[args.indexOf("-C") + 1] : opts?.cwd) : never()),
       run: () => {}, readTextFile: never, writeTextFile: never, appHome: never, home: never,
       pickFolder: never, watchFolder: never, notify: () => { notes++; }, openOverlay: () => {}, closeOverlay: () => {}, nextCommand: () => null,
     },
@@ -133,6 +137,7 @@ else {
 
   const { default: Log } = await import("../panels/view-log.js");
   const { subscribe, requestLogPath } = await import("../shared/ui.js");
+  const { waitingRequest } = await import("../shared/panel-requests.js");
   const { translator } = await import("../../../core/i18n/i18n.js");
   const { filterArgs } = await import("../../../core/app/git-log-filter.js");
 
@@ -145,13 +150,13 @@ else {
   const ring = (ms) => { const due = afters.filter((a) => a[0] === ms); afters = afters.filter((a) => a[0] !== ms); for (const [, fn] of due) fn(cx); };
 
   // A Log panel copy starting, as main.js starts one: its side of the bus first, then the screen,
-  // which follows REPO's folder (the focused pane's, in the app).
+  // which follows FOLDER.
   function start() {
     const bus = subscribe(true);
     const log = new Log();
     log.bus = bus; log.locks = new Proxy({}, { get: (_t, k) => (k === "holder" ? () => null : k === "then" ? undefined : ANY) });
     log.wait = () => () => {}; log.lang = "en"; log.t = translator("en");
-    log.where = () => ({ folder: REPO, on: null });
+    log.where = () => ({ folder: FOLDER, on: null });
     log.init({ view: "log" }, cx);
     return { log, bus };
   }
@@ -183,6 +188,38 @@ else {
   const later = start();
   await firstRead(later);
   assert.equal(later.log.filters.values.path, "", "a request taken already is not taken again");
+
+  // Show History on a file of another repository, asked while a panel already drawn on REPO moves
+  // there: the Path filter it sets stays through the first draw on that repository, and the
+  // filters set on the one left go. The order is the app's: the panel takes up the move (render's
+  // timer), the request comes while the search waits for the folder to stay, the search ends and
+  // the request is taken, then the panel draws.
+  const OTHER = "/work/other";
+  const moving = start();
+  await firstRead(moving);
+  moving.log.render(cx);
+  ring(1);
+  moving.log.filters.set({ text: "fix" }, cx);
+  let found = null;
+  toplevel = (folder) => (folder === OTHER ? new Promise((go) => { found = () => go({ code: 0, stdout: `${OTHER}\n`, stderr: "" }); }) : answer(REPO));
+  FOLDER = OTHER;
+  const mark = afters.length;
+  moving.log.refresh(cx);
+  const stayed = afters.splice(mark); // the timer that runs the search once the folder has stayed (later.js DWELL)
+  assert.deepEqual(requestLogPath({ root: OTHER, on: null, path: `${OTHER}/b.txt` }), { ok: true });
+  moving.log.event(waitingRequest(LOG_PATH, SPACE), cx);
+  for (const [ms, fn] of stayed) { await new Promise((go) => setTimeout(go, ms)); fn(cx); }
+  for (let i = 0; i < 100 && !found; i++) await new Promise((go) => setTimeout(go, 1));
+  assert.equal(typeof found, "function", "the search for the folder moved to started");
+  found();
+  for (let i = 0; i < 100 && !(moving.log.read && moving.log.repo?.root === OTHER); i++) await new Promise((go) => setTimeout(go, 1));
+  assert.equal(moving.log.repo?.root, OTHER, "the search found the other repository");
+  moving.log.render(cx);
+  ring(1);
+  assert.equal(moving.log.filters.values.path, "b.txt", "the first draw on the repository moved to keeps the Path filter");
+  assert.equal(moving.log.filters.values.text, "", "the text filter of the repository left goes");
+  assert.deepEqual(moving.log.filterArgs, filterArgs({ text: "", regex: false, matchCase: false, users: [], since: "", until: "", paths: ["b.txt"] }), "the list is read with the Path filter only");
+  assert.equal(notes, 0);
 }
 
 console.log("ok");

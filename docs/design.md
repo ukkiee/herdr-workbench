@@ -2097,7 +2097,10 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **기록 표시는 Log panel의 Path 필터다**(`log-path.js`, `panel-requests.js` `requestLogPath`). 파일 기록 탭을 새로
   만들지 않고, Git panel을 Log 앞으로 낸 뒤 버스로 `log-path { root, on, path }`를 보낸다. Log panel은 자기 저장소가
   같을 때만 Path 필터를 그 경로(저장소 루트 기준, `repoPath`)로 바꾸고, 사용자가 걸어 둔 필터는 덮어쓴다. 다르면
-  "다른 저장소를 보고 있다"는 알림만 낸다.
+  "다른 저장소를 보고 있다"는 알림만 낸다. 다른 저장소로 옮겨 가는 중에 온 요청은 저장소 찾기가 끝난 뒤 따르는데,
+  그때 필터 줄은 아직 새 저장소를 모른다(그리기의 `follow`가 처음 알아챈다). 그래서 Path 필터를 걸기 전에 새 저장소를
+  먼저 받아들여(`log-filters.js` `takeRepo`) 떠난 저장소의 필터만 지운다. 그러지 않으면 다음 그리기의 `follow`가
+  저장소가 바뀐 것으로 보고 방금 건 Path 필터까지 지운다.
   - **처음 보이는 패널은 버스에 남은 요청을 찾아 집는다**(`left-request.js`, `panel-requests.js` `waitingRequest`·`tookRequest`).
     기록 표시(`log-path`)와 파일 패널에서 파일 선택(`files-reveal`)이 같은 규칙을 쓴다. Herdr는 사본을 처음 보일 때
     만들고, 사본의 버스는 만들어진 때의 최신 번호부터 받는다(`bus.js` `makeCopy`). 보내는 쪽은 패널을 앞에 낸 뒤
@@ -2260,12 +2263,16 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   어느 것이 이 pane인지 가릴 수 없다. 그래서 누를 때와 `pane.close` 바로 앞에 `panes()`를 읽어 그 하나가 같은
   pane일 때만 닫는다.
 - **탭 메뉴는 파일 메뉴 표의 `tab`이다**(`tab-close.js` `tabMenu`, 처리는 닫기·고정은 pane, 나머지는 `file-actions.js`).
-  동일한 저장소 버전과 비교·기록 표시는 그 파일의 저장소와 git 표시(`file-git.js` `readFileGit`)가 필요하다. 메뉴는
+  동일한 저장소 버전과 비교·기록 표시는 그 파일의 저장소와 git 표시(`file-git.js` `readFileGit`)가 필요하다. 저장소는
+  파일의 부모 폴더에서 찾는데, `\`는 Windows 꼴 경로(`under-root.js` `isWindowsPath`)에서만 구분자로 본다. macOS·Linux에서는
+  파일 이름 글자라, 구분자로 보면 없는 폴더에서 찾아 두 항목이 꺼진다. 메뉴는
   기다리지 않고 둘을 끈 채 열고, 읽은 뒤 `openMenu`의 `live`로 켠다(`liveMenu`). `live`는 줄을 켜고 끌 뿐 더하거나
   빼지 못하므로 두 줄은 늘 나온다. 머신을 아직 모르는 탭(`spaces()`에 없는 space)은 Finder·기본 앱을 빼고 git도
   읽지 않는다. 파일 패널에서 파일 선택은 Files panel을 앞에 낸 뒤 버스로 `files-reveal { on, path }`를 보낸다
   (`files-reveal.js`). Files panel은 그 파일이 자기 폴더 아래이고 같은 머신이면 부모 폴더를 펼쳐 고르고, 아니면
-  알림만 낸다. 패널은 포커스된 pane의 폴더를 따라가므로 그 폴더로 옮기지 않는다. 다시 읽어도 줄이 없으면(이름이
+  알림만 낸다. 패널은 포커스된 pane의 폴더를 따라가므로 그 폴더로 옮기지 않는다. 판정 전에 지금 따르는 폴더를 먼저
+  받아들인다(`view-files.js` `event`의 `enter`): 옛 폴더로 판정하면 하위 폴더로 옮긴 뒤의 파일은 받아들였다가 이동의
+  초기화(`reset`)가 고를 파일을 지우고, 옆 폴더의 파일은 밖이라고 잘못 알린다. 다시 읽어도 줄이 없으면(이름이
   바뀌었거나 지워진 파일) 없다고 알린다. 이 요청으로 처음 보이는 Files panel은 기록 표시와 같이 버스에 남은 요청을
   집는다(`left-request.js`, 위 기록 표시 항목).
 - **본문 메뉴는 편집기를 감싼 `div`가 받는다**(`code-view.js`, `file-view.js` `bodyMenu`, 계산은 `editor-clipboard.js`).

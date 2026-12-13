@@ -675,7 +675,10 @@ export default class FilesView {
   // gives it up.
   event(e, cx) {
     if (e?.type === FILES_REVEAL) {
-      if (this.takeReveal(e) && this.refresh(cx)) cx.notify();
+      // The folder followed now is taken up first: the request is judged by it, and the move's
+      // reset (enter) would otherwise drop the file the request set to select.
+      const moved = this.enter(cx), asked = this.takeReveal(e);
+      if ((moved || asked) && (this.refresh(cx) || moved)) cx.notify();
       return;
     }
     const at = changedAt(e, { root: this.root, on: this.on });

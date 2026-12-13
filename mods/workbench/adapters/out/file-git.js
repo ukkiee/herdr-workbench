@@ -5,9 +5,14 @@
 import { makeGit } from "./git.js";
 import { readMark } from "./files-data.js";
 import { repoRoot } from "../../core/app/git-root.js";
-import { underRoot } from "../../core/domain/under-root.js";
+import { underRoot, isWindowsPath } from "../../core/domain/under-root.js";
 
-const parentOf = (path) => path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))) || "/";
+// The folder a file is in. A \ ends a folder's name only in a Windows path: on macOS and Linux
+// it is a letter a file's name may hold.
+const parentOf = (path) => {
+  const at = isWindowsPath(path) ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : path.lastIndexOf("/");
+  return path.slice(0, at) || "/";
+};
 
 // readFileGit(exec, file, { on, wait }) → { ok: true, root, path, mark } | { ok: false, err }
 //   file: the file's absolute path on machine `on` (null: this computer). wait: the copy's
