@@ -1,14 +1,14 @@
 // node git-diff.test.mjs: readDiff against throwaway repositories (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync, realpathSync, statSync, utimesSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readDiff, touchesDiff } from "./git-diff.js";
 import { translator } from "../i18n/i18n.js";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-diff-`));
+const base = realpathSync(tempDir("git-tools-diff-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

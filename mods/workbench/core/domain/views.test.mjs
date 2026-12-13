@@ -1,11 +1,11 @@
 // node --test: which view a file gets, its syntax language, and what stops it being drawn.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { viewOf, groupsOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, switchable, editedContentOf, opensInTab, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf, lookOf, reusable, viewPlan, PREVIEW_BYTES, COLOR_BYTES } from "./views.js";
 
@@ -160,7 +160,7 @@ test("an empty markdown, code or svg file is read into its view; an empty svgz o
 const run = (file) => readProbe(spawnSync("sh", ["-c", PROBE, "sh", file], { encoding: "utf8" }).stdout);
 
 test("the probe of a file on disk tells text the code view can show from bytes it can't", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-text-"));
+  const dir = tempDir("side-viewer-text-");
   const at = (name, data) => {
     const file = join(dir, name);
     writeFileSync(file, data);
@@ -176,7 +176,7 @@ test("the probe of a file on disk tells text the code view can show from bytes i
 });
 
 test("an svg with nothing written in it yet is blank: named .svg, empty or only whitespace", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-blank-"));
+  const dir = tempDir("side-viewer-blank-");
   const at = (name, text) => {
     const file = join(dir, name);
     writeFileSync(file, text);

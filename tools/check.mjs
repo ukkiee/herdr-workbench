@@ -8,6 +8,9 @@
 //   (process.execPath). The two kinds run their own way: a file that imports node:test under the
 //   runner (`bun test ./file`, node: `--test`), as it stops outside it; any other file as a script
 //   (`bun file`).
+// - Each test file runs with a TMPDIR of its own, empty, and fails when it leaves anything there:
+//   the line names what it left, and the folder is cleared for the next file. A test makes its
+//   temporary folders with tempDir (tools/temp-dir.mjs), which removes them however it ends.
 // - A test that prints "skip: …" still passes; the line shows what it left out. The icon theme's
 //   reproduction check is one: it runs only with ICON_THEME_SOURCE set to the unpacked source
 //   (see tools/gen-icon-theme.mjs), and this script passes the variable through.
@@ -18,9 +21,10 @@
 // Both Herdr steps need the Herdr app's command line on PATH. Without it they are reported as
 // skipped, not failed: the tests alone still say whether the modules hold.
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTree, tempDir } from "./temp-dir.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 // Every mod the repository ships: the workbench mod and its launcher.
@@ -46,23 +50,33 @@ function totals(out) {
   return lines(out).filter((l) => /^(#|ℹ) (tests|pass|fail|skipped|todo) \d+/.test(l)).map((l) => l.slice(2)).join(", ");
 }
 
+// What a test left in its TMPDIR, each entry removed so the next file starts empty.
+const leftIn = (dir) => readdirSync(dir).sort().map((name) => {
+  try { removeTree(join(dir, name)); return name; } catch (e) { return `${name} (not removed: ${e.code ?? e.message})`; }
+});
+
 const tests = findTests(root).sort();
 const failed = [];
 let skipped = 0;
-for (const file of tests) {
+const tmpRoot = tempDir("workbench-check-");
+for (const [index, file] of tests.entries()) {
   const rel = relative(root, file);
   const runner = usesRunner(file);
   const args = runner ? (onBun ? ["test", `./${rel}`] : ["--test", rel]) : [file];
+  const tmp = join(tmpRoot, String(index));
+  mkdirSync(tmp);
   const started = Date.now();
-  const r = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", timeout: 600000 });
+  const r = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", timeout: 600000, env: { ...process.env, TMPDIR: tmp } });
+  const left = leftIn(tmp);
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-  const ok = r.status === 0;
+  const ok = r.status === 0 && left.length === 0;
   const skips = lines(r.stdout ?? "").filter((l) => /^skip\b/i.test(l));
   if (skips.length) skipped++;
   if (!ok) failed.push(rel);
   const gist = runner ? totals(out) : lines(r.stdout ?? "").at(-1) ?? "";
   console.log(`${ok ? "PASS" : "FAIL"} ${rel} (${Date.now() - started} ms) ${gist}${skips.length ? ` [${skips.join("; ")}]` : ""}`);
-  if (!ok) console.log(lines(`${out}${r.error ? `\n${r.error.message}` : ""}`).slice(-40).join("\n"));
+  if (left.length) console.log(`left in its TMPDIR: ${left.join(", ")}`);
+  if (r.status !== 0) console.log(lines(`${out}${r.error ? `\n${r.error.message}` : ""}`).slice(-40).join("\n"));
 }
 console.log(`tests: ${tests.length} files, ${tests.length - failed.length} passed, ${failed.length} failed, ${skipped} with a skip${failed.length ? `: ${failed.join(", ")}` : ""}`);
 

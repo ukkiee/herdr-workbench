@@ -2,16 +2,16 @@
 // needed). Conflicts come from a real merge, cherry-pick and rebase; each case then reads
 // the repository again with git itself: the index entries and the file on disk.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readVersions, acceptSide, saveResult, unresolve, resolveSimpleAll, remoteWriter, REMOTE_CHUNK_BYTES } from "./git-conflict.js";
 import { en } from "../i18n/messages-conflicts.js";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-conflict-`));
+const base = realpathSync(tempDir("git-tools-conflict-"));
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_EDITOR: "true" };
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {

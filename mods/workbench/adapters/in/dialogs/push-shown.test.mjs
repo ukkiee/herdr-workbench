@@ -8,10 +8,10 @@
 // printed a long line is answered, told to the other Commit panels and shown on the panel's
 // strip with the words hidden, reading git's words no more than those three need.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -116,7 +116,7 @@ const SECRET = "s3cretTOKEN";
 const URLS = [`https://person:${SECRET}@example.invalid/team/repo.git`, `https://example.invalid/team/repo.git?private_token=${SECRET}`];
 const holds = (texts, s) => texts.filter((x) => x.includes(s));
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-push-shown-")));
+const base = realpathSync(tempDir("git-tools-push-shown-"));
 try {
   // main tracks a URL with a password instead of a remote's name.
   const repo = join(base, "repo");

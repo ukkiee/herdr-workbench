@@ -3,9 +3,9 @@
 // a local bare remote (no app needed). Each case moves the repository with plain git, the
 // way a terminal would, then reads it.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readHeads, widgetFace, faceOf, popupRows as popupList, popupStep } from "./git-heads.js";
@@ -22,7 +22,7 @@ const popupRows = (...args) => listed(popupList(...args));
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
-const tmp = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-heads-`));
+const tmp = realpathSync(tempDir("git-tools-heads-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {

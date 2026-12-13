@@ -2,9 +2,9 @@
 // against throwaway repositories: each option, a branch and a hash, a conflict, local changes
 // in the way. Every check reads the repository back with git.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, chmodSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { runOperation, requestProblem } from "./git-operation.js";
@@ -13,7 +13,7 @@ import { runOperation, requestProblem } from "./git-operation.js";
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-merge-`));
+const base = realpathSync(tempDir("git-tools-merge-"));
 const exec = (cmd, args = [], { cwd, env } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, env: env ? { ...process.env, ...env } : process.env }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

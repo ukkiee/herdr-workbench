@@ -4,16 +4,16 @@
 // it looks at the arguments every call ran with, because "never a bare --force" can't be
 // told from the outcome.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { PROTECTED, readPushPlan, readPushFiles, push } from "./git-push.js";
 import { translator } from "../i18n/i18n.js";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-push-`));
+const base = realpathSync(tempDir("git-tools-push-"));
 // The person's own git config stays out (credential helpers, askpass, signing, hooks):
 // the tests must behave the same on every machine.
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ASKPASS: "", SSH_ASKPASS: "" };

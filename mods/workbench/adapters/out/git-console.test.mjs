@@ -1,9 +1,9 @@
 // node git-console.test.mjs: the Git console's record lines, the log file's limit, two
 // copies writing the same file, and the record of a real push a hook refused (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { consoleEntry, readEntries, appendEntries, consoleRows, afterClear, updateText, keepEnds, cutMiddle, hideCredentials, hideUrl, hideEnds, OUTPUT_CHARS, LOG_BYTES } from "./git-console.js";
@@ -663,7 +663,7 @@ const bytes = (s) => Buffer.byteLength(s, "utf8");
     });
   });
   const sh = (cwd, cmd) => execFileSync("sh", ["-c", cmd], { cwd, encoding: "utf8", env });
-  const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-console-`));
+  const base = realpathSync(tempDir("git-tools-console-"));
   const repo = `${base}/repo`;
   mkdirSync(repo);
   // The remote by a path relative to the repository: the temporary folder's name may hold

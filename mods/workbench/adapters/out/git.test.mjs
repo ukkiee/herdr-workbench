@@ -1,8 +1,8 @@
 // node git.test.mjs: the git runner against throwaway repositories (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync, realpathSync, statSync, utimesSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit, recordWith, inConsole, PARALLEL } from "./git.js";
 import { READ } from "../../core/ports/git-port.js";
@@ -11,7 +11,7 @@ import { translator } from "../../core/i18n/i18n.js";
 import { cutMiddle, hideCredentials } from "./git-console.js";
 import { hostFailure } from "./host-failure.js";
 
-const root = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-`));
+const root = realpathSync(tempDir("git-tools-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {

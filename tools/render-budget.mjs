@@ -9,9 +9,9 @@
 // The check runs on a temporary copy of the mod: its main.js is replaced by a harness that
 // throws "[budget] N ms, M chunks" (or "M tabs") from render(), the only way to get a number out of
 // `herdr-app check`. A render() Herdr stops reads as "interrupted" and fails outright.
+import { tempDir } from "./temp-dir.mjs";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -140,7 +140,7 @@ function measure(probe, part) {
 }
 
 function run() {
-  const work = mkdtempSync(join(tmpdir(), "render-budget-"));
+  const work = tempDir("render-budget-");
   try {
     const probe = join(work, "workbench");
     // The copy follows every link, mod-dir itself included: cpSync keeps links by default, and a

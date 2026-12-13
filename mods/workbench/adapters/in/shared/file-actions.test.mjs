@@ -2,6 +2,7 @@
 // a host that records what it is asked, and the menus the panel shows with the picks it carries
 // out (file-menus.js through files-tree.js rowFacts).
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FILE_ACTIONS, runFileAction, failureText } from "./file-actions.js";
@@ -10,8 +11,7 @@ import { rowFacts } from "../logic/files-tree.js";
 import { translator } from "../../../core/i18n/i18n.js";
 import { OSASCRIPT, WRITE, READ } from "../../out/file-clipboard.js";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 
 const en = translator("en");
 
@@ -229,7 +229,7 @@ function clipboardHost(held = []) {
 }
 
 function scratch() {
-  const dir = realpathSync(mkdtempSync(`${tmpdir()}/workbench-file-actions-`));
+  const dir = realpathSync(tempDir("workbench-file-actions-"));
   mkdirSync(`${dir}/src`); writeFileSync(`${dir}/src/a.txt`, "a");
   mkdirSync(`${dir}/to`); writeFileSync(`${dir}/to/b.txt`, "b");
   return dir;

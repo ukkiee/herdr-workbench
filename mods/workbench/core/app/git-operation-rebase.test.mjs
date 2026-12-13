@@ -3,9 +3,9 @@
 // and onto a commit, each option, another branch, a conflict, local changes in the way,
 // a repository with rebase.updateRefs on. Every check reads the repository back with git.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { runOperation } from "./git-operation.js";
@@ -14,7 +14,7 @@ import { runOperation } from "./git-operation.js";
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-rebase-`));
+const base = realpathSync(tempDir("git-tools-rebase-"));
 const exec = (cmd, args = [], { cwd, env } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, env: env ? { ...process.env, ...env } : process.env }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

@@ -2,9 +2,9 @@
 // remote (no app needed). Each check calls a function, then reads the repository again
 // with git itself.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { translator } from "../i18n/i18n.js";
@@ -12,7 +12,7 @@ import { readBranches, checkout, checkoutRevision, checkBranchName, createBranch
 
 // Some checks match git's own words, which git gives in the locale's language: C keeps them English.
 process.env.LC_ALL = "C";
-const tmp = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-branch-`));
+const tmp = realpathSync(tempDir("git-tools-branch-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

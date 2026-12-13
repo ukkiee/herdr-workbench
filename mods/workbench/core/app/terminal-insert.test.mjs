@@ -2,11 +2,11 @@
 // What the hc commands are, which folder the shell starts in, which pane is reused and when a
 // shell is too busy to take it.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { handoffOf, keymapOf, HANDOFF_THERE, FIND_ZSH, findsZsh, zshOf, prepareLine, insertText, insertPlan, pressOutcome, shellOf, isRemote, machineOfAddress, waitsOf, cutOff, KEY_WAIT_MS, PREPARE_WAIT_MS, shellState, noticeOf, shellFolder, viewerPaneOf, liveShell, openedShell, splitOf, stateOfGet, handoffLook, handoffTaken } from "./terminal-insert.js";
 import { translator } from "../i18n/i18n.js";
@@ -57,7 +57,7 @@ function handOff(folder, file, text) {
 }
 
 test("the command that writes the handoff file there makes the folder the owner's only and writes the text as it is", () => {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-"));
+  const scratch = tempDir("handoff-");
   try {
     const folder = path.join(scratch, ".cache/workbench/shell");
     const file = path.join(folder, "mini_t7.txt");
@@ -77,7 +77,7 @@ test("the command that writes the handoff file there makes the folder the owner'
 });
 
 test("a handoff file already there that others could read is the owner's only once written over", () => {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "handoff-"));
+  const scratch = tempDir("handoff-");
   try {
     const folder = path.join(scratch, ".cache/workbench/shell");
     const file = path.join(folder, "mini_t7.txt");
@@ -782,7 +782,7 @@ test("a shell on another machine is the zsh found there, split below the viewer 
 });
 
 test("a zsh path with a space stays one word when the short zsh becomes the login shell", () => {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "split-"));
+  const scratch = tempDir("split-");
   try {
     const tools = path.join(scratch, "My Tools");
     const work = path.join(scratch, "it's here");
@@ -826,7 +826,7 @@ test("no zsh there: no login answer and none of the four paths", () => {
 test("the zsh lookup answers with the login shell's zsh only when it is a program file", () => {
   // Run here with PATH only `bin`, from the folder `cwd`, after `profile` (what a login profile
   // may have set up).
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "find-zsh-"));
+  const scratch = tempDir("find-zsh-");
   try {
     const run = (bin, profile = "") =>
       execFileSync("/bin/sh", ["-c", `${profile}${FIND_ZSH}`, "sh"], { encoding: "utf8", cwd: scratch, env: { PATH: bin } });

@@ -4,10 +4,11 @@
 // reads layouts/main.json in the app home (`$HERDR_APP_HOME`, else ~/.config/herdr-app)
 // and prints "skip: …" where there is none, as on CI.
 import "./tools/test-env.mjs";
+import { tempDir } from "./tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { mkdtempSync, realpathSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { win32 } from "node:path";
@@ -394,7 +395,7 @@ assert.equal(herdrVersion("gpui-shell 0.7.1"), null);
 // ---- writing files the person already has
 
 // A disk that fills up halfway: the write puts part of the text down, then fails.
-const tmp = realpathSync(mkdtempSync(`${tmpdir()}/workbench-layout-`));
+const tmp = realpathSync(tempDir("workbench-layout-"));
 const halfFs = { ...fs, writeFileSync(path, data) { fs.writeFileSync(path, String(data).slice(0, 10)); throw Object.assign(new Error("no space left"), { code: "ENOSPC" }); } };
 const leftovers = (dir, name) => fs.readdirSync(dir).filter((entry) => entry !== name);
 
@@ -565,7 +566,7 @@ for (const target of ["C:\\Users\\reader\\herdr\\keys.json", "\\\\server\\share\
 // written beside (install.mjs takes a folder holding only those, beside the mod's own files,
 // for what a stopped first copy left), on the first try and the next ones.
 {
-  const dir = realpathSync(mkdtempSync(`${tmpdir()}/workbench-beside-`));
+  const dir = realpathSync(tempDir("workbench-beside-"));
   try {
     const first = writeBeside(fs, dir, "entry-screen.js", 4242, "a");
     const second = writeBeside(fs, dir, "entry-screen.js", 4242, "b");

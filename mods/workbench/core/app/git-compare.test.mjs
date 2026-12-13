@@ -2,9 +2,9 @@
 // taking a file from a revision, against throwaway repositories (no app needed). Each
 // case reads the repository again with git itself.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { listSnapshots } from "./git-snapshot.js";
@@ -21,7 +21,7 @@ const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => 
 });
 const sh = (cwd, cmd) => execFileSync("sh", ["-c", cmd], { cwd, env, encoding: "utf8" });
 const git = makeGit(exec, null, { record: () => {} });
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-compare-`));
+const base = realpathSync(tempDir("git-tools-compare-"));
 const COPY = "0123456789abcdef";
 
 const init = (name) => {

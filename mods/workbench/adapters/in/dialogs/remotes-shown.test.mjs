@@ -6,10 +6,10 @@
 // it, since that box is what it writes back. Both read a real repository (git runs; Herdr's
 // modules are stood in, as push-shown.test.mjs does) and the list is drawn.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -117,7 +117,7 @@ const REMOTES = {
 };
 const holds = (texts, s) => texts.filter((x) => x.includes(s));
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-remotes-shown-")));
+const base = realpathSync(tempDir("git-tools-remotes-shown-"));
 try {
   const root = join(base, "repo");
   git(base, "init", "-q", "-b", "main", root);

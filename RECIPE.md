@@ -4583,7 +4583,8 @@ plain strings (`VIEWER_TABLES`).
   `icons/` (one that imports `node:test` under the runner, `bun test ./file`
   or `node --test`, any other as a script), then `herdr-app check` on every folder under
   `mods/`, then the render budget; one line per step (`PASS`, `FAIL` or `skipped`), exit 1 when a
-  step fails. Without `herdr-app` on `PATH` the two Herdr steps are skipped, not failed.
+  step fails. Each test file runs with an empty `TMPDIR` of its own and fails when it leaves
+  anything there (the line names it). Without `herdr-app` on `PATH` the two Herdr steps are skipped, not failed.
   `render-budget.mjs [mod-dir]` draws a 67 KB document in `herdr-app check` on a temporary
   copy of the mod and fails when a `render()` is interrupted or a draw takes more than
   `LIMIT_MS`: 25 when unset or empty, else a positive whole number of milliseconds, or it
@@ -4591,7 +4592,8 @@ plain strings (`VIEWER_TABLES`).
   `mod-dir` or `main.js` is never written to. It needs `herdr-app` on `PATH`. Both run under `bun` or `node`.
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
-  alone; `docs.test.mjs`, the facts this file copies from the code.
+  alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
+  the tests' and tools' temporary folders, removed however the process ends.
 
 ### Programs, network and files outside the mod folder
 
@@ -5794,7 +5796,7 @@ Each line is one check: do what it says, see what follows.
    every `*.test.mjs` in `mods/workbench` (162 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
-   `bun tools/test-env.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
+   `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
    as `bun test ./<file>`): each exits 0 and prints `ok` (`docs: pass` for the last; the
    icon theme's after `skip: …` unless `ICON_THEME_SOURCE` is set). `node layout.test.mjs`
    and `node install.test.mjs` pass too: the install runs on node.

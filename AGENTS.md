@@ -19,6 +19,7 @@ Git tools and a file viewer for the Herdr desktop app, built as Herdr mods.
 - Tests come in two kinds, and `tools/check.mjs` runs each its own way:
   - Git logic takes `exec` as an argument and is tested with `bun <file>.test.mjs` against real temporary repositories.
   - A test that imports `node:test` uses only that API, so it runs under `bun test` and `node --test`; run one with `bun test ./<file>.test.mjs`, as bare `bun <file>.test.mjs` stops outside the test runner.
+- A test or tool makes a temporary folder with `tempDir(prefix)` from `tools/temp-dir.mjs`, never `mkdtempSync` on `tmpdir()`: it removes the folder however the process ends. `tools/check.mjs` gives each test file its own empty `TMPDIR` and fails one that leaves anything there.
 - `mods/workbench/` is ports and adapters:
   - `core/` (`domain/`, `app/`, `ports/`, `i18n/`) holds the git logic and the viewer's decisions, `adapters/in/` the screens (`panels/`, `tabs/`, `dialogs/`, `viewer/`, `picker/`, `shared/`, and `logic/` for their pure calculations), `adapters/out/` the git runner, file access, the opening request, the shell pane and other I/O; `main.js`, `link.js`, `mod.json`, `extensions.json` and `icons/` stay at the mod root.
   - Imports go `adapters/in` → `core` ← `adapters/out`: lint fails a `core/` import of `herdr`, `gpui-*` or `adapters/`, an import of a root file and an import cycle, and screens may import out adapters directly. Details in `docs/design.md` §3.

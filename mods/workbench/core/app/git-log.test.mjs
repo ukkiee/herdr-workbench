@@ -1,14 +1,14 @@
 // node git-log.test.mjs: reading commits for the Commit list, against throwaway
 // repositories (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, readdirSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync, readdirSync, statSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readLog, readNotPicked, readRefsState, readGitDir, refsChanged, stateChanged, resolveCommit, labelRefs, shortenMiddle, formatCommitTime } from "./git-log.js";
 
-const tmp = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-log-`));
+const tmp = realpathSync(tempDir("git-tools-log-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

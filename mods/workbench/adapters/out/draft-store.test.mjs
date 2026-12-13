@@ -2,11 +2,11 @@
 // temporary folder, with a real sh, and readTextFile and writeTextFile standing in for
 // Herdr's on node's fs (no app).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, renameSync, utimesSync, existsSync, realpathSync, statSync, chmodSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, readFileSync, readdirSync, renameSync, utimesSync, existsSync, realpathSync, statSync, chmodSync } from "node:fs";
 import { writeDraft, readDraft, dropDraft, listDraftKeys, readOffered, dropOffered, hideOffered, sweepDrafts, orphanDrafts, DraftLine, newLineId } from "./draft-store.js";
 import { orphanCheck, fileKey } from "../../core/app/drafts.js";
 
@@ -44,7 +44,7 @@ const writeTextFile = async (path, text, expected) => {
   return null;
 };
 const hostAt = (home) => ({ exec, readTextFile, writeTextFile, appHome: () => home });
-const freshHost = () => hostAt(realpathSync(mkdtempSync(`${tmpdir()}/workbench-drafts-`)));
+const freshHost = () => hostAt(realpathSync(tempDir("workbench-drafts-")));
 
 const drafts = (host) => `${host.appHome()}/data/workbench/drafts`;
 // Every file under the drafts folder, as "<folder>/<name>".

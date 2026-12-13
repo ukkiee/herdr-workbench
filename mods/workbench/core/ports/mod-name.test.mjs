@@ -3,9 +3,9 @@
 // that fails; under "workbench" every name the mod gives Herdr is the shipped one; a copy of
 // the mod in a folder of another name names itself, its children and its tabs by it; what
 // repositories and every installed copy share keeps the name "git-tools".
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { modName, MOD, SHIPPED, KEPT, TITLE, ASSETS, APP_FOLDER, appFolder, sharedKey, commonKey } from "./mod-name.js";
@@ -104,7 +104,7 @@ function fakeApp(root) {
 // taken, under folders with spaces, brackets and Korean: the screens' pure modules name it,
 // and know its children and panes, by that name, and another installed copy's are not theirs.
 {
-  const home = mkdtempSync(join(tmpdir(), "mod-name-"));
+  const home = tempDir("mod-name-");
   try {
     const root = join(home, "홍 길동 (폴더)");
     const install = (name) => cpSync(modRoot, join(root, "mods", name), { recursive: true, filter: (src) => !relative(modRoot, src).startsWith("icons") && !src.endsWith(".test.mjs") });

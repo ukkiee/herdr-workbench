@@ -1,9 +1,9 @@
 // node git-commit.test.mjs: commit, lastMessage and headIsPushed against throwaway
 // repositories (no app needed). Every check reads the repository back with git.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, chmodSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { commit, lastMessage, headIsPushed } from "./git-commit.js";
@@ -15,7 +15,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 // Some checks match git's own words, which git gives in the locale's language: C keeps them English.
 process.env.LC_ALL = "C";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-commit-`));
+const base = realpathSync(tempDir("git-tools-commit-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {

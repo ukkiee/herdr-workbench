@@ -1,10 +1,10 @@
 // node --test: which machine a viewer reads from, and what it asks that machine, without Herdr.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { spaceValue, machineOf, headerActions, EXISTS, existingOf, homeOf, NOT_WRITABLE, writableOf } from "./machine.js";
 import { featuresOf, popupProps } from "./viewer-popup.js";
@@ -78,7 +78,7 @@ test("an answer that names no asked path counts for nothing", () => {
 });
 
 test("the existence check run by sh finds files, not folders or missing paths, whatever their names", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-machine-"));
+  const dir = tempDir("side-viewer-machine-");
   try {
     const odd = join(dir, "내 문서 \"x\"\nline.md");
     writeFileSync(odd, "# x\n");
@@ -106,7 +106,7 @@ test("an answer that is no absolute folder gives no home", () => {
 const notWritable = (path) => spawnSync("sh", ["-c", NOT_WRITABLE, "sh", path]).status === 0;
 
 test("a file the user cannot write is told apart before a save, a writable or new one is not", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-machine-"));
+  const dir = tempDir("side-viewer-machine-");
   try {
     const locked = join(dir, "locked .md"), open = join(dir, "open.md");
     writeFileSync(locked, "# a\n", { mode: 0o444 });

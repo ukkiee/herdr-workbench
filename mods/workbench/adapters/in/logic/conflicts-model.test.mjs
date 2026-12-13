@@ -2,9 +2,9 @@
 // operation in progress (git-operation.js readOperation), with no app. The words are
 // checked in both languages through the message tables, the way the dialog words them.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { heading, columns, sortFiles, controls, pick, editedSince, editedAmong, stoppedOnConflicts, acceptRequest, unresolveRequest, resolveSimpleRequest } from "./conflicts-model.js";
 import { translator } from "../../../core/i18n/i18n.js";
@@ -148,7 +148,7 @@ const picked = { hash: "0acda529c3f0e1d2b3a4958677a8b9c0d1e2f3a4", subject: "fea
 // dialog asks first when it was. Checked on real conflicts: the file as git wrote it, in
 // each conflict style, and after edits of different kinds.
 {
-  const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-conflicts-model-`));
+  const base = realpathSync(tempDir("git-tools-conflicts-model-"));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_EDITOR: "true" };
   const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
     execFile(cmd, args, { cwd, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
