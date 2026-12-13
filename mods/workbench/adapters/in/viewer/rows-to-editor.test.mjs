@@ -3,8 +3,8 @@
 // showed: the line the file was opened at while it is still in view, else the middle line of
 // the rows in view, gets the editor's cursor, which the editor scrolls to. A kept tab's editor
 // without colors giving way to a colored one (colorsOn) hands it its cursor's place the same way.
-// Herdr's modules are
-// stood in; the host hands out editors that keep their text and selection.
+// Herdr's modules are stood in; the host hands out editors that keep their text and selection,
+// and cx runs timers as steps of their own.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -48,20 +48,48 @@ const { featuresOf } = await import("../../../core/app/viewer-popup.js");
 const { PREVIEW_BYTES, COLOR_BYTES } = await import("../../../core/domain/views.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
-const cx = new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : ANY) });
+// A step is one call from Herdr into the mod: an event, or a timer's turn. Herdr stops a step
+// that has run past its limit at the JS it runs next, a native call such as EditorState.new
+// not being cut (docs/herdr-mod-platform.md). A step stopped here throws STOPPED at its next
+// call on an editor, which no catch of the mod's may keep going: `step` passes it on.
+const STOPPED = new Error("interrupted");
+let spent = false;
+const timers = [];
+const cx = new Proxy({}, {
+  get: (_t, k) => (k === "then" ? undefined : k === "timer" ? { after: (_ms, fn) => timers.push(fn), every: () => ANY } : ANY),
+});
+function step(run) {
+  spent = false;
+  try {
+    run();
+  } catch (error) {
+    if (error !== STOPPED) throw error;
+  }
+  spent = false;
+}
+// Runs `run` as a step, then every timer it set, each as a step of its own.
+function steps(run) {
+  step(run);
+  while (timers.length) step(() => timers.shift()(cx));
+}
 
 const FILE = "/demo/app.js";
 const LINES = 3000;
 const TEXT = Array.from({ length: LINES }, (_, i) => `const v${i + 1} = ${i + 1};`).join("\n");
 assert.ok(TEXT.length > PREVIEW_BYTES, "the file is past the preview limit");
 
-// An editor state of the host's: its text and its selection (UTF-16 offsets).
+// An editor state of the host's: its text and its selection (UTF-16 offsets). Any call on it in
+// a step that has run past the limit stops the step.
 function editorOf(value) {
   let text = value, range = { start: 0, end: 0 };
+  const live = (fn) => (...args) => {
+    if (spent) throw STOPPED;
+    return fn(...args);
+  };
   return {
-    value: () => text, set_value: (next) => { text = next; range = { start: 0, end: 0 }; },
-    selected_range: () => range, set_selected_range: (next) => { range = { ...next }; },
-    replace: () => {}, release: () => {}, on: () => true,
+    value: live(() => text), set_value: live((next) => { text = next; range = { start: 0, end: 0 }; }),
+    selected_range: live(() => range), set_selected_range: live((next) => { range = { ...next }; }),
+    replace: live(() => {}), release: () => {}, on: () => true,
   };
 }
 
@@ -88,7 +116,7 @@ function previewOf(opened) {
   view.rows.aimNow();
   const keep = () => {
     host.preview = false;
-    view.repaint(cx);
+    steps(() => view.repaint(cx));
     assert.equal(host.editors.length, 1, "the kept tab gets an editor");
     assert.equal(view.content.editor, host.editors[0]);
     const editor = host.editors[0];
@@ -121,7 +149,8 @@ function previewOf(opened) {
 
 // A kept tab's code past COLOR_BYTES opens in an editor without colors; "turn colors on"
 // (colorsOn) gives it a new editor, whose cursor goes where the cursor was in the editor before,
-// counted in that editor's text, unsaved edits included.
+// counted in that editor's text, unsaved edits included. Making that colored editor runs the
+// step past Herdr's limit (about a second for 200 KB of JS, docs/herdr-mod-platform.md).
 const BIG = Array.from({ length: 8000 }, (_, i) => `const big${i + 1} = ${i + 1};`).join("\n");
 assert.ok(BIG.length > COLOR_BYTES, "the file is past the color limit");
 
@@ -142,7 +171,12 @@ function keptOf() {
     editors: [],
     words: () => translator("en"), features: featuresOf({}), editorKey: null,
     previewing() { return false; },
-    makeEditor(_view, options) { const editor = editorOf(options.value); this.editors.push(editor); return editor; },
+    makeEditor(_view, options) {
+      const editor = editorOf(options.value);
+      this.editors.push(editor);
+      if (options.language && options.value.length > COLOR_BYTES) spent = true;
+      return editor;
+    },
     freeEditor() {}, pin() {}, typed() {},
   };
   const view = new FileView(host, { id: "t1", file: null }, cx);
@@ -151,7 +185,7 @@ function keptOf() {
   assert.equal(host.editors.length, 1, "the kept tab gets an editor");
   assert.equal(view.content.plain, true, "the editor has no colors");
   const colorsOn = () => {
-    view.colorsOn(cx);
+    steps(() => view.colorsOn(cx));
     assert.equal(host.editors.length, 2, "colors on makes a new editor");
     assert.equal(view.content.editor, host.editors[1]);
     assert.equal(view.content.plain, false, "the new editor has colors");
