@@ -1,73 +1,73 @@
-// node --test: what a viewer tab is given when it opens, and where it goes, without Herdr.
+// node --test: what a new tab's editor pane is given when it opens, and where the tab goes, without Herdr.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handoffFile, handoffId, handoffText, handoffFrom, tabProps, viewerTabOf, tabName, placeAfter, newTabOf, ownTab, unplacedNotice, placeTab, placeNow } from "./viewer-tab.js";
+import { handoffFile, handoffFrom, tabProps, viewerTabOf, tabName, placeAfter, newTabOf, ownTab, unplacedNotice, placeTab, placeNow } from "./viewer-tab.js";
+import { editorKeyOf } from "./editor-start.js";
 import { translator } from "../i18n/i18n.js";
 import { machineOf } from "./machine.js";
 
 const NOW = 1_800_000_000_000;
 const FILE = "/work/notes/plan.md";
 const EDIT = { disk: "# Plan\n", text: "# Plan!\n" };
+// A handoff file as builds before drafts wrote it for a new tab (`at` in seconds).
+const handoffOf = ({ id, file = FILE, edit = EDIT, at = NOW / 1000 }) => JSON.stringify({ id, file, at, edit });
 
-test("a handoff written for a new tab gives that tab the file and its edits", () => {
-  const id = handoffId(NOW, 0.5);
-  const text = handoffText({ id, file: FILE, edit: EDIT, now: NOW });
-  assert.deepEqual(handoffFrom(text, { id, now: NOW + 300 }), { file: FILE, edit: EDIT });
-});
-
-test("the handoff has its own file in the data folder, named by its id", () => {
-  const id = handoffId(NOW, 0.25);
-  assert.match(handoffFile(id), /^handoff-[A-Za-z0-9_-]+\.json$/);
-  assert.notEqual(handoffId(NOW, 0.25), handoffId(NOW, 0.75));
-  assert.notEqual(handoffId(NOW, 0.25), handoffId(NOW + 1, 0.25));
+test("a handoff an older build wrote for a new tab gives that tab the file and its edits", () => {
+  assert.deepEqual(handoffFrom(handoffOf({ id: "1800000000000-500000000" }), { id: "1800000000000-500000000", now: NOW + 300 }), { file: FILE, edit: EDIT });
+  assert.equal(handoffFile("1800000000000-500000000"), "handoff-1800000000000-500000000.json");
 });
 
 test("a conflict bar and a Korean path with quotes come through intact", () => {
   const file = '/work/내 문서/it\'s "final" a\\b 계획.md';
   const edit = { disk: "one\n", text: "mine\n", bar: { kind: "conflict", disk: "theirs\n" } };
-  const text = handoffText({ id: "a1", file, edit, now: NOW });
-  assert.deepEqual(handoffFrom(text, { id: "a1", now: NOW }), { file, edit });
+  assert.deepEqual(handoffFrom(handoffOf({ id: "a1", file, edit }), { id: "a1", now: NOW }), { file, edit });
 });
 
 test("an old handoff is not taken, so a tab that comes back later does not take edits again", () => {
-  const text = handoffText({ id: "a1", file: FILE, edit: EDIT, now: NOW });
+  const text = handoffOf({ id: "a1" });
   assert.notEqual(handoffFrom(text, { id: "a1", now: NOW + 20_000 }), null);
   assert.equal(handoffFrom(text, { id: "a1", now: NOW + 10 * 60_000 }), null);
 });
 
 test("a handoff for another tab is not taken", () => {
-  const text = handoffText({ id: "a1", file: FILE, edit: EDIT, now: NOW });
-  assert.equal(handoffFrom(text, { id: "b2", now: NOW }), null);
+  assert.equal(handoffFrom(handoffOf({ id: "a1" }), { id: "b2", now: NOW }), null);
 });
 
-test("a viewer tab's props name its file and its handoff, and say it is a viewer tab", () => {
-  assert.deepEqual(viewerTabOf(tabProps({ file: FILE, handoff: "a1" })), { file: FILE, handoff: "a1" });
-  assert.deepEqual(viewerTabOf(tabProps({ file: FILE, handoff: null })), { file: FILE, handoff: null });
+test("a new tab's props name its file and its editor id, and say the pane is alone in its tab", () => {
+  const props = tabProps({ file: FILE, editor: "e1-x" });
+  assert.deepEqual(props, { file: FILE, viewerTab: true, editor: "e1-x" });
+  assert.deepEqual(viewerTabOf(props), { file: FILE, handoff: null });
+  assert.equal(editorKeyOf(props), "e1-x", "its drafts and tabs are kept under its own id");
+  // Two tabs of the same file from the same space are two panes with their own storage.
+  assert.notEqual(editorKeyOf(tabProps({ file: FILE, space: "s1", editor: "e1-x" })), editorKeyOf(tabProps({ file: FILE, space: "s1", editor: "e1-y" })));
+  // A new tab carries no handoff: unsaved edits go as a draft under its id.
+  assert.equal("handoff" in tabProps({ file: FILE, handoff: "a1", editor: "e1-x" }), false);
 });
 
-test("a viewer tab opened from a remote space's viewer reads from the same machine", () => {
+test("the props of a tab saved before still name its handoff", () => {
+  assert.deepEqual(viewerTabOf({ file: FILE, viewerTab: true, handoff: "a1" }), { file: FILE, handoff: "a1" });
+});
+
+test("a tab opened from a remote space's editor pane reads from the same machine", () => {
   const spaces = [{ id: "sp1", machine: null, tabs: [] }, { id: "linux-box/sp2", machine: "linux-box", tabs: [] }];
-  for (const handoff of ["a1", null]) {
-    const props = tabProps({ file: "/home/me/a.md", handoff, space: "sp2" });
-    assert.equal(props.space, "sp2");
-    assert.deepEqual(machineOf(props, spaces), { machine: "linux-box", remote: true });
-  }
+  const props = tabProps({ file: "/home/me/a.md", space: "sp2", editor: "e1-x" });
+  assert.equal(props.space, "sp2");
+  assert.deepEqual(machineOf(props, spaces), { machine: "linux-box", remote: true });
 });
 
-test("a viewer tab opened from a viewer without a space value has none either", () => {
-  assert.equal("space" in tabProps({ file: FILE, handoff: null, space: null }), false);
-  assert.equal("space" in tabProps({ file: FILE, handoff: "a1" }), false);
+test("a tab opened from a pane without a space value has none either", () => {
+  assert.equal("space" in tabProps({ file: FILE, space: null, editor: "e1-x" }), false);
+  assert.equal("space" in tabProps({ file: FILE, editor: "e1-x" }), false);
 });
 
-test("the props of a viewer beside a conversation are not a viewer tab's", () => {
+test("the props of an editor pane beside a conversation are not those of a pane alone in its tab", () => {
   for (const props of [null, undefined, {}, { file: FILE }, { file: FILE, handoff: "a1" }]) {
     assert.equal(viewerTabOf(props), null, JSON.stringify(props));
   }
 });
 
 test("a handoff id that could reach outside the data folder is dropped", () => {
-  const props = { ...tabProps({ file: FILE, handoff: "a1" }), handoff: "../escape" };
-  assert.deepEqual(viewerTabOf(props), { file: FILE, handoff: null });
+  assert.deepEqual(viewerTabOf({ file: FILE, viewerTab: true, handoff: "../escape" }), { file: FILE, handoff: null });
 });
 
 test("the tab is named by the file, as the header names it", () => {
@@ -81,7 +81,7 @@ const BEFORE = [
   space("s2", [tab("u1", 1)]),
 ];
 
-test("the new tab goes after the tab the viewer is in, named by its id, in the same space", () => {
+test("the new tab goes after the tab the opener is in, named by its id, in the same space", () => {
   assert.deepEqual(placeAfter(BEFORE, { space: "s1", tab: "t2" }), { space: "s1", tab: "t2" });
   assert.deepEqual(placeAfter(BEFORE, { space: "s2", tab: "u1" }), { space: "s2", tab: "u1" });
 });
@@ -123,7 +123,7 @@ test("the unplaced-tab notice in both languages names the tab by its file name",
   });
 });
 
-test("a viewer tab renames the shown tab only when a side viewer is in it", () => {
+test("a pane alone in its tab renames the shown tab only when an editor pane is in it", () => {
   const panes = [
     { pane: "p1", terminal: "x1", tab: "t1", title: "zsh" },
     { pane: "p9", terminal: null, mod: "workbench", tab: "t9", title: "Workbench" },
@@ -132,7 +132,7 @@ test("a viewer tab renames the shown tab only when a side viewer is in it", () =
   assert.equal(ownTab({ space: "s1", tab: "t9" }, panes, records), "t9");
   assert.equal(ownTab({ space: "s1", tab: "t1" }, panes, records), null);
   assert.equal(ownTab(null, panes, records), null);
-  // A tab of a git screen of this mod is no viewer tab.
+  // A tab of a git screen of this mod is not renamed.
   assert.equal(ownTab({ space: "s1", tab: "t9" }, panes, { git: { p9: { root: null, on: null, mod: "workbench" } } }), null);
   // A viewers' record some builds left is not read.
   assert.equal(ownTab({ space: "s1", tab: "t9" }, panes, { git: {}, viewers: {} }), "t9");
@@ -256,7 +256,7 @@ test("given focused(), placeTab looks again before tab.select: a tab the user pi
   assert.deepEqual(host.focused(), { space: "s1", tab: "t2" });
 });
 
-test("without focused(), placeTab places the tab whichever tab is shown, as a side viewer's new tab does", async () => {
+test("without focused(), placeTab places the tab whichever tab is shown, as an editor pane's new tab does", async () => {
   const host = guardedHost();
   host.pick("t2");
   delete host.focused;

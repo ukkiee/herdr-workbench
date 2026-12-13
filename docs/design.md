@@ -8,8 +8,8 @@
 Workbench는 Herdr 데스크톱 앱의 mod 하나(`workbench`)에 두 화면 가족을 담는다. **Git 화면**은 변경을
 골라 커밋하고, 푸시하고, 브랜치와 커밋 기록을 살펴본다. Stash, Merge, Rebase, Pull, Cherry-Pick, Revert
 Commit, Reset과 지난 커밋 고치기, 충돌 해결, 비교 화면도 이 가족이다. **뷰어**는 에이전트 대화에서
-cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆 Side viewer, Viewer tab, Viewer popup에
-보여 주고, 마크다운·svg 원문과 코드를 고쳐 저장한다. 의존성과 빌드 단계가 없는 JS 파일 묶음이다. Git
+cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 새 탭의 편집기 pane, 또는 파일 팝업에
+보여 주고, 편집기 pane의 파일 탭에서 마크다운·svg 원문과 코드를 고쳐 저장한다. 의존성과 빌드 단계가 없는 JS 파일 묶음이다. Git
 화면은 `workbench` 레이아웃 안에서 돌고, 뷰어는 `link_handlers`가 이 mod를 부르는 레이아웃이면 어디서든
 돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `cmd-k`가 여는 작은 두
 번째 mod `workbench-commit`(Launcher)이 함께 깔린다.
@@ -18,8 +18,8 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆 Side vie
 
 모든 화면은 mod 하나의 사본이다. 사본을 연 쪽이 넘긴 `props.view`가 어느 Git 화면인지 정하고,
 `main.js` 파일은 그 값으로 길만 나눈다. `view`가 없는 사본은 뷰어다(3절 "두 화면 가족과 입구").
-아래는 Git 화면이고, 뷰어의 화면은 [RECIPE.md](../RECIPE.md) 파일의 "Side viewer", "Path picker",
-"Viewer popup"에 있다.
+아래는 Git 화면이고, 뷰어의 화면은 [RECIPE.md](../RECIPE.md) 파일의 "Editor pane", "Path picker",
+"File popup"에 있다.
 
 - **Commit panel** (`view-commit.js`, 아래쪽 커밋 양식은 `commit-form.js`): Changes와
   Unversioned Files를 체크박스 트리로 보여 주고, 체크한 파일만 커밋한다. 레이아웃 블록
@@ -28,17 +28,17 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆 Side vie
   노드가 붙는다. stash가 있으면 머리에 Stash tab(`commit-stash-tab.js`)이 생긴다. 픽스업·다음으로
   스쿼시를 고르면 그 커밋을 대상으로 하는 상태(버튼 하나 "커밋 및 리베이스…")가 된다.
 - **Files panel** (`view-files.js`): 포커스된 pane의 폴더를 폴더마다 펼쳐 읽는 트리로 보여 준다.
-  파일을 누르면 File popup이, Cmd 클릭(Windows·Linux는 Ctrl 클릭)하면 포커스된 pane 옆에 File tab이
-  열리고 트리는 그대로다.
+  파일을 누르면 포커스된 pane의 탭에 있는 편집기 pane의 미리보기 탭에(없으면 파일 팝업에), 두 번
+  누르거나 Cmd 클릭(Windows·Linux는 Ctrl 클릭)하면 남는 파일 탭으로 열리고 트리는 그대로다.
   레이아웃 블록 `files` 자리에 들어간다. 이름의 git 표시, 바뀐 파일이 든 폴더의 점, 이름의 일부로
   찾는 찾기 칸, 화살표·Enter·Esc 키, 줄의 우클릭 메뉴(옆에 열기, 새 탭으로 열기, Show Diff, 경로
   복사, Finder에서 보기)가 있다. 읽기는 `files-data.js`, 판단(누름, 메뉴, 키)은 `files-tree.js`가 한다.
-- **File popup** (`view-file-popup.js`): Files panel이 연 파일을 창 위에 읽기 전용으로 보인다. 줄은
-  Diff 화면과 같은 부품(`code-rows.js`)으로 그리고 편집기를 쓰지 않는다. 나가는 길은 Diff popup과
-  같은 `diff-popup.js` `popupExits`다(Show Diff가 더해진다).
-- **File tab** (`view-file.js`, view `compare-file`): 파일 하나를 편집하는 탭이나 옆 pane. File
-  popup에서 옮긴 것, Files panel의 Cmd 클릭·메뉴, Log의 소스 편집이 이 화면이다. 커밋의 파일(저장소
-  버전 열기)은 같은 화면을 읽기 전용으로 쓴다. 저장 판단은 `file-edit.js`, 쓰기는 `file-write.js`.
+- **파일 팝업** (`file-popup.js` `ViewerPopup`): Files panel의 누름과 cmd-클릭, 고르기가 함께 쓰는
+  팝업 하나다. 파일을 창 위에 읽기 전용으로 보이고, 코드와 원문은 Diff 화면과 같은 줄 부품(`code-rows.js`)으로
+  그리며 편집기를 쓰지 않는다. Files panel에서 연 git 표시 있는 파일이면 머리줄에 Show Diff가 붙는다.
+- **Revision file tab** (`view-file.js`, view `compare-file`): 파일 하나를 읽기 전용으로 보이는 탭.
+  저장소 버전 열기가 커밋의 파일을 연다. Herdr가 예전부터 간직한 디스크 파일의 탭도 이 화면에 읽기 전용으로
+  열리고, 머리줄의 편집기에서 열기가 그 파일을 새 탭의 편집기 pane에 연다(`editor-start.js` `opensInEditor`).
 - **Git panel**: 시트(작업 영역과 사이드 패널을 담은 Herdr의 카드) 아래의 별도 카드인 stack `git-log`. Log panel과 Git console을 탭 두 개로 두고, stack 머리의
   탭 줄(`view-panel-tabs.js`)이 둘 가운데 하나를 앞에 낸다. 어디로 열지, 어느 탭이 앞인지는
   `git-panel.js`가 Herdr의 `layout()`으로 판단한다.
@@ -200,26 +200,27 @@ mods/workbench/
 
 | 폴더 | 파일 | 책임 |
 |---|---|---|
-| 루트 | `main.js` | 사본마다 `entry-screen.js`의 `isViewer`로 뷰어(`SideViewer`)와 Git 화면(`GitTools`)을 가른다. Git 화면에는 버스·잠금·언어·시계를 넘긴 뒤 `props.view`로 화면을 고른다(`VIEWS` 표) |
+| 루트 | `main.js` | 사본마다 `entry-screen.js`의 `isViewer`로 뷰어(`EditorPane`, `ViewerPopup`, `PickerOverlay`)와 Git 화면(`GitTools`)을 가른다. Git 화면에는 버스·잠금·언어·시계를 넘긴 뒤 `props.view`로 화면을 고른다(`VIEWS` 표) |
 | 루트 | `link.js` | 링크 핸들러 `handleLink`: Herdr에 묻고(`panes`, 파일 접근, 확장자 목록) 판단은 `link-target.js`, 열기는 `open-beside.js`에 맡긴다 |
 | 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
-| `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js` | 뷰어의 규칙: 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기 |
+| `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
+| `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기 |
 | `core/ports` | `git-port.js` | git 실행기의 꼴: `READ`, `ASK_IN_C`, `outsideRepo`, `missingFolder`, `chunks`, 결과 `{ ok, code, out, err }` |
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
-| `core/app` | `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 뷰어 팝업과 뷰어 탭, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
+| `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치, 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
-| `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `file-write.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, File tab의 저장(이 컴퓨터는 `writeTextFile`, 다른 기계는 `hc file write`), Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
-| `adapters/out` | `system-lang.js`, `file-access.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
-| `adapters/in/viewer` | `side-viewer.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 뷰어 사본(`SideViewer`: 상태, 읽기, 요청, 감시, 편집과 저장, 탭·셸 명령의 배선)과 머리줄, 찾기 막대, 세 보기 |
+| `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
+| `adapters/out` | `system-lang.js`, `file-access.js`, `local-write.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
+| `adapters/in/viewer` | `editor-pane.js`, `file-view.js`, `file-popup.js`, `editors.js`, `tab-strip.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 편집기 pane 사본(`EditorPane`: 파일 탭, 탭 줄과 메뉴, 닫기와 묻는 띠, 초안과 되살리기, 요청), 파일 하나의 보기(`FileView`: 읽기, 감시, 편집과 저장, 찾기, 탭·셸 명령의 배선), 파일 팝업과 경로 고르기 창의 사본, 편집기를 만드는 곳(`editors.js`), 머리줄, 찾기 막대, 세 보기 |
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
 | `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-log-button.js`, `view-panel-tabs.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, Git button, Git panel의 탭 줄 |
-| `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, File tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
+| `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js`(35개) | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js` |
-| `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: File popup의 줄(번호와 구문 색, 보이는 줄만)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js` | 화면 쪽 순수 계산과 데이터: 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(편집기와 렌더링), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, File popup과 File tab이 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), File tab의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 File popup의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js` | 화면 쪽 순수 계산과 데이터: 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(편집기와 렌더링), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
 `.oxlintrc.json`이 있고, `tools/`에 아이콘 생성기 `gen-icon-theme.mjs`와 검사 스크립트가 있다. 각 모듈의 책임과 함정은 그 파일의 머리 주석에 있다.
@@ -228,9 +229,9 @@ mods/workbench/
 
 - **한 mod, 두 가족.** Herdr는 사본마다 `main.js`의 view를 하나 만든다. `main.js`의 `Workbench`는 `init`에서
   props로 한 번 고르고 `init`·`render`·`close`를 고른 쪽에 넘긴다(`entry-screen.js`의 `isViewer`). `props.view`가
-  있으면 Git 화면(`GitTools`)이고, 없으면 뷰어(`SideViewer`, `adapters/in/viewer/side-viewer.js`)다: 뷰어 팝업
-  (`popup: true`), Side viewer나 Viewer tab(`file`), `mod.open`이 연 overlay(경로 고르기 창), props가 아예 없는
-  레이아웃 블록(빈 뷰어). Git 화면은 모두 `view`를 넘기므로 둘이 겹치지 않는다. 레이아웃의 Git 화면 블록이 모두
+  있으면 Git 화면(`GitTools`)이고, 없으면 뷰어다: 파일 팝업(`ViewerPopup`)과 경로 고르기 창(`PickerOverlay`)은 `file-popup.js`, 나머지는 편집기 pane(`EditorPane`, `editor-pane.js`)이다. 파일 팝업
+  (`popup: true`), 편집기 pane(`file`), `mod.open`이 연 overlay(경로 고르기 창), props가 아예 없는
+  레이아웃 블록(빈 편집기 pane). Git 화면은 모두 `view`를 넘기므로 둘이 겹치지 않는다. 레이아웃의 Git 화면 블록이 모두
   `props.view`를 갖는지는 `tools/docs.test.mjs`가 배포 레이아웃과 `layout.mjs`가 만드는 레이아웃에서 본다.
 - **pane이 어느 가족인지는 `core/app/pane-family.js` 한 곳이 정한다.** `panes()`의 mod pane에는 props가 없어서,
   같은 설치 이름의 두 가족을 pane만 보고는 가를 수 없다. 그래서 Git 화면의 기록 하나로 가른다: Git 화면은
@@ -239,7 +240,7 @@ mods/workbench/
   하므로 아무것도 기록하지 않는다. `mod`를 빼고 쓰는 것은 옛 Git
   mod(`git-tools`)와 기본 이름(`workbench`)의 옛 사본뿐이고 항목은 자기 pane의 사본이 쓰므로, `mod`가 없는
   항목은 그 pane의 mod가 둘 중 하나면 그 mod의 것, 아니면 `git-tools`의 것으로 읽는다(`ownerOf`). 닫기와 덮어쓰기(`space-tabs.js`,
-  Show Console)는 `"git"`에만 하고, 뷰어 쪽 고르기(cmd-o, 파일 열기, `>_`, 뷰어 탭 이름)는 `"viewer"`를 쓴다.
+  Show Console)는 `"git"`에만 하고, 뷰어 쪽 고르기(cmd-o, 파일 열기, `>_`, 혼자인 편집기 pane의 탭 이름)는 `"viewer"`를 쓴다.
   Git 화면은 연 쪽이 `panes()` 전후 차이로 곧바로 적거나, 화면이 `init`과 `render`가 거는 0 ms 타이머에서
   적는다(`claimTab`). 그 전의 짧은 사이에는 뷰어로 보여 뷰어 쪽 고르기가 그 pane을 고를 수 있지만 닫히거나
   덮어써지지는 않는다. Git 화면의 짐작은 열기 전에 그 탭(Keep Beside)이나 같은 이름의 탭(새 탭)에 있던
@@ -321,7 +322,7 @@ mods/workbench/
   `Promise.race`를 막는다(core의 import 규칙은 위). 테스트(`*.test.mjs`)는 bun이나 node에서 돌므로 이
   제한 밖이다. `ui.js` 밖에서 Herdr의 `notify`를 import하는 것도 막는다(알림도 git 글의 자격 증명을
   가리도록 `ui.js` `notify`를 거친다, 4절 Git console의 자격 증명). 예외는 git 글을 알리지 않는 뷰어의
-  `side-viewer.js`, `link.js`, `shell-pane.js`와 Launcher다.
+  `editor-pane.js`, `file-view.js`, `file-popup.js`, `link.js`, `shell-pane.js`와 Launcher다.
 - 실행기 하나는 git을 동시에 `PARALLEL`(4)개까지만 돌리고 나머지는 줄 세운다. Herdr가 동시에 도는
   `exec`를 묶어 넘는 것을 곧바로 거절하는데([플랫폼](herdr-mod-platform.md)), 화면은 여러 읽기를 함께
   열고 앱이 켜질 때는 모든 화면이 한꺼번에 읽기 때문이다. 그래도 그 한도로 거절되면(거절인지는 그 글로
@@ -379,9 +380,13 @@ mods/workbench/
 않는다. 모듈 코드를 사본들이 함께 쓰는지가 Herdr 빌드마다 다르므로, 모듈 수준에는 상수와 순수
 함수만 두고 사본의 상태는 인스턴스에 둔다.
 
-- **`localStorage`**: 사본마다 따로이고 재시작해도 남으며, 같은 props의 사본들은 함께 쓴다. 키는
+- **`localStorage`**: 사본마다 따로이고 재시작해도 남으며, 같은 props의 사본들은 함께 쓴다. Herdr는 props JSON
+  문자열로 저장소를 고르고 재시작 뒤에는 키를 정렬한 props를 주므로, mod가 `tab.new`·`pane.split`에 넘기는 props는
+  모두 `props-order.js`의 `withSortedProps`로 처음부터 키 정렬 순서로 만든다. 그러지 않으면 편집기 pane이 재시작 뒤
+  다른 저장소를 열어 탭 목록을 잃는다. `props-order.test.mjs`가 두 명령을 부르는 모든 곳을 보고, 거치지 않는 곳이
+  있으면 실패한다. 오버레이는 재시작 뒤 남지 않아 거치지 않는다. 키는
   `commit.grouped`(보기), `commit.copy`(기록에 쓰는 사본 식별자),
-  `log.branches`·`log.details`(열 폭)다.
+  `log.branches`·`log.details`(열 폭), 편집기 pane의 탭 목록(`editor-start.js`의 `RESTORE_KEY`)이다.
 - **공유 값**: Herdr의 공유 상태에 키 열두 개를 둔다. 값을 쓰면 창 전체가 다시 그려지고 값은
   저장된 상태에 남으므로 작게 두고, 바뀔 때만 쓴다. 아홉은 설치 이름을 따르고(`sharedKey`, 다른 이름이면
   `workbench-2.…`), 셋은 어느 설치본이든 같은 `git-tools.` 키다(`commonKey`: `git-tools.lock`, `git-tools.tabs`와
@@ -397,7 +402,7 @@ mods/workbench/
     권한 0600)에 쓰고 요청에는 경로만 담는다. 패널은 저장한 뒤 그 파일을 지운다.
   - `workbench.copy`: 앱 하나에 하나인 사본 식별자(`appCopyId`). 비교 탭의 Get과 Commit details의 Get
     from Revision이 Rollback 기록의 임시 인덱스 이름에 쓴다(아래 "임시 인덱스는 사본마다 따로다").
-  - `workbench.file-popup-closed`: 마지막으로 닫힌 File popup(overlay id, Esc로 닫혔는지, 시각). 그 팝업을 연
+  - `workbench.file-popup-closed`: 마지막으로 닫힌 파일 팝업(overlay id, Esc로 닫혔는지, 시각). 그 팝업을 연
     Files panel이 읽는다(4절 "Files panel").
   - `git-tools.lock`: 저장소별 쓰기 잠금(`lock.js`).
   - `workbench.lang`: 마지막으로 읽은 시스템 언어, `"en"` 또는 `"ko"`. Git 화면과 뷰어가 함께 쓴다.
@@ -408,9 +413,10 @@ mods/workbench/
   - `git-tools.tabs`: Workbench가 연 탭과 옆에 둔 Diff의 창과 그 저장소, `{<pane>: {root, on, claim}}`. 그 창에
     포커스가 있으면 Log panel, Commit panel, VCS widget이 그 저장소를 따른다(아래 "패널이 따르는 저장소").
     닫힌 창의 항목은 다음 기록 때 빠진다.
-  - `workbench.popup`: 지금 떠 있는 뷰어 팝업의 overlay id. 새 팝업이 옛것을 닫는다(`viewer-popup.js`).
+  - `workbench.popup`: 지금 떠 있는 파일 팝업의 overlay id. 새 팝업이 옛것을 닫는다(`viewer-popup.js`).
   - `workbench.conversations`: 탭마다, 뷰어에 마지막으로 파일을 보낸 대화(Sent conversation).
-  - `workbench.openings`: Side viewer의 열기 기록(최근 50개, 뒤가 최신). 열기마다 한 번만 센다(`sent-conversation.js`).
+  - `workbench.openings`: 대화 옆 편집기 pane의 열기 기록(최근 50개, 뒤가 최신). 열기마다 한 번만 센다(`sent-conversation.js`).
+  - `workbench.editors`: 이번 Herdr 실행에서 열린 편집기 pane의 열쇠. 닫힌 pane의 초안만 다른 pane이 내놓게 한다(`editor-start.js` `liveKeys`).
 - **모듈 변수(예외)**: `git.js`의 `failures`는 위 규칙을 벗어난다. 기록기가 받은 최근 실패 20개마다
   stderr와 stdout의 첫 줄을 두고, 실패를 받는 자리에서 오류 띠가 "콘솔에서 보기"를 달지 정할 때 읽는다
   (`inConsole`, 4절 "Git console"). 한 사본이 실행기를 여럿 만들고(폴더마다, 읽기마다) 띠는 그중 어느
@@ -444,7 +450,7 @@ mods/workbench/
     창을 열쇠와 함께 기록한다. 짐작은 포커스를 보지 않는다: 뷰어도 탭에 혼자인 기록 없는 Workbench 창이고,
     기록되면 Git 화면으로 읽혀 같은 이름의 비교 탭이 그것을 닫을 수 있다.
     `newTab`으로 연 탭은 props에 자기 탭 이름(`tabName`)을 갖고, 그 이름의 탭에 하나뿐인 기록 없는 창을
-    찾는다(여럿이면 잡지 않는다: 같은 이름의 뷰어 탭이 같은 순간 열렸을 수 있다). 이름도 `beside`도 없는
+    찾는다(여럿이면 잡지 않는다: 같은 이름의 편집기 pane 탭이 같은 순간 열렸을 수 있다). 이름도 `beside`도 없는
     화면(`tab.new { mod, props }`로 손으로 연 탭)은 짐작하지 않는다. 탭을 연달아 열면 포커스가 마지막 탭에 있어, 포커스만 보면 앞 탭
     화면이 뒤 탭의 창을 제 것으로 기록하고 제 창은 끝내 기록되지 않기 때문이다. 같은 이름의 탭이 함께
     열리지 않게 병합 커밋의 "상위 항목 변경"은 탭 이름에 부모 해시를 붙인다. 열쇠 없는 기록 항목도
@@ -454,14 +460,14 @@ mods/workbench/
     잡지 않는다: 포커스는 어느 창이 새것인지 알려 줄 뿐 어느 화면이 묻는지는 알려 주지 않아, 두 화면이
     모두 포커스된 창을 고르면 먼저 물은 쪽이 남의 창을 제 것으로 기록하고 이름 붙인다. 다른 탭의 창은
     포커스가 있어도 잡지 않는다. `beside` 창이 그사이 닫혔으면 Diff 창이 탭에 혼자일 수 있는데, 그 모양은
-    뷰어 탭과 같아 잡지 않는다. 닫힐 때 지우는 것은 탭과 같다.
-  - **짐작을 줄인 대가**: 같은 이름의 뷰어 탭과 함께 열린 Git 탭, 손으로 연 탭, `beside`가 먼저 닫힌 Diff
+    편집기 pane 탭과 같아 잡지 않는다. 닫힐 때 지우는 것은 탭과 같다.
+  - **짐작을 줄인 대가**: 같은 이름의 편집기 pane 탭과 함께 열린 Git 탭, 손으로 연 탭, `beside`가 먼저 닫힌 Diff
     창은 자기를 기록하지 못한다. 기록 없는 Git 창은 뷰어로 읽혀, 닫히지는 않지만 뷰어 쪽 고르기가 그 창을
     고를 수 있고 패널은 space의 폴더를 따른다.
   - **남은 한계**: Keep Beside의 "나뉜 뒤 새 창이 하나뿐이면 그것"은 그대로다. 같은 탭에서 뷰어와 Git 화면이
     거의 같은 순간(Herdr 목록에 둘 다 뜨기 전) 열리면 Git 화면이 뷰어 창을 자기 것으로 기록할 수 있고, 그러면
-    그 탭 이름이 비교 제목과 맞을 때 Compare Versions가 그 탭을 닫아 뷰어의 저장하지 않은 편집을 잃을 수
-    있다(사람이 두 동작을 잇달아 할 때는 생기지 않을 것으로 보이나 실제 창에서는 미확인).
+    그 탭 이름이 비교 제목과 맞을 때 Compare Versions가 그 탭을 닫는다. 저장하지 않은 글은 그 파일을 다시 열면 초안에서
+    돌아온다(사람이 두 동작을 잇달아 할 때는 생기지 않을 것으로 보이나 실제 창에서는 미확인).
   - **창의 이름**: Workbench가 연 탭과 옆에 둔 Diff 창에는 이름을 붙인다. 이름 없는 mod 창은 머리에 mod
     id를 보이기 때문이다. 탭의 창은 탭 이름, 옆에 둔 Diff 창은 파일 이름이다. 기록과 같은 두 길이고
     먼저 되는 쪽이 붙인다:
@@ -657,7 +663,7 @@ mods/workbench/
     Merges로 첫 묶음보다 더 읽었고 병합이 실제로 빠진 목록도 꺼내지 않는다: 빠진 병합 커밋의 자리를 모르므로 앞 1,000개가
     git 순서의 어디서 끝나는지 알 수 없고, 다음 묶음을 틀린 자리부터 읽게 된다(`firstBatch`).
 - **앱 홈의 파일**: Git 화면의 앱 전체 값은 앱 홈의 `workbench` 폴더(다른 이름으로 깔리면
-  `workbench/installed-as/<이름>/`)에 둔다(`app-files.js`). 뷰어의 파일(요청과 답, 넘김 파일, 그림 사본,
+  `workbench/installed-as/<이름>/`)에 둔다(`app-files.js`). 뷰어의 파일(요청과 답, 초안, 넘김 파일, 그림 사본,
   svg 미리보기, 다른 기계 저장의 사본)은 `data/<이름>/` 아래에 둔다.
   `console.jsonl`은 Git console의 기록이고, `settings.json`은 JSON 객체 하나다(키
   `updateProject.method`, `pull.branches`, `rewrite.dropDontAsk`,
@@ -1417,8 +1423,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `parentDiffs`).
 - 하위 커밋은 Log가 보이는 범위(`--branches --remotes --tags HEAD`, 브랜치를 골랐으면 그 브랜치)에서
   찾고, 여럿이면 고르는 팝업을 연다.
-- 소스 편집은 File tab(`view-file.js`)으로 연다. Files panel에서 여는 편집 화면과 같은 화면이라, 저장과
-  충돌 처리가 한 길이다. 저장소 버전 열기도 같은 화면을 읽기 전용으로 연다.
+- 소스 편집은 새 탭의 편집기 pane으로 연다. Files panel과 cmd-클릭이 여는 편집 화면과 같은 화면이라, 저장과
+  충돌 처리와 초안이 한 길이다. 저장소 버전 열기는 Revision file tab(`view-file.js`)에 읽기 전용으로 연다.
 
 ### Branch tree의 순서와 즐겨찾기
 
@@ -1909,14 +1915,14 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   그리기로 끝나므로 화면에 있는 탭은 다음에도 읽고, 가려진 탭은 표시만 해 두었다가 다시 보일
   때 한 번 읽는다.
 - **구문 색은 이 mod가 직접 칠한다** (`diff-syntax.js`). Herdr 편집기는 줄 배경을 칠할 수 없어
-  Diff 화면이 쓰지 않으므로, 편집기의 구문 색도 쓸 수 없다. 언어는 File tab의 편집기처럼
+  Diff 화면이 쓰지 않으므로, 편집기의 구문 색도 쓸 수 없다. 언어는 편집기 pane의 편집기처럼
   `editorLanguage`로 고르고, 주석 기호·블록 주석·문자열 구분자·키워드 집합 같은 언어 가족 표
   하나로 여러 언어를 덮는다. 편집기 문법을 빌려 쓰지만 낱말이나 주석이 다른 언어(Swift, Protocol
   Buffers, Zig, PowerShell, Julia, HCL, TOML)는 확장자로 제 가족을 고른다. 빌려 준 언어의 변수
   이름이 키워드색이 되지 않게 하려는 것이다. HTML 계열(`.html`, `.vue`, `.svelte`, `.astro`)의
   `<script>`·`<style>` 본문은 태그의 `lang`·`type`에 따라 JS·JSON·CSS 가족으로 읽고, 그 가족과
   상태를 쪽 상태에 함께 담아 줄을 넘긴다. SVG도 같다. XML(`.xml` 등)에서는 `<script>`·`<style>`도
-  여느 요소다(Android `styles.xml`의 `<style name="…">`). 표에 없는 언어는 단색이다. 색 이름은 File tab의 편집기와 같다(키워드
+  여느 요소다(Android `styles.xml`의 `<style name="…">`). 표에 없는 언어는 단색이다. 색 이름은 편집기 pane의 편집기와 같다(키워드
   `ansi5`, 문자열 `ansi2`, 주석 `dim`, 함수 `ansi4`, 타입 `ansi3`, 숫자 `ansi1`, 상수 `ansi6`).
   정규식 대신 글자를 하나씩 읽고 낱말은 집합에서 찾는다. 앱 엔진은 캡처가 255개를 넘는
   정규식을 거부하고, 긴 대안 정규식은 느리다.
@@ -2008,12 +2014,15 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `.gitignore`에 빠진 생성 폴더가 새 파일 수만 개를 내도 추적 파일이 밀려나지 않게 하려는 것이다
   (`--cached --others`를 한 번에 읽으면 git이 새 파일을 먼저 낸다). 순위는 경로의
   일부를 대소문자 없이 찾고, 파일 이름에 든 것이 먼저, 각각 경로순, 200개까지다.
-- **파일을 누르면 패널 밖에서 연다.** 누름은 File popup, Cmd 누름은 포커스된 pane 옆의 File tab이고
+- **파일을 누르면 패널 밖에서 연다.** 누름은 미리보기 탭(포커스된 pane의 탭에 편집기 pane이 없으면 파일 팝업),
+  두 번 누름은 남는 탭, Cmd 누름은 그 편집기 pane이나 포커스된 pane 옆 새 편집기 pane의 남는 탭이고
   (`files-tree.js` `pressOf`), 트리는 그대로 남는다. 패널 안에 편집기를 두지 않아 패널이 사는 동안 쥔
   편집기가 없다. 옆에 여는 키는 macOS가 Cmd(`modifiers.platform`), Windows·Linux가 Ctrl(`control`)이다:
   그곳의 `platform`은 Windows 키·Super 키라 누름에 쓰지 않는다. 저장 키도 같은 규칙이다(`cmd-s`,
   `ctrl-s`: `file-edit.js` `saveKey`). 두 번 누름의 두 번째 누름(`click_count` 2)은 이 패널의 팝업이
-  열려 있을 때만 버린다: 첫 누름이 연 팝업을 다시 열거나 바깥 누름으로 닫지 않게 하려는 것이다. 첫 누름이
+  열려 있을 때만 버린다: 첫 누름이 연 팝업을 다시 열거나 바깥 누름으로 닫지 않게 하려는 것이다. 패널이 버려도
+  그 누름은 팝업 밖 누름으로 Herdr에 가므로, 팝업도 자기 밖에 온 두 번째 누름을 삼킨다(`file-popup.js` `render`의
+  `on_mouse_down_out`, `diff-popup.js` `strayPress`). 한 번 누름은 그대로 팝업을 닫는다. 첫 누름이
   팝업을 닫기만 했으면 두 번째 누름이 연다. 팝업이 닫혔는지는 팝업이 `close`에서 공유 값
   `workbench.file-popup-closed`(overlay id, Esc로 닫혔는지, 시각)로 알리고, 패널은 연 팝업의 id(`openOverlay`의
   답)와 맞춰 본다. mod에는 열린 overlay를 묻는 API가 없다. 버스가 아니라 따로 둔 값인 것은 팝업이 파일을
@@ -2021,8 +2030,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   mod가 다시 그려지므로([문서]) 패널은 render에서 보고 타이머에서 받으며, 누름 때에도 한 번 더 본다. 찾기 칸의
   Enter로 연 팝업을 Esc로 닫으면(`takeEscape`) 찾기 칸이 키보드를 다시 받는다. 찾기 칸의 Enter는 칸의 submit과 패널의 키로 두 번
   올 수 있어, 같은 파일을 400 ms 안에 다시 열지 않는다(`TWICE`). 포커스된 pane이 없으면 Cmd 누름은
-  File popup을 열고, 그 팝업에는 옆에 두기가 없다(Diff popup과 같은 규칙). 메뉴의 옆에 열기도 그때는 없다.
-- **File tab 편집기의 구문 색은 파일 이름으로 고른다** (`editor-language.js`의 `editorLanguage`). Herdr 편집기는
+  파일 팝업을 열고, 그 팝업에는 옆에 두기가 없다(Diff popup과 같은 규칙). 메뉴의 옆에 열기도 그때는 없다.
+- **편집기의 구문 색은 파일 이름으로 고른다** (`editor-language.js`의 `editorLanguage`). Herdr 편집기는
   syntect 기본 문법 묶음만 갖고 있고, 언어 이름을 그 문법들의 확장자로 찾는다. 묶음에 없는 흔한
   형식은 가장 가까운 문법을 빌린다: HCL(`.tf`, `.hcl`)·Elixir·Julia·CoffeeScript는 Ruby,
   `.env`·Dockerfile·ignore 파일·CMake·PowerShell·GraphQL·`.conf`는 셸, INI·`.gitconfig`·
@@ -2031,25 +2040,31 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   (Astro, Handlebars, Jinja 등)은 HTML, Starlark(Bazel)는 Python. 빌린 문법은 주석·문자열·숫자를
   맞게 칠하고, 키워드는 두 언어가 같은 것만 칠한다. 이름으로 정하는 파일(`Makefile`,
   `Gemfile`, `Dockerfile`, `.bashrc`, `BUILD.bazel` 등)은 확장자보다 먼저 본다.
-- **Show Diff**는 git 표시가 있는 파일에만 있고(메뉴와 File popup 머리줄), Commit panel의 작업
+- **Show Diff**는 git 표시가 있는 파일에만 있고(메뉴와 파일 팝업 머리줄), Commit panel의 작업
   파일과 같은 Diff tab(HEAD → 작업 트리)을 연다(`files-tree.js` `diffTarget`, 표시의 글자는 `LETTER` 한
-  곳). File popup은 파일을 다시 읽을 때마다 그 파일의 표시도 `git status -- <path>`로 다시 읽어(`files-data.js`
+  곳). 파일 팝업은 파일을 다시 읽을 때마다 그 파일의 표시도 `git status -- <path>`로 다시 읽어(`files-data.js`
   `readMark`) Show Diff를 붙이고 뗀다. 폴더 감시는 저장소의 `.git` 아래 변경에도 깬다(커밋은 작업 파일을
   건드리지 않는다). Reveal in Finder는 macOS 창이고 space가 이 컴퓨터일 때만 있다(`open -R`).
 - 키보드는 줄이나 찾기 칸을 누를 때, 그리고 Herdr가 `"focus"`를 보낼 때(`pane.go`로 패널에 왔거나 패널 위
   팝업이 닫힘) 받는다. `"focus"`에는 마지막으로 키보드가 있던 곳(`keysAt`: 트리나 찾기 칸)으로 돌아간다.
   줄 메뉴가 닫히면 Herdr의 `"focus"`를 기다리지 않고 메뉴가 답하자마자 트리로 돌아간다.
 
-### File popup과 File tab
+### 파일 팝업과 Revision file tab
 
-- **File popup은 편집기를 쓰지 않는다.** 파일을 누를 때마다 열고 닫는 화면이라, `EditorState`를
+- **파일 팝업은 편집기를 쓰지 않는다.** 파일을 누를 때마다 열고 닫는 화면이라, `EditorState`를
   쓰면 놓은 편집기가 쥐던 메모리가 모든 mod가 함께 쓰는 힙(256 MB)으로 돌아오지 않을 수 있다
   ([플랫폼](herdr-mod-platform.md)). 그래서 Diff 화면처럼 줄을 요소로 그린다(`code-rows.js`: 줄 번호,
   `diff-syntax.js`의 구문 색을 타이머 차례마다 조금씩, `WindowedList`로 보이는 줄만). 줄 하나가 객체
   하나라 20,000줄과 400,000자에서 자르고 띠로 알린다(1 MiB 안에도 빈 줄 백만 개가 들어간다).
-  글을 고를 수 없는 것은 그 값이다.
-- **편집기는 옮긴 자리에만, 사본마다 하나다.** File tab이 파일을 읽으면 `EditorState` 하나를 만들고,
-  디스크의 변경은 같은 편집기에 넣는다. 닫을 때(`close`) 놓는다.
+  글을 고를 수 없고 코드에서 찾기가 없는 것은 그 값이다. cmd-클릭이 준 줄이 있으면 그 줄에서 시작해 표시한다
+  (`line-aim.js` `popupStart`).
+- **고치는 곳은 편집기 pane 하나다.** Revision file tab은 늘 읽기 전용이다. 커밋의 파일은 고칠 것이 아니고,
+  Herdr가 예전부터 간직한 디스크 파일의 탭은 화면에서 사라지지 않게 열어 두되 편집기에서 열기로 편집기 pane에
+  넘긴다. 저장·충돌·초안이 한 길에만 있어, 같은 파일을 두 화면이 따로 고쳐 서로 덮는 일이 없다. 탭의 props가
+  디스크 파일인지는 `editor-start.js` `opensInEditor`가 가른다(`rev`가 없고 `root`·`path`가 있음).
+- **편집기는 사본마다 하나다.** Revision file tab이 파일을 읽으면 읽기 전용 `EditorState` 하나를 만들고,
+  디스크의 변경은 같은 편집기에 넣는다. 닫을 때(`close`) 놓는다. 400,000자(`EDIT_CHARS`)를 넘는 글은
+  파일 팝업과 같은 줄로 보인다.
 - **디스크의 변경은 바뀐 토막만 바꿔 넣는다**(`file-edit.js` `reloadEdit`). `set_value`는 커서를 처음에, 보기를 맨
   위로 돌린다([소스]). 그래서 앞뒤로 같은 곳을 뺀 토막을 `set_selected_range`로 고르고 `replace`로 바꾼 뒤,
   커서를 변경에 맞춰 옮긴 자리에 둔다. 고르기는 그 시작이 보일 만큼만 보기를 움직이므로, 처음 다른 곳이 커서
@@ -2067,66 +2082,12 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   보기 위에서 시작해도, 같은 프레임에 커서를 보기 안 자리에 두면 보기는 그대로였다([관측: 화면]). 그래서 여러 토막으로
   나눌 까닭이 없다. 편집할 수 없는 글로
   바뀔 때(이진, 너무 긴 글)만 편집기를 놓고 다시 만든다.
-- **잘린 글은 어떤 길로도 저장하지 않는다.** File tab은 통째로 읽은 글(1 MiB 이하), NUL이 없고 U+FFFD가
-  없으며 400,000자(`EDIT_CHARS`) 이하인 글만 편집한다(`file-edit.js` `readOf`). U+FFFD는 UTF-8이 아닌
-  바이트가 그 표시로 읽힌 것과 파일에 원래 든 표시를 가를 수 없어 둘 다 읽기 전용이다. 400,000자를 넘는
-  글은 File popup의 줄로 보인다.
-- **저장은 읽은 글 위에만 쓴다.** 저장은 편집을 시작한 디스크의 글(`base`)을 기대값으로 넘긴다. 이
-  컴퓨터는 `writeTextFile(path, text, expected)`가 비교와 쓰기를 한 번에 하고, 다르면 거절한다. 거절이면
-  다시 읽어 디스크가 정말 바뀌었는지(충돌), 그대로인데 못 쓴 것인지(권한 등 실패)를 가린다
-  (`file-write.js` `writeFile`). 충돌이면 쓰지 않고 덮어쓰기(지금 디스크의 글을 기대값으로 다시 저장)와
-  디스크에서 다시 읽기(편집을 버림) 가운데 고르게 한다. 편집이 없을 때 디스크가 바뀌면 그냥 불러온다.
-  자동 저장은 없다: cmd+S와 저장 단추뿐이다. 저장 단추는 저장할 편집이 있을 때만 머리줄에 나타난다
-  (`file-edit.js` `saveShown`): 할 일이 없는 단추를 늘 두지 않는다. 저장이 도는 동안에는 돌며 남고, 성공해
-  편집이 없어지면 사라지며, 실패하면 편집과 함께 남는다. 충돌 중에는 그리지 않는다: 충돌 띠의 덮어쓰기(다시
-  저장)와 디스크에서 다시 읽기가 고를 일을 맡는다. 편집이 없을 때 cmd+S는 아무것도 하지 않는다.
-- **Herdr의 쓰기는 파일을 바꿔 놓는다**([소스 0.1.20]): 옆에 임시 파일을 만들어 대상의 권한을 입히고 쓴 뒤
-  이름을 바꿔 덮는다. 그래서 파일의 쓰기 권한은 막지 못하고(444 파일도 바뀐다), inode·하드 링크·소유자·확장
-  속성이 이어지지 않으며, 쓸 수 없는 폴더에서는 임시 파일 만들기가 `Permission denied`로 실패한다. 이
-  컴퓨터의 저장도 먼저 `sh`의 `test -w`로 보고 쓸 수 없으면 권한 실패로 멈춘다(`sh`를 못 띄우면 Herdr에
-  맡긴다). 실패는 모두 doc의 `failure`로 가서 머리줄 바로 아래 띠로 보인다. 띠는 이유 문장 아래에 Herdr·hc의
-  글(API 이름은 뺀다)을 보이고, 기계에 닿지 않으면 그 글에서 ssh의 이유만 남긴다: 문장이 이미 그렇게 말하고, 기계
-  이름이 두 번 나온다. 닿지 않음은 `host-failure.js`로 먼저 가른다: ssh의 이유에 "Permission denied (publickey)"가
-  들어도 파일의 권한 실패가 아니다(`file-write.js` `refusalOf`). 띠는 pane 맨 아래의 띠는 높은 pane에서
-  눈에 띄지 않는다. 좁은 pane에서는 머리줄의 표시가 줄어들어 저장 단추가 남는다. 글이 다 줄어든 뒤에는 단추가
-  오른쪽 끝부터 통째로 숨고 저장 단추가 마지막이다(`header.js`): 단추 줄은 한 줄 높이로 잘린 줄바꿈
-  줄이라, 들어가지 않는 단추는 머리줄 아래로 넘어가 보이지 않고 다른 조각 위에 그려지지 않는다.
-- **저장은 파일의 줄 끝을 지킨다.** 편집기는 받은 `\r\n`, 홀로 선 `\r`, 마지막 줄 끝, BOM을 그대로
-  둔다([실험], [플랫폼](herdr-mod-platform.md)). 다만 `\r\n` 파일에서 Enter가 무엇을 넣는지는 보지
-  못했으므로, 저장 때 파일의 줄 끝으로 맞춘다(`keepLineEnds`): 모두 `\r\n`인 파일은 `\r\n`, 모두
-  `\n`인 파일은 `\n`, 섞인 파일과 한 줄 파일은 편집한 그대로. 저장한 글과 편집기의 글이 줄 끝만 다를
-  수 있어 doc은 둘을 함께 든다(`base`, `raw`): 저장 뒤 편집기 글이 그대로면 저장 안 됨 표시가 없다.
-- **다른 기계의 저장은 `hc file write --on`으로 한다.** `writeTextFile`에는 `on`이 없다. 그래서 그곳에서
-  다시 읽어 비교하고, 쓸 수 없는 파일이면 먼저 멈추고(`hc`는 쓸 수 없는 파일도 바꿔 놓는다), 글을 앱 홈
-  `workbench/remote-saves/`(700)의 사본으로 쓴 뒤 `sh -c '… "$hc" file write --on "$1" "$2" < "$3"; … rm -f "$3"'`로
-  넘긴다. `exec`에는 stdin이 없고 그만큼 긴 인자는 거절되기 때문이다. 사본은 `hc`를 돌린 그 `sh`가 지우므로,
-  `sh`가 시작한 뒤에는 탭을 닫아도 쓰기와 지우기가 끝난다(닫힌 사본은 다음 await 뒤를 돌지 않는다). 그 전에
-  닫혀 남은 것과 멈춰서 남은 것은 다음 원격 저장이 10분 뒤에 지운다. 쓰기를 패널에 맡기지 않는 것은, 버스
-  값은 작아야 하고(공유 상태와 함께 저장된다) 글은 400,000자까지이며, Files panel은 요청을 받지 않고 숨으면
-  그려지지 않기 때문이다. 원격 읽기는 어떤 실패든 null로 답한다([소스 0.1.20]: `test -f`가 아니면 null).
-  그래서 그곳의 상태는 `sh` 한 번(`file-write.js` `STATE`: 없음·읽을 수 없음·쓸 수 없음)으로 따로 본다.
-  기대값이 null(지워진 파일의 다시 저장)이어도 파일이 정말 없을 때만 쓰고, 있는데 못 읽으면 읽을 수 없음
-  실패로 멈춘다. 읽고 쓰는 사이에 그곳에서 바뀐 것은 보지 못한다.
-  Windows 창에서는 넘길 `sh`가 없고, `sh`가 없는 기계(Windows)는 읽기도 쓰기도 못하므로 읽기 전용이다
-  (`saveLock`).
-- **줄을 이어 연다.** File popup의 옮김은 맨 위에 보이던 줄을 `line`으로 넘기고, File tab은 그 줄 처음에
-  커서를 두고(`lineStart`, 글 끝을 넘지 않게: 넘으면 편집기가 던진다) 편집기에 키보드를 준다. 편집기에는
-  스크롤 API가 없어 커서로 대신한다. 편집기는 커서가 보일 만큼만 스크롤하므로, 처음에는 커서를 글 끝에 두고
-  첫 그림 50 ms 뒤(`AIM`) 그 줄로 올린다: 그러면 그 줄이 편집기 맨 위에 온다([미확인]). 키보드는 방금 연
-  사본만, 처음 만든 본문만 받는다(`at`이 10초 안, `file-edit.js` `keyboardOf`): Herdr가 다시 시작하며
-  다시 만든 탭이 키보드를 빼앗지 않게 하려는 것이다. 나중에 다시 만든 본문(400,000자를 넘게 된 글, 알림이
-  사라짐)은 그 전 본문이 키보드를 쥐었을 때만 받는다.
-- **다시 읽기가 실패하면 옛 글을 두지 않는다**(`file-edit.js` `readStep`). 편집이 없으면 알림(1 MiB 넘음,
-  읽을 수 없음)이 본문을 대신하고, 편집이 있으면 편집을 두고 머리줄에 디스크를 읽을 수 없다고 적는다. 첫
-  읽기가 파일 없음이면 바로 `This file is no longer available`이다. 머리줄 표시는 디스크에서 삭제됨, 읽을 수
-  없음, 저장 안 됨을 함께 보인다(`headerMarks`).
-- **닫으면 큰 값을 비운다.** `letGo`는 닫힌 화면의 필드를 한 단계만 비우므로, File tab은 `close`에서 doc(충돌의
-  디스크 글이 그 안에 있다)과 보인 글을 직접 비운다. File popup의 줄(`CodeRows`)은 화면을 `host`로 가져 함께
-  비워진다.
-- **첫 읽기는 타이머에서 하고 6초 뒤 한 번 더 본다**(`FIRST_LOOK`). File tab은 팝업이 닫히는 그 누름에
+- **다시 읽기가 실패하면 옛 글을 두지 않는다**(`file-edit.js` `readStep`). 알림(1 MiB 넘음, 읽을 수 없음,
+  없어짐)이 본문을 대신한다. 첫 읽기가 파일 없음이면 바로 `This file is no longer available`이다.
+- **닫으면 큰 값을 비운다.** `letGo`는 닫힌 화면의 필드를 한 단계만 비우므로, Revision file tab은 `close`에서
+  보인 글을 직접 비운다. 파일 팝업의 줄(`CodeRows`)은 화면을 `host`로 가져 함께 비워진다.
+- **첫 읽기는 타이머에서 하고 6초 뒤 한 번 더 본다**(`FIRST_LOOK`). 새 사본은 팝업이 닫히는 그 누름에
   열리는 일이 많고, 그런 사본이 첫 순간에 시작한 읽기는 답을 잃은 적이 있다([플랫폼](herdr-mod-platform.md)).
-- **닫기를 막을 수 없다.** Herdr의 mod에는 탭이나 pane이 닫히는 것을 묻거나 막을 길이 없다([문서]). 저장
-  안 된 편집은 탭을 닫거나 레이아웃을 바꾸면 사라진다(README의 알려진 한계).
 
 ### Icon theme
 
@@ -2210,8 +2171,108 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   업데이트, Unstash는 꺼내기, 가져오기는 업데이트. 받아 둔 묶음에 맞는 모양이 없는 자리(Merge Revisions
   dialog의 화살표와 덩어리 버튼, 커밋 리베이스 창의 위·아래·되돌리기)는 글자 버튼이다.
 
-### 뷰어
+### 뷰어: 편집기 pane과 파일 팝업
 
+- **Herdr 탭마다 편집기 pane 하나에 파일 탭을 둔다**([ADR 0012](adr/0012-one-editor-pane-per-tab-with-file-tabs.md)).
+  파일마다 pane을 나누면 대화 옆이 금세 좁아지고, 한 pane이 파일 하나만 보이면 여러 파일을 오가는 동안 앞 파일의
+  자리와 수정이 사라진다. 그래서 열기는 그 탭의 편집기 pane을 먼저 찾고, 없을 때만 대화 오른쪽에 새로 연다. 탭
+  모델(`editor-tabs.js`)은 순수 모듈이고, pane(`editor-pane.js`)은 보이는 탭의 보기(`file-view.js`)만 만든다(`viewPlan`).
+- **미리보기 탭은 pane마다 하나다.** 한 번 누름, cmd-클릭, 고르기, 마크다운 링크, `←`는 미리보기 탭에 열고 다음
+  파일이 그 자리를 차지한다. 훑어보는 동안 탭이 쌓이지 않게 하려는 것이다. 글을 치거나 두 번 누르거나 메뉴의
+  "탭을 열린 상태로 유지"를 고르면 남는다(코드의 `pinned`). 화면 글에는 "고정"을 쓰지 않는다.
+- **큰 파일은 편집기를 늦게 만든다**(`views.js` `bodyOf`). 미리보기 탭의 코드가 `PREVIEW_BYTES`(15 KB)를 넘으면
+  편집기 없이 줄로 그리고 `편집`이 남는 탭으로 바꾼다. 줄이 편집기에 자리를 내줄 때(`file-view.js` `repaint`) 편집기는
+  줄이 보이던 곳에서 시작한다: 파일을 연 줄이 보이고 있으면 그 줄, 아니면 보이던 줄의 가운데 줄에 커서를 두고 그리로
+  스크롤한다(`rowsLine`). 새 편집기는 맨 위에서 시작하기 때문이다. 남는 탭의 코드가 `COLOR_BYTES`(100 KB)를 넘으면 색 없는
+  편집기로 열고 `색 켜기`로 칠한다. 큰 글의 구문 색은 도는 동안 모든 mod를 붙잡기 때문이다. `색 켜기`도 새 편집기를
+  만들므로, 놓는 편집기의 커서 자리(저장 안 한 수정을 포함한 글에서 센 줄·칸, `placeOf`)에 새 커서를 둔다.
+- **닫기는 한 길이다**(`editor-tabs.js` `closePlan`, `tab-close.js`). ×, 가운데 누름, 탭 메뉴가 모두 같은 길로
+  가서, 깨끗한 탭은 바로 닫고 수정이 있는 탭은 하나씩 보이며 pane 안의 띠로 저장·저장 안 함·취소를 묻는다.
+  마지막 탭을 닫으면 대화 옆에 나눈 pane만, 그 Herdr 탭에 다른 pane이 있고 Workbench pane(Git 화면 포함)이
+  그것 하나일 때 함께 닫는다(`paneToClose`). 탭에 혼자인 pane을 닫으면 Herdr 탭이 닫히기 때문이다. mod pane은
+  제 pane id를 모르고, 어느 pane이 Git 화면인지의 기록(GIT_TABS)은 막 열린 pane에서 추측이라, 둘 이상이면
+  어느 것이 이 pane인지 가릴 수 없다. 그래서 누를 때와 `pane.close` 바로 앞에 `panes()`를 읽어 그 하나가 같은
+  pane일 때만 닫는다.
+- **탭 메뉴의 답은 `init`의 타이머가 그린다**(`editor-pane.js` `watchMenu`). 메뉴에서 고르고 1초 뒤에도
+  탭 줄이 그대로였다가 5초 뒤에는 바뀐 적이 있어서다([플랫폼](herdr-mod-platform.md)).
+  답이 다음 `render`의 펌프를 기다렸는지, 그 작업의 `cx.notify()`가 그리지 않았는지(아래 "Log panel의 첫 답")는
+  가르지 않았고, 이 타이머는 두 경우를 함께 덮는다.
+  `init`에서 건 100 ms 타이머(`MENU_LOOK`)가 메뉴가 열린 동안 버스를 펌프해 답이 `render`를 기다리지 않게 하고,
+  작업이 답을 처리하며 세운 표시를 보면 그린다. 열린 메뉴도 표시도 없으면 아무것도 하지 않아 창을 다시 그리지
+  않는다. Herdr가 타이머를 거절하면 답은 다음 `render`의 펌프와 작업 자신의 notify에 맡긴다. 닫힐 때 타이머를
+  취소한다.
+- **편집기 키는 코드의 `cx.bind_keys`로 편집기 문맥에만 묶는다**(`editor-keys.js` `editorKeys`). 파일 보기의 루트가
+  키 문맥 `WorkbenchEditor`를 두고, 찾기(cmd-F, Esc)와 창 플랫폼의 저장 키(macOS `cmd-s`, Windows·Linux
+  `ctrl-s`: `saveKey`)를 `WorkbenchEditor`와 `WorkbenchEditor > Input`에 묶어 루트의 `on_action`이 받는다.
+  편집기의 `Input` 문맥이 키를 먼저 가져가므로 그보다 나중에 묶은 같은 문맥의 바인딩이어야 이긴다. 키맵은 앱의
+  것이라 모듈을 불러올 때마다 한 번 묶는다. `keys.json` `mod:workbench`를 쓰지 않는 까닭은 그 구역이 Commit
+  메시지 칸, Git 탭, Files panel에도 걸리기 때문이다. 루트는 받은 동작을 `keyStep`대로 처리하고 넘기지 않는다
+  (`cx.propagate()` 없음). 아무 요소도 받지 않은 동작은 Herdr가 같은 이름의 앱 명령으로 실행하려다 "unknown
+  command" 알림을 띄우기 때문이다(`herdr-mod-platform.md`). 그래서 찾기 막대가 닫힌 Esc는 팝업이면 팝업을
+  닫고(호스트의 `escape`) 편집기 pane이면 아무 일도 하지 않으며, 찾을 것이 없는 cmd-F와 저장할 것이 없거나
+  편집하지 않는 보기의 저장 키도 아무 일도 하지 않는다.
+- **`cmd-w`는 묶지 않는다.** `keys.json` `global`의 `cmd-w`(Herdr의 탭 닫기)는 `cx.bind_keys`에도
+  `mod:` 구역에도 오지 않는다(`herdr-mod-platform.md`). 그래서 `cmd-w`는 편집기를 포함해 어디서나 Herdr 탭을
+  닫는다. `editor` 열쇠가 있는 편집기 pane(mod가 Files·파일 팝업·링크로 연 pane)에서 이미 초안으로 쓴 저장하지
+  않은 글은 초안 한도(UTF-16 단위 400,000, 이모지 하나는 둘. 초안 파일 1 MiB) 안이면 디스크에 남고, 닫힌 pane의
+  파일을 그런 다른 편집기 pane에서 열면 '되살리기' 띠로 돌아온다. 닫힐 때의 마지막 쓰기는 Herdr가 주는 250 ms
+  안에 끝나야 하므로 마지막 몇 초의 입력은 잃을 수 있다. 저절로 돌아오지는 않는다(아래). props에 `file`만 넣어 연
+  pane은 열쇠가 없어(`editor-start.js` `editorKeyOf`) 초안을 쓰지도 찾지도 않는다. 파일 탭은 ×와 탭 오른쪽 클릭
+  메뉴로 닫는다.
+- **저장 안 한 글은 초안으로 남긴다**(`drafts.js`, `draft-store.js`). Herdr의 mod는 pane이나 Herdr 탭이 닫히는 것을
+  묻거나 막을 수 없으므로, 치기를 멈추고 1초 뒤, 길어도 첫 입력 5초 뒤에 앱 홈 `data/workbench/drafts/`에 쓴다.
+  저장, 저장 안 함, 디스크에서 다시 읽기가 지운다. UTF-16 단위 400,000(`DRAFT_CHARS`, 편집기 자신의 한도)을 넘는 글과, 초안
+  파일이 `readTextFile`이 읽는 1 MiB(`DRAFT_BYTES`, 글을 감싼 기록까지)를 넘을 글은 쓰지 않고 머리줄 상태가 그렇다고
+  말한다(`draftStatus`).
+- **의심되면 남긴다.** pane은 자기가 확실히 아는 초안 파일만 지우고, 나머지는 30일 청소까지 디스크에 둔다. 대가로
+  지우지 못한 초안이 드물게 다시 제안된다. 규칙은 이렇다.
+  - 초안 파일 이름은 다시 쓰지 않는다: `<파일 열쇠>.<쓴 시각 ms>-<줄 id>-<순번>.json`(숨기면 `.hidden.json`). 줄
+    id는 탭의 쓰기 줄(`DraftLine`)마다 만든 시각(ms)과 무작위 8자로 짓고, 한 번 불러온 mod 안에서는 만든 시각을
+    앞선 줄보다 늘 크게 잡는다(`LineIds`). 그래서 같은 pane·파일의 두 줄이 겹치지 않고, 한 번 읽은 이름은 언제나
+    그 쓰기 하나를 뜻한다. 가장 새 초안은 시각, 그다음 순번으로 가린다. 한 줄의 쓰기 시각은 시계가 뒤로 가도
+    앞선 쓰기보다 작아지지 않아, 줄 안의 가장 새 초안은 순번이 가장 큰 것이다. pane 자신의 읽기는 표시·숨김
+    초안을 합쳐 가장 새 것을 고르고(`ownDraftsOf`), 고아 제안만 숨김을 뺀다.
+  - 지울 수 있는 이름(`knows`): 이 줄이 쓴 것, 탭에 보여 준 것, 디스크 글과 같아 "same"으로 본 것, 그리고 그
+    셋과 같은 줄 id에서 순번이 작은 것. 쓰기마다 새 이름으로 쓴 뒤 아는 앞선 이름을 지우고, 지우지 못한 이름은 다음
+    쓰기·버리기에서 다시 지운다.
+  - 목록·읽기·지우기·이름 바꾸기는 "없음"과 "실패"를 가른다: 폴더가 확실히 없을 때만 없음이고, 들어가거나 나열할
+    수 없는 폴더(권한 0111·0000)는 실패다(`GONE`, `ls`). 초안 읽기 실패는 초안 없음과 다르다(`draftStep`): 그 탭은
+    원본 파일이 그대로여도 읽을 때마다 파일 전체를 다시 읽고 초안을 다시 본다(`probeFor`). 원본 파일을 읽지 못한
+    읽기(원격 단절 포함)도 첫 찾기를 실패로 끝낸다. 쓰기는 새 이름이라 목록 없이 한다: 폴더 만들기, 쓰기, 목록,
+    아는 이름 지우기 순이고, 목록이 실패하면 지우기만 미룬다. 초안 폴더 전체 목록(고아 찾기, 30일 청소)이 pane
+    폴더 하나라도 들여다보지 못하면 다 본 것으로 치지 않는다(`PARTIAL`, `listedWhole`).
+  - 보지 않은 탭은 pane이 시작할 때 한 번 나열한 자기 초안 폴더로 안다(`listDraftKeys`, `mayHoldDraft`). 초안이
+    있거나, 나열이 실패했거나 아직 답이 없으면 저장하지 않은 탭으로 친다(`tabUnsaved`): 닫을 때 묻고, 미리보기 자리를
+    내주지 않는다. 닫을 탭은 누른 순간에 정해지고 닫기 때 디스크를 다시 보지 않는다. 묻는 띠는 그 탭이 첫 초안
+    읽기를 끝내기 전에는 취소만 받고(`answerable`), 읽어 보니 깨끗하면 묻지 않고 닫는다. 첫 찾기가 실패한 뒤의
+    다시 찾기에서 깨끗해져도 같다(`lookTold`). 읽지 못했으면 저장·저장 안 함은 보이는 편집에만 적용되고, 읽지 못한
+    초안은 남는다.
+  - 닫기는 초안 지우기를 기다리지 않는다. 저장이 성공하면 탭을 바로 닫고 지우기는 뒤에서 한다. 저장 안 함도 아는
+    이름 지우기를 맡기고 바로 닫는다. 지우기가 실패한 초안은 다음에 그 파일을 열 때 다시 나오고, 저장한 글과 같은
+    초안이면 그 읽기에서 "same"으로 지워진다. 답한 뒤 다시 친 글이 있으면 닫지 않는다.
+  - pane의 close 훅은 앞선 쓰기를 기다리지 않는다: 디스크에 닿았다고 확인되지 않은 편집이 있으면 그 줄의 다음
+    순번으로 바로 쓰고 아무것도 지우지 않는다(`DraftLine` `last`, `lastWrite`). 그 줄에서 차례를 기다리던 단계와
+    그 뒤에 맡긴 쓰기·버리기는 건너뛴다. 진행 중이던 앞선 쓰기는 순번이 작고 시각이 늦지 않아 그 위로 읽히지
+    않고, 다음 실행의 쓰기가 같은 줄의 것으로 지운다. 마지막 쓰기를 건너뛰는 것은 지금 편집과 같은 글이 디스크에
+    남아 있다고 확실할 때뿐이고, 줄에 쓰기나 버리기를 맡기는 순간 그 확인은 무효다(`Landed`).
+  - 저장 중에 읽기 전 글로 되돌린 편집은 그 저장이 끝나고 디스크를 확인할 때까지 남는다: 그사이 같은 본문을 다시
+    읽어도 지우지 않고(`diskRead`), 외부 수정으로 거절된 저장은 실제 디스크 글에 맞서 충돌로 남긴다(`overtaken`).
+- **복원과 고아 초안.** 복원 목록은 읽기 실패와 빈 저장소를 갈라 실패면 덮어쓰지 않고
+  (`readStored`), 쓰기가 성공한 뒤에만 마지막 값을 바꾼다(`keepRestore`). 초안과 탭 목록은 pane의 `editor` 열쇠 아래에 두어, 다시 켠 pane이 탭·보이던 탭·커서 줄(`localStorage`의
+  `editor-tabs`)과 함께 되살린다. 이번 실행에 열린 pane의 열쇠는 `workbench.editors`에 적어, 닫힌 pane의 초안만
+  같은 파일을 연 다른 pane이 띠로 내놓는다. 되살리기는 누른 순간 그 pane이 아직 닫혀 있고 내놓은 파일이 그대로일
+  때만 옮기고(`orphanCheck`, `readOffered`), 자기 초안을 쓴 뒤 내놓은 이름과 같은 줄에서 순번이 같거나 작은 이름만
+  지운다(`dropOffered`): 그사이 그 pane이 쓴 것은 다른 줄이거나 순번이 커서 남는다. 버리기는 같은 범위를 숨기고
+  (`hideOffered`), 원래 pane은 숨긴 것도 제 초안으로 읽는다. 미리보기 탭이 수정을 가지면 다음 미리보기가 자리를
+  빼앗지 않고 그 탭을 남긴다(`openPreview`의 `held`).
+  30일 동안 쓰지 않은 초안은 mod를 불러올 때마다 지운다(번호만 붙은 `<파일 열쇠>.<n>.json` 꼴도). 청소를 맡은 pane이 먼저 닫히거나
+  청소가 실패하거나 폴더를 다 보지 못하거나 타이머 예약이 거절되면(`SweepTurn` `take`·`settle`, 렌더는 이어 간다), 이미 열린 편집기 pane이든 새 pane이든 다음에 그리는 편집기 pane이 맡는다(`SweepTurn`: 편집기 pane은
+  그릴 때마다 차례를 묻고, 닫히는 pane이 열린 pane 목록을 바꾸면 모든 mod가 다시 그린다). 새 탭으로 열기는 누른
+  때의 수정을 넘기고, 그사이 더 친 글이 있으면 원래 탭에 그대로 둔다(`edit-handoff.js`).
+- **옛 props는 한 곳에서 읽는다**(`editor-start.js` `paneStart`). `editor` 열쇠가 없던 때의 대화 옆 pane은 그 열기 id를,
+  혼자인 탭은 props 전체를 열쇠로 삼고 그 파일을 남는 탭으로 연다. 레이아웃 블록(props가 없거나 `file`만 있음)은
+  열쇠가 없어 탭도 초안도 남기지 않는다. 디스크 파일의 옛 `compare-file` 탭은 Git 화면으로 남아 읽기 전용이다.
+  저장된 표식 이름 `viewerTab`은 그 탭들이 계속 읽히도록 새 탭에도 그대로 쓴다.
 - **cmd-클릭의 판단은 `link-target.js`가, 열기는 `open-file.js`가 한다.** 링크 핸들러(`link.js`)는 Herdr에 묻기만
   한다. 누름은 하나씩 줄 세워 두 번의 빠른 누름이 `request.json`을 서로 덮지 않게 하고, 대화는 포커스된 pane이
   아니라 누른 pane(`source.pane`)이다. 보일 수 없는 것(없는 파일, 닿지 않는 기계, Windows 기계, 목록 밖의
@@ -2221,13 +2282,19 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   크기·시각·첫 바이트를 한 번에 살펴(`file-probe.js`) 한도(텍스트 1 MiB, 그림 20 MiB)를 넘는 파일은 읽지 않는다.
 - **뷰어의 기계는 놓인 space에서 정한다.** 여는 쪽이 기계 접두사를 뗀 space id를 props에 넣고, 뷰어는
   `spaces()`에서 그 space를 찾는다. Herdr는 mod props를 기계 이름 없이 저장하고, 다른 Herdr 화면은 같은 기계를
-  다른 이름으로 부를 수 있다([ADR 0006](adr/0006-remote-files-open-from-a-path-picker.md)). 뷰어 팝업의 props는
+  다른 이름으로 부를 수 있다([ADR 0006](adr/0006-remote-files-open-from-a-path-picker.md)). 파일 팝업의 props는
   저장되지 않으므로 대화 주소를 접두사째 둔다.
-- **Side viewer가 없는 탭의 클릭은 뷰어 팝업에 연다**([ADR 0010](adr/0010-cmd-click-opens-a-viewer-popup-without-a-side-viewer.md)).
-  팝업은 읽기만 하고, 하나만 떠 있다(`workbench.popup`). 옆에 두기와 새 탭으로 열기가 Side viewer와 Viewer tab으로 옮긴다.
-- **저장은 cmd+S나 Save로만 하고, 편집을 시작한 글 위에만 쓴다.** 그사이 디스크가 바뀌었으면 쓰지 않고 충돌 띠가
-  덮어쓰기와 디스크에서 다시 읽기를 묻는다. 다른 기계는 `cksum` 표식으로 견준 뒤 `hc file write`로 쓴다
-  (`writeTextFile`에 `on`이 없다, [플랫폼](herdr-mod-platform.md)). 줄 끝과 BOM은 읽은 그대로 둔다.
+- **편집기 pane이 없는 탭의 클릭은 파일 팝업에 연다**([ADR 0010](adr/0010-cmd-click-opens-a-viewer-popup-without-a-side-viewer.md)).
+  팝업은 읽기만 하고, 하나만 떠 있다(`workbench.popup`). 옆에 두기와 새 탭으로 열기가 파일을 편집기 pane으로 옮긴다.
+  Files panel의 팝업도 같은 팝업이라, 읽기 전용 보기가 한 벌이다.
+- **저장은 cmd+S나 저장으로만 하고, 편집을 시작한 글 위에만 쓴다.** 이 컴퓨터는 `writeTextFile(path, text, expected)`가
+  비교와 쓰기를 한 번에 하고, 그 전에 쓸 수 없는 파일이면 멈춘다(`local-write.js`, `test -w`: `writeTextFile`도 444
+  파일을 바꿔 놓는다). 그 확인이 답하지 못하면(`exec` 실패, 0·1이 아닌 종료) 쓰지 않고 머리줄이 그렇다고 알린다.
+  다른 기계도 같다. Windows 창은 `sh`가 없을 수 있어 이 컴퓨터의 파일을 확인 없이 쓴다. 그사이 디스크가 바뀌었으면 쓰지 않고 머리줄이 다시 읽기와 덮어쓰기를 묻는다. 다른
+  기계는 `cksum` 표식으로 견주고, 쓸 수 없는 파일이면 먼저 멈춘 뒤(`test -w`: `hc`는 쓸 수 없는 파일도 바꿔 놓는다)
+  앱 홈 `data/workbench/remote-saves/`(700)의 사본을 `hc file write`로 넘긴다(`writeTextFile`에 `on`이 없고 `exec`에
+  stdin이 없다, [플랫폼](herdr-mod-platform.md)). Herdr의 쓰기는 옆에 새 파일을 만들어 이름을 바꿔 덮으므로, 하드
+  링크·소유자·확장 속성은 이어지지 않는다. 줄 끝과 BOM은 읽은 그대로 둔다.
 - **뷰어의 순수 모듈은 문장을 `tr`로만 만든다.** `wordsOf(tr)`는 `tr`가 없으면 던진다: 영어로 물러나면 잊은 `tr`가
   한국어 시스템에서 조용히 영어로 남고, 던지면 그 길의 단위 테스트가 실패한다. `i18n.test.mjs`는 뷰어 모듈
   (`tools/viewer-modules.mjs`)에서 문장을 쓰는 함수의 호출마다 `tr`를 넘기는지 본다.
@@ -2294,7 +2361,11 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   클로저 안이나 그보다 깊이 큰 값을 쥐는 화면은 자기 `close`에서 놓고 닫힌 뒤 답한 읽기를 버린다:
   Log panel의 편집 사실 기억과 Branch tree 행, VCS popup의 `made.heads`(큰 저장소의 태그로 닫을 때마다
   1.6 MB), Merge Revisions의 `file.state`(20,000줄 파일이면 3.7 MB), 두 패치 창의 `CheckedFiles`(9,000파일이면
-  3.7 MB). 사본의 `props`도 닫을 때 놓는다(`main.js`). 모듈의 아이콘 기억
+  3.7 MB). 사본의 `props`도 닫을 때 놓는다(`main.js`). 편집기 pane은 `letGo`를 거치지 않는 사본이라 자기
+  `close`에서 보기·편집기·맡겨 둔 카드 편집기를 한 곳에서 놓는다(`view-life.js` `releasePane`). 보기 팝업은 `letGo`를
+  거치지만 보기의 마크다운 문서·코드 카드·이미지 사본은 팝업이나 보기를 `host`로 두지 않아 `letGo`가 닿지 않으므로,
+  자기 `close`에서 보기를 닫힌 탭의 보기처럼 놓는다(`file-view.js` `dispose`). 닫힌 파일 탭의
+  보기는 파싱 기억을 비우고 부품에 준 클로저를 끊으며, 폴더 감시와 줄 보기의 색칠을 멈춘다(`letGoView`). 모듈의 아이콘 기억
   (`icon-theme.js`)은 모듈이 사는 동안 남으므로 경로와 폴더 이름을 `ICON_MEMO_MAX`(2,048)개까지 쥐고 가장
   오래 찾지 않은 것부터 버린다. 테스트가 도는 bun과 node의 엔진은 순환을 거두므로 이 두 규칙은
   테스트로 지킬 수 없고 QuickJS에서 잰다.
@@ -2327,7 +2398,8 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   창을 다시 그리지 않아 Log panel이 로딩 스켈레톤에 남은 적이 있다([플랫폼](herdr-mod-platform.md)). `init`에서
   건 타이머 안의 notify는 그렸다. 그래서 스켈레톤을 끝내는 읽기(저장소 찾기, Branch tree, Commit list와 그
   미리보기)는 답이 왔다고 표시만 하고(`view-log.js` `redraw`), `init`에서 건 100 ms 타이머(`drawLanded`)가 그
-  답을 그린다. 이 타이머는 첫 읽기가 다 그려지거나 `FIRST_LOOK`이 지나면 멈춘다.
+  답을 그린다. 이 타이머는 첫 읽기가 다 그려지거나 `FIRST_LOOK`이 지나면 멈춘다. 다시 불러오지 않고 앱을 켠
+  뒤에도 편집기 pane의 탭 메뉴 답이 그렇게 남아서, 그 답도 pane이 `init`에서 건 타이머가 그린다(위 "뷰어").
 - **`render` 한 번의 시간 한도.** Herdr는 50 ms 남짓 걸린 `render`를 끊고 마지막으로 그린 화면 위에
   "This view could not be re-rendered … interrupted" 띠를 보인다([플랫폼](herdr-mod-platform.md)).
   QuickJS에서는 작은 객체 3만 개를 만드는 데만 그만큼 걸린다. 그래서 `render`가 하는 일은 저장소
@@ -2422,23 +2494,17 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   변경을 잃음, 다시 쌓기가 틀린 히스토리나 메시지를 냄(따옴표·줄바꿈·`$`가 든 메시지 포함), pull과
   업데이트가 틀린 위치로 감, 묻는 원격에서 기다림, 비교·패치·가져오기의 파일이 틀림, 새 워크트리가
   쓰이는 브랜치를 받음, 콘솔 기록이 빠지거나 섞임.
-- **File tab의 저장**(`file-write.test.mjs`). 진짜 파일과 `sh`, PATH 맨 앞의 대역 `hc`로 이 컴퓨터의 저장과
-  다른 기계의 저장(이 컴퓨터를 그 기계로 친다)을 돌린다. HOME도 임시 폴더라 진짜 `hc`는 돌지 않는다.
-  잡는 실패: 바뀌었거나 지워진 파일을 덮어씀, 쓸 수 없는 파일에 씀(이 컴퓨터의 444 파일 포함: inode가 그대로인지
-  본다), 그곳에 있는데 읽을 수 없는 파일을 없는 것으로 보고 씀, 원격으로 가는 글이 바이트 그대로가 아님
-  (따옴표·`$`·백틱·`\r\n`), 사본이 남거나 남이 읽을 수 있음(쓰기를 돌린 `sh`가 지우는지 포함), 실패의 이유가 사라짐.
 - **호스트 실패의 글**(`host-failure.test.mjs`, `shared-text.test.mjs`, `failure-words.test.mjs`). 본 꼴 그대로의
   글(기계 이름과 주소만 일반 값으로)로 각 꼴과 기계·이유를 읽고, git의 글, 줄 안에 인용된 글, 두 줄 글은 읽지
   않는지 본다. 실행기가 짓는 답 없음 글이 같은 모듈로 읽히는지는 `git.test.mjs`가 본다. 준비된 값은 영어·한국어로,
   여러 줄 가운데 그 줄만 바뀌는지, `text`·`inConsole`이 받은 그대로인지, 자격 증명이 든 이유가 두 언어에서 모두
   가려지는지 본다. `failure-words.test.mjs`는 `ui.js`를 가짜 Herdr 모듈로 불러 `failure`·`failureOf`·
-  `readFailure`가 화면의 언어로 짓고 `reworded`가 다른 언어로 다시 짓는지 본다. File tab의 저장은 hc의 실제 꼴로
-  닿지 않음과 그 이유만 남는지 본다(`file-write.test.mjs`). 잡는 실패: 근거 없는 글을 기계 이름으로 읽음, 실행기의
+  `readFailure`가 화면의 언어로 짓고 `reworded`가 다른 언어로 다시 짓는지 본다. 잡는 실패: 근거 없는 글을 기계 이름으로 읽음, 실행기의
   글과 읽는 꼴이 어긋나 답 없음이 영어로 남음, 화면의 언어를 넘기지 않음, 언어가 바뀐 뒤 옛 언어로 남음, ssh 이유의
   권한 낱말을 파일의 권한 실패로 읽음.
 - **순수 계산.** 그래프 레인, 트리와 3상태 체크, 버스와 잠금 값, 레이아웃 변환, 아이콘 조회, 언어
   판정과 문구, Files panel의 보이는 줄·무시와 점 판정·찾기 순위·키 이동·누름·메뉴(`files-tree.test.mjs`),
-  File tab의 읽기 전용 판정·자르기·줄 끝·충돌과 저장 결과·다시 읽기의 단계·머리줄 표시·키보드·저장 키(`file-edit.test.mjs`), Diff popup과 File popup의
+  파일 보기의 읽기 전용 판정·자르기·다시 읽기의 단계·머리줄 표시·키보드·저장 키(`file-edit.test.mjs`), 편집기 pane의 키 바인딩과 받은 동작의 처리(`editor-keys.test.mjs`), 코드 본문이 위 막대와 한 flex 열에 들어 남은 높이를 받는지(`code-body-height.test.mjs`), 미리보기의 줄이 편집기로 바뀔 때 커서가 연 줄이나 보이던 줄에 가는지(`rows-to-editor.test.mjs`), 파일 보기가 그리는 루트의 동작 처리기가 Esc로 찾기 막대와 팝업을 닫는지와 그리는 코드 본문이 flex 열 안에 드는지(`view-wiring.test.mjs`), 새 탭을 배치하는 동안 팝업이 받은 Esc가 Files 검색창에 키보드를 돌리지 않는지(`popup-esc.test.mjs`), 닫힌 보기 팝업이 `letGo` 뒤에 파일 글을 쥐지 않는지와 팝업 밖에 온 두 번 누름의 두 번째 누름이 팝업을 닫지 않는지(`popup-close.test.mjs`), 새 탭으로 넘긴 저장 안 한 글을 새 pane이 초안으로 읽는지와 편집기 pane의 탭 메뉴 답을 `init`의 타이머가 그리고 메뉴가 없을 때 그 타이머가 그리지 않는지(`new-tab-draft.test.mjs`), 저장 버튼 도움말이 창 플랫폼의 저장 키를 보이는지(`save-tip.test.mjs`), 탭 제목의 색(`tab-labels.test.mjs`), Diff popup과 파일 팝업의
   나가는 길(`diff-popup.test.mjs`), 병합
   덩어리와 두 충돌 창의 판단, 리베이스 계획과 편집 판정, Log panel의 메뉴 표와 여러 커밋 고르기, 그래프·
   표시 옵션의 기본값, 브랜치 순서, VCS Operations popup의 항목, 콘솔 기록의 꼴과 자르기(앞과 끝, 줄과 글자
@@ -2618,17 +2684,18 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   빠졌으면 하나를 건너뛴다. 다음 ref 확인이 목록을 처음부터 다시 읽어 바로잡는다. 짧게 다시 읽은 목록에서는
   이 경계가 내려 본 깊이가 아니라 보이는 곳 아래의 묶음 끝(보통 1,000번째 행)에 온다.
 - Diff popup을 옆에 두거나 새 탭으로 옮기면 새 사본이라 diff를 다시 읽고 스크롤과 가로 위치가 처음으로
-  돌아간다. File popup은 맨 위 줄을 커서로 넘기지만 가로 위치는 넘기지 않는다.
-- File tab을 닫거나 레이아웃을 바꾸거나 Herdr를 끝내면 저장 안 된 편집이 묻지 않고 사라진다. Herdr에 닫기를
-  막는 API가 없다. 다른 기계로 저장하는 중에 닫으면, 사본을 쓴 뒤 `hc`를 돌릴 `sh`가 시작하기 전의 짧은
-  틈에는 저장되지 않는다(사본은 10분 뒤의 저장이 지운다).
+  돌아간다. 파일 팝업에서 옮긴 파일은 편집기 pane에서 맨 위부터 열린다.
+- 편집기 pane이나 그 Herdr 탭을 닫거나 Herdr를 끝낼 때는 묻지 않는다. Herdr에 닫기를 막는 API가 없다. 저장
+  안 한 글은 초안을 쓰는 pane(`editor` 열쇠가 있는 pane)이면 초안에서 돌아오지만, 마지막 초안 쓰기 뒤 1~5초의
+  입력은 잃을 수 있고 UTF-16 단위 400,000이나 초안 1 MiB를 넘는 글은 초안이 없어 잃는다(머리줄 상태가 미리
+  알린다). props에 `file`만 넣어 연 pane의 글도 초안이 없어 잃는다. 다른 기계로 저장하는 중에 닫으면, 사본을 쓴 뒤 `hc`를 돌릴 `sh`가 시작하기 전의 짧은 틈에는
+  저장되지 않는다(사본은 10분 뒤의 저장이 지운다).
 - 저장은 파일을 같은 권한의 새 파일로 바꾼다(Herdr의 쓰기). 하드 링크는 옛 글로 남고 소유자·확장 속성은
   이어지지 않는다. 다른 기계에서 읽을 수 없는 파일은 지워진 것으로 보인다(Herdr의 원격 읽기).
-- 다른 기계의 File tab 저장은 그곳에서 다시 읽어 비교한 뒤 `hc`로 쓴다. 그 사이에 바뀐 것은 덮어쓴다.
-  Windows 창에서 연 다른 기계의 파일과 `sh`가 없는 기계의 파일은 읽기 전용이다.
+- 다른 기계의 저장은 그곳에서 다시 읽어 비교한 뒤 `hc`로 쓴다. 그 사이에 바뀐 것은 덮어쓴다.
   뷰어는 Windows 창에 POSIX 도구(`sh`, `mkdir`)가 없으면 Linux 기계의 파일을 저장하지 못하고(그곳에 쓰기 전에
   로컬 임시 폴더에서 실패), 그림을 옮겨 오지 못하며, 새 탭에 저장 안 된 수정을 넘기지 못한다. 로컬 `sleep`이
-  없으면 `link.js`의 대기가 바로 끝나 다른 기계의 마크다운 클릭이 옆 뷰어 대신 팝업으로 열린다. 활성 WSL
+  없으면 `link.js`의 대기가 바로 끝나 다른 기계의 마크다운 클릭이 옆 편집기 pane 대신 팝업으로 열린다. 활성 WSL
   배포판에 `powershell` 없이 `powershell.exe`만 있으면 Windows 표시 언어를 읽지 못해 영어(또는 전 언어)로 남고
   다시 묻는다. Restore dialog와 Interactive Rebase dialog의 Diff는 dialog 위 dialog가 뜨는지 확인하지 않아
   팝업이 아니라 탭으로 열린다.
@@ -2845,7 +2912,7 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
 - Diff 화면에서 보이는 칸에 ASCII가 아닌 글자(한글, 한자, 이모지 등)가 있고 그 뒤에 다른 색 조각이
   오는 줄(`t("저장");`)은 색 조각을 나란히 그려서, 조각 경계마다 약 0.65 px씩 오른쪽으로 밀린다
   (조각 11개쯤에 한 칸).
-- File tab의 편집기는 편집기 문법 묶음에 없는 언어를 가까운 문법으로 칠하므로, 그 언어에만 있는
+- 편집기 pane과 Revision file tab의 편집기는 편집기 문법 묶음에 없는 언어를 가까운 문법으로 칠하므로, 그 언어에만 있는
   키워드는 색이 없다. 가까운 문법이 없는 형식(Vim script, Nix, Pug, Stylus, AsciiDoc, CSV,
   `yarn.lock` 등)은 색 없이 보인다. Sass 들여쓰기 문법(`.sass`)은 편집기 스스로 Haml 문법으로
   칠한다. CSS 문법은 중괄호 없는 이 문법에 색을 하나도 내지 않아서 빌리지 않는다.

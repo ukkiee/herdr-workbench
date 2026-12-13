@@ -15,7 +15,7 @@
 //       unanswered(seconds) makes.
 //     { kind: "noProgram", program }  exec couldn't start git, or env that runs git: the
 //       program isn't installed there or the folder it was to start in is gone, which the
-//       words don't tell apart. Only git and env: `cannot start sh` is file-write.js's.
+//       words don't tell apart. Only git and env: `cannot start sh` is read elsewhere (remote-results.js).
 //   unanswered(seconds) → the words the runner fails with when git's answer never came.
 //
 // A line is one line: a text of several is read a line at a time by whoever shows it

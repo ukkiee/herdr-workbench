@@ -15,6 +15,8 @@
 //   clickOutcome(target, { there, probe }) -> { file } | { reason, path }
 //     linkFile's answer once its path was looked for on the terminal's machine: a file
 //     with a view by an existence check, one with none by the probe of its first bytes
+//   placeOf(link) -> { line, column }
+//     where the editor pane puts the cursor: the line and column Herdr read after the path
 //   opensElsewhere({ link, machine, handlers }) -> boolean
 //     whether a click passed on can still open somewhere; when not, link.js shows
 //   passNotice(pass, tr) -> the notify() that says why nothing opened
@@ -91,6 +93,15 @@ export function clickOutcome(target, { there = false, probe = null } = {}) {
   return textViewOf(probe) ? { file: target.path } : target;
 }
 
+// Where a click on `link` puts the cursor, as request.js openingOf takes it: { line, column },
+// 1-based, from Herdr's `link.line` and `link.column` ("src/app.ts:42:7" gives 42 and 7). A
+// value that is no whole number of 1 or more is none (null), and a column without a line is
+// none: the file still opens, at the place it was.
+export function placeOf(link) {
+  const whole = (value) => (Number.isInteger(value) && value >= 1 ? value : null);
+  const line = whole(link?.line);
+  return { line, column: line === null ? null : whole(link?.column) };
+}
 
 // Whether a click the handler passes on can still open: a mod after this one in the layout's
 // `handlers` (its root link_handlers) may take it, and on this Mac (`machine` null) Herdr

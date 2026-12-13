@@ -37,7 +37,7 @@ const reason = "ssh: connect to host 203.0.113.7 port 22: Operation timed out";
 {
   assert.deepEqual(hostFailure("`herdr.exec`: cannot run git: No such file or directory (os error 2)"), { kind: "noProgram", program: "git" });
   assert.deepEqual(hostFailure("`herdr.exec`: cannot run env: No such file or directory (os error 2)"), { kind: "noProgram", program: "env" });
-  // Another program is not git's (file-write.js and files-data.js read sh's).
+  // Another program is not git's (remote-results.js and files-data.js read sh's).
   assert.equal(hostFailure("`herdr.exec`: cannot run sh: No such file or directory (os error 2)"), null);
   assert.equal(hostFailure("`herdr.exec`: cannot start sh: program not found"), null);
   // Another reason is neither.

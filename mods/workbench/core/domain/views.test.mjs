@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { viewOf, groupsOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, switchable, editedContentOf, opensInTab, blankSvg, sourceOnlySvg, rendersEmpty } from "./views.js";
+import { viewOf, groupsOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, switchable, editedContentOf, opensInTab, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf, lookOf, reusable, viewPlan, PREVIEW_BYTES, COLOR_BYTES } from "./views.js";
 
 import { readProbe, PROBE } from "../app/file-probe.js";
 import { contentOf } from "./document.js";
@@ -459,4 +459,66 @@ test("only drawn content offers a new tab; a notice offers the default app and F
 test("an extensions.json that is not there fails as one that can't be read, not as no list", () => {
   assert.throws(() => groupsOf(null), /extensions\.json/);
   assert.deepEqual(groupsOf('{"markdown":["md"],"image":["png"],"code":["js"]}'), { markdown: ["md"], image: ["png"], code: ["js"] });
+});
+
+test("preview code past the preview limit is drawn as rows, and pinned code keeps its editor", () => {
+  const P = PREVIEW_BYTES;
+  assert.equal(bodyOf("code", P - 1, true), "editor");
+  assert.equal(bodyOf("code", P, true), "editor");
+  assert.equal(bodyOf("code", P + 1, true), "rows");
+  for (const bytes of [P - 1, P, P + 1]) assert.equal(bodyOf("code", bytes, false), "editor", String(bytes));
+});
+
+test("pinned code past the color limit gets an editor without colors; a preview of it is rows", () => {
+  const C = COLOR_BYTES;
+  assert.equal(bodyOf("code", C, false), "editor");
+  assert.equal(bodyOf("code", C + 1, false), "plain-editor");
+  assert.equal(bodyOf("code", C + 1, true), "rows");
+});
+
+test("the limits sit at 15 KB for a preview and 100 KB for colors", () => {
+  assert.equal(bodyOf("code", 15360, true), "editor");
+  assert.equal(bodyOf("code", 15361, true), "rows");
+  assert.equal(bodyOf("code", 102400, false), "editor");
+  assert.equal(bodyOf("code", 102401, false), "plain-editor");
+});
+
+test("the sources keep their editor at any size, and states without one have no body choice", () => {
+  for (const state of ["markdown", "svg"]) {
+    assert.equal(bodyOf(state, 900 * 1024, true), "editor", state);
+    assert.equal(bodyOf(state, 900 * 1024, false), "editor", state);
+  }
+  for (const state of ["image", "none", "loading", "missing", "large"]) assert.equal(bodyOf(state, 10, true), null, state);
+});
+
+test("a body choice refuses a size or a preview flag it can't read", () => {
+  for (const bytes of [-1, 1.5, NaN, "10", null, undefined]) assert.throws(() => bodyOf("code", bytes, true), /bodyOf: bytes/);
+  for (const preview of ["yes", 1, null, undefined]) assert.throws(() => bodyOf("code", 10, preview), /bodyOf: preview/);
+});
+
+test("an editor is reused only for the same language, colors, wrapping, font and readonly", () => {
+  const syntax = { keyword: "#ff0000", string: "#00ff00" };
+  const js = lookOf({ value: "a", soft_wrap: false, language: "javascript", syntax, font_family: "Mono", readonly: false });
+  assert.deepEqual(js, { language: "javascript", theme: "#ff0000 #00ff00", wrap: false, font: "Mono", readonly: false });
+  assert.equal(reusable(js, lookOf({ value: "other text", soft_wrap: false, language: "javascript", syntax, font_family: "Mono", readonly: false })), true);
+  assert.equal(reusable(js, { ...js, language: "python" }), false);
+  assert.equal(reusable(js, { ...js, theme: "#ff0000 #0000ff" }), false);
+  assert.equal(reusable(js, { ...js, wrap: true }), false);
+  assert.equal(reusable(js, { ...js, font: null }), false);
+  assert.equal(reusable(js, { ...js, readonly: true }), false);
+  assert.equal(reusable(null, js), false);
+  // Plain text and a language the editor is not given are one look; xml code and an svg's source are not.
+  assert.deepEqual(lookOf({ soft_wrap: false, syntax }), { language: null, theme: "#ff0000 #00ff00", wrap: false, font: null, readonly: false });
+  assert.equal(reusable(lookOf({ soft_wrap: false, language: "xml", syntax }), lookOf({ soft_wrap: true, language: "xml", syntax })), false);
+});
+
+test("a pane makes a view for its active tab only, and drops the views of closed tabs", () => {
+  const tabs = [{ id: 1, file: "/a.js", pinned: true }, { id: 2, file: "/b.js", pinned: true }, { id: 3, file: "/c.js", pinned: false }];
+  // Tabs brought back after a restart: only the active one gets a view.
+  assert.deepEqual(viewPlan({ tabs, active: 2, next: 4 }, []), { make: 2, drop: [] });
+  assert.deepEqual(viewPlan({ tabs, active: 2, next: 4 }, [2]), { make: null, drop: [] });
+  // The preview tab reused for another file under a new id: the old id's view goes.
+  const reused = [tabs[0], tabs[1], { id: 4, file: "/d.js", pinned: false }];
+  assert.deepEqual(viewPlan({ tabs: reused, active: 4, next: 5 }, [1, 3]), { make: 4, drop: [3] });
+  assert.deepEqual(viewPlan({ tabs: [], active: null, next: 5 }, [1, 4]), { make: null, drop: [1, 4] });
 });

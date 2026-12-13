@@ -1,13 +1,18 @@
-// The viewer tab: a tab whose only pane is a side viewer. No Herdr imports, so it runs under
-// `node --test`; main.js runs the tab commands with what this module works out.
+// A Herdr tab whose only pane is an editor pane, opened by "Open in a new tab" (the file popup,
+// a file tab's header, Files). No Herdr imports, so it runs under `node --test`; the screens run
+// the tab commands with what this module works out.
 //
 // "Open in a new tab" makes the tab with `tab.new {name, space, mod: MOD, props}` (mod-name.js MOD,
 // the name the mod is installed under).
 // Props are saved with the tab, so they carry only the file, the opener's space value
-// (machine.js) and, when the file had unsaved edits, the id of a handoff file in the data
-// folder that holds them (as request.js does for open-beside.js): { file, viewerTab: true, handoff?,
-// space? }. The handoff file is {"id": "...", "file": "/abs/path", "at": <unix seconds>, "edit": {disk, text, bar?}},
-// the entry of edit-state.js's takeEdit.
+// (machine.js) and the new pane's editor id (editor-start.js editorId), which its drafts and
+// restore text are kept under: { file, viewerTab: true, editor, space? }. `viewerTab` is the
+// prop's name in tabs Herdr has saved, so new tabs carry it too. Unsaved edits go to the
+// new tab as a draft under that id (editor-pane.js openTab).
+// Tabs saved before carry instead, when the file had unsaved edits, the id of a handoff file in
+// the data folder: { file, viewerTab: true, handoff?, space? }. The handoff file is {"id": "...",
+// "file": "/abs/path", "at": <unix seconds>, "edit": {disk, text, bar?}}, the entry of
+// edit-state.js's takeEdit; a tab that starts within MAX_AGE_SECONDS of it still takes it.
 
 import { labelOf } from "../domain/document.js";
 import { wordsOf } from "../i18n/i18n.js";
@@ -22,15 +27,6 @@ const MAX_AGE_SECONDS = 60;
 
 export function handoffFile(id) {
   return `handoff-${id}.json`;
-}
-
-// `now` in milliseconds, `random` in [0, 1), as Math.random() gives.
-export function handoffId(now, random) {
-  return `${Math.floor(now)}-${Math.floor(random * 1e9)}`;
-}
-
-export function handoffText({ id, file, edit, now }) {
-  return JSON.stringify({ id, file, at: now / 1000, edit });
 }
 
 // `text` is what reading the handoff file gave (null when it is not there), `id` the one in
@@ -51,29 +47,30 @@ export function handoffFrom(text, { id, now }) {
   return { file, edit: edit ?? null };
 }
 
-// The props of a new viewer tab. `handoff` is null when there were no edits to hand over.
-// `space` is the opener's space value (machine.js), so the tab reads from the same machine;
-// an opener without one gives the tab none.
-export function tabProps({ file, handoff, space }) {
+// The props of a new tab's editor pane. `space` is the opener's space value (machine.js), so the tab
+// reads from the same machine; an opener without one gives the tab none. `editor` is the new
+// pane's id (editor-start.js editorId); without one the tab keeps no drafts or tabs of its own
+// apart from other tabs of the same file (editor-start.js editorKeyOf), so every opener gives one.
+export function tabProps({ file, space, editor }) {
   return {
     file, viewerTab: true,
-    ...(handoff ? { handoff } : {}),
+    ...(typeof editor === "string" && editor ? { editor } : {}),
     ...(typeof space === "string" && space ? { space } : {}),
   };
 }
 
-// What a copy's props say: { file, handoff } for a viewer tab (handoff null when there is
-// none to read), or null for a viewer beside a conversation.
+// What a copy's props say: { file, handoff } for an editor pane alone in its tab (handoff null
+// when there is none to read), or null for one beside a conversation or in a layout's block.
 export function viewerTabOf(props) {
   if (props?.viewerTab !== true) return null;
   const handoff = typeof props.handoff === "string" && ID.test(props.handoff) ? props.handoff : null;
   return { file: typeof props.file === "string" ? props.file : null, handoff };
 }
 
-// Where the new tab goes: right after the tab the viewer is in, as { space, tab } with the
+// Where the new tab goes: right after the tab the opener is in, as { space, tab } with the
 // space for tab.new {space} and that tab's id. Its index is looked up again just before the
 // move (placeNow), since tabs before it may close meanwhile. `spaces` is Herdr's spaces(),
-// `focus` its focused(), taken while the click on this viewer is handled. Null when either is
+// `focus` its focused(), taken while the click in the opener is handled. Null when either is
 // unknown.
 export function placeAfter(spaces, focus) {
   const space = (spaces ?? []).find((s) => s.id === focus?.space);
@@ -89,9 +86,9 @@ export function newTabOf(before, after, space) {
   return (after ?? []).find((s) => s.id === space)?.tabs.find((t) => !known.has(t.id))?.id ?? null;
 }
 
-// The tab a viewer tab renames when its file changes: the shown tab (focused()), as long as a
-// viewer pane is in it (panes(), records: pane-family.js's { git }). A
-// viewer tab only changes its file while it is shown: a click in it, or an open request, which
+// The tab an editor pane alone in its tab renames when its file changes: the shown tab
+// (focused()), as long as a pane of the "viewer" family is in it (panes(), records:
+// pane-family.js's { git }). Such a pane only changes its file while it is shown: a click in it, or an open request, which
 // only a showing copy takes.
 export function ownTab(focus, panes, records) {
   const tab = focus?.tab;
@@ -99,7 +96,7 @@ export function ownTab(focus, panes, records) {
   return (panes ?? []).some((p) => p.tab === tab && familyOf(p, records) === "viewer") ? tab : null;
 }
 
-// How long a new viewer tab is looked for in spaces(), and how often.
+// How long a new tab is looked for in spaces(), and how often.
 const PLACE_WAIT_MS = 3000;
 const PLACE_STEP_MS = 50;
 
@@ -111,7 +108,7 @@ const PLACE_STEP_MS = 50;
 // tab.select, no longer names the space and tab of `place` (that command and the rest are
 // not run), and null while `now` does not list the new tab yet.
 //   run: Herdr's run; before: spaces() before tab.new; place: placeAfter's; focused: Herdr's
-//   focused, given only where the user may have picked another tab since the click (a viewer
+//   focused, given only where the user may have picked another tab since the click (a file
 //   popup that has gone); without it the shown tab is not looked at
 export function placeNow(now, run, { before, place, focused = null }) {
   const id = newTabOf(before, now, place.space);
@@ -156,7 +153,7 @@ export async function placeTab({ spaces, run, sleep, focused }, { before, place,
 }
 
 // The notify() that says the new tab of `file` was made but could not be moved after this
-// viewer's tab and shown: spaces() never listed it or no longer listed this viewer's tab,
+// opener's tab and shown: spaces() never listed it or no longer listed the opener's tab,
 // Herdr refused to move or show it, or the user was on another tab by then ("left"). It names no place for the tab: a refused tab.select
 // leaves it moved already, a refused tab.move where Herdr put it.
 // Worded by tr (i18n.js).

@@ -256,3 +256,68 @@ export function refreshOf(shown, next) {
   if (next.state === "markdown" && shown.editor && shown.text === next.text) return "recolor";
   return "replace";
 }
+
+// ---- the body of an editor pane's tab
+
+// Coloring code takes about 5 ms per KB of JavaScript on the one script thread every mod
+// shares (measured in a running Herdr window), once when the editor is made or takes a text
+// and once more on its first draw. One stop of that thread should stay near 100 ms. A preview
+// tab is opened often, a file after file, so its code is colored with the editor only up to
+// PREVIEW_BYTES, a stop of about 96 ms; past that it is drawn as rows, colored a part per
+// timer turn (code-rows.js). A pinned tab's editor goes without colors past COLOR_BYTES, a
+// stop of about 526 ms.
+export const PREVIEW_BYTES = 15 * 1024;
+export const COLOR_BYTES = 100 * 1024;
+
+// The body a tab draws for content of `state` that is `bytes` long on disk:
+//   "editor"        the editor with the file's language (also the markdown and svg sources)
+//   "rows"          code rows, no editor: the preview tab's code past PREVIEW_BYTES
+//   "plain-editor"  the editor without a language: a pinned tab's code past COLOR_BYTES
+//   null            a state drawn without an editor (an image, a notice)
+// `preview`: whether the tab is the preview tab. Only code is held to the sizes: the
+// sources are edited where they are rendered. A size that is not a whole number of 0 or more,
+// or a preview that is not a boolean, throws.
+export function bodyOf(state, bytes, preview) {
+  if (!Number.isInteger(bytes) || bytes < 0) throw new Error(`bodyOf: bytes ${JSON.stringify(bytes)}`);
+  if (typeof preview !== "boolean") throw new Error(`bodyOf: preview ${JSON.stringify(preview)}`);
+  if (!editorOf(state)) return null;
+  if (state !== "code") return "editor";
+  if (preview && bytes > PREVIEW_BYTES) return "rows";
+  if (!preview && bytes > COLOR_BYTES) return "plain-editor";
+  return "editor";
+}
+
+// What an editor is made with that it can't change afterwards: an EditorState takes its
+// language, colors, wrapping, font and readonly only when it is made. Two editors with the
+// same look draw a text alike, so the preview tab's editor takes the next file's text with
+// set_value instead of a new editor being made.
+const LOOK = ["language", "theme", "wrap", "font", "readonly"];
+
+// The look of the options EditorState.new is given (makeEditor): language and font null
+// when not given, theme the syntax colors joined.
+export function lookOf(options) {
+  return {
+    language: options.language ?? null,
+    theme: Object.values(options.syntax ?? {}).join(" "),
+    wrap: options.soft_wrap === true,
+    font: options.font_family ?? null,
+    readonly: options.readonly === true,
+  };
+}
+
+// Whether an editor made with look `prev` can show a text meant for look `next` (lookOf).
+// No editor (null) is reusable for nothing.
+export function reusable(prev, next) {
+  if (!prev || !next) return false;
+  return LOOK.every((key) => prev[key] === next[key]);
+}
+
+// Which tabs' views a pane makes and drops when its tabs change: the active tab gets a view
+// when it has none (a tab never shown has none, so tabs brought back after a restart make
+// no editor until they are shown), and a view whose tab is gone is dropped. `pane` is the
+// tabs (editor-tabs.js), `held` the ids that have a view. Returns { make: id or null, drop: [ids] }.
+export function viewPlan(pane, held) {
+  const ids = new Set(pane.tabs.map((tab) => tab.id));
+  const make = pane.active !== null && ids.has(pane.active) && !held.includes(pane.active) ? pane.active : null;
+  return { make, drop: held.filter((id) => !ids.has(id)) };
+}

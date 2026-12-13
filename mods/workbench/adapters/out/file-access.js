@@ -38,15 +38,18 @@
 //                             when the file there no longer holds `expected` (disk: its text
 //                             now, null when gone), nothing written; or { saved: false, failure },
 //                             failure being { reason, detail? } (edit-state.js writeFailed).
-//                             This Mac's is writeTextFile, which compares and writes in one step.
+//                             This Mac's is writeTextFile, which compares and writes in one step,
+//                             after a look that the file can be written (local-write.js).
 //                             Another machine's reads the file just before it writes it, so a
-//                             change in between, under a second, is not seen; a file there the
-//                             user cannot write fails for permission, nothing written.
-import { exec, readTextFile, writeTextFile, home, appHome } from "herdr";
-import { EXISTS, existingOf, HOME_FOLDER, homeOf, NOT_WRITABLE, FIND_HC } from "../../core/app/machine.js";
+//                             change in between, under a second, is not seen. On either, a file
+//                             the user cannot write fails for permission, and one the look
+//                             could not tell about fails as "unchecked", nothing written; a
+//                             Windows window writes this computer's files without the look.
+import { exec, readTextFile, writeTextFile, home, appHome, window as hostWindow } from "herdr";
+import { EXISTS, existingOf, HOME_FOLDER, homeOf, NOT_WRITABLE, writableOf, FIND_HC } from "../../core/app/machine.js";
 import { COPY, REMOTE_COPY, REMOTE_COPY_TIMEOUT_MS } from "../../core/app/image-copies.js";
 import { changeMark, saveFailureOf } from "../../core/ports/remote-results.js";
-import { refusalOf, refusalFailureOf } from "../../core/ports/write-refusal.js";
+import { writeLocal } from "./local-write.js";
 import { MOD } from "../../core/ports/mod-name.js";
 
 // A remote save hands its text to `hc file write --on`, which takes it on stdin, from a copy in
@@ -85,24 +88,8 @@ function localAccess() {
     mark: (path, options) => markWith(run, path, options),
     copy: (path, copy) => exec("sh", ["-c", COPY, "sh", path, copy]),
     key: (path) => path,
-    write: writeHere,
+    write: (path, text, expected) => writeLocal({ exec, readTextFile, writeTextFile }, path, text, expected, { platform: hostWindow()?.platform ?? null }),
   };
-}
-
-// writeTextFile refuses when the file no longer holds `expected`, and says the same when the
-// file is gone, so the file is read again to tell the two apart.
-async function writeHere(path, text, expected) {
-  try {
-    await writeTextFile(path, text, expected);
-    return { saved: true };
-  } catch (error) {
-    if (refusalOf(error) !== "changed") return { saved: false, failure: refusalFailureOf(error) };
-  }
-  try {
-    return { saved: false, disk: await readTextFile(path) };
-  } catch (error) {
-    return { saved: false, failure: refusalFailureOf(error) };
-  }
 }
 
 function remoteAccess(machine) {
@@ -138,8 +125,9 @@ async function writeThere(machine, path, text, expected) {
   }
   if (disk !== expected) return { saved: false, disk };
   try {
-    const locked = await exec("sh", ["-c", NOT_WRITABLE, "sh", path], { on: machine });
-    if (locked.code === 0) return { saved: false, failure: { reason: "permission" } };
+    const answer = writableOf(await exec("sh", ["-c", NOT_WRITABLE, "sh", path], { on: machine }));
+    if (answer === "locked") return { saved: false, failure: { reason: "permission" } };
+    if (answer === "unknown") return { saved: false, failure: { reason: "unchecked" } };
   } catch (error) {
     return { saved: false, failure: saveFailureOf(error) };
   }

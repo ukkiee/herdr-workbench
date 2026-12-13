@@ -6,7 +6,8 @@
 //   visibleRows(entries, open, failed) → [{ path, name, folder, depth, open, loading? }]
 //   keepPressed(read, now, open) → Map of folder path → readFolder's result
 //   moveKey(rows, current, key) → { current, expand, collapse, open }
-//   pressOf(row, press) → "toggle" | "popup" | "beside" | null
+//   pressOf(row, press) → "toggle" | "preview" | "pin" | "beside" | null
+//   repeatedOpen(last, next) → whether an opening repeats the last one
 //   rowMenu({ folder, diff, beside, reveal }) → [{ key, value, rule? }]
 //
 // Paths are from the tree's root and use "/".
@@ -217,20 +218,38 @@ export function moveKey(shown, current, key) {
 //   { click_count, modifiers }. platform: the window's (window().platform: "macos",
 //   "windows", "linux"; anything else is taken for macOS). popupOpen: a File popup this panel
 //   opened is open.
-//   → "toggle" (a folder folds or unfolds, the key held or not), "popup" (a file opens in a
-//   File popup), "beside" (a file with the open-beside key held opens editable beside the
-//   focused pane), or null: a "reading" row, or a file's second press of a double-click
-//   while the popup the first press opened is open (it neither opens a second popup nor
-//   closes the first). With no popup open the second press opens: the first one went to
-//   Herdr closing another popup, and opened nothing.
+//   → "toggle" (a folder folds or unfolds, the key held or not), "preview" (a file opens in
+//   the preview tab of the editor pane in the focused pane's tab, else in a File popup),
+//   "pin" (the second press of a double-click: the file's tab there is pinned), "beside" (a
+//   file with the open-beside key held opens pinned in that editor pane, else in a new editor
+//   pane beside the focused pane), or null: a "reading" row, or a file's second press of a
+//   double-click while the popup the first press opened is open (it neither opens a second
+//   popup nor closes the first). With no popup open the second press pins: the first one
+//   went to an editor pane, or to Herdr closing another popup and opened nothing.
 //   The open-beside key is Cmd on macOS and Ctrl elsewhere: `modifiers.platform` is the
 //   Windows or Super key there.
 export function pressOf(row, press, { platform = null, popupOpen = false } = {}) {
   if (!row || row.loading) return null;
   if (row.folder) return "toggle";
-  if ((press?.click_count ?? 1) > 1 && popupOpen) return null;
+  const double = (press?.click_count ?? 1) > 1;
+  if (double && popupOpen) return null;
   const held = platform === "windows" || platform === "linux" ? press?.modifiers?.control : press?.modifiers?.platform;
-  return held ? "beside" : "popup";
+  if (held) return "beside";
+  return double ? "pin" : "preview";
+}
+
+// ms: an opening of the same file the same way this soon after the last opens nothing. Enter
+// in the search box can come twice for one press (the box's submit, and the key reaching the
+// panel).
+export const TWICE_MS = 400;
+
+// repeatedOpen: whether the opening `next` repeats `last` and opens nothing.
+//   last: the panel's last opening, { path, how, at } (at: Date.now()), or null. next: the
+//   same for the one asked for now.
+//   → true for the same path the same way (how) within TWICE_MS. Another way is no repeat: a
+//   double-click's "pin" follows its first press's "preview" within that time.
+export function repeatedOpen(last, next) {
+  return Boolean(last) && last.path === next.path && last.how === next.how && next.at - last.at < TWICE_MS;
 }
 
 // The letter a row shows for each git mark (Files panel), and the marks Show Diff opens: an

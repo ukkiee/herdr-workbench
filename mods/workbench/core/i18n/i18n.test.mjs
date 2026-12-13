@@ -198,7 +198,7 @@ const forms = (value) => (typeof value === "string" ? [value] : value && typeof 
   for (const table of VIEWER_TABLES) {
     for (const lang of ["en", "ko"]) for (const [key, value] of Object.entries(table[lang])) assert.equal(typeof value, "string", `${lang} ${key} is a plain sentence`);
   }
-  assert.equal(VIEWER_TABLES.length, 5);
+  assert.equal(VIEWER_TABLES.length, 6);
   const seen = new Map();
   for (const { name, area, mod } of tables) {
     assert.ok(mod.en && typeof mod.en === "object" && mod.ko && typeof mod.ko === "object", `${name} exports en and ko`);
@@ -523,12 +523,12 @@ const passes = (part, args) => part.entries ? part.entries.every((entry) => pass
   assert.deepEqual(bare, []);
 }
 
-// renderHeader's parts read tr off the object side-viewer.js's header(tr) builds, so that object
+// renderHeader's parts read tr off the object file-view.js's header(tr) builds, so that object
 // has to carry it; a mention of tr elsewhere in header() (statusOf's) is not enough.
 {
-  const text = codeOf("adapters/in/viewer/side-viewer.js");
+  const text = codeOf("adapters/in/viewer/file-view.js");
   const start = text.search(/^\s*header\(tr\)\s*\{/m);
-  assert.ok(start >= 0, "side-viewer.js has header(tr)");
+  assert.ok(start >= 0, "file-view.js has header(tr)");
   const body = text.slice(start).match(/\{([\s\S]*?)\n {2}\}/)[1];
   const object = body.slice(body.indexOf("return {"));
   // Only the object's own keys: what nested calls take is left out.

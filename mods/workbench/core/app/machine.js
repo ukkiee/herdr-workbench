@@ -71,6 +71,15 @@ export function homeOf(stdout) {
 // only the folder's permission governs, so a read-only file would be written over.
 export const NOT_WRITABLE = 'test -e "$1" && ! test -w "$1"';
 
+// NOT_WRITABLE's answer ({ code }, as exec gives it) as "locked" (exit 0), "writable" (exit 1:
+// writable, or not there yet) or "unknown" (any other exit, as when `sh` is missing: 127).
+// An unknown answer writes nothing, as the write would replace a file that may be locked.
+export function writableOf(answer) {
+  if (answer?.code === 0) return "locked";
+  if (answer?.code === 1) return "writable";
+  return "unknown";
+}
+
 // A shell fragment that puts the path of this Mac's `hc` in $hc: the one on PATH, else
 // ~/.local/bin/hc, where herdr-core installs it. An app opened from Finder may run commands
 // with a PATH that lacks ~/.local/bin. A command that needs a redirection starts with it.
@@ -82,10 +91,13 @@ export const FIND_HC = 'hc=$(command -v hc) || hc="$HOME/.local/bin/hc"';
 // `newTab`: whether the content can open in a tab (views.js opensInTab).
 // `beside`, `close`: those features of the viewer's kind (viewer-popup.js featuresOf); close
 // ends the header with ×.
+// `diff`: whether the file has a diff to show (a Files panel popup's file with a git mark);
+// it starts the header with "Diff", as the Diff popup it opens sits over the same window.
 // `conversation`: the viewer's conversation, or null; only with one does the beside feature
 // start the header with "keep beside", which splits that conversation's pane.
-export function headerActions({ remote, newTab, beside = false, close = false, conversation = null, platform = null }) {
+export function headerActions({ remote, newTab, beside = false, close = false, conversation = null, platform = null, diff = false }) {
   return [
+    ...(diff ? ["diff"] : []),
     ...(beside && conversation ? ["beside"] : []), ...(newTab ? ["newTab"] : []),
     ...(!remote && canOpen("app", platform) ? ["defaultApp"] : []),
     ...(!remote && canOpen("reveal", platform) ? ["finder"] : []),

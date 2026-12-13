@@ -8,7 +8,7 @@ panel with the branches and a colored commit graph and the Git console, a VCS wi
 shows the branch, and dialogs, popup menus and tabs for the rest of git.
 
 The viewer side: cmd-click a file path in an agent's conversation and the file opens in the
-**side viewer** to the right of it, or, when its tab has none, in a **viewer popup** over the
+**editor pane** to the right of it, or, when its tab has none, in a **file popup** over the
 window that only reads: markdown rendered block by block, with code blocks as cards; code
 and text in an editor with line numbers and syntax colors; images as pictures. The markdown
 and svg sources and the code can be edited and saved with cmd+S, and searched with cmd+F,
@@ -39,8 +39,9 @@ layout's link handlers itself (Built from).
 The tab bar's Changes button opens a **Commit panel**: the changed files as a checkbox
 tree, a message box, Commit and Commit and Push…, and while Amend is on the files of the
 last commit. The Files button opens a **Files panel**: the focused folder as a tree with
-git marks and a search box; a file pressed opens in a **File popup** over the window, read
-only, and from there in a **File tab** or a pane beside, to edit. Under the work area a **Git panel** has
+git marks and a search box; a file pressed opens in the **editor pane** of the focused pane's tab,
+or with none there in a **File popup** over the window, read only, and from there in an
+editor pane beside or in a new tab, to edit. Under the work area a **Git panel** has
 two tabs: the **Log panel** shows the branches, every commit with a colored graph, and the
 selected commit's files and message, and the **Git console** the git commands Workbench
 ran that may write; a **Git button** beside the Changes button shows and hides the panel
@@ -77,7 +78,7 @@ until it is measured). Lists draw them in their real rows' shape, given with eac
 below (the Compare branches, History and Update Info tabs: commit rows and, in the
 340px details column, file rows; Merge Revisions: a line number and a line in each of
 the three panes, under its toolbar and pane titles); the rest (Git console, Diff tab,
-Compare files tab, Files panel, File popup, File tab, Commit details, Stash files, file previews) draw a plain
+Compare files tab, Files panel, File popup, Revision file tab, Commit details, Stash files, file previews) draw a plain
 shape: 24px rows, 12px in, one name bar each. A form as tall
 as its fields (Pull, Edit Remote) draws its boxes and a bar in each where the value goes.
 Pull's two pickers are laid out as once read, each as wide as its value, with a bar of a
@@ -234,59 +235,30 @@ OS. The same card as the Commit panel. Top to bottom:
   results: the skeleton,
   `No matching files`, or the words of a file list that can't be read.
 
-### File popup and File tab
+### File popup and Revision file tab
 
-The **File popup** is a dialog over the window as the Diff popup is (centered, 0.8 of the
-window's width and height, the window dimmed behind it, Herdr's frame), `background`:
+A file pressed in the Files panel with no editor pane in the focused pane's tab opens in the
+**file popup** (File popup, below): the popup a cmd-click opens, with **Show Diff** (`diff`,
+tooltip `Show Diff`) first among its header buttons for a file with a git mark other than
+ignored, and **Keep Beside** only when a pane had the focus when it opened.
 
-- Header, 34px, line under it, 10px side padding, 8px gaps: the file's Icon theme icon
-  (14px), its name semibold (up to 360px), its folder from the panel's folder in `dim`,
-  `Read only` at 12px `muted`, then on the right 24px icon buttons: Show Diff (`diff`,
-  tooltip `Show Diff`; only for a file with a git mark other than ignored), Keep Beside
-  (only when a pane had the focus when it opened) and Open in New Tab, as the Diff popup
-  draws them, and `×` (tooltip `Close`).
-- When cut short, a band under the header: `raised`, 12px `ansi3`,
-  `Showing the first 20,000 lines of this file` (or `400,000 characters`).
-- Lines, 20px rows, 12px in the terminal font, as the Diff tab draws them: a line-number
-  column (right-aligned, `dim`), the text with tabs as 4 spaces in the file's language
-  colors (the Diff tab's). No editor: nothing can be selected.
+The **Revision file tab** is a tab titled with the file's name and the commit's short hash,
+or with the file's name alone for a file on disk in a tab Herdr kept from before,
+`background`:
+
+- Header, 34px, line under it, 10px side padding, 8px gaps: the file's icon, its name
+  semibold (up to 360px), its folder in `dim`, then at 12px in `muted` the commit's short
+  hash, or `Read only` for a file on disk. The name, the folder and the mark shrink and cut
+  with `…`. For a file on disk whose machine has a listed space, on the right `Open in
+  Editor` (a primary text button).
+- The file in a read-only editor at 12px in the terminal font, with line numbers and the
+  syntax colors of the lines (keywords `ansi5`, strings `ansi2`, comments `dim`, functions
+  `ansi4`, types `ansi3`, numbers `ansi1`, constants `ansi6`). A text over 400,000
+  characters is drawn as code rows instead, with the band `Showing the first 20,000 lines of
+  this file` (or `400,000 characters`).
 - States: the skeleton, `This file is no longer available`, `Binary file · no text to
   show`, `This file is over 1 MiB and can't be opened`, `This file can't be read`.
 
-The **File tab** is a tab, or a pane right of another pane (titled with the file's name as
-a Diff kept beside is), `background`:
-
-- Header, 34px, line under it, 10px side padding, 8px gaps: the file's icon, its name
-  semibold (up to 360px), its folder in `dim`, then at 12px what holds, in this order:
-  `Deleted on disk` in `ansi3` (not during a conflict, whose band says it); `Can't read the
-  file on disk` (or `The file on disk is over 1 MiB`) in `ansi3` while a read again fails
-  with edits kept; `● Unsaved` in `accent` while it has edits not on disk; for a file it
-  can't edit, `muted`, `Read only · not UTF-8 text`, `Read only · over 400,000
-  characters`, `Read only · another machine's files can't be saved from a Windows
-  window` or `Read only · this machine's files can't be saved`; for a commit's file its
-  short hash (`muted`). The name, the folder and these marks shrink and cut with `…`, so
-  Save stays in a narrow pane. On the right `Save` (a primary text button; tooltip
-  `Save (⌘S)` on macOS, `Save (Ctrl+S)` on Windows and Linux) only while there are edits
-  not on disk: none without them, during a conflict (its band holds the choices) or on a
-  file it can't edit. It stays with a spinner while it saves, then goes once nothing is
-  left unsaved; a failed save keeps it with the edits.
-- A conflict, a band under the header (`raised`, 12.5px, the words in `ansi3`): `The file
-  changed on disk. Overwrite it with your edits, or reload it from disk and drop them.`
-  with `Overwrite` and `Reload from Disk`, or `The file was deleted on disk. Your edits
-  are kept.` with `Save Again`. The words wrap; in a pane too narrow for 200px of them
-  beside the buttons they take a line of their own, and the buttons wrap under each other.
-- The file in an editor at 12px in the terminal font, with line numbers and the syntax
-  colors of the lines (keywords `ansi5`, strings `ansi2`, comments `dim`, functions
-  `ansi4`, types `ansi3`, numbers `ansi1`, constants `ansi6`); read only for a file it
-  can't edit. A text over 400,000 characters is drawn as the File popup's rows instead,
-  with its band.
-- A save that failed, an error strip under the header (and the conflict band): `Not saved:
-  no permission to write this file. Your edits are kept.` (or `the file there can't be
-  read`, `over 1 MiB`, `this machine's files can't be saved`, `the machine is out of
-  reach`, or `Not saved. Your edits are kept.` with the system's words under it), closed
-  with its `x`. As tall as its words however narrow the pane (no 120px cap, nothing to
-  scroll).
-- States: those of the File popup.
 
 ### Git button
 
@@ -1006,19 +978,34 @@ dialog's own (`openDialog` in its file).
   it is drawn. An output over 4,000 characters shows its start and its end with a row
   `… 1,234 characters left out …` (`… 1,234자 생략 …`) between them.
 
-### Side viewer
+### Editor pane
 
 Unlike the git screens', the viewer's words on screen and command output are quoted as a
 Korean screen shows them, here and in the viewer's sections below (Path picker, Viewer
-popup, and the side viewer's parts of How it behaves, Watch out and Done when); an English
+popup, and the editor pane's parts of How it behaves, Watch out and Done when); an English
 screen shows the matching entries of the `messages-*.js` tables (see "Language" under How
 it behaves).
 
 One pane, to the right of the conversation the file came from (the clicked pane for a
-cmd-click, the picker's conversation for a pick), or a viewer popup with the same parts
+cmd-click, the picker's conversation for a pick), or a file popup with the same parts
 (below). `background` fill, `foreground` text.
 Top to bottom:
 
+- **Tab row** (an editor pane only; tab-strip.js), 32px tall, a 1px `border` line under it,
+  12px text, one row that scrolls sideways and never wraps, the shown tab brought into
+  sight. Each tab: a 1px `border` line on its right, `hover` fill when shown; the file's
+  name (up to 200px, cut with an ellipsis) in `foreground` when shown, else `muted`; the
+  preview tab's a step dimmer, `muted` when shown, else `dim`, and in italics (a window
+  whose font has no italic face draws it upright, so the color tells it apart); for a name two tabs share, the folder that tells them apart
+  (11px `dim`, up to 160px); `●` at 10px in `accent` while it has unsaved edits; `×` (18px
+  square, radius 4, 14px `muted`, `border` fill under the pointer, tooltip `닫기`). The
+  tooltip on a title is the file's path. A right press opens the tab menu (`탭 닫기`,
+  `다른 탭 닫기`, `모든 탭 닫기`, `왼쪽 탭 닫기`, `오른쪽 탭 닫기`, a line,
+  `탭을 열린 상태로 유지`); a middle press closes the tab.
+- **Ask band**, while a tab with unsaved edits waits to close: `raised`, 12.5px, 10px side
+  padding, a 1px `border` line under it: `닫기 전에 <name>의 변경 사항을 저장하시겠습니까?`
+  (cut with an ellipsis), then `저장` (an `accent` border), `저장 안 함` and `취소`, 24px
+  tall, 8px side padding, radius 4, dimmed while the save runs.
 - **Header**, 40px tall, 12px side padding, 8px between items, a 1px `border` line under it.
   Left to right:
   - **Back**, only while there is a file to go back to: a 24×24 square, radius 4, `←` at
@@ -1028,8 +1015,9 @@ Top to bottom:
     and is cut with an ellipsis.
   - **Status**, only while the shown file has unsaved edits: one line of text at 11px, then
     its buttons (24px tall, 8px side padding, radius 4, 1px `border`, 12px text), 6px apart
-    (edit-state.js, `statusOf`). `편집됨` in `accent` with `저장` (tooltip `저장 (⌘S)`).
-    A failed save in `blocked` with `저장`: `쓰기 권한이 없습니다`, `파일이 지워졌습니다`,
+    (edit-state.js, `statusOf`). `편집됨` in `accent` with `저장` (tooltip `저장 (⌘S)`, or `저장 (Ctrl+S)` on Windows and Linux: `file-edit.js` `saveKey`).
+    A failed save in `blocked` with `저장`: `쓰기 권한이 없습니다`,
+    `권한을 확인할 수 없어 저장하지 않았습니다`, `파일이 지워졌습니다`,
     `너무 커서 저장할 수 없습니다`, or `저장하지 못했습니다` for any other error. A change on
     disk, `외부에서 바뀌었습니다` in `blocked`, with `다시 읽기` (tooltip `내 수정 버리고 다시
     읽기`) and `덮어쓰기` (tooltip `내 수정으로 덮어쓰기`) instead of `저장`. Hovering the text
@@ -1042,19 +1030,22 @@ Top to bottom:
   - **Buttons**, which never shrink: once the texts have no room left, a narrower pane
     hides whole buttons from the right end, the status's buttons last, and none is cut or
     drawn over another. Each a 24×24 square, radius 4, a 14px icon in `muted`,
-    `hover` background under the pointer, a tooltip, 2px apart. In a viewer popup with a
+    `hover` background under the pointer, a tooltip, 2px apart. In a file popup with a
     conversation, first `옆에 두기` (keep beside, `beside.svg`). While a markdown document,
     code, an image or an svg is drawn, `새 탭으로 열기` (open in a new tab); for every file
     `기본 앱으로 열기` (open in the default app; macOS and Linux) and `Finder에서 보기` (show in Finder;
     macOS only), as the window's platform allows (system-open.js `canOpen`): a Windows
     window has neither. A
     notice has only those two. A file on another machine has neither of the two
-    (machine.js, `headerActions`), so its notice has none of them; a viewer popup's notice
-    keeps `×`, and `옆에 두기` when it has a conversation. A viewer popup ends with
+    (machine.js, `headerActions`), so its notice has none of them; a file popup's notice
+    keeps `×`, and `옆에 두기` when it has a conversation. A file popup ends with
     `×` (tooltip `닫기`), a 16px letter in `muted` like back's arrow. `옆에 두기` and `×`
     follow the `beside` and `close` features of the viewer's kind (viewer-popup.js
     `featuresOf`).
   - With no file the name reads `Workbench` (`TITLE`) and there are no buttons.
+- **Draft band**, while the shown file has another pane's draft to offer back and no edits
+  (file-view.js): drawn as the ask band, `저장 안 한 초안(<YYYY-MM-DD HH:MM>)` with
+  `되살리기` and `버리기`.
 - **Find bar**, only while open over the code view, a source or the markdown rendering
   (find-bar.js): under the header, 36px tall, 12px side padding, 6px between items, a 1px `border` line under it.
   An input box (26px tall, 8px side padding, radius 5, a 1px `accent` border, `background`
@@ -1109,8 +1100,8 @@ Top to bottom:
     name for markdown, with the `렌더링 | 원문` switch to a source ready to type, and an
     empty or blank code file opens as an empty code view),
     `이 파일이 없어졌습니다.` (gone), `이 파일을 읽을 수 없습니다.` (unreadable),
-    `너무 커서 뷰어에서 열 수 없습니다.` (too large),
-    `뷰어에서 열 수 없는 종류의 파일입니다.` (no view for this file),
+    `너무 커서 열 수 없습니다.` (too large),
+    `열 수 없는 종류의 파일입니다.` (no view for this file),
     `<machine> 기계에 연결할 수 없습니다.` (the machine can't be reached),
     `Windows 기계의 파일은 아직 볼 수 없습니다.` (a Windows machine).
   - **Loading**: no words, a 16px arc (`viewer-spinner.svg`) in `dim` at the top left of the body,
@@ -1146,9 +1137,9 @@ parts:
   still being read: the same 14px arc, then `이전 기록에서 경로를 더 찾는 중…` at 11.5px in
   `muted`, 8px apart, 10px in. It goes when the full list comes, or the history read fails.
 
-### Viewer popup
+### File popup
 
-The **viewer popup** is a Herdr dialog (`openOverlay`, `kind: "dialog"`), in the middle of
+The **file popup** is a Herdr dialog (`openOverlay`, `kind: "dialog"`), in the middle of
 the window, 0.8 of its width and 0.8 of its height, over the dimmed window. It holds the same
 header and body as a pane, with `옆에 두기` and `×` in the header, no status or `저장`, and
 no `>_` on the cards.
@@ -1235,12 +1226,22 @@ layout is told the same as a peek, so the screens hold then too.
   closes.
 - In the Commit list, Shift-click picks a range, Cmd-click adds or takes off one,
   Cmd-Shift-click adds a range; ← goes to the child commit and → to the parent.
-- In the Files panel, Cmd-click on a file (Ctrl-click on Windows and Linux) opens it beside
-  the focused pane, to edit.
-- **`cmd-s`** in a File tab saves the file, as its Save does (`ctrl-s` on Windows and
-  Linux).
-- The keys work only while the `workbench` layout shows. F2 is Herdr's (renaming a tab)
-  and doesn't rename a branch.
+- In the Files panel, Cmd-click on a file (Ctrl-click on Windows and Linux) opens it as a
+  kept tab of an editor pane.
+- **`cmd-s`** in an editor pane saves the file shown, as its `저장` does (`ctrl-s` on Windows
+  and Linux); with nothing to save it does nothing. A file tab closes by its `×` or its
+  right-click menu.
+- **`cmd-w`** is Herdr's in every layout and every pane, an editor pane included, and closes
+  the whole Herdr tab. In an editor pane with an `editor` prop (one Workbench opened from
+  Files, the file popup or a link), unsaved text already written as a draft within the draft
+  limit (400,000 UTF-16 code units, an emoji counting two; 1 MiB as a draft file) stays on
+  disk. The write at the close has Herdr's 250 ms, so the last seconds of typing can be lost.
+  The text comes back only when the closed pane's file is opened in another such pane, as the
+  `되살리기` band, never by itself. An editor pane opened with only `file` in its props has
+  no key (`editor-start.js` `editorKeyOf`): it neither writes drafts nor offers one.
+- `cmd-k`, `cmd-shift-g` and `cmd-shift-v` work only while the `workbench` layout shows:
+  they are installed for that layout (`keys.json` `layout:workbench`). `cmd-s` works in an
+  editor pane in any layout. F2 is Herdr's (renaming a tab) and doesn't rename a branch.
 
 ### Commit panel
 
@@ -1370,19 +1371,21 @@ layout is told the same as a peek, so the screens hold then too.
   nothing (the Commit panel shows git's words); only a folder that can't be read shows
   an error. No read writes anything under `.git`.
 - **Click** a folder: folds or unfolds it (Cmd-click too). Click a file or a search
-  result: its File popup (below); the tree stays as it is. **Cmd-click** (Ctrl-click on
-  Windows and Linux: there the Windows key is no click key) a file or a result: its File
-  tab in a pane right of the focused pane, to edit, where the popup's Keep Beside puts it,
-  with no popup; with the focus on no pane (a layout block's terminal), it opens the
-  popup, which then has no Keep Beside. A double-click opens one popup: while this panel's
-  popup is open the second press does nothing (the popup the first click opened stays);
-  when the first click only closed a popup, the second opens the file's. The panel knows
-  its popup closed from the popup itself (shared state `workbench.file-popup-closed`,
+  result: the preview tab of the editor pane in the focused pane's tab, else its file popup
+  (below); the tree stays as it is. A double-click opens it as a kept tab, or keeps the
+  preview tab it opened (files-tree.js `pressOf`). **Cmd-click** (Ctrl-click on Windows and
+  Linux: there the Windows key is no click key) a file or a result: a kept tab of that editor
+  pane, else of a new editor pane right of the focused pane; with the focus on no pane (a
+  layout block's terminal), it opens the popup, which then has no Keep Beside. While this
+  panel's popup is open a second press does nothing (the popup the first click opened
+  stays, and a second press landing beside the popup does not close it: file-popup.js
+  `render`, diff-popup.js `strayPress`); when the first click only closed a popup, the second opens the file's. The panel
+  knows its popup closed from the popup itself (shared state `workbench.file-popup-closed`,
   matched by overlay id).
 - **Keys** (after a click on a row or in the search box): ↑ ↓ move, → unfolds (or goes
   to the first child), ← folds (or goes to the parent), Enter folds a folder or opens a
-  file's File popup, Esc ends the search. While the search box has the keyboard and is
-  empty, only ↑ ↓ go to the tree. On the results: ↑ ↓ move, Enter opens the File popup
+  file, Esc ends the search. While the search box has the keyboard and is
+  empty, only ↑ ↓ go to the tree. On the results: ↑ ↓ move, Enter opens the file as a click does
   (the box's Enter and the panel's for one press open it once); Esc on that popup gives the
   search box the keyboard back.
 - **Search**: typing part of a path (any case) shows the matching files under the
@@ -1399,86 +1402,33 @@ layout is told the same as a peek, so the screens hold then too.
   10 to 20 s and the results don't blink; a failed read again keeps the old list. The
   first result is chosen, so Enter opens it. Emptying the box brings the tree back.
 - **Right-click** a row or a result: selects it and opens its menu. **Open Beside** (only
-  while a pane has the focus) opens the file's File tab where Cmd-click does; **Open in
-  New Tab** in a new tab. **Show Diff** (and the File popup's) opens the file's Diff popup
+  while a pane has the focus) opens the file where Cmd-click does; **Open in
+  New Tab** in a new tab's editor pane. **Show Diff** (and the file popup's) opens the file's Diff popup
   against HEAD, as the Commit panel opens a working file. **Copy Path** puts the absolute path on the clipboard
   (with `\` when the folder is written with `\` only). **Copy Relative Path** puts the
   path from the repository root with `/`, or from the panel's folder outside a
   repository. **Reveal in Finder** runs `open -R` on the file or folder.
 
-### File popup and File tab
+### File popup and Revision file tab
 
-- **File popup**: the file read only, up to 20,000 lines and 400,000 characters (the band
-  says what is left out); a file over 1 MiB, one that can't be read, or one gone says so;
-  a file with a NUL byte is binary. No editor: it opens and closes for each file pressed
-  without one. It follows the file and its git mark: when the folder watch on the panel's
+- **File popup** from the Files panel: as a cmd-click's (File popup under the editor pane's
+  sections), and it follows the file's git mark: when the folder watch on the panel's
   folder reports the file or a change under the repository's `.git` (this computer only)
-  and every 10 s, while drawn; a read that fails again (over 1 MiB now, no permission)
-  shows its notice in place of the text. Show Diff comes with a mark (a clean file
-  changed) and goes with it (after a commit). Keys at once: ↑ ↓, PageUp PageDown
-  (and Space, Shift-Space), Home End, ← → 8 columns sideways; the wheel scrolls, a
-  sideways swipe or shift-wheel sideways. **Show Diff** opens the file's Diff popup in its
-  place (whose Keep Beside splits the pane the File popup had); **Keep Beside** and **Open
-  in New Tab** move it into a File tab as the Diff popup moves a diff (the same words when
-  the pane closed meanwhile, `Can't keep the file beside`), the cursor on the line that
-  was at the popup's top and that line at the editor's top (the cursor goes to the end
-  first, then up to the line 50 ms after the first draw); **×**, Esc and a click beside it close it. Once one of them has
-  moved or closed it, a second click does nothing.
-- **File tab**: the file on disk, to edit, opened by the popup's Keep Beside or Open in New
-  Tab, by a Cmd-click, Open Beside or Open in New Tab in the Files panel, or by Edit Source
-  in Commit details. The copy opened just now takes the keyboard, once: a body made again
-  later (the file grew past 400,000 characters, a notice went) takes it only when the
-  one before had it. One Herdr opens again after a restart starts on the same line
-  without it. Open Repository Version opens a
-  commit's file in one, read only, read once.
-- **Saving** only with `cmd-s` (`ctrl-s` on Windows and Linux) or Save: nothing is saved on
-  its own. A save writes only
-  over the text the edits started from: when the file changed on disk since, nothing is
-  written and the conflict band asks: Overwrite puts the edits over what is there now
-  (once more a conflict should it change again before), Reload from Disk drops the edits
-  for it. A save keeps the file's line ends: a file of `\r\n` lines gets `\r\n` for a
-  line typed or pasted in, a file of `\n` lines `\n`; one that mixes them is written as
-  edited. Nothing else is changed: a byte order mark, a missing final line end and
-  any `\r` stay as read.
-- **Following the disk**: read again when the folder watch reports the file (this computer
-  only), every 10 s while drawn, and after each save. With no edits a changed file loads
-  in place, and so does Reload from Disk: only the changed stretch is replaced, and the
-  cursor follows its line through a line diff, however many lines above and below it
-  changed at once (a formatter, a checkout): on that line's text, at the same column, where
-  it is still there; on a changed line, the same column in the line it became; with its
-  line gone, the start of the line after; past a shorter text's end, the end. A diff past
-  80,000 lines read and compared stops, and the cursor keeps its line number and column.
-  The view stays while the cursor is in it. The load is one undo step: Cmd+Z brings back
-  what was shown (then unsaved); a deleted file stays shown, marked `Deleted on
-  disk`, and saving an edit makes it again. With edits nothing is lost: a change on disk is
-  the conflict above, a deletion `The file was deleted on disk. Your edits are kept.` with
-  Save Again. A file missing at the first read shows `This file is no longer available`.
-  A read that fails again (over 1 MiB now, no permission): with no edits the notice takes
-  the editor's place; with edits they stay and the header says the disk can't be read.
-- **Read only** (with the reason): a text with U+FFFD in it (bytes that weren't UTF-8 are
-  read as that mark, so writing it back would change them), a text over 400,000
-  characters, a file opened from a Windows window on another machine, or on a machine
-  with no `sh` (Windows). A file over 1 MiB, binary, or unreadable opens as a notice.
-- **A failed save** (no permission, a read-only disk, the machine out of reach) writes
-  nothing, keeps every edit and says why in the error strip, with the system's words under
-  it (out of reach: only the reason the machine gave, such as ssh's, not the machine's
-  name again). Herdr writes a file by
-  replacing it (a new file beside it, renamed over it, with its permissions), which a
-  read-only file doesn't stop: so a file you can't write (`test -w`) is refused first on
-  this computer too, and a folder you can't write refuses the new file (`Permission
-  denied`).
-- **On another machine** the file is read there and compared before each save, then
-  written by `hc file write --on <machine> <path>` from a copy in the app home's
-  `workbench/remote-saves/` (a folder only the user can read; the copy goes right
-  after, removed by the same `sh` that runs `hc`, so a tab closed during the save
-  doesn't leave it; one a crash left, or a tab closed before `hc` started, is removed by
-  a later save once it is 10 minutes old). A file there that can't be written is refused
-  first (`hc` would replace it anyway). Herdr reads a file there as "none" for any
-  failure, so a save expecting no file asks `sh` first: a file there that exists but
-  can't be read is refused (`the file there can't be read`), not written over.
-- **Closing** a File tab or its pane, switching the layout or quitting Herdr drops unsaved
-  edits without asking: Herdr gives a mod no way to keep a tab open (README's known
-  limits).
+  and every 10 s, while drawn. Show Diff comes with a mark (a clean file changed) and goes
+  with it (after a commit). **Show Diff** opens the file's Diff popup in its place (whose
+  Keep Beside splits the pane the file popup had); **Keep Beside** and **Open in New Tab**
+  move the file into an editor pane, a kept tab (the same words when the pane closed
+  meanwhile, `Can't keep the file beside`); **×**, Esc and a click beside it close it. Once
+  one of them has moved or closed it, a second click does nothing.
+- **Revision file tab**: Open Repository Version in Commit details opens a commit's file in
+  one, read only, read once. A tab Herdr kept from before with a file on disk (`compare-file`
+  props with no `rev`) opens that file read only too and follows it: when the folder watch
+  reports the file (this computer only) and every 10 s while drawn. Its `Open in Editor`
+  opens the file as a kept tab in a new tab's editor pane (view-file.js `openInEditor`,
+  editor-start.js `opensInEditor`), where it can be edited and saved. A file over 1 MiB,
+  binary, unreadable or gone shows its notice. The copy opened just now takes the keyboard,
+  once: a body made again later (the file grew past 400,000 characters, a notice went)
+  takes it only when the one before had it.
 
 ### Log panel
 
@@ -2044,10 +1994,69 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
   ends. Its Progress bar shows it as `<label> (another repository)`, with that sentence
   as its tooltip.
 
-### Side viewer, path picker and link handler
+### Editor pane, path picker and link handler
 
 The mod shows files, not agents, so it has no agent statuses.
 
+- **File tabs** (editor-tabs.js, editor-pane.js). An editor pane holds file tabs and shows
+  one; only the shown tab has a view (`viewPlan`). At most one tab is the preview tab: a
+  press in the Files panel, a cmd-click, a pick, a markdown link and `←` open their file
+  there (`openPreview`), and the next such file takes its place under a new id. Typing in
+  it, a double press on its title or in the Files panel, and `탭을 열린 상태로 유지` keep it
+  (`pin`); Open Beside, a Cmd-press, Open in New Tab, `옆에 두기` and Edit Source open a kept
+  tab (`openPinned`). A file already open is shown in its tab; a line and column from the
+  request put the cursor there. Preview code over `PREVIEW_BYTES` (15 KB) is drawn as code
+  rows under `큰 파일 미리보기: 편집기 없이 보입니다` with `편집`, which keeps the tab; the
+  editor that takes the rows' place puts its cursor on the line the file was opened at while
+  the rows show it, else on the middle line of the rows in view (file-view.js `rowsLine`); kept
+  code over `COLOR_BYTES` (100 KB) gets an editor without colors under
+  `큰 파일: 색 없이 보입니다` with `색 켜기` (views.js `bodyOf`). The bar and the editor's box are
+  children of one flex column (code-view.js `renderCode`'s `top`): the box is sized by
+  `flex_1`, and in a plain `div` it would be as tall as the editor's own line or two.
+- **Closing tabs** (editor-tabs.js `closePlan`, tab-close.js, draft-tab.js). `×`, a middle
+  press and the menu's closes take the tabs of the press: clean ones close at once; each tab
+  with unsaved edits is shown in turn under the ask band: `저장` saves and closes it (a failed
+  save keeps it), `저장 안 함` closes it at once and drops the drafts it knows, `취소` keeps it
+  and every tab not asked about yet (`askedAfter`). Neither close waits for the draft's delete;
+  a draft whose delete fails comes back when the file opens again. A tab not shown yet counts
+  as unsaved while its draft may be on disk, by the pane's starting list (`tabUnsaved`): it
+  is asked about, and the band takes only `취소` until the tab has looked for its draft
+  (`answerable`); a tab whose look finds none closes unasked. The next shown tab is the nearest to the right, else to the left. The last
+  tab's close also closes the pane only for a pane split beside a conversation, while its
+  Herdr tab holds another pane and it is that tab's one Workbench pane, git screens counted,
+  the same pane at the press and just before `pane.close` (`pressOf`, `paneToClose`); any
+  other pane stays, empty. Workbench binds neither `cmd-w` (Herdr's, which closes the Herdr
+  tab) nor a close key of its own.
+- **Restore** (editor-start.js). An editor pane keeps its tabs, the shown one and each tab's
+  cursor line in its own `localStorage` under `editor-tabs` (Herdr keeps one per pane), only
+  when it has an `editor` key (`restoreText`, `readRestore`), and starts from them; a pane with no key (a layout block,
+  with no props or only a `file`) keeps nothing and starts empty or on that file. A storage
+  that can't be read starts on the props' file and is not written over (`readStored`); a
+  write that fails is tried again at the next change (`keepRestore`).
+- **Drafts** (drafts.js, draft-store.js). A tab's unsaved text is written to
+  `data/workbench/drafts/<editor>/` 1 s after the last input and at most 5 s after the first
+  one not written (`nextWriteAt`), each write under a name never used again
+  (`<file key>.<ms>-<line>-<seq>.json`) with the earlier ones its line knows deleted. A pane
+  deletes only drafts it knows (`knows`): its line's own writes, a draft it showed or found
+  equal to the disk, and the earlier writes of those lines; any other stays for the 30-day
+  cleanup. A text over 400,000 UTF-16 code units (`DRAFT_CHARS`, an emoji counting two), or whose draft file would pass 1 MiB (`DRAFT_BYTES`), gets
+  none, and the header's status says `초안을 남기지 못함`. A folder that can't be entered or
+  listed is a failure, not "no draft". A draft that can't be read is looked for again at every
+  read, the whole file read each time (`draftStep`, `probeFor`). A pane that closes writes
+  edits not known to be on disk at once under its line's next number, waiting for no earlier
+  write and skipping the steps not started (`DraftLine` `last`). A preview tab with a checkbox click not saved yet is
+  kept, as by typing. A save, `저장 안 함`, a read again from disk and
+  typing back to the disk text drop it. A tab that starts on a file with a draft brings it
+  back as unsaved edits, under `외부에서 바뀌었습니다` when the disk no longer holds the text it
+  started from (`revivedEdit`). A tab with no draft of its own offers the newest draft of
+  the file from a pane not open in this run (`workbench.editors`, `pickOrphans`) in the
+  draft band: `되살리기` takes it as edits, `버리기` hides it and the earlier writes of its line
+  and leaves them on disk. `되살리기` takes it only while its pane is not open and its file
+  still holds it (`orphanCheck`), and then deletes only it and its line's earlier writes
+  (`dropOffered`); otherwise the band goes and the status says
+  `되살리지 않음: …`. Each mod load deletes drafts not written for 30 days (`staleDrafts`, plain
+  numbered names too); when the pane that was to do it closes first or the cleanup fails, the
+  next editor pane to draw, one already open included, does it (`SweepTurn`).
 - **Opening** (link.js `handleLink`, decisions in link-target.js). Herdr matches a
   cmd-clicked path in any terminal against mod.json's link rule (`kind: "file"`, pattern
   `.`: every file path) and calls `handleLink({link, source})`. Herdr offers
@@ -2060,8 +2069,8 @@ The mod shows files, not agents, so it has no agent statuses.
     (`linkOpening`): the listed pane with that id, else, for a remote terminal, the one
     under `<source.machine>/`. `source.space` gives the space value (machine.js); no space
     passes. A click from no listed pane (a layout's terminal block) has no conversation: its
-    request goes out whatever `panes()` lists, since a side viewer a layout placed is not in
-    `panes()`; a side viewer showing in that space takes it, else it opens in a viewer popup
+    request goes out whatever `panes()` lists, since an editor pane a layout placed is not in
+    `panes()`; an editor pane showing in that space takes it, else it opens in a file popup
     with no conversation.
   - A remote terminal whose machine `machines()` lists as `unavailable` passes at once
     (`unreachable`).
@@ -2074,7 +2083,7 @@ The mod shows files, not agents, so it has no agent statuses.
     reads one (path-picker.js `pathOf`): backticks around it, a line number after it
     (`a.md:12`, `a.md:12:3`, `a.md:12-20`) and what follows when it holds no ASCII letter,
     digit, `_` or `/` fall away, so punctuation and a particle stuck to its end go
-    (`plan.md를`, `plan.md에서.`), and the file shows from the top. `plan.md-v2` is no path
+    (`plan.md를`, `plan.md에서.`). The line and column come from Herdr's link (link-target.js `placeOf`): the editor pane puts its cursor there, a popup's code rows start there, marked. `plan.md-v2` is no path
     and passes (`noPath`). A relative path is taken from `source.cwd`, the clicked
     terminal's folder; `~/` is the home of the terminal's machine, asked there with `sh`
     only for an unresolved `~` path (file-access.js `home`, remembered per machine); with
@@ -2090,7 +2099,7 @@ The mod shows files, not agents, so it has no agent statuses.
   - Any failure on the way passes: a machine out of reach (`unreachable`), a Windows
     machine (`windows`), anything else, such as `extensions.json` missing or not
     readable under the app home (`failed`).
-  - Otherwise the file opens in the tab's side viewer or a viewer popup (open-beside.js,
+  - Otherwise the file opens in the tab's editor pane or a file popup (open-beside.js,
     below) and the handler returns `"handled"`. A popup Herdr refuses to open makes it
     return `"pass"` (`popup`).
 
@@ -2114,14 +2123,16 @@ The mod shows files, not agents, so it has no agent statuses.
   The handler has 30 seconds to answer (Herdr's limit);
   a load or handler error stops the click, shows a toast and appears in `herdr-app status`.
 - **Reuse** (open-beside.js `openBeside`, which gives core/app/open-file.js `openFile` Herdr,
-  shared by a cmd-click and a pick). A side viewer showing in the conversation's tab
+  shared by a cmd-click and a pick). An editor pane showing in the conversation's tab
   (`openTargetOf`; one behind another pane's zoom doesn't count; without a conversation no
   check, the request goes out first) takes the file: the pane count stays and only the content changes. The opener
-  removes `answer-*` files older than a minute (request.js `CLEAR_ANSWERS`), writes `request.json` (`{"id","file","at","space","conversation"}`, id
+  removes `answer-*` files older than a minute (request.js `CLEAR_ANSWERS`), writes `request.json` (`{"id","file","at","space","conversation","tab"}`, id
   `<seconds>-link-<random>` for a cmd-click and `<seconds>-picker-<random>` for a pick,
   `conversation` the conversation's address on this screen, read only by viewers on this
-  screen), runs `workbench.show`, looks for `answer-<id>` 8 times every 50 ms, and is done
-  once it is there. No answer: it takes the answer's name itself and opens a viewer popup as
+  screen, `tab` the conversation's Herdr tab, or without one the tab `focused()` named at the
+  click when the opener gives it (a press in Files, a layout's block included), else null: only an editor pane whose
+  shown Herdr tab, `focused().tab`, is that one takes it), runs `workbench.show`, looks for `answer-<id>` 8 times every 50 ms, and is done
+  once it is there. No answer: it takes the answer's name itself and opens a file popup as
   below. A failed request write opens one too. With a conversation and no viewer showing in
   its tab (none, or only in another tab), it runs at once `openOverlay({mod: "workbench", kind: "dialog",
   width: 0.8, height: 0.8, props: {popup: true, file, space, conversation}})`
@@ -2129,7 +2140,9 @@ The mod shows files, not agents, so it has no agent statuses.
   screen or null; no pane is split. A popup Herdr refuses resolves `openFile` false and hands
   Herdr's error to its `fail`; `settle` does not run. A viewer
   takes only a request for its own space (request.js), and a side without a space value (a
-  viewer opened with no `space` in its props) counts as this computer. A request without a
+  viewer opened with no `space` in its props) counts as this computer. A request naming a
+  space `spaces()` does not list (it left after the request was sent) is taken by no viewer
+  on this computer: the file of that path here is another file. A request without a
   string `conversation` is taken with none.
 - **Sent conversation** (sent-conversation.js). Herdr's shared state
   `workbench.conversations` is `{ <tab id>: <pane id> }`: per tab, the conversation pane
@@ -2154,9 +2167,9 @@ The mod shows files, not agents, so it has no agent statuses.
   tab's viewer), and an opening naming no conversation stays with no tab. A copy whose own
   opening is left with no tab keeps it, and fills it in the same way when it takes a request
   and that pane shows, without starting again; the props' conversation is not written again.
-  Props without an `id` (a viewer tab's, or an older version's) change nothing. Each write also drops tabs `panes()`
+  Props without an `id` (those of an editor pane in its own tab, or an older version's) change nothing. Each write also drops tabs `panes()`
   no longer has, and the map and the list are set only when they change, since `setShared` draws every mod
-  again. The picker popup and a viewer popup never write it; a viewer popup's `옆에 두기`
+  again. The picker popup and a file popup never write it; a file popup's `옆에 두기`
   does, through its new viewer's opening. The shell pane's folder and the picker's
   conversation follow the tab's entry while that pane is a terminal in the tab; a pane that
   closed or moved to another tab falls back to the tab's first agent terminal. One tab with
@@ -2164,7 +2177,7 @@ The mod shows files, not agents, so it has no agent statuses.
 - **Path picker** (`cmd-o`, bound to `mod.open:workbench`). The copy Herdr opens as the
   popup (`props().overlay`) is the picker, not a viewer. Once, as it opens, it takes the
   conversation from `focused()` and `panes()` (path-picker.js `conversationOf`): a focused
-  terminal; for a focused side viewer, its tab's sent conversation (`shared`) while it is a
+  terminal; for a focused editor pane, its tab's sent conversation (`shared`) while it is a
   terminal there, else a terminal in its tab, an agent's first; anything else
   says `대화 터미널을 클릭한 뒤 단축키를 다시 누르세요`. The machine is the focused space's
   (machine.js). A machine `machines()` lists as `unavailable` gets the "can't reach" line at
@@ -2181,14 +2194,14 @@ The mod shows files, not agents, so it has no agent statuses.
   click picks; Esc, the `Esc` button or a click beside the card closes it.
   A failed `hc read` shows its JSON error's `message` in `경로를 찾지 못했습니다: <reason>`;
   `failureOf` sorts out "unreachable" and "windows" first.
-- **Opening a pick** (side-viewer.js `openPicked`). The pick opens for the picker's conversation
+- **Opening a pick** (file-popup.js `openPicked`). The pick opens for the picker's conversation
   as a cmd-click does ("Reuse" above, `kind` `picker`). The picker closes once that is
-  settled: when a viewer's answer is there, or just after the viewer popup opened. A popup
+  settled: when a viewer's answer is there, or just after the file popup opened. A popup
   Herdr refuses leaves the picker open: a notification `파일을 팝업으로 열지 못했습니다`
   (warning) with Herdr's words, and the picker back at its list (`reopen`) for another pick.
-- **Viewer popup** (viewer-popup.js, side-viewer.js). The copy Herdr opens with popup props
+- **File popup** (viewer-popup.js, file-popup.js). The copy Herdr opens with popup props
   (`popupOf`) is a viewer, not the picker: `init` looks for them before taking an overlay
-  copy for the picker. It reads, watches and follows links as a side viewer does, on the
+  copy for the picker. It reads, watches and follows links as an editor pane does, on the
   machine of its `space`, and `featuresOf` takes away what it can't do: its editors are
   read-only, a checkbox click and cmd-S do nothing, shell cards get no `>_`, and
   `workbench.show` makes it take no `request.json` (a `workbench.click` still reaches
@@ -2232,7 +2245,7 @@ The mod shows files, not agents, so it has no agent statuses.
     tab the user picked after the popup went stays shown. That, a refused command, a current
     tab no longer listed, or a tab not listed in time gives the notification, once, and the
     tab stays unshown. A switch between the look and its command, with no wait between, is
-    not caught. While the popup is open, and for a side viewer's `새 탭으로 열기`, the
+    not caught. While the popup is open, and for an editor pane's `새 탭으로 열기`, the
     shown tab is not looked at.
     A refused `tab.new` keeps the popup and shows Herdr's words in a notification. Without a
     place the tab opens where Herdr puts it and the popup closes.
@@ -2307,7 +2320,7 @@ The mod shows files, not agents, so it has no agent statuses.
   `workbench.lang`, the same value the git screens keep, only when it differs; that write redraws every copy, and every draw takes its words from that
   value through `translator` (English until a value is known). A run that fails or can't
   start writes nothing and asks again after 1, 3 and 10 seconds, then every 15 seconds
-  (`askAgainAfter`). A viewer tab gets no language in its props: like any new viewer it
+  (`askAgainAfter`). An editor pane in its own tab gets no language in its props: like any new viewer it
   starts with the shared value and reads once itself. A viewer already open never reads
   again, so a changed system language reaches open viewers when a new one opens. `>_`'s
   notifications speak the language of the press, a new tab's the language of the moment
@@ -2325,23 +2338,24 @@ The mod shows files, not agents, so it has no agent statuses.
 - **Saving.** cmd+S (from the editor or anywhere in the viewer) or the `저장` button runs
   `writeTextFile(file, text, disk)`. With no entry cmd+S does nothing. Text over 1 MiB
   (1,048,576 UTF-8 bytes) is not sent and the status says `너무 커서 저장할 수 없습니다`. Typing
-  that lands while a save is under way stays unsaved. Nothing is ever saved on a timer.
+  that lands while a save is under way stays unsaved, typing back to the text read before
+  included: once the save lands the disk holds the saved text. Nothing is ever saved on a timer.
 - **Find.** cmd+F with the keyboard in the viewer (its root, the editor or the bar) opens
   the find bar over the code view's or a source's editor, or over the markdown rendering
-  (side-viewer.js `openFind`, `findTarget`; find.js, rendered-find.js). An editor selection of one
+  (file-view.js `openFind`, `findTarget`; find.js, rendered-find.js). An editor selection of one
   line, up to 200 characters, seeds the query (`seedOf`); the rendering's bar starts empty.
   Matches are case-insensitive and literal, in UTF-16 offsets like the editor's selection,
   at most 10,000 (`findMatches`). Typing selects the first match at or after the
   selection's start; Enter and `↓` the first after its end; Shift-Enter and `↑` the last
   before its start; each wraps (`matchIndex`), and the editor scrolls to the selection,
-  which is selected again 50 and 200 ms later while it stays (side-viewer.js `reveal`, Watch out).
+  which is selected again 50 and 200 ms later while it stays (file-view.js `reveal`, Watch out).
   The marks beside the editor are placed by line (`markShares`): the middle of the match's
   line among the text's lines, one mark per 1/500 of the height.
   The count reads `3/12`, `12개` while the selection is on no match (after an edit),
   `결과 없음`, and `10000+` at the cap (`findLabel`). An edit counts again, and so does text
   the viewer puts in the editor itself, which reports no change: a changed file read again,
-  edits handed to or from a viewer tab, the conflict's read again, and a theme change, which
-  makes a new editor (side-viewer.js `findFollows`).
+  edits handed to or from an editor pane in its own tab, the conflict's read again, and a theme change, which
+  makes a new editor (file-view.js `findFollows`).
   - **In the rendering** the matches are in the shown text of each TextView, block by block
     in document order (rendered-find.js `renderedTextOf`): rendered-text.js `visibleOf`
     reads a block's inline markdown as CommonMark shows it (marks, escapes, code spans, link
@@ -2361,16 +2375,18 @@ The mod shows files, not agents, so it has no agent statuses.
     paint changed draw again (`changedTops`, markdown-document.js `notifyTops`).
   - **Esc or `×`** closes the bar, takes the paint away and gives the keyboard back: to the
     editor, where the match stays selected, or to the viewer from the rendering. The
-    `렌더링 | 원문` switch keeps the bar and its query and finds again in what shows (side-viewer.js
+    `렌더링 | 원문` switch keeps the bar and its query and finds again in what shows (file-view.js
     `retarget`); opening another file, `←` and a link close it. Pictures and notices have
-    no find, and cmd+F goes on. A viewer popup takes the keyboard on its root as it opens, so
+    no find, and cmd+F does nothing there. A file popup takes the keyboard on its root as it opens, so
     cmd+F works there before a click; in a popup Esc closes the bar first and the popup only
     on the next press.
 - **Saving on another machine.** `writeTextFile` writes on this computer only, so a remote file
   goes through file-access.js `write`: `readTextFile(path, {on})` again, and when that is
   not `disk`, nothing is written and the text read goes to the same handling as a refused
   save's read (`외부에서 바뀌었습니다`, or `파일이 지워졌습니다` when gone). A file there the
-  user can't write (`test -e && ! test -w`) is not written and says `쓰기 권한이 없습니다`.
+  user can't write (`test -e && ! test -w`) is not written and says `쓰기 권한이 없습니다`; when
+  that check exits otherwise than 0 or 1, nothing is written either and the status says
+  `권한을 확인할 수 없어 저장하지 않았습니다`.
   Otherwise the text is written to `data/workbench/remote-saves/<ms>-<random>.txt` (folder made with
   `umask 077`, mode 700; files there older than 10 minutes are deleted first), handed on
   stdin to `hc file write --on <machine> <path>` by this computer's `sh`, and the copy is deleted
@@ -2391,7 +2407,10 @@ The mod shows files, not agents, so it has no agent statuses.
   save that Herdr refuses because the file is not `disk` says the same as the read; a
   refused save of a file that is gone says `파일이 지워졌습니다`. Permission errors
   (`os error 13`, `1`, `30`) say `쓰기 권한이 없습니다`, anything else `저장하지 못했습니다`
-  with the error on hover. The edits stay in every case.
+  with the error on hover. The `test -w` before a save on this computer (local-write.js) that
+  gives no answer (`exec` rejects, or an exit other than 0 and 1) writes nothing and says
+  `권한을 확인할 수 없어 저장하지 않았습니다`; a Windows window skips that check. The edits stay
+  in every case.
 - **Checkboxes.** A click on a task box turns over the first `[ ]`, `[x]` or `[X]` on that
   item's source line, in the edited text if there is one, else in the disk text. Without
   edits the result is saved at once against the disk text (a refusal shows in the status); with
@@ -2407,7 +2426,7 @@ The mod shows files, not agents, so it has no agent statuses.
 - **`>_`** (shell blocks only). Opens a shell pane below the viewer with `pane.split
   {direction: "down", pane: <viewer>, argv: [<zsh> -c 'cd -- "$1" 2>/dev/null; exec
   "$2" -l' zsh <folder> <zsh>]}` (`<zsh>` is `/bin/zsh` on this computer unless it runs Linux) and finds it by comparing
-  `panes()` (up to 5 s). The folder: in a viewer tab
+  `panes()` (up to 5 s). The folder: in an editor pane in its own tab
   the document's; beside a conversation the `cwd` of a terminal pane in the same tab other
   than this viewer's shell pane, the tab's sent conversation first, then an agent's; else
   the home of the viewer's machine. The command (without its last
@@ -2483,14 +2502,17 @@ The mod shows files, not agents, so it has no agent statuses.
   중입니다. 끝난 뒤 다시 누르세요.`; when no pane can be opened or found,
   `터미널에 넣지 못했습니다` / `셸 pane을 열거나 찾지 못했습니다.`.
 - **New tab** (`새 탭으로 열기`). Runs `tab.new {name: <file name>, space, mod:
-  "workbench", props: {file, viewerTab: true, handoff?, space?}}` (the viewer's space
+  "workbench", props: {file, viewerTab: true, editor, space?}}` (the pane's space
   value, so the tab reads from the same machine), finds the new tab by comparing
   `spaces()` (every 50 ms with `cx.sleep`, up to 3 seconds), then `tab.move` right after the
   viewer's tab, whose index is looked up just before the move, and `tab.select` (viewer-tab.js
   `placeTab`). Not found by then, or the viewer's tab no longer listed: a notification
-  `새 탭으로 넘어가지 못했습니다` names the tab. Every click makes a tab. Unsaved edits go to `handoff-<id>.json` in the data
-  folder, its id in the props; the new tab reads and deletes it (ignoring one older than 60
-  seconds) and the viewer that opened it drops the edits. A viewer tab renames its tab
+  `새 탭으로 넘어가지 못했습니다` names the tab. Every click makes a tab. Unsaved edits go first as a draft under the new pane's
+  `editor` key, which the new tab brings back as it reads the file, and the pane that opened
+  it goes back to the disk text; a draft that can't be written leaves the edits where they
+  were and the new tab opens on the disk text (editor-pane.js `openTab`). A `handoff-<id>`
+  prop and its `handoff-<id>.json` are an older build's: the new tab reads and deletes the
+  file, ignoring one older than 60 seconds. An editor pane in its own tab renames its tab
   (`tab.rename`) to each file it shows. It starts with an empty history. Being on screen,
   it answers `workbench.show` like any viewer.
 - **Open in the default app.** Runs `open <file>` on macOS (the app macOS opens the file
@@ -2830,24 +2852,31 @@ and `link-target.test.mjs` keeps the two equal.
 
 **Two kinds of copy.** `main.js`'s `Workbench` view starts one of two copies for each
 copy Herdr starts, chosen once from its props in `init` (`entry-screen.js` `isViewer`), and
-hands `init`, `render` and `close` to it. The viewer (`SideViewer`,
-`adapters/in/viewer/side-viewer.js`) takes every copy whose props have no `view`: a viewer
-popup's (`popup: true`), a side viewer's or a viewer tab's (`file`), the overlay `mod.open`
-opens (the path picker), and a layout block with no props at all, which starts as an empty
-viewer. Every git screen names its screen in `props.view` and
+hands `init`, `render` and `close` to it. Every copy whose props have no `view` is a file
+screen: a file popup's (`popup: true`, `ViewerPopup` in `adapters/in/viewer/file-popup.js`),
+the overlay `mod.open` opens (the path picker, `PickerOverlay` in the same file), and every
+other one an editor pane (`EditorPane`, `adapters/in/viewer/editor-pane.js`): one opened
+beside a conversation or in a tab of its own (`file`), and a layout block with no props at
+all, which starts empty. Every git screen names its screen in `props.view` and
 goes to `GitTools` in `main.js` (below), the copy that opens the Commit panel for the
 launcher too (`view: "open-commit-panel"`, `OPEN_COMMIT_PANEL`). `link.js` is the link
-handler's entry, which Herdr loads apart from any view. A viewer popup is not the
+handler's entry, which Herdr loads apart from any view. A file popup is not the
 `mod.json` overlay: it is opened with `openOverlay {mod, kind: "dialog", width: 0.8,
 height: 0.8, props: {popup: true, file, space, conversation}}`, `conversation` the pane
 address with its `<machine>/` prefix or null (overlay props are not stored, so ADR 0006 does
-not apply). A side viewer is opened (a viewer popup's `옆에 두기`) with `pane.split
-{direction: "right", mod, props: {file, space, id, conversation?}}`; `props.file` is the
-absolute path to show, `props.space` the space id without its `<machine>/` prefix (no
-machine name, ADR 0006), `props.id` the opening's id (`[A-Za-z0-9_-]`), a new one,
+not apply). An editor pane beside a conversation is opened (a file popup's `옆에 두기`, a
+cmd-click or a pick with no editor pane to take it) with `pane.split {direction: "right",
+mod, props: {file, space, id, conversation?, editor}}`; `props.file` is the absolute path
+to open first, `props.space` the space id without its `<machine>/` prefix (no machine name,
+ADR 0006), `props.id` the opening's id (`[A-Za-z0-9_-]`), a new one,
 `<seconds>-beside-<n>` (viewer-popup.js `besideSplit`), not the request's,
 `props.conversation` the pane id of the conversation that sent it, also without its
-`<machine>/` prefix. A viewer tab's props are `{file, viewerTab: true, handoff?, space?}`.
+`<machine>/` prefix, and `props.editor` the pane's key for its drafts and its restored tabs
+(editor-start.js `editorId`). An editor pane in a tab of its own has the props
+`{file, viewerTab: true, editor, handoff?, space?}` (open-file.js `editorTabOf`; `viewerTab`
+is the stored name of the mark, kept so tabs saved before still read as one). Props from
+before the `editor` key are read in one place, editor-start.js `paneStart` (README's
+"Editor pane").
 
 **Its name.** Herdr knows the mod by its folder's name. Its gallery adds the mod under
 another name (`workbench-2`) when `workbench` is taken, and changes the layout's
@@ -2912,7 +2941,8 @@ mods/workbench/
                             view-file, view-revision-tree, view-history-tab, view-update-info,
                             view-icon-sheet
       dialogs/              every other view-*.js: dialogs and popups (view-file-popup among them)
-      viewer/               side-viewer.js (the viewer's copy), header, find-bar,
+      viewer/               editor-pane.js (the editor pane's copy), file-popup.js (the popup and
+                            picker copies), file-view, editors, tab-strip, header, find-bar,
                             markdown-view, code-card, code-view, image-view, markdown-document
       picker/               picker-view.js (the path picker)
       shared/               ui.js, serve-actions.js, space-tabs.js, code-rows.js (the git
@@ -2921,16 +2951,19 @@ mods/workbench/
                             icon-theme, icon-theme-data, files-tree, file-edit, ui-size, recent,
                             entry-screen, find, rendered-find, markdown-chunks, ...)
     out/                    git.js (the runner), git-console, clock, folder-watch,
-                            app-files, bus, lock, files-data, file-write, host-failure,
+                            app-files, bus, lock, files-data, host-failure,
                             system-lang; file-access, open-beside, markdown-image-loader,
-                            listed-extensions, shell-pane (the viewer's)
+                            listed-extensions, shell-pane (the viewer's); draft-store (the
+                            editor pane's)
 ```
 
 **The viewer's files.**
 
-- `side-viewer.js` (`adapters/in/viewer/`, `SideViewer`, the copy `main.js` starts for the
-  viewer's props): state, reads, requests, the watch, edits and saves, the language read,
-  the tab and shell commands' wiring. `main.js` and `link.js` are the entry files Herdr
+- `editor-pane.js` (`adapters/in/viewer/`, `EditorPane`): the editor pane's file tabs, the
+  tab row and its menu, closing and the ask band, drafts and the restore, the requests it
+  takes. `file-view.js` (`FileView`): one shown file, its reads, the watch, edits and saves,
+  find, the language read, the tab and shell commands' wiring. `file-popup.js`
+  (`ViewerPopup`, `PickerOverlay`): the file popup and the path picker's copy. `main.js` and `link.js` are the entry files Herdr
   looks for at the mod root, beside `mod.json` and `extensions.json`; they import from the
   folders below, and nothing imports them.
 - `core/`, the viewer's decisions. Nothing in it imports `herdr`, `gpui-*` or
@@ -2943,9 +2976,11 @@ mods/workbench/
     clicks in the markdown view, remote links among them, watch decisions, `normalize`: the
     one path form of links, markdown images and the picker's candidates), `edit-state.js`
     (unsaved edits, disk changes, save results and remote save failures, the header's status,
-    handing edits to a tab, checkbox clicks), `markdown-blocks.js` (markdown → blocks;
+    handing edits to a tab, checkbox clicks), `edit-handoff.js` (what a view keeps of the edit
+    it handed to a new tab), `markdown-blocks.js` (markdown → blocks;
     `literalStart` keeps a heading or cell that starts like a list one line of text),
-    `checkbox.js` (turning over a task line).
+    `checkbox.js` (turning over a task line), `editor-tabs.js` (an editor pane's tabs:
+    preview and pinned tabs, reopening, closing, the restore text).
   - `core/app/`, what the viewer, the path picker and the link handler decide around a
     file, a machine and a conversation: `request.js` (the handoff from `open-beside.js`, and
     whether a request's space is the viewer's), `link-target.js` (a cmd-click's conversation
@@ -2956,17 +2991,21 @@ mods/workbench/
     (edited svg previews), `terminal-insert.js` (`>_`'s folder, shell state, commands,
     notices), `sent-conversation.js` (the shared-state keys `workbench.conversations` and
     `workbench.openings`; taking an opening once, remembering, forgetting and finding a
-    tab's sent conversation), `viewer-tab.js` (props, handoff file, tab placement and name),
+    tab's sent conversation), `viewer-tab.js` (props with the editor id, an older build's handoff file, tab placement and name),
     `open-file.js` (opening a file for a cmd-click and a pick, `openFile`: the order of the
-    request, the wait for an answer and the viewer popup, run with Herdr's functions it is
+    request, the wait for an answer and the file popup, run with Herdr's functions it is
     given),
     `machine.js` (the space value, the viewer's machine, the existence and home commands and
     their answers, `FIND_HC`, the header's actions), `path-picker.js` (candidates from
     terminal text, `CHECK_LIMIT` 200 and `PICK_LIMIT` 30, the filter, the conversation to
-    read, where a pick opens: the tab's side viewer or a viewer popup), `viewer-popup.js`
-    (a viewer popup's props and overlay, the split of `옆에 두기` and its failure notice, what
+    read, where a pick opens: the tab's editor pane or a file popup), `viewer-popup.js`
+    (a file popup's props and overlay, the split of `옆에 두기` and its failure notice, what
     each kind of viewer can do (`featuresOf`), the shared-state key `workbench.popup` and
-    the popup to close, and its ways out, `popupExits`).
+    the popup to close, and its ways out, `popupExits`), `drafts.js` (the editor pane's
+    drafts: their names, what a draft file holds, the next write, the 30-day cleanup, other
+    panes' drafts to bring back, what a draft becomes once its file is read), `editor-start.js`
+    (an editor pane's key from its props, the tabs it starts with, the cursor lines, the open
+    panes of this run).
   - `core/ports/`, what an answer or a refusal from outside means: `remote-results.js`
     (`cksum` marks, refusal kinds, `unavailable`, remote save failures), `write-refusal.js`
     (a refused `writeTextFile` on this computer: changed, permission, large or other).
@@ -2976,7 +3015,10 @@ mods/workbench/
     tables (below).
 - `adapters/in/`, the viewer's screens, drawn with `gpui-kit` and `gpui-base`.
   - `viewer/`, the viewer's drawing: `header.js`, `find-bar.js`, `markdown-view.js`,
-    `code-card.js`, `code-view.js`, `image-view.js`, and `markdown-document.js`, which keeps the markdown
+    `editors.js` (the editor pane's editors: the only viewer module that makes an `EditorState`),
+    `code-card.js`, `code-view.js`, `image-view.js`, `tab-strip.js` (the editor pane's row of file
+    tabs: titles, the preview's dimmer italics, the unsaved dot, ×, sideways scroll that keeps the active
+    tab in sight), and `markdown-document.js`, which keeps the markdown
     rendering's chunk views (`MarkdownChunk`, one nested `View` per chunk).
   - `picker/`, the path picker: `picker-view.js` (`PathPicker`: its state, the reads behind
     it, keys and drawing).
@@ -2990,16 +3032,25 @@ mods/workbench/
     memo), `code-blocks.js` (fence language → label, colors, shell; wrapped rows and editor
     height; card fill), `image-box.js` (the size a picture is drawn at: fitted to the room,
     and at most 420 high in a markdown document), `picker-size.js` (the path picker card's
-    frame, its width in the window and its list's height, at Herdr's zoom).
-- `adapters/out/`, the reads, writes and commands that `side-viewer.js`, the link
+    frame, its width in the window and its list's height, at Herdr's zoom), `tab-labels.js` (the
+    editor pane's tab titles, same-name files told apart by their folders), `tab-close.js` (the
+    tab menu, the tabs still to ask about before a close, and the pane the last tab takes with it),
+    `draft-tab.js` (what a tab does about its draft: whole reads while it looks, whether it counts
+    as unsaved, the answers the close question takes, the pane's last write),
+    `card-pool.js` (which editor each code card gets: the editors of the preview's last document
+    taken again by language), `view-life.js` (what a file view and an editor pane let go of
+    when they go, and a late link answer's check), `line-aim.js` (the line a file popup's code rows start at, marked).
+- `adapters/out/`, the reads, writes and commands that `file-view.js`, `editor-pane.js`, the link
   handler and the screens call. `file-access.js` is every touch of the shown files:
   `accessOf(machine)` gives one access per machine with `read`, `run`, `exists`, `home`,
   `mark` (`cksum`), `copy` (picture bytes), `key` (copy names) and `write` (saves, this
-  computer's and another machine's). `open-beside.js` hands Herdr's functions to
+  computer's and another machine's; this computer's through `local-write.js`, which refuses a
+  file the user cannot write, or one it could not check). `open-beside.js` hands Herdr's functions to
   core/app/open-file.js `openFile`, which opens a file for a cmd-click and a pick,
   `markdown-image-loader.js` makes the copies of pictures in markdown,
   `listed-extensions.js` reads `extensions.json`, `shell-pane.js` runs `>_`, and
-  `system-lang.js` reads the system language for the viewer and the git screens alike.
+  `system-lang.js` reads the system language for the viewer and the git screens alike, and
+  `draft-store.js` writes, reads and cleans the editor pane's drafts in the app home.
 - Import direction, `adapters/in` → `core` ← `adapters/out`, checked by oxlint
   (`bun run lint`, `.oxlintrc.json`). Screens may import out adapters directly; out
   adapters never import screens, and import no `gpui-*` (they draw nothing). In `core/`,
@@ -3010,7 +3061,7 @@ mods/workbench/
   load them without Herdr. Three `core/app/` functions decide the order of Herdr calls and
   get the calls as an argument, `host`: `openFile` (open-file.js; `open-beside.js` gives it
   Herdr's reads, writes, `exec` and `openOverlay`), `popupExits` (viewer-popup.js) and
-  `placeTab` (viewer-tab.js; `side-viewer.js` gives both Herdr's `run`, `spaces` and the rest).
+  `placeTab` (viewer-tab.js; `file-view.js` gives both Herdr's `run`, `spaces` and the rest).
   The caller runs them, so the file access and the commands are its; the tests give stand-ins. Nothing
   imports a root file (`main.js`, `link.js`). The lint also fails an import cycle
   (`import/no-cycle`, which covers the `*.test.mjs` files too; the folder rules leave them
@@ -3025,22 +3076,23 @@ mods/workbench/
   (`adapters/in/panels/`, `tabs/`, `dialogs/`), and `tools/mod-folders.test.mjs` lets 20
   git tests that read several modules sit without a module of their name (`UNPAIRED_TESTS`).
   Two exceptions to the folder rules: `logic/shared-text.js` and `logic/vcs-ops.js` may
-  import out adapters (`git-console.js`, `host-failure.js`; `lock.js`), and `side-viewer.js`,
+  import out adapters (`git-console.js`, `host-failure.js`; `lock.js`), and `file-view.js`,
   `link.js` and `shell-pane.js` import Herdr's `notify` themselves, where every git screen
   goes through `ui.js` `notify(n, t)`.
 - The words on screen, in `core/i18n/`, each a `{ en, ko }` table whose keys start with its area:
   `messages-header.js` (`header.`: the switch, buttons, tooltips and the status, among
-  them a viewer popup's `header.beside` and `header.close`),
+  them a file popup's `header.beside` and `header.close`),
   `messages-body.js` (`body.`: the notices and the picture error), `messages-alerts.js`
   (`alerts.`: the `>_`, new-tab, remote link, keep-beside, refused-popup and passed-click notifications,
   `alerts.besideFailedTitle`, `alerts.besideFailedBody` and `alerts.popupFailedTitle`), `messages-picker.js`
   (`picker.`: the path picker's placeholder and lines; it borrows `body.unreachable` and
   `body.windows`), `messages-find.js` (`find.`: the find bar's placeholder, count and
-  tooltips). Values go in through `{name}` places.
+  tooltips), `messages-editor.js` (`editor.`: the editor pane's line over a large file's
+  rows or plain editor). Values go in through `{name}` places.
   The pure modules take `tr` as their last argument; without it `wordsOf` throws.
   `i18n.test.mjs` checks that both languages have the same keys and places and that every
   key is used and every key used exists; for the viewer's modules (`tools/viewer-modules.mjs`:
-  the modules `side-viewer.js` and `link.js` reach, but `core/i18n/` and `core/ports/`) also
+  the modules `main.js`'s file screens and `link.js` reach, but `core/i18n/` and `core/ports/`) also
   that every call of a function that writes a sentence passes `tr`, and that no Korean screen
   words sit outside the tables. Its rule on Korean particles covers the git tables only.
 - `extensions.json` (mod root): the listed extensions in three groups, `markdown`,
@@ -3085,8 +3137,7 @@ copy's locks (`locks.releaseAll()`) before the screen's own `close`:
 | `console` | `view-console.js` | layout block `git-console` in the stack `git-log` (`props.panel`); in a layout without it a space tab, one per space |
 | `compare-files`, `compare-branches` | `view-compare-files.js`, `view-compare-branches.js` | space tab, one per kind (`space-tabs.js`) |
 | `compare-diff` | `view-compare-files.js` | as `diff` |
-| `compare-file` | `view-file.js` (the File tab) | `tab.new { name, mod, props }`; beside: `pane.split { pane, direction: "right", mod, props }`, then `pane.rename { pane, name }` |
-| `file-popup` | `view-file-popup.js` (the File popup) | dialog 0.8×0.8 of the window, not modal (`openFilePopup` in `ui.js`), as `diff`'s popup |
+| `compare-file` | `view-file.js` (the Revision file tab: a commit's file, or a file on disk in a tab kept from before, read only) | `tab.new { name, mod, props }` |
 | `revision-tree`, `history`, `update-info` | `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js` | space tab, one per kind |
 | `conflicts` | `view-conflicts.js` | modal dialog 760×460 |
 | `merge-revisions` | `view-merge-revisions.js` | modal dialog 1100×680 |
@@ -3101,7 +3152,7 @@ copy's locks (`locks.releaseAll()`) before the screen's own `close`:
 | `create-patch`, `apply-patch` | `view-create-patch.js`, `view-apply-patch.js` (`clipboard: true`: from the clipboard) | modal dialogs 600×560, 600×500 (from the clipboard 600×460) |
 | `go-to-hash`, `checkout-ref` | `view-go-to-hash.js`, `view-checkout-ref.js` | popups 320×74, 360×74 |
 | `open-commit-panel` | `OpenCommitPanel` in `main.js` | an overlay the launcher opens (`openOverlay {mod, kind: "popup", width: 1, height: 1, props: {view: "open-commit-panel"}}`): runs `layout.select {stack: "panel-body", child: "changes"}` and `layout.show {id: "panel"}`, closes itself in `init` |
-| none (`file`, `popup` or an overlay) | `side-viewer.js` (the viewer, `entry-screen.js` `isViewer`) | side viewer: `pane.split {direction: "right", mod, props: {file, space, id, conversation?}}`; viewer tab: `tab.new {name, space, mod, props: {file, viewerTab: true, handoff?, space?}}`; viewer popup: dialog 0.8×0.8, `props: {popup: true, file, space, conversation}`; path picker: `mod.open` (`cmd-o`), the `mod.json` overlay |
+| none (`file`, `popup` or an overlay) | `editor-pane.js`, `file-popup.js` (the file screens, `entry-screen.js` `isViewer`) | editor pane beside a conversation: `pane.split {direction: "right", mod, props: {file, space, id, conversation?, editor}}`; editor pane in its own tab: `tab.new {name, space, mod, props: {file, viewerTab: true, editor, handoff?, space?}}`; file popup: dialog 0.8×0.8, `props: {popup: true, file, space, conversation}`; path picker: `mod.open` (`cmd-o`), the `mod.json` overlay |
 
 Every dialog opens with `frame: "none"` (`openDialog` in `ui.js`) and draws its own card
 with `dialogFrame` (10px corners, a 1px `border` line, a shadow). The size above is the
@@ -3393,8 +3444,8 @@ viewer is an unrecorded Workbench pane alone in its tab too, and once recorded i
 as a Git screen. A tab `newTab` opened carries
 its name in `props.tabName`, and the guess takes the one unrecorded lone Workbench pane of a
 tab of that name (with several, none), never another tab's, and never one
-a tab of that name held before `tab.new` (`props.existing`, `focus-repo.js` `panesNamed`): a
-viewer tab of a file of the same name is a lone Workbench pane too. Tabs opened one after
+a tab of that name held before `tab.new` (`props.existing`, `focus-repo.js` `panesNamed`): an
+editor pane in its own tab of a file of the same name is a lone Workbench pane too. Tabs opened one after
 another (Show Changes to Parents) each record their own pane while the focus is on the last.
 A Diff kept beside a pane is recorded too: its props carry the pane it was split beside
 (`props.beside`), and the guess takes the one unrecorded Workbench pane of that pane's tab,
@@ -3415,10 +3466,10 @@ mod's name tells them apart no longer. `pane-family.js` `familyOf` does, from
 it of this installed copy's, and a viewer's otherwise. A viewer records nothing: a mod pane
 isn't told its own id, and a viewer's guess at it could take a Git Diff or the Console for its
 own, or miss a viewer split by hand. Compare Versions and the other one-per-kind tabs
-(`space-tabs.js`) and Show Console replace or pick only a Git screen's tab, so a viewer tab
+(`space-tabs.js`) and Show Console replace or pick only a Git screen's tab, so an editor pane in its own tab
 named like one (`Changes Between old and new.md`, or `Console`) is never closed or picked.
 cmd-o (`conversationOf`), a file opened from a terminal (`openTargetOf`), `>_`
-(`viewerPaneOf`) and a viewer tab's renaming (`ownTab`) take a viewer's pane, so a Git Diff
+(`viewerPaneOf`) and the renaming of an editor pane in its own tab (`ownTab`) take a viewer's pane, so a Git Diff
 kept beside a conversation stands for no conversation and takes no file once it has recorded
 itself. Until then it reads as a viewer: those four may take it, but nothing closes or
 replaces it. The opener records it at once when `panes()` lists it right after
@@ -3488,26 +3539,31 @@ repositories):
 | `i18n.js` | `LANGS` (`["en", "ko"]`), `pickLang(tags)`, `readAppleLanguages(stdout)`, `readLocaleEnv(stdout)`, `systemLang(platform, read)` (→ `"ko" \| "en"`, or null when it isn't known; `platform` `"macos"`, `"linux"` or `"windows"`, where an empty answer is not known), `GIT_TABLES` (the git screens' areas), `VIEWER_TABLES` (the viewer's, the path picker's and the link handler's: `header`, `body`, `alerts`, `picker`, `find`), `TABLES` (both), `askAgainAfter(attempt)` (ms before asking for the language again: 1, 3 and 10 s, then every 15 s), `wordsOf(tr)` (a viewer module's translator; throws without one), `translator(lang, tables?)` → `t(key, args)` (`t.lang`), `sentence(t, msg, text)`, `formatTime(seconds, lang, now?)`, `formatDateTime(seconds, lang)`, `formatDay(seconds, lang, now?)` (`Today`, `Yesterday` or the date) |
 | `entry-screen.js` | `OPEN_COMMIT_PANEL` (`"open-commit-panel"`: the `props.view` of the copy that shows the Commit panel and closes itself; the launcher's mark), `isViewer(props)` (whether `main.js` starts the viewer's copy: props with no `view`, none at all included; a `view` it doesn't know is no viewer and draws the "no screen" fallback) |
 | `system-open.js` | `systemOpen(kind, target, platform)` → `{ argv }`, `{ url }` or null (`kind` `app`: macOS `open`, Linux `xdg-open`; `reveal`: macOS `open -R`; `address`: macOS `open`, Linux `xdg-open`, Windows `cx.open_url` for http and https; another kind throws), `canOpen(kind, platform)` (whether the platform has a way for it: buttons and menu items without one are left out), `linkOpening(step, platform)` (a `system` or `reveal` link step's way, or `{ unshown }`), `runOpening(way, { exec, openUrl })` → `{ ok: true }` or `{ ok: false, reason, program?, code?, detail }` (`unstarted`: exec refused to start the command; `exit`: a nonzero code, `detail` its stderr's first line; `refused`: `cx.open_url` threw; never rejects, and calls `openUrl` before it waits), `openFailureText`, `openFailedNotice(kind, failure, tr)` (the viewer's notification of a failed opening: the command's words first, else what went wrong) |
-| `views.js` | `IMAGE_LIMIT` (20 MiB), `TEXT_LIMIT` (1 MiB), `viewOf` (extension → view and language), `extensionOf`, `groupsOf` (`extensions.json`'s groups), `textViewOf` (UTF-8 with no NUL in the first 4096 bytes: the code view without colors), `blockerOf`, `settledProbe`, `sameProbe` (what a file's probe stops or changes), `imageState`, `blankSvg`, `sourceOnlySvg`, `rendersEmpty`, `switchable`, `editable`, `editorOf` (the editor options), `editedContentOf`, `editedViewOf` (an edited file's view when the disk no longer has one), `opensInTab`, `refreshOf`, `showsLoading`, `waitsForRead` |
+| `views.js` | `IMAGE_LIMIT` (20 MiB), `TEXT_LIMIT` (1 MiB), `viewOf` (extension → view and language), `extensionOf`, `groupsOf` (`extensions.json`'s groups), `textViewOf` (UTF-8 with no NUL in the first 4096 bytes: the code view without colors), `blockerOf`, `settledProbe`, `sameProbe` (what a file's probe stops or changes), `imageState`, `blankSvg`, `sourceOnlySvg`, `rendersEmpty`, `switchable`, `editable`, `editorOf` (the editor options), `editedContentOf`, `editedViewOf` (an edited file's view when the disk no longer has one), `opensInTab`, `refreshOf`, `showsLoading`, `waitsForRead`, `PREVIEW_BYTES` (15 KB), `COLOR_BYTES` (100 KB), `bodyOf` (an editor pane tab's body: the editor, code rows for preview code past `PREVIEW_BYTES`, an editor without colors for pinned code past `COLOR_BYTES`), `lookOf`, `reusable` (whether the preview tab's editor takes the next file's text), `viewPlan` (which tabs' views a pane makes and drops: the active tab's only) |
 | `document.js` | `contentOf`, `failedContentOf`, `noticeFor` (the notices), `labelOf` (the header's label) |
 | `history.js` | `start`, `open`, `back`, `canGoBack` (a viewer's own history, no forward) |
 | `links.js` | `linkAction` (a link click in the markdown view, remote ones included), `normalize` (the one path form of links, markdown images and the picker's candidates), `isMarkdown`, `folderOf`, `watchedFolder`, `touches` (the watch's decisions), `unshownNotice` |
-| `edit-state.js` | `SAVE_LIMIT` (1 MiB), `noEdits`, `typed`, `unsaved`, `putEdit`, `takeEdit` (edits handed to and from a viewer tab), `diskRead`, `discarded`, `overwritten`, `startSave`, `saveOf`, `saved`, `writeFailed` (save results and remote save failures), `statusOf`, `barOf` (the header's status), `shownText`, `checkboxToggled` |
+| `edit-state.js` | `SAVE_LIMIT` (1 MiB), `noEdits`, `typed`, `unsaved`, `putEdit`, `takeEdit` (edits handed to and from an editor pane in its own tab), `diskRead`, `discarded`, `overwritten`, `startSave` (marks the save under way, so typing back to the text read before stays an edit), `saveOf`, `saved`, `unwritten` (a save ended without writing), `overtaken` (a save stopped by a changed disk: the edits stand against what it holds, one typed back during the save included), `writeFailed` (save results and remote save failures), `statusOf`, `barOf` (the header's status), `shownText`, `checkboxToggled` |
+| `edit-handoff.js` | `afterHandoff(edits, file, handed)` (a view's edits once `handed` went to a new tab: without it while it is still the view's entry, as they were when typed in since) |
 | `markdown-blocks.js` | `parseMarkdown` (markdown → blocks), `literalStart` (a heading or cell that starts like a list stays one line of text), `withFootnoteMarks` |
 | `checkbox.js` | `toggleCheckbox` (turning over a task line's first `[ ]`, `[x]` or `[X]`) |
-| `request.js` | `REQUEST_FILE`, `CLEAR_ANSWERS` (answer files older than a minute go), `answerFile(id)`, `requestFrom(text)`, `takeRequest` (whether a request's space is the viewer's) |
-| `link-target.js` | `LINK_PATTERN` (`.`, `mod.json`'s link rule), `linkOpening` (a cmd-click's conversation: the clicked pane), `linkFile` (the file from `link.path` or `link.raw`), `uriHost`, `wantsHome`, `clickOutcome` (one look on the terminal's machine), `opensElsewhere`, `passNotice` (a passed click's notification) |
+| `editor-tabs.js` | `noTabs` (a pane's tabs `{ tabs: [{ id, file, pinned }], active, next }`; `pinned: false` is the preview tab, at most one), `tabOf`, `previewTab`, `openPreview(pane, file, held)` (an open file becomes active; else the file takes the preview tab's place under a new id, or a new preview tab at the end; a preview tab `held` says has unsaved edits is pinned where it stands instead), `openPinned` (an open file is pinned where it stands; else a new pinned tab at the end), `pin`, `activate`, `CLOSE_KINDS` (`["this", "others", "right", "all"]`), `closePlan(pane, kind, id, unsaved)` → `{ close, ask }` (an unknown kind throws), `closeTabs` (the next active tab: the nearest to the right, else to the left), `restoreText`, `readRestore` (another version, shape or kind: no tabs) |
+| `props-order.js` | `sortedKeys(value)` (a copy whose plain objects, nested ones included, have their keys in code-unit order; arrays keep theirs), `withSortedProps(args)` (a `tab.new` or `pane.split`'s arguments with `props` so sorted: Herdr gives a pane or tab its props back sorted after a restart and names its localStorage by the props' text, so every `tab.new` and `pane.split` of the mod passes through it, which `props-order.test.mjs` checks) |
+| `request.js` | `REQUEST_FILE`, `CLEAR_ANSWERS` (answer files older than a minute go), `answerFile(id)`, `OPEN_HOWS` (`"preview"`, `"pin"`), `openingOf({ how, line, column })` (the opening a request carries, checked: an unknown `how`, a line or column that is no whole number of 1 or more, or a column without a line throws), `requestFrom(text, { answered, now, space, spaces, tab })` (null for a request `openingOf` refuses, with no boolean `remember`, or for another Herdr tab than the shown `tab`), `takeRequest` (whether a request's space and tab are the viewer's; a space no longer listed is no viewer's on this computer) |
+| `link-target.js` | `LINK_PATTERN` (`.`, `mod.json`'s link rule), `linkOpening` (a cmd-click's conversation: the clicked pane), `linkFile` (the file from `link.path` or `link.raw`), `uriHost`, `wantsHome`, `clickOutcome` (one look on the terminal's machine), `opensElsewhere`, `passNotice` (a passed click's notification), `placeOf(link)` → `{ line, column }` (Herdr's `link.line`, `link.column`; a value that is no whole number of 1 or more is null) |
 | `file-probe.js` | `PROBE` (the `sh` script that asks a machine for a file's size, time and first bytes before anything reads it), `readProbe(stdout)` |
 | `image-copies.js` | `FOLDER` (`data/<name>/images`), `COPY`, `REMOTE_COPY`, `REMOTE_COPY_TIMEOUT_MS` (120 s), `PIECE` (4 MiB), `PIECE_SECONDS` (20), `LIST`, `STALE_DAYS` (30), `kindOf`, `sizeOf` (an image's check and size by its first bytes), `copyName`, `olderCopies`, `staleCopies` (the cleanup) |
 | `markdown-images.js` | `imagesOf` (the pictures alone on their line), `imageFileOf` (the file each points at) |
 | `svg-preview.js` | `PREVIEW_FOLDER` (`data/<name>/previews`), `previewName`, `pictureOf` (an edited svg drawn from a copy) |
+| `drafts.js` | `DRAFT_FOLDER` (`data/<name>/drafts`), `KEEP_DAYS` (30), `QUIET_MS` (1000), `MOST_MS` (5000), `DRAFT_CHARS` (400000, the editor's own limit), `DRAFT_BYTES` (1048576: what `readTextFile` reads), `utf8Bytes(text)`, `textHash`, `editorFolder(editor)`, `fileKey(space, file)`, `draftPlace({ editor, space, file })` → `{ folder, key }` or null, `draftName(key, { at, line, seq }, hidden)` (`<key>.<at>-<line>-<seq>.json`, `.hidden.json` once hidden: a name never used again), `idOf(name)` → `{ key, at, line, seq, hidden }` or null, `draftsOf(names, key, hidden)` (newest first: the later time, then the higher number), `ownDraftsOf(names, key)` (shown and hidden together, newest first: what a pane reads as its own), `draftKeys(names)`, `newLine(born, random)` (the make time in 9 base-36 digits, then 8 random of `[0-9a-z]`), `LineIds` (one load's line ids, each made later than the one before), `knows(known, id)` (`known`: `{ <line>: <seq> }`; that line's write at that number or below), `knowing(known, id)`, `knownNames(names, key, known, keep)`, `mayHoldDraft(start, key)` (true unless the pane's starting list answered without the key), `diskMarkOf(text)` → `{ diskHash, diskSize }`, `draftText(fields)` (null: over `DRAFT_CHARS`, a file over `DRAFT_BYTES` or a field it can't keep), `draftOf(json, want)` (null: broken, another `v`, another pane, space or file), `nextWriteAt(first, last)` (1 s after the last input, at most 5 s after the first unwritten one), `GONE` (the shell function telling a path surely not there from one that can't be looked into), `PARTIAL`, `LIST_ALL`, `listedWhole(lines)` (no editor folder or file left unread), `staleDrafts(listing, now)` (not written for 30 days, hidden ones and plain numbered names included), `pickOrphans(drafts, { editor, live })` (other panes' newest, none of `live`), `revivedEdit(draft, text)` → `{ step: "edit" \| "conflict" \| "same" \| "wait", edit? }` (the disk still holds the draft's starting text by its mark: edits; changed or gone: the conflict or deleted status), `draftTime(at)` (`YYYY-MM-DD HH:MM`, local), `draftStep(got, text)` (a draft or a file not read: `{ step: "retry" }`, not none), `orphanCheck(orphan, { live, now })` → `"restore"`, `"live"`, `"gone"` or `"failed"` (at the press of Restore), `draftStatus(status, notice, tr)` (the header's status with the draft's notice), `SweepTurn` (one pane at a time holds the 30-day cleanup; one closed first, a timer refused (`take`), a failed or partial cleanup (`settle`) leaves it to the next pane that asks) |
+| `editor-start.js` | `RESTORE_KEY` (`editor-tabs`), `editorId(now, random)`, `editorKeyOf(props)` (the `editor` prop, else an older beside pane's opening id, else an older own-tab pane's props; null for a layout's block or an `editor` prop that is no id), `paneStart(props)` → `{ key, file, handoff, ownTab }` (how an editor pane starts from its props, those of before the `editor` key included), `opensInEditor(props)` (whether a Revision file tab shows a file on disk and offers Open in Editor), `readStored(storage, key)` → `{ text }` or `{ failure }` (a storage not read is not none), `startTabs({ stored, file })` → `{ pane, lines, keeps }` (the restored tabs, an empty restore text included, else the props' file pinned; `keeps` false after a failed read, so nothing is written over it), `keepRestore(storage, kept, text, key)` (the text written, or `kept` when the write failed), `lineOf(text, at)`, `liveKeys(value, run)`, `withLive(value, key, run)`, `withoutLive(value, key)` (the open panes' keys of this run) |
 | `terminal-insert.js` | `FIND_ZSH`, `findsZsh` (the zsh looked up on another machine and on this computer under Linux; macOS keeps `/bin/zsh`), `HANDOFF_THERE`, `INSERT_KEY`, `KEY_WAIT_MS`, `PREPARE_WAIT_MS`, `shellFolder` (`>_`'s folder), `shellOf`, `shellState`, `stateOfGet`, `liveShell`, `zshOf`, `openedShell`, `splitOf`, `viewerPaneOf`, `isRemote`, `machineOfAddress`, `handoffOf`, `handoffLook`, `handoffTaken`, `prepareLine`, `keymapOf`, `insertPlan`, `insertText`, `cutOff`, `pressOutcome`, `waitsOf`, `noticeOf` (the shell's state, the commands and the notices) |
 | `sent-conversation.js` | `CONVERSATIONS_KEY` (`<name>.conversations`), `OPENINGS_KEY` (`<name>.openings`), `OPENINGS_KEPT` (50), `afterRequest`, `afterStart`, `takeOpening` (each opening counts once), `rememberConversation`, `forgetConversation`, `forgottenTabOf`, `sentConversation` (a tab's sent conversation) |
-| `viewer-tab.js` | `tabProps`, `tabName`, `newTabOf`, `viewerTabOf`, `ownTab`, `handoffId`, `handoffFile`, `handoffText`, `handoffFrom` (the handoff file), `placeAfter`, `placeNow`, `placeTab` (where a new tab goes and the commands that put it there), `unplacedNotice` |
-| `open-file.js` | `openFile` (opening a file for a cmd-click and a pick: the request, the wait for an answer and the viewer popup, run with the Herdr functions it is given) |
-| `machine.js` | `spaceValue`, `machineOf` (the viewer's machine), `addressOf`, `EXISTS`, `existingOf`, `HOME_FOLDER`, `homeOf`, `NOT_WRITABLE`, `FIND_HC`, `headerActions({ remote, newTab, beside, close, conversation, platform })` (the header's buttons: none of the two that open on this computer for a file on another machine, and only those the platform has, `canOpen`) |
-| `path-picker.js` | `CHECK_LIMIT` (200), `PICK_LIMIT` (30), `HISTORY_LINES` (1000), `pathCandidates`, `pathOf`, `resolved`, `existingPaths`, `findPaths`, `filterPaths`, `conversationOf`, `openTargetOf` (where a pick opens: the tab's side viewer or a viewer popup), `pickedRequest`, `pickedSplit`, `readFailureOf`, `pickerFailureOf` |
-| `viewer-popup.js` | `POPUP_KEY` (`<name>.popup`), `popupProps`, `popupOf`, `popupOverlay`, `besideSplit`, `besideFailedNotice`, `popupFailedNotice`, `featuresOf` (what each kind of viewer can do), `popupToClose`, `popupExits` (a popup's ways out) |
+| `viewer-tab.js` | `tabProps` (with the new pane's `editor` id), `tabName`, `newTabOf`, `viewerTabOf`, `ownTab`, `handoffFile`, `handoffFrom` (an older build's handoff file, taken within 60 s), `placeAfter`, `placeNow`, `placeTab` (where a new tab goes and the commands that put it there), `unplacedNotice` |
+| `open-file.js` | `openFile` (opening a file for a cmd-click, a pick and a press in Files: the request with its opening and Herdr tab (the conversation's, else the `tab` given for the click), the wait for an answer and the file popup or the opener's `elsewhere`, run with the Herdr functions it is given; rejects an opening `request.js` `openingOf` refuses before anything is written), `popupOpening` (the file popup's overlay with the line and column), `editorTabOf({ file, space, now, random })` (the `tab.new` of a tab holding an editor pane, with a new editor id), `editorSpace({ on, spaces })` → `{ space }` or null (the space value an editor pane for a machine's file gets) |
+| `machine.js` | `spaceValue`, `machineOf` (the viewer's machine), `addressOf`, `EXISTS`, `existingOf`, `HOME_FOLDER`, `homeOf`, `NOT_WRITABLE`, `writableOf` (its answer: exits 0 and 1 only, anything else unknown), `FIND_HC`, `headerActions({ remote, newTab, beside, close, conversation, platform })` (the header's buttons: none of the two that open on this computer for a file on another machine, and only those the platform has, `canOpen`) |
+| `path-picker.js` | `CHECK_LIMIT` (200), `PICK_LIMIT` (30), `HISTORY_LINES` (1000), `pathCandidates`, `pathOf`, `resolved`, `existingPaths`, `findPaths`, `filterPaths`, `conversationOf`, `openTargetOf` (where a pick opens: the tab's editor pane or a file popup), `pickedRequest`, `pickedSplit`, `readFailureOf`, `pickerFailureOf` |
+| `viewer-popup.js` | `POPUP_KEY` (`<name>.popup`), `popupProps`, `popupOf`, `popupOverlay`, `besideSplit`, `besideFailedNotice`, `popupFailedNotice`, `featuresOf` (what each kind of viewer can do, `editor` among it: a popup makes none), `popupToClose`, `popupExits` (a popup's ways out), `spaceOn(on, { spaces, focused })` → `{ space }` or null (the space a Files panel popup reads a file on machine `on` through; null when no listed space is on `on`), `showsOpened({ opened, shown })` and `shownDiff({ opened, shown, diff })` (the popup's Diff target, only while it shows the file it opened on), `POPUP_CLOSED_KEY` (`<name>.file-popup-closed`) and `closedNote(overlay, escaped, at)` (what a Files panel popup tells the panel as it closes) |
 | `pane-family.js` | `GIT_TABS` (`git-tools.tabs`), `UNNAMED_OWNERS` (`git-tools`, `workbench`: the names whose copies leave `mod` out), `ownerOf(entry, pane)` (whose a `git-tools.tabs` entry is: its `mod`, else its pane's mod when that is one of `UNNAMED_OWNERS`, else `git-tools`), `familyOf`, `panesOf` (a pane's kind: a git screen's when `git-tools.tabs` has it for this copy, else a viewer's) |
 | `remote-results.js` | `changeMark` (`cksum` marks), `failureOf` (refusal kinds), `unavailable`, `saveFailureOf` (remote save failures) |
 | `write-refusal.js` | `NO_PERMISSION`, `refusalOf`, `refusalFailureOf`, `herdrMessageOf` (a refused `writeTextFile` on this computer: changed, permission, large or other) |
@@ -3517,14 +3573,22 @@ repositories):
 | `rendered-find.js` | `BLOCK_GAP`, `ITEM_GAP`, `ROW_HEIGHT`, `renderedTextOf`, `findRendered`, `highlightsOf`, `blockAt`, `anchorOf`, `matchY`, `changedTops`, `textStartOf`, `cellKey`, `cellSource`, `footnoteKey`, `headingSource`, `inlineSource`, `partKey` (the rendering's matches, paints, keys and the scroll anchor) |
 | `markdown-chunks.js` | `CHUNK_SIZE` (about 4000 characters), `chunksOf`, `codeCountOf` (a chunk's first code card), `sizeOf`, `parseMemo`, `parsedOf` (the per-copy parse memo) |
 | `code-blocks.js` | `codeLanguageOf` (fence language → label, colors, shell), `wrappedRows`, `editorRows`, `cardFill` |
+| `card-pool.js` | `cardPlan(held, spare, blocks)` → `{ cards, release }` (each code block keeps its card when its fence language and code are unchanged, else takes a free editor of its syntax language, the view's own before one the pane kept, else a new one; the editors no block takes are released), `CardEditors` (an editor pane's card editors: `make`, `park(editors, look)` when the preview tab's view goes, `spareFor(look)`, which releases those of another look, `drop()` when the pane goes), `editorsFor(pool, held, blocks, look, optionsOf, takeSpare)` (the plan carried out: `set_value`, `release`, `make`; the parked editors only with `takeSpare`, the preview tab's view, so another tab's read leaves them) |
+| `view-life.js` | `letGoView(view)` (a file view that goes stops its folder watch and its rows' paint, empties its parse memo and kept texts, and gives its parts inert callbacks), `askLink(view)` → `{ turn, file }` and `stillAsked(view, ask, shown)` (a remote link's late answer acts only while the view is not gone, is the one its host shows, shows that file and followed no link since), `releasePane(pane, cx)` (an editor pane that goes disposes every view and releases the editors left in its slots and the parked card editors) |
+| `line-aim.js` | `popupStart(props)` → `{ line, column }` or null (a file popup's line, checked by `request.js` `openingOf`), `aimedRows({ line, count, fit })` → `{ mark, top }` (the line's row, the last one past the end, in the middle of the view as far as the first and last screenful allow) |
 | `image-box.js` | `MAX_HEIGHT` (420), `fitted`, `imageBoxOf` (the size a picture is drawn at) |
 | `picker-size.js` | `PICKER_WIDTH` (640), `PICKER_MIN_WIDTH` (240), `PICKER_SIDE`, `PICKER_HEIGHT_SHARE` (0.8), `CARD_PAD`, `CARD_GAP`, `INPUT_HEIGHT`, `ROW`, `LIST_MAX`, `pickerWidthOf`, `listHeightOf` (the path picker card's frame, its width in the window and its list's height, at Herdr's zoom) |
 | `messages-<area>.js` | `en` and `ko` (one file per area, see "Words") |
 | `files-data.js` | `PER_FOLDER` (500), `TOTAL` (5000), `SEARCH_LIMIT` (20000), `readFolder(exec, folder, { on, platform, limit, room })` → `{ ok, entries: [{ name, dir }], limited, gone, denied, err }` (`denied`: there but without permission to list or enter it; `sh` only), `readMarks(exec, folder, { on })` → `{ ok, repo: { root, prefix } \| null, marks: { [path]: mark }, err }` (key `""`: the folder itself is inside an untracked or ignored folder), `readMark(exec, root, path, { on })` → `{ ok, mark, err }` (one file's mark, `path` from the repository's root; null: clean, ignored or not the repository's), `readSearchList(exec, folder, { on, platform, limit })` → `{ ok, repo, files: [path], limited, err }` (at most `limit` files, inside a repository or not; no submodules), `roomFor(loaded, path, total?)` (a folder's share of `TOTAL`) |
-| `files-tree.js` | `markLookup(marks)` → `{ mark(path), dot(folder) }`, `SEARCH_SHOWN` (200), `rankSearch(files, query, { limit })` → `{ items: [{ path, name, dir }], limited }`, `visibleRows(entries, open, failed?)` → `[{ path, name, folder, depth, open, loading? }]` (a `loading` row under an open folder neither read nor in `failed`), `keepPressed(read, now, open)` → Map (a refresh's folder reads with the unfolded folders read meanwhile; none below a folder that failed), `pressLands(folders, open, path)` → boolean (an unfolded folder's read goes in only while it is open and every folder above it read fine), `failureKey({ folder, error })` → string, `stripFailure(failures, closed)` → `{ show, closed }` (the first folder read failure not closed by hand), `pressFailure(failure, closed)` → `{ show, closed }` (an unfolded folder's failure shows and leaves the closed ones), `moveKey(rows, current, key)` → `{ current, expand, collapse, open }` (skips `loading` rows; `open`: the file Enter opens), `pressOf(row, press, { platform, popupOpen })` → `"toggle"`, `"popup"`, `"beside"` (Cmd held on a file on macOS, Ctrl on Windows and Linux) or null (a double-click's second press on a file while this panel's popup is open, a `loading` row), `LETTER` (a mark's letter; the marks Show Diff opens), `diffTarget({ repoRoot, prefix, on, path, mark })` → the Diff tab's file or null, `searchShown({ root, gone, rootError })` → boolean (the search box is drawn), `focusTarget({ keysAt, shown })` → `"query"` or `"tree"` (where Herdr's `focus` puts the keyboard: the tree while the search box isn't drawn), `rowMenu({ folder, diff, beside, reveal })` → `[{ key, value, rule? }]` (the row menu's items in order: Open Beside only with `beside`, Open in New Tab and Show Diff for files) |
-| `file-edit.js` | `EDIT_CHARS` (400000: the longest text the File tab edits), `SHOW_LINES` (20000), `SHOW_CHARS` (400000: what the File popup's rows show at most), `joinPath(root, path)` (in the root's own separator), `touchesFile(changed, root, path, { repo })` (whether a watch batch can change the file, or with `repo` its git mark), `NOTES` (the message keys said in place of the text), `readOf(text)` → `{ kind: "gone" \| "binary" \| "text", lock: null \| "notUtf8" \| "tooLong" }`, `readRefusal(error)` → `"tooLarge"` or `"unreadable"`, `readStep(state, answer)` → `"same"`, `"text"`, `{ note }` or `{ unread }` (what a read changes on screen), `headerMarks(marks)` → the File tab header's marks in order, `saveShown({ unsaved, conflict, saving })` (whether the File tab's header draws Save), `keyboardOf({ first, fresh, had })` (whether a new body takes the keyboard), `saveKey(platform)` → `{ keystroke, label }` (Cmd+S on macOS, Ctrl+S elsewhere), `codeLines(text, { lines, chars })` → `{ lines, cut }` (no line ends, a CRLF one included), `lineEnds(text)` → `"crlf"`, `"lf"`, `"mixed"` or `"none"`, `keepLineEnds(original, edited)` (the edited text with the file's own line ends), `lineStart(text, line)` (never past the end), `reloadEdit(old, next, cursor)` → `{ start, end, text, cursor }` or null (a new text as one stretch replaced, the cursor following its line), the File tab's doc: `opened(text)`, `dirty(doc, value)`, `diskRead(doc, disk, value)` → `{ doc, load }`, `saveOf(doc, value)` → `{ text, expected, value }` or null (no edits, or a conflict), `overwriteOf(doc, value)`, `discard(doc)` → `{ doc, load }` or null, `savedAs(doc, save, outcome)` |
-| `file-write.js` | `SAVES` (`<APP_FOLDER>/remote-saves`: the copies a save on another machine hands `hc`), `refusalOf(message)` → `"unreachable"` (as `host-failure.js` reads it, asked first), `"large"`, `"permission"`, `"machine"` or `"other"`, `writeFile(host, path, text, expected, { on })` → `{ saved: true }`, `{ saved: false, disk }` (the disk didn't hold `expected`: its text now, null when gone) or `{ saved: false, failure: { reason, detail } }` (`detail`: the words without Herdr's API name; out of reach, only the reason the machine gave) (`host`: `exec`, `readTextFile`, `writeTextFile`, `appHome`), `saveLock(host, { on, platform })` → null, `"window"` (another machine from a Windows window) or `"machine"` (no `sh` there) |
-| `editor-language.js` | `editorLanguage(name)` (the extension the File tab hands the editor: the file's own, or a close syntax's for a language the editor lacks) |
+| `files-tree.js` | `markLookup(marks)` → `{ mark(path), dot(folder) }`, `SEARCH_SHOWN` (200), `rankSearch(files, query, { limit })` → `{ items: [{ path, name, dir }], limited }`, `visibleRows(entries, open, failed?)` → `[{ path, name, folder, depth, open, loading? }]` (a `loading` row under an open folder neither read nor in `failed`), `keepPressed(read, now, open)` → Map (a refresh's folder reads with the unfolded folders read meanwhile; none below a folder that failed), `pressLands(folders, open, path)` → boolean (an unfolded folder's read goes in only while it is open and every folder above it read fine), `failureKey({ folder, error })` → string, `stripFailure(failures, closed)` → `{ show, closed }` (the first folder read failure not closed by hand), `pressFailure(failure, closed)` → `{ show, closed }` (an unfolded folder's failure shows and leaves the closed ones), `moveKey(rows, current, key)` → `{ current, expand, collapse, open }` (skips `loading` rows; `open`: the file Enter opens), `pressOf(row, press, { platform, popupOpen })` → `"toggle"`, `"preview"`, `"pin"` (a double-click's second press on a file), `"beside"` (Cmd held on a file on macOS, Ctrl on Windows and Linux) or null (a double-click's second press on a file while this panel's popup is open, a `loading` row), `TWICE_MS` (400), `repeatedOpen(last, next)` → boolean (the same file the same way within `TWICE_MS`), `LETTER` (a mark's letter; the marks Show Diff opens), `diffTarget({ repoRoot, prefix, on, path, mark })` → the Diff tab's file or null, `searchShown({ root, gone, rootError })` → boolean (the search box is drawn), `focusTarget({ keysAt, shown })` → `"query"` or `"tree"` (where Herdr's `focus` puts the keyboard: the tree while the search box isn't drawn), `rowMenu({ folder, diff, beside, reveal })` → `[{ key, value, rule? }]` (the row menu's items in order: Open Beside only with `beside`, Open in New Tab and Show Diff for files) |
+| `file-edit.js` | `EDIT_CHARS` (400000: the longest text the Revision file tab draws in an editor), `SHOW_LINES` (20000), `SHOW_CHARS` (400000: what code rows show at most), `joinPath(root, path)` (in the root's own separator), `touchesFile(changed, root, path, { repo })` (whether a watch batch can change the file, or with `repo` its git mark), `NOTES` (the message keys said in place of the text), `readOf(text)` → `{ kind: "gone" \| "binary" \| "text", lock: null \| "notUtf8" \| "tooLong" }`, `readRefusal(error)` → `"tooLarge"` or `"unreadable"`, `readStep(state, answer)` → `"same"`, `"text"`, `{ note }` or `{ unread }` (what a read changes on screen), `headerMarks(marks)` → the Revision file tab header's marks in order, `keyboardOf({ first, fresh, had })` (whether a new body takes the keyboard), `saveKey(platform)` → `{ keystroke, label }` (Cmd+S on macOS, Ctrl+S elsewhere), `codeLines(text, { lines, chars })` → `{ lines, cut }` (no line ends, a CRLF one included), `lineStart(text, line)` (never past the end), `reloadEdit(old, next, cursor)` → `{ start, end, text, cursor }` or null (a new text as one stretch replaced, the cursor following its line) |
+| `editor-keys.js` | `EDITOR_CONTEXT` (`WorkbenchEditor`: the key context of an editor pane's file view), `EDITOR_ACTIONS` (`find`, `closeFind`, `save`: the actions the bindings send to the view's root), `editorKeys(platform)` → `[{ keystroke, action, context }]` for `cx.bind_keys` (cmd-F, Esc and the platform's save key from `saveKey`, each under `WorkbenchEditor` and `WorkbenchEditor > Input`; no `cmd-w`, which Herdr takes), `keyStep(action, { findOpen, popup, edits })` → `"open-find"`, `"close-find"`, `"close-popup"`, `"save"` or `"none"` (what the root does with an action; none is passed on) |
+| `draft-store.js` | `writeDraft(host, fields, { id, known })` → `{ written: true, id }`, `{ written: false, unfit: true }` or `{ written: false, failure }` (under the name of `id`, with no listing first, then the drafts `known` knows deleted when the folder lists; `known` null deletes nothing), `readDraft(host, { editor, space, file })` → `{ draft, id }`, `{ draft: null }` or `{ failure }` (the newest that is a draft of them, shown and hidden together, a hidden one shown again; a folder that can't be listed is a failure), `dropDraft(host, { editor, space, file }, { known })` → `{ dropped: true }` or `{ failure }` (the known ones only, hidden ones too), `listDraftKeys(host, editor)` → `{ keys }` or `{ failure }` (the files the pane has drafts of, at its start), `readOffered(host, { editor, space, file, id })` → `{ draft }` or `{ failure }`, `dropOffered(host, { editor, space, file, id })` → `{ dropped: true }` or `{ failure }` (that draft and its line's earlier ones), `hideOffered(host, { editor, space, file, id })` → `{ hidden: true }` or `{ failure }` (the same range renamed, its time kept: out of every `orphanDrafts`, still the pane's own and swept after 30 days), `sweepDrafts(host, now)` → `{ removed }` or `{ failure }`, with `partial: true` when a folder could not be listed, `orphanDrafts(host, { editor, space, file, live })` → `{ orphans }` (each with its `id`; `partial: true` likewise) or `{ failure }`, `DraftLine(host, place, { line, now })` (one tab's writes and drops one at a time and in order, only the last one asked during another running next; `know(id)` adds a draft shown or found equal to the disk; `last(fields)` writes at once under the next number, waiting for nothing and deleting nothing, for the pane's close, and skips the step waiting and any asked after; a line's write times never go back) (`host`: `exec`, `readTextFile`, `writeTextFile`, `appHome`) |
+| `local-write.js` | `writeLocal(host, path, text, expected, { platform })` → `{ saved: true }`, `{ saved: false, disk }` or `{ saved: false, failure }` (this computer's save: a file the user cannot write is refused for permission before `writeTextFile`, which would write over it, and one the check could not tell about as `unchecked`; a Windows window writes without the check) (`host`: `exec`, `readTextFile`, `writeTextFile`) |
+| `editor-language.js` | `editorLanguage(name)` (the extension the Revision file tab hands the editor: the file's own, or a close syntax's for a language the editor lacks) |
+| `tab-labels.js` | `tabLabels(files)` → `[{ name, hint }]` (an editor pane's tab titles: `hint` is null for a name no other tab has, else the shortest end of the folder path that tells same-name files apart, `/` at the root, `.` for a bare name), `tabTitleColor(t, { shown, pinned })` (a title's theme color: a kept tab's `foreground` shown, else `muted`; the preview tab's `muted` shown, else `dim`) |
+| `tab-close.js` | `tabMenu(pane, id, tr)` → `[{ label, value, disabled, rule? }]` (a tab's right-press menu for ui.js `openMenu`: Close Tab, Close Other Tabs, Close All Tabs, Close Tabs to the Left, Close Tabs to the Right, a line, Keep Tab Open; a close with no tab to take is disabled, and Keep Tab Open is on for the preview tab only), `askedAfter(pane, ask, unsaved)` → `{ close, ask }` (after the first asked tab is answered for: the rest still held, clean ones to close at once and unsaved ones to ask about in order), `besideProps(props)` (whether an editor pane was split beside a conversation), `pressOf({ focused, panes })` → `{ tab, pane }` (the Herdr tab of a press and its one pane of this mod, or pane null), `paneToClose({ props, press, panes })` → a pane id or null (the pane the last tab's close takes with it: only a beside pane, only while its Herdr tab holds another pane, and only when that tab's one pane of this mod, git screens counted, is the same as at the press) |
+| `draft-tab.js` | `DRAFT_STATES` (`looking`, `read`, `unread`), `probeFor({ opened, state, probed })` (null, a whole read, while the tab has not read its draft), `tabUnsaved({ state, edited, start, key })` (edits, or a draft not read yet that may be on disk: `mayHoldDraft`), `answerable(choice, state)` (only `cancel` until the asked tab has looked for its draft), `lookTold(before, after)` (the pane hears of a first look that ends and of a later one that reads), `Landed` (the draft known on disk, unknown once a write or drop is handed to the line), `lastWrite({ entry, landed })` (whether the pane's close writes the edits once more) |
 | `icon-theme.js` | `THEME_ROOT` (`"mods/workbench/icons/theme"`), `DEFAULT_FILE_ICON` (`"file"`), `DEFAULT_FOLDER_ICON` (`"folder"`), `DEFAULT_DISABLED_PACKS` (`["ANGULAR"]`), `DEFAULT_EXCLUDE` (`["Zeit Now Ignore"]`), `ICON_MEMO_MAX` (`2048`, the paths and folder names a theme remembers, the least recently looked up going first), `makeIconTheme({ fileRules, folderRules, disabledPacks, exclude, root, memoMax })` → `{ fileIcon, folderIcon, warm, stats }`, and the shared `fileIcon(path, { dark })`, `folderIcon(name, { open })` → the icon's path, `fileIconPath(icon, { dark, root })` (an icon name's file, its `_dark` variant on a dark background when it has one), `warmIcons()` (compiles the shared rules; `main.js` init) |
 | `icon-theme-data.js` | generated: `SOURCE`, `FILE_RULES`, `FOLDER_RULES` (`{ name, pattern, priority, icon, pack? }`, in source order), `DARK_FILE_ICONS`, `CLOSED_ONLY_FOLDER_ICONS`, `SKIPPED_RULES` |
 | `git-show.js` | `readCommit`, `readLastCommit(git, root, { known })` → `{ ok, err, hash, subject, files, same }` (`hash` null without a commit; `same`: HEAD is still `known`, nothing else read), `readContaining` |
@@ -3554,7 +3618,7 @@ repositories):
 | `reread.js` | `readsShort({ fresh, moved, rowsView, view, noMerges, collapsed, searching })` → whether a read again may stop short of as far as the list was read: only a read from the top over rows of the same view, with No Merges and Collapse Linear Branches off and no live Go to Hash search; `rereadCount(depth, deepest, batch)` → how many commits the Commit list reads when read again over the same view: whole batches down to the `depth`th row, at least one, never past whole batches of `deepest` (the most git gave the list in this view; a `depth` past the rows held but within it reads to `depth`) |
 | `shared-text.js` | `SHARED_CHARS` (4000), `SHOWN_CHARS` (100000), `shareText(text, mark, max?)` (a failure's text for a shared value: a URL's credentials hidden and the text within `max`; a longer one cut to its two ends first, then hidden, `hideEnds`, and so is one hiding takes over `max`, its gap counted in git's characters), `shareAnswer(err, msg, mark, max?)` → `{ err, msg? }` (a dialog's answer: the msg's key kept, its words hidden and cut with err so all of it fits in `max`; err cut once, as it came), `shownUrl(url, mark)` (a URL given whole, a remote's: as shownText, a quote in it the URL's own), `shownText(text, mark)` and `shownNote(n, mark)` (git's words and a notification as a screen shows them: shareText within `SHOWN_CHARS`; a notification's title or body prepared already goes as its shown words), `prepared(text, inConsole, mark, t?)` → `{ text, shown, inConsole, base?, reword? }` (an error strip's failure, made once where it comes in: the words whole, as shown, and whether the Git console has them, exactly as told; with `t`, each line of the shown words that is all a host failure, `host-failure.js`, in `t`'s words, and then `base`, the shown words before that, and `reword(t)`, one function for all, the same failure in another language from `base`) |
 | `diff-colors.js` | `DARK_ROW` (0.12: a row's lightness on a dark background), `LIGHT_ROW` (0.92: on a light one), `rowColor(color, dark)` → `#rrggbb` (a Diff tab row: `color`'s hue at full saturation and that lightness; a gray stays gray; null for what isn't `#rgb`, `#rrggbb`, `#rrggbbaa` or `rgb(…)`) |
-| `diff-popup.js` | `POPUP_SIZE` (0.8: the Diff popup's share of the window's width and height), `anchorPane({ focused, panes })` → the focused pane as `panes()` lists it, or null (the pane Keep Beside splits), `popupOverlay(view, props, { anchor, lang })` → the `openOverlay` spec (a dialog, not modal, `POPUP_SIZE` each way, the props with `view`, `anchor` and `lang`), `movedProps(props)` (the props without `overlay`, `anchor`, `lang` and `diff`; a File popup's `view` becomes the File tab's, `compare-file`), `besideSplit(props, panes)` → `{ pane, direction: "right", mod, props }` with `beside` the anchor, or null once the anchor is gone, `fileName(props)` → the file's name (`""` without a path), `newTabOf(props)` → `{ view, props, name }` (`fileName`), `strayPress(press)` (a click's second press or later: a double-click's), `popupExits(host)` → `{ keepBeside, toTab, showDiff, close }`, each given the click and returning whether it did anything (Keep Beside splits, passing `fileName` for the pane's name, then closes, or posts `besideFailed` and stays; Open in New Tab opens the tab then closes; Show Diff, for a host with `openDiff`, opens the Diff popup then closes; `host.props` is read at the press, `host.words` gives a File popup its own words; once one has moved or closed the popup, or for a stray press, none does anything) |
+| `diff-popup.js` | `POPUP_SIZE` (0.8: the Diff popup's share of the window's width and height), `anchorPane({ focused, panes })` → the focused pane as `panes()` lists it, or null (the pane Keep Beside splits), `popupOverlay(view, props, { anchor, lang })` → the `openOverlay` spec (a dialog, not modal, `POPUP_SIZE` each way, the props with `view`, `anchor` and `lang`), `movedProps(props)` (the props without `overlay`, `anchor` and `lang`), `diffProps(target)` → a file's Diff screen props `{ root, on, path, commit, status, oldPath }` (what openDiff and a file popup's Diff button open), `besideSplit(props, panes)` → `{ pane, direction: "right", mod, props }` with `beside` the anchor, or null once the anchor is gone, `fileName(props)` → the file's name (`""` without a path), `newTabOf(props)` → `{ view, props, name }` (`fileName`), `strayPress(press)` (a click's second press or later: a double-click's), `popupExits(host)` → `{ keepBeside, toTab, close }`, each given the click and returning whether it did anything (Keep Beside splits, passing `fileName` for the pane's name, then closes, or posts `besideFailed` and stays; Open in New Tab opens the tab then closes; `host.props` is read at the press; once one has moved or closed the popup, or for a stray press, none does anything) |
 | `diff-syntax.js` | `diffSyntax(path)` → a language's rules (by the file's `editorLanguage`; by the extension for a language that borrows another's editor syntax but reads differently, such as Swift or TOML), or null for a language without rules, `paintJob(syntax, rows)` → a Diff tab paint, or null without rules (each side of a hunk read on its own from the hunk's start; a context row gets the new side's colors), `paintSome(job, budget)` → true once every row has its colors (whole rows until `budget` characters are read), `KINDS` (`plain`, `keyword`, `string`, `comment`, `function`, `type`, `number`, `constant`), `pieceStart(n)`, `pieceKind(n)` (a row's colors: one number per piece, where it starts and its kind), `layers(text, colors, from, to)` → the columns `from`..`to` of a colored row as one text per kind (`{ kind, text }`), each from column `from` with the other kinds' characters as spaces, for drawing over each other; null when a character outside printable ASCII has another piece after it in view, `LONG_LINE` (4,000: a longer line stays one color and leaves its side as it was), `SLICE` (8,000: `paintSome`'s budget, one timer turn) |
 | `skeleton.js` | `HEIGHT` (720: the height a list fills before its column is measured), `ROOM` (24: the empty end of a bar that takes a row's rest), `LEAD` (the fixed places `slot`, `check`, `icon`, `file`, `mark`, `dot`: their width and what stands in for them), `skeletonRows(specs, { height })` → `[{ height, left, right, gap, pieces }]` (a skeleton list's rows from a screen's description of its real rows, as many as the height shows plus one; `ui.js` `skeleton` draws them), `skeletonCount(specs, height)` (that many rows without the pieces: a new height redraws only when it changes), `skeletonFills(specs)` (whether a section fills, so the height is measured), `skeletonSize(id)` (what a screen keeps for one list: the element id and the measured height), `checkSize(size)` (the size when it came from `skeletonSize` or is left out, else an error naming what it got) |
 | `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
@@ -3585,7 +3649,7 @@ filter or read run everywhere.
   `mod.json` has `"focusable": true`: when `pane.go` hands a shown copy the keyboard, and
   again when a popup over that copy closes): Commit panel, Log panel, Diff tab, Rollback,
   Restore and Deleted Branches dialogs, Files panel (the keyboard goes back where it last
-  was, the search box or the tree), File tab (its editor, else the tab), Compare Files tab and
+  was, the search box or the tree), Revision file tab (its editor, else the tab), Compare Files tab and
   Revision Tree tab (their file list); a screen with no keyboard handle of its own (VCS
   widget, Git button, the Git panel's tab line, Console, History, Update Info and Compare
   Branches tabs) does nothing with it.
@@ -3635,28 +3699,26 @@ filter or read run everywhere.
 
 **Herdr and UI functions used.** `herdr`: `exec`, `run` (`layout.toggle`,
 `layout.select`, `layout.show`, `tab.new`, `pane.split`, `pane.rename`), `props`, `nextCommand`, `theme`, `settings`,
-`layout`, `spaces`, `panes`, `focused`, `watchFolder`, `readTextFile` (the File popup's file,
-the File tab's file, the Conflicts dialog's working-tree file,
+`layout`, `spaces`, `panes`, `focused`, `watchFolder`, `readTextFile` (the File tab's file, the Conflicts dialog's working-tree file,
 Apply Patch's patch file, the viewer's shown file, the mod's `extensions.json`,
 the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview, and the app
 home's `console.jsonl` and `settings.json`),
-`writeTextFile` (the File tab's save, and the copy a save on another machine hands `hc`),
+`writeTextFile` (the editor pane's save and drafts, and the copy a save on another machine hands `hc`),
 `appHome`,
 `openOverlay` (with `at` for the Push dialog's ▾ menu), `closeOverlay`, the app action
 `overlay.close` (Esc; answered with `on_action`), `shared`,
 `setShared` (keys `workbench.bus`, `git-tools.bus`, `workbench.copy`, `workbench.file-popup-closed`, `git-tools.lock`, `workbench.lang`,
-`workbench.menu-rows`, `workbench.menus`, `git-tools.tabs`, `workbench.popup`, `workbench.conversations` and
-`workbench.openings`), `window` (its `platform`, for reading the system language, the
-Files panel's folder reads, Reveal in Finder and whether the File tab can save on another
-machine) and `settings().dark` (Herdr's look, for
+`workbench.menu-rows`, `workbench.menus`, `git-tools.tabs`, `workbench.popup`, `workbench.conversations`,
+`workbench.openings` and `workbench.editors`), `window` (its `platform`, for reading the system language, the
+Files panel's folder reads, Reveal in Finder and whether a file on another machine can be saved) and `settings().dark` (Herdr's look, for
 the dark icon variants only when the theme's color can't be read). Also
 `localStorage` (keys `commit.grouped`, `commit.copy`, `log.branches`,
-`log.details`), `cx.timer.after`, `cx.timer.every`, `cx.focus_handle` and
+`log.details`, `editor-tabs`), `cx.timer.after`, `cx.timer.every`, `cx.focus_handle` and
 `cx.write_to_clipboard`.
 `gpui-kit`: `View`, `div`, `svg`, `image` (the Icon theme), `list`, `PathBuilder`
 (`PathBuilder.stroke`), `window.paint_path`. `gpui-base`: `h_flex`, `v_flex`, `Textarea`,
 `TextareaState`, `Input`, `InputState`, `Popover`, `Scrollbar`, `Editor` and
-`EditorState` (the File tab's editor, and Merge Revisions' and the revision tree's). No shipped mod is used.
+`EditorState` (the editor pane's editors, the Revision file tab's, and Merge Revisions' and the revision tree's). No shipped mod is used.
 
 **The viewer's Herdr functions.** `herdr`: `props`, `readTextFile`, `writeTextFile`, `nextCommand`, `home`,
 `appHome`, `theme`, `settings`, `exec`, `watchFolder`, `run`, `spaces`, `focused`,
@@ -3679,7 +3741,7 @@ open (system-open.js), and runs `cx.open_url` for a web link on Windows.
 strokes, no fill, drawn in the text color through `svg`): `spinner`, `checkbox-all` and
 `checkbox-some` (24px viewBox: the git screens' spinner, and the Commit panel checkbox's tick
 and dash; the tick is also a menu's check mark), `beside` (16px viewBox: the Diff popup's
-Keep Beside and the viewer popup's `옆에 두기`, one file for both); the viewer's
+Keep Beside and the file popup's `옆에 두기`, one file for both); the viewer's
 `new-tab.svg`, `default-app.svg`, `finder.svg` (header, 14px), `copy.svg`, `check.svg`,
 `terminal.svg` (cards, 16px), 16×16, `checkbox-check.svg` (a checked box's mark, 10×10 with a
 1.8 stroke), and `viewer-spinner.svg` (the viewer's turning arc: 16px in the viewer, 14px in
@@ -4462,13 +4524,14 @@ plain strings (`VIEWER_TABLES`).
   repository for the search (stopping past 20,000 files). For a folder on a Windows
   computer, `powershell -NoProfile -Command` with `Get-ChildItem` instead (also when a
   space's machine has no `sh`). Reveal in Finder runs `open -R <path>` on this computer, on macOS only.
-- **For the File tab**, on a space's machine only: `sh -c 'exit 0'` once (whether `sh`
-  starts there), and before each save `sh -c 'test -e "$1" && ! test -w "$1"'` on the
-  file. On this computer: `sh -c` making `workbench/remote-saves` in the app home
+- **For an editor pane's save**: before each save `sh -c 'test -e "$1"
+  && ! test -w "$1"'` on the file, on this computer or on the machine there. For another
+  machine, on this computer: `sh -c` making
+  `data/workbench/remote-saves` in the app home
   (`umask 077`, `chmod 700`, older copies than 10 minutes deleted), then
   `sh -c 'exec hc file write --on <machine> <path> < <copy>'` (`hc` from the PATH, else
-  `~/.local/bin/hc`) and `rm -f <copy>`. A file on this computer is written with
-  `writeTextFile` alone.
+  `~/.local/bin/hc`) and `rm -f <copy>`. A file on this computer is then written with
+  `writeTextFile`.
 - **For Apply Patch's `~` path**, once per dialog: `printenv HOME` on the space's machine
   when it has one, Herdr's `home()` on this computer.
 - **To read the system language**, on the computer the window is on (never a space's
@@ -4545,16 +4608,17 @@ plain strings (`VIEWER_TABLES`).
   is written only by a deleted branch's Restore, putting back that branch's
   `branch.<name>.remote` and `.merge`. The Files panel writes nothing.
 - **Outside the mod folder**: the clipboard (Copy Revision Number, Copy Path, Copy
-  Relative Path, Create Patch to the clipboard, a code card's copy), twelve keys of the app
+  Relative Path, Create Patch to the clipboard, a code card's copy), thirteen keys of the app
   home's `shared.json` (through `setShared`): `workbench.bus` (the last 8 events),
   `git-tools.bus` (the last 8 repository changes, every installed copy's),
   `workbench.copy` (the app's scratch index id, `appCopyId`), `workbench.file-popup-closed` (the
-  last File popup that closed: its overlay id, whether Esc closed it, when), `git-tools.lock` (`{}` when nothing writes), `workbench.lang` (`"en"` or `"ko"`),
+  last popup of the Files panel's that closed: its overlay id, whether Esc closed it, when), `git-tools.lock` (`{}` when nothing writes), `workbench.lang` (`"en"` or `"ko"`),
   `workbench.menu-rows` (the open menu's settled rows), `workbench.menus` (the open menus' count), `git-tools.tabs` (the Workbench tabs'
   panes and repositories; a closed pane's entry stays until the next write),
-  `workbench.popup` (the viewer popup showing: its overlay id), `workbench.conversations`
-  (per tab, the conversation that last sent its viewers a file) and `workbench.openings`
-  (the side viewers' openings, latest last), `localStorage`, and the app home's `workbench/` folder:
+  `workbench.popup` (the file popup showing: its overlay id), `workbench.conversations`
+  (per tab, the conversation that last sent its viewers a file), `workbench.openings`
+  (the editor panes' openings, latest last) and `workbench.editors` (the open editor panes'
+  keys, each with the run it started in), `localStorage`, and the app home's `workbench/` folder:
   `console.jsonl` (at most 512 KiB), `settings.json`, and a `git-tools-result.XXXXXXXX`
   file (mode 0600) while a merge result is saved or a clipboard patch is applied, removed
   after. Installed under another name, the mod writes that name in place of `workbench` in
@@ -4562,17 +4626,17 @@ plain strings (`VIEWER_TABLES`).
   `workbench/installed-as/<name>/` and `data/<name>/` (`mod-name.js`). Create Patch to a file writes where the person says, on the space's machine. The
   mod reads the clipboard only for Apply Patch from Clipboard.
   Besides its own files in the app home (`console.jsonl` and `settings.json`), the mod
-  reads a file directly only for the File popup's file, the File tab's file, the
+  reads a file directly only for the File tab's file, the
   Conflicts dialog's working-tree file, Apply Patch's patch file, the viewer's shown file,
   the mod's `extensions.json`, the opener's `request.json` and `answer-<id>` and
   the viewer's `request.json`, handoff file and svg preview
-  (`readTextFile`, the git screens' up to 1 MiB), and writes one only for the File tab's save
-  and the viewer's save (with `writeTextFile` on this computer, through `hc` on another
+  (`readTextFile`, the git screens' up to 1 MiB), and writes one only for the editor pane's
+  save (with `writeTextFile` on this computer, through `hc` on another
   machine) and the viewer's own files below; `watchFolder` watches the repository root and
-  its git folder, the Files panel's folder, and the shown file's folder of a side viewer on
+  its git folder, the Files panel's folder, and the shown file's folder of an editor pane on
   this computer.
   The viewer's files, all under the app home's `data/<name>/` (`data/workbench/`):
-  `request.json` (`{"id","file","at","space","conversation"}`, from `open-beside.js` for a
+  `request.json` (`{"id","file","at","space","conversation","tab"}`, from `open-beside.js` for a
   cmd-click or a pick), `answer-<id>`,
   `images/<path hash>-<bytes>-<modified>.<kind>` (copies of images and of
   pictures in markdown, mode 600; for another machine the hash is of `<machine>:<path>`, and
@@ -5189,13 +5253,11 @@ plain strings (`VIEWER_TABLES`).
   quickly may never show it.
 - When a folder is cut at 500 entries, the ones kept are the first the system listed,
   not the first by name.
-- The File popup and the File tab read through `readTextFile`, which stops at 1 MiB: a
-  bigger file says it can't be opened. `writeTextFile` refuses over 1 MiB too: a text
-  that grows past it while edited can't be saved (the error strip says so).
-- The File tab can't tell bytes that weren't UTF-8 from a file holding U+FFFD itself: both
-  open read only. Whether Herdr's `readTextFile` refuses such bytes or reads them as
-  U+FFFD wasn't seen (`herdr-app check` runs no async read); either way nothing is
-  saved over them.
+- The file popup, the editor pane and the Revision file tab read through `readTextFile`,
+  which stops at 1 MiB: a bigger file says it can't be opened. `writeTextFile` refuses over
+  1 MiB too: a text that grows past it while edited can't be saved (the status says so).
+- Whether Herdr's `readTextFile` refuses bytes that weren't UTF-8 or reads them as U+FFFD
+  wasn't seen (`herdr-app check` runs no async read).
 - Herdr gives a mod no way to keep a tab or a pane from closing: unsaved edits in a File
   tab go with it, without a question.
 - On Windows the folder lists and the search walk go through PowerShell and were not
@@ -5239,7 +5301,7 @@ plain strings (`VIEWER_TABLES`).
 - An icon that draws wrong goes back to the plain icon by naming its rule in
   `DEFAULT_EXCLUDE` (`icon-theme.js`); the generated files are never edited by hand.
 
-### Side viewer, path picker and link handler
+### Editor pane, path picker and link handler
 
 Platform:
 
@@ -5250,7 +5312,7 @@ Platform:
   (`herdr-app do layout.clone --name <name>` makes `<name>-copy` and shows it). A mod someone took out
   of the list is added back by hand.
 - Herdr hands no bare file name (`RECIPE.md`, `c.json:3`) to a link handler: a cmd-click on
-  one opens Herdr's own file preview (Herdr 0.1.20), never the side viewer; the path picker
+  one opens Herdr's own file preview (Herdr 0.1.20), never the editor pane; the path picker
   lists it. A path with a particle stuck to its end
   (`/tmp/notes/plan.md에서`) reaches the handler as every file path does, and `linkFile`
   drops the particle with the path picker's `pathOf`: a word the picker takes for a path, a click opens.
@@ -5331,14 +5393,27 @@ Platform:
   code cards' too, is made after a read or inside an event.
 - cmd+S: with `"focusable": true`, a `track_focus` handle and `on_key_down` on the root,
   `cmd-s` arrives as `"cmd-s"` whether the root or the editor inside it has the keyboard, and
-  the editor gets no `s` (seen in the app). Herdr's keys and menu don't take cmd+S.
+  the editor gets no `s` (seen in the app). Herdr's keys and menu don't take cmd+S. The view
+  binds it with `cx.bind_keys` under `WorkbenchEditor` and `WorkbenchEditor > Input`
+  (editor-keys.js): the binding gets the key before the editor, and no `s` is typed (seen in
+  the app). The key is the window's platform's (`saveKey`), `ctrl-s` on Windows and Linux.
+- cmd+W never reaches a mod while keys.json's `global` binds it: neither a `cx.bind_keys`
+  binding in the editor's context or the pane root's (with `cx.propagate()` too) nor a
+  keys.json `mod:<name>` binding heard it, and the Herdr tab closed; `cmd-e` in the same
+  `mod:` section arrived (seen in the app). The menu bar showing and running keys.json's
+  keys is the likely cause, not confirmed. So the view doesn't bind `cmd-w`.
 - cmd+F is not like cmd+S: the code editor (key context `Input`) keeps `cmd-f` from the
   root's `on_key_down`, and a keys.json `mod:workbench` binding to a `workbench.*`
   command never reaches `nextCommand()` either (both seen in the app). `cx.bind_keys` with
-  the context `SideViewer > Input` wins over the editor's own binding and the action climbs
-  to the root's `on_action` (seen in the app). Esc goes the same way: Herdr closes a popup
-  on Esc before `on_key_down` hears it, so the bar's Esc is a binding too, and with the bar
-  shut its handler calls `cx.propagate()` so Esc goes on to the editor and Herdr. The
+  the context `<root context> > Input` wins over the editor's own binding and the action climbs
+  to the root's `on_action` (seen in the app under another root context name; with
+  `WorkbenchEditor` the cmd-F key itself is not checked in the app yet, only the action sent
+  straight to the root). Esc goes the same way: Herdr closes a popup
+  on Esc before `on_key_down` hears it, so the bar's Esc is a binding too. No handler calls
+  `cx.propagate()`: an action no element takes goes to Herdr as the app command of its name,
+  which shows `unknown command` (seen in the app). So with the bar shut Esc closes a popup
+  itself (its host's `escape`) and does nothing in an editor pane, and cmd+F and the save
+  key with nothing to do do nothing (editor-keys.js `keyStep`). The
   keymap is the app's and keeps the bindings until Herdr quits; each load of the mod binds
   them again, which changes nothing.
 - No script call sets a scroll offset: `ScrollHandle.scroll_to_item(i)` only reveals the
@@ -5350,7 +5425,7 @@ Platform:
   the title, every document block (each drawn in a box with its own id), each item of a
   list that is a document block, and the footnotes. Those are window pixels, Herdr's zoom
   times the pixels a script writes, which the scroll counts in, so they are divided by
-  `settings().zoom` (side-viewer.js `layoutOf`); at zoom 0.9 the match drifted further up the
+  `settings().zoom` (file-view.js `layoutOf`); at zoom 0.9 the match drifted further up the
   further down it was (seen in the app). Inside an item or a block it is the match's share
   of the shown text, so in a long item it lands near the middle. The column's scroll is kept in `this.scroll` (`track_scroll`), which keeps its
   offset while the column is off screen: the rendering keeps its place across the source
@@ -5363,7 +5438,7 @@ Platform:
 - The editor scrolls to a selection by its last layout. A source that has just come on
   screen has none, so the first match after the `원문` switch was not scrolled to, and a
   step in a source landed off screen (seen in the app). Selecting the same match again
-  after the editor's next frames (50 and 200 ms, side-viewer.js `reveal`) scrolls to it; a
+  after the editor's next frames (50 and 200 ms, file-view.js `reveal`) scrolls to it; a
   selection the user moved meanwhile is left alone.
 - `TextView.highlight_range(start, end, color)` takes UTF-16 offsets into the markdown the
   TextView was given, markup included, and paints what renders from it; ranges painted
@@ -5379,8 +5454,10 @@ Platform:
   error's wording strips that prefix first, and its tests expect the exact text the real app
   gave, prefix included, not wording copied from `herdr.d.ts` or Herdr's source.
 - Herdr saves through a temporary file in the same folder and a rename. A read-only file
-  (`chmod 444`) in a writable folder is therefore probably saved anyway; no permission is a
-  folder without write (`chmod 555`) or a file with mode 000.
+  (`chmod 444`) in a writable folder would therefore be written anyway, so the editor pane's
+  save checks `test -w` first on this computer too (local-write.js), and writes nothing when
+  that check gives no answer; Herdr's own refusal is a folder without write (`chmod 555`) or
+  a file with mode 000.
 - An editor keeps empty space below its last line (half its height, at least 3 lines) and
   scrolls into it. A card's editor is drawn `max(2 × rows, rows + 3) + 1` rows tall and
   clipped to its text, so there is nothing to scroll and the wheel reaches the document.
@@ -5429,17 +5506,17 @@ Platform:
 - zsh reports no hc status, so `hc get`'s `status` is always null; `foreground.name` (`zsh`
   at the prompt, `sleep` while it runs) tells a busy shell.
 - `pane.split` takes no folder, so the shell starts as a short zsh that `cd`s and becomes
-  the login shell. A mod is not told its own pane id: the viewer is the focused side viewer,
+  the login shell. A mod is not told its own pane id: the viewer is the focused editor pane,
   else the tab's only one.
 - `tab.new` returns no id and its new tab's place is Herdr's: the tab is found by
   comparing `spaces()`, which must show it within 3 seconds, or it stays where Herdr put it
   and a notification says so. The rename follows `focused().tab`; several windows were not tried.
 - Props are saved with a tab, so unsaved edits never go in them, only a handoff id. After an
-  app restart a viewer tab shows its first file under its last name.
+  app restart an editor pane in its own tab shows its first file under its last name.
 - In the viewer `t` is the theme, so the translator is always `tr`. A pure module that needs
   a sentence throws when it gets no `tr`, so its unit tests fail on a call that leaves it out;
   tests pass `translator("en")` or `translator("ko")` themselves. `i18n.test.mjs` also reads
-  the sources for the wiring that unit tests do not run (`side-viewer.js`, `shell-pane.js`, the views).
+  the sources for the wiring that unit tests do not run (`editor-pane.js`, `file-view.js`, `shell-pane.js`, the views).
 - CI (`.github/workflows/check.yml`) runs on macOS for every push to `main` and every pull
   request, with Bun 1.4.5 and Node 26: `bun install --frozen-lockfile`, `bun run check`
   (the lint, then `tools/check.mjs`), then `node layout.test.mjs` and
@@ -5499,13 +5576,13 @@ Remote machines and the path picker:
 - The picker reads the terminal with `hc read --lines 1000`, which gives a line the screen
   wrapped back whole, so a path longer than the terminal is wide is found. Outside backticks a path ends at a space or one of `'"()[]{}<>|,;*=`.
 - The picker closes only after the pick is settled (up to about 0.4 s while it waits for a
-  viewer's answer, or once the viewer popup opened): a closed popup's tasks are cancelled,
+  viewer's answer, or once the file popup opened): a closed popup's tasks are cancelled,
   which would end the wait. A popup Herdr refuses settles nothing, so the picker stays.
 - A link handler has no view, yet `openOverlay` works from it: link.js opens the viewer
   popup itself, through open-beside.js.
-- `cmd-o` over a viewer popup opens the path picker on top of it and leaves the popup open.
+- `cmd-o` over a file popup opens the path picker on top of it and leaves the popup open.
   A pick that opens a new popup closes the old one through `workbench.popup`.
-- A closed overlay's tasks are cancelled, so a viewer popup closes itself last: after
+- A closed overlay's tasks are cancelled, so a file popup closes itself last: after
   `pane.split` for `옆에 두기`, and for `새 탭으로 열기` after the tab has been moved and
   shown, or after the notification that it could not be. `tab.new` runs in the click, not
   in a task, and the tab is placed in the click too
@@ -5518,14 +5595,14 @@ Remote machines and the path picker:
   gone the user may pick another tab meanwhile, so `close(cx)` checks `focused()` just
   before `tab.move` and before `tab.select` and runs neither once the clicked tab is no
   longer the shown one, with the notification instead. A tab `spaces()` lists only later
-  stays where Herdr put it, unshown, with the notification. The new viewer tab cannot
+  stays where Herdr put it, unshown, with the notification. The new editor pane in its own tab cannot
   place itself: a copy starts the first time it shows, and an unshown tab has not shown.
 - Herdr's Esc closes the top dialog, but the editor of a popup's source or code view may keep
   the key, so the viewer closes the popup on Esc as well.
 - `herdr.d.ts` does not say what `closeOverlay` does with another mod copy's id or one
   already closed (Esc, a click beside it); the new popup calls it in a `try` and opens
   whatever it does.
-- Overlay props are not stored: a viewer popup is gone after Herdr restarts, and its props
+- Overlay props are not stored: a file popup is gone after Herdr restarts, and its props
   keep the conversation's `<machine>/` prefix.
 - A popup's `width` in px is a fixed size: Herdr doesn't shrink it to a narrower window, and
   a popup with no width doesn't follow its content either. Hence the whole-window frameless
@@ -5539,7 +5616,7 @@ Remote machines and the path picker:
 
 Limits and assumptions:
 
-- Line numbers in a path (`app.ts:12`) are ignored; the file shows from the top.
+- A pick drops its line number: `app.ts:12` picked opens where that file's tab had its cursor, else at the top. A cmd-click keeps it.
 - No web addresses, no binary files (`pdf`, `zip`), no keyboard navigation between blocks,
   no cmd+E, no `{{placeholders}}`. A cmd-click on a file outside `extensions.json` whose
   first 4096 bytes aren't UTF-8 text (a `pdf`, text in EUC-KR) opens it in its default app
@@ -5583,7 +5660,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (130 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (150 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -6334,8 +6411,8 @@ commit `main` lacks)
 220. Pick a commit and press ← and →: Go to Child Commit and Go to Parent Commit; a commit
      with two children opens a popup to pick one. The menu items show ← and →.
 221. In Commit details, right-click a file: Compare Before with Local, Edit Source, Open
-     Repository Version and Show Changes to Parents each open their tab (Edit Source a
-     File tab to edit, Open Repository Version one read only with the short hash).
+     Repository Version and Show Changes to Parents each open their tab (Edit Source an
+     editor pane in a new tab, Open Repository Version a Revision file tab read only with the short hash).
 
 **Branch tree and Commit list options**
 
@@ -6622,62 +6699,41 @@ and `b.txt` and a new file `c.txt`)
      files shown, click another and at once click a file row or press ↓ in the tree:
      nothing happens until the new commit's files are in.
 
-**File popup and File tab** (the Files panel's practice repository, with `a.txt` saved
-with `\r\n` line ends)
+**File popup and Revision file tab** (the Files panel's practice repository)
 
-283. Press a file, then double-click another: one File popup each time, and the
-     double-click's popup stays open. Esc, `×` and a click beside it close it. With a
-     popup open, double-click another file: the first click closes the popup, the second
-     opens the other file's. Type in the search box, Enter, then Esc: the popup closes and
-     typing goes on in the box.
-284. In a File popup, scroll down, then Keep Beside: a pane right of the pane that had the
-     focus, titled with the file's name, its cursor on the line that was at the popup's
-     top, that line the editor's first line, and the keyboard in it. Open in New Tab does the same
-     in a tab. With the focus on a layout block's terminal there is no Keep Beside.
+283. With no editor pane in the focused pane's tab, press a file, then double-click another:
+     one File popup each time, and the double-click's popup stays open. Esc, `×` and a click
+     beside it close it. With a popup open, double-click another file: the first click
+     closes the popup, the second opens the other file's. Type in the search box, Enter,
+     then Esc: the popup closes and typing goes on in the box.
+284. In a File popup, Keep Beside: an editor pane right of the pane that had the focus, the
+     file in a kept tab, and the popup gone. Open in New Tab does the same in a tab. With
+     the focus on a layout block's terminal there is no Keep Beside.
 285. A changed file's File popup → Show Diff: its Diff popup takes the File popup's place,
      and its Keep Beside opens beside the same pane. A clean file's File popup left open:
      change the file from a terminal, Show Diff comes; commit it, Show Diff goes.
-286. Cmd-click (Ctrl-click on Windows and Linux) a file in the tree and in the search results: its File tab beside the
-     focused pane at once, no popup; Cmd-click a folder folds it. With the focus on no
-     pane, a Cmd-click opens the popup (no Keep Beside). The row menu's Open Beside and
-     Open in New Tab open the same; Open Beside isn't listed with the focus on no pane.
-287. A File tab just opened has no Save, and `cmd-s` there writes nothing. Type: `● Unsaved`
-     and Save; leave the tab and come back: still unsaved, nothing written. `cmd-s`
-     (`ctrl-s` on Windows and Linux; and Save): written, the mark and Save go. Undo back to
-     what is on disk: the mark and Save go without a save.
-288. In `a.txt`'s File tab add a line and save; `od -c a.txt` shows `\r \n` at every line
-     end, the new one included.
-289. With edits, change the file from a terminal: the band `The file changed on disk…`;
-     Save goes from the header. Overwrite writes the edits; again with Reload from Disk, the
-     file's text comes in and the edits go. Without edits, a change from a terminal shows in the tab
-     within about 2 s. In a file of 200 lines, scroll to line 100 and click there: a line
-     added at the top, one changed at line 150 and Reload from Disk each leave the same text
-     under the cursor and the same lines in view; Cmd+Z then brings back what was shown.
-     A line added at the top and one changed below the cursor in one write, in a `\n` file
-     and a `\r\n` one, leave the cursor on the same text too.
-     In a pane about 160px wide the conflict band and a failed save's strip show every line.
-290. With edits, delete the file from a terminal: `The file was deleted on disk. Your edits
-     are kept.`; Save Again makes it with the edits. Without edits it shows `Deleted on
-     disk`; an edit then shows `Deleted on disk` and `● Unsaved` both, and Save makes it
-     again. A File tab opened on a file deleted just before shows `This file is no longer
-     available`, not the skeleton.
-291. `chmod 444` a file and save edits in its File tab: `Not saved: no permission to write
-     this file. Your edits are kept.` under the header; the file is unchanged and the
-     edits and Save stay. `chmod 644` and save: written. `chmod 555` its folder and save:
-     the same strip (`Permission denied`). With no edits, `chmod 000` the file: the tab and its
-     popup show `This file can't be read`; with edits, they stay and the header says
-     `Can't read the file on disk`.
-292. A file with Latin-1 bytes (`printf 'caf\xe9\n' > l1.txt`): its File tab says
-     `Read only · not UTF-8 text` (or it can't be read); nothing can be typed. A file
-     over 400,000 characters: `Read only · over 400,000 characters` and the popup's rows.
-293. In a space on another machine, edit and save a file: the file there holds the edits;
-     `workbench/remote-saves/` in the app home is empty afterwards, also when the tab is
-     closed right after Save. A file there made read-only: `Not saved: no permission…`. With
-     edits, delete the file there and make it again with `chmod 000`: the tab says `Deleted
-     on disk` (Herdr reads it as none), and Save Again says `Not saved: the file there
-     can't be read…`.
-294. Close a File tab with unsaved edits: it closes without a question (README's known
-     limits).
+286. Cmd-click (Ctrl-click on Windows and Linux) a file in the tree and in the search
+     results: a kept tab in an editor pane beside the focused pane at once, no popup;
+     Cmd-click a folder folds it. With the focus on no pane, a Cmd-click opens the popup (no
+     Keep Beside). The row menu's Open Beside and Open in New Tab open the same; Open Beside
+     isn't listed with the focus on no pane.
+287. With that editor pane in the focused pane's tab, press a file: it opens in the preview
+     tab (its name dimmer, in italics); press another: it takes the same tab. Double-click a file:
+     its tab stays (upright name, in `foreground` while shown).
+288. Commit details → Open Repository Version: a tab titled with the file's name and the
+     short hash, read only, the hash in its header, no Open in Editor.
+289. Open a Revision file tab of a file on disk by hand (`herdr-app do tab.new` with the
+     mod's props `{"view":"compare-file","root":"<repo>","path":"a.txt","rev":null}`): `Read
+     only` and `Open in Editor` in its header, nothing can be typed. Change the file from a
+     terminal: the tab shows it within about 2 s.
+290. In that tab, Open in Editor: a new tab with an editor pane, the file in a kept tab,
+     editable.
+291. `chmod 000` that file: the tab shows `This file can't be read`; `chmod 644`: the text
+     is back within 10 s.
+292. Delete that file from a terminal: the tab shows `This file is no longer available`.
+293. A Revision file tab of a file over 400,000 characters: code rows with `Showing the first
+     … of this file`.
+294. Close a Revision file tab: it closes without a question.
 
 **Peek** (an agent whose sub-agent works in another repository, a worktree)
 
@@ -6687,13 +6743,13 @@ with `\r\n` line ends)
      outside Herdr (another terminal app), then close the peek with ✕: within about 1 s the new commit is in
      the Log panel and the Commit panel, without Refresh.
 
-### Side viewer, path picker, viewer popup and link handler
+### Editor pane, path picker, file popup and link handler
 
 Each step is one check, done by hand in the app; nothing drives the Herdr window. The
 words on screen and the command output are as a Korean screen shows them (macOS's first
 preferred language Korean); steps 42 and 43 check English. These steps are on a Mac.
 
-### Side viewer: install and cmd-click on this Mac
+### Editor pane: install and cmd-click on this Mac
 
 Set up: Herdr 0.1.19 or newer, and `node install.mjs` run (it switches to its own personal
 layout, `workbench`). Have an agent's conversation
@@ -6714,9 +6770,9 @@ its relative path with ` 파일.` after a space, and a bare file name, `RECIPE.m
 2. `herdr-app status` names the layout in use (`workbench`), and that layout's file under
    `~/.config/herdr-app/layouts/` has `"workbench"` in its root `"link_handlers"` (Herdr
    adds it the first time it sees the mod on that layout).
-3. With no side viewer in the tab, cmd-click the markdown path: no pane is added, and a
-   viewer popup shows the document rendered, the file name and folder in its header. Press
-   Esc and do the same for the relative path, the line-number path (shown from the top), the
+3. With no editor pane in the tab, cmd-click the markdown path: no pane is added, and a
+   file popup shows the document rendered, the file name and folder in its header. Press
+   Esc and do the same for the relative path, the line-number path (its rows start at that line, marked), the
    `~/` path and the code-formatted path. On the last popup click `옆에 두기`: a pane
    appears to the right of the clicked conversation with that file, and the popup is gone.
 4. Cmd-click the code path with the viewer showing: the pane count stays, the content
@@ -6725,15 +6781,15 @@ its relative path with ` 파일.` after a space, and a bare file name, `RECIPE.m
 5. Cmd-click the image path: the picture shows in the same viewer, no wider than the pane,
    and shrinks as the pane is narrowed. A `.txt`, `.log` or `.csv` file shows as code
    without colors, and so does the `.diff` file, whose extension is outside the list.
-6. In another tab without a viewer, cmd-click a path: a viewer popup shows it, and that
+6. In another tab without a viewer, cmd-click a path: a file popup shows it, and that
    tab's pane count stays. Esc.
 7. Clicks that pass, with the viewer showing. The `.pdf` path opens in its default app, and
-   the viewer does not change. `/tmp/workbench-nope.md`: no side viewer opens or changes,
+   the viewer does not change. `/tmp/workbench-nope.md`: no editor pane opens or changes,
    and a `파일이 없습니다` notification shows that path. The markdown file's absolute path
    with `-v2` stuck to its end: `경로로 읽지 못했습니다` with that word.
    The path with `를` stuck to it opens in the viewer, and so do the same path with ` 를`
    after a space and the relative path with ` 파일.`.
-   `RECIPE.md` alone: no side viewer or popup opens or changes; Herdr shows the file in its
+   `RECIPE.md` alone: no editor pane or popup opens or changes; Herdr shows the file in its
    own file preview.
 8. With a file showing, change it on disk: the content updates without a click. Delete it:
    `이 파일이 없어졌습니다.` Put it back: the content returns.
@@ -6743,19 +6799,19 @@ its relative path with ` 파일.` after a space, and a bare file name, `RECIPE.m
 10. The `렌더링 | 원문` switch shows for a drawn markdown document (and an svg, step 27)
     only, never on a notice state (an empty markdown or svg rendering keeps it with its
     notice text, step 19), and its other cell flips the view. `기본 앱으로 열기` opens the
-    file in the app Finder opens it with, and the side viewer does not change.
+    file in the app Finder opens it with, and the editor pane does not change.
     `Finder에서 보기` opens a Finder window with the file selected. Narrow the pane: name
     and folder are cut short, the switch and the three buttons stay. Narrower still, the
     buttons go whole from the right end, `Finder에서 보기` first, none drawn over another.
 11. Open, one at a time: a text file over 1 MB with a listed extension, an image over
     20 MB, an empty `.png`, a file with mode 000, and a text file renamed to `.png`. Each
-    shows its notice (`너무 커서 뷰어에서 열 수 없습니다.` for the two large ones,
+    shows its notice (`너무 커서 열 수 없습니다.` for the two large ones,
     `이 파일은 비어 있습니다.`, `이 파일을 읽을 수 없습니다.`,
-    `뷰어에서 열 수 없는 종류의 파일입니다.`) with `기본 앱으로 열기` and `Finder에서 보기`
+    `열 수 없는 종류의 파일입니다.`) with `기본 앱으로 열기` and `Finder에서 보기`
     working and no `새 탭으로 열기`, and `herdr-app status` reports no mod error. An empty
     markdown, svg or code file opens in its view instead; step 19 checks it.
 12. `herdr-app do pane.split --direction right --mod workbench --props '{"file":"/etc/hosts"}'`
-    shows `뷰어에서 열 수 없는 종류의 파일입니다.` with `기본 앱으로 열기` and
+    shows `열 수 없는 종류의 파일입니다.` with `기본 앱으로 열기` and
     `Finder에서 보기`.
 13. In Finder, open one of the markdown files: it opens in its default app, and no side
     viewer opens or changes.
@@ -6764,7 +6820,7 @@ its relative path with ` 파일.` after a space, and a bare file name, `RECIPE.m
     `herdr-app check mods/workbench-commit` and `render budget`, and exits 0: the
     viewer's column and the largest chunk of a 67 KB document each draw in at most 25 ms.
 
-### Side viewer: editing, cards, tabs and language
+### Editor pane: editing, cards, tabs and language
 
 Set up. From the repository root, in a terminal:
 
@@ -6812,8 +6868,8 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
 20. Edit `~/workbench-check/main.js` without saving. Cmd-click
     `~/workbench-check/markdown-sample.md`, then `←`: the edit and `편집됨` are back. Do
     it again through a link in the markdown rendering instead of a cmd-click. Then close the
-    pane: nothing asks. Cmd-click `~/workbench-check/main.js` again: a viewer popup shows
-    the disk text, no `편집됨`. Click `옆에 두기` to have a side viewer again.
+    pane: nothing asks. Cmd-click `~/workbench-check/main.js` again: a file popup shows
+    the disk text, no `편집됨`. Click `옆에 두기` to have an editor pane again.
 21. With nothing unsaved in `~/workbench-check/markdown-sample.md`, run
     `echo '밖에서 더한 줄' >> ~/workbench-check/markdown-sample.md`: the view reloads by
     itself. Now edit it without saving and run the same `echo` again: the content is not
@@ -6829,7 +6885,7 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
     shows the `echo`'s line and not your word. (If it said so before cmd+S, the 15-second
     check got there first: discard and try again.)
 24. No permission: edit `~/workbench-check/main.js`, run `chmod 555 ~/workbench-check`
-    (a read-only file alone, `chmod 444`, probably still saves: Watch out), press cmd+S: the
+    (or a read-only file alone, `chmod 444 ~/workbench-check/main.js`), press cmd+S: the
     status says `쓰기 권한이 없습니다` in red, `저장` stays, and the edit stays. Cmd-click
     another file's path, then `←`: the status still says why. `chmod 755
     ~/workbench-check`, cmd+S: saved, the status goes.
@@ -6898,20 +6954,20 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
     Clear the line, run `exec zsh` again and click `>_`: a notification
     `터미널에 넣지 못했습니다` comes and the input line may hold `;7~`; clear it and click `>_`
     again: the command goes in.
-35. In the side viewer showing `~/workbench-check/markdown-sample.md`, click
+35. In the editor pane showing `~/workbench-check/markdown-sample.md`, click
     `새 탭으로 열기`: a new tab right after the current one, named `markdown-sample.md`,
-    holding only a side viewer, and it is shown; there is no `←`. Go back and click it
+    holding only an editor pane, and it is shown; there is no `←`. Go back and click it
     again: a second tab.
-36. In a viewer tab of `docs/samples/markdown-sample.md`, click `같은 폴더의 문서 링크`: the
+36. In an editor pane in its own tab of `docs/samples/markdown-sample.md`, click `같은 폴더의 문서 링크`: the
     tab is renamed `code-sample.md`; `←` names it `markdown-sample.md` again.
-37. Edit `~/workbench-check/markdown-sample.md` in the side viewer beside the conversation
+37. Edit `~/workbench-check/markdown-sample.md` in the editor pane beside the conversation
     without saving, click `새 탭으로 열기`: the new tab shows the edit and `편집됨`; the
     viewer left behind shows the disk text without it.
     `ls ~/.config/herdr-app/data/workbench/` shows no `handoff-*.json` left. Save or
     discard in the tab.
-38. In a viewer tab of `docs/samples/code-sample.md`, click `>_` on a `Shell` card: the
+38. In an editor pane in its own tab of `docs/samples/code-sample.md`, click `>_` on a `Shell` card: the
     shell opens below in `docs/samples`. In it run `echo ~/workbench-check/main.js` and
-    cmd-click the printed path: it opens in the viewer tab, the tab is renamed `main.js`,
+    cmd-click the printed path: it opens in the editor pane in its own tab, the tab is renamed `main.js`,
     and the tab still has two panes.
 39. Checkboxes in `~/workbench-check/markdown-sample.md`, rendered, with nothing unsaved:
     click `남은 할 일`: it checks, no `편집됨` stays, and `grep -n '할 일'` shows `- [x] 남은
@@ -6925,12 +6981,12 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
     work as in steps 21–22.
 41. `html`: cmd-click `~/workbench-check/page.html`: the code view with `html` colors;
     edit and cmd+S save it. From Finder it still opens in the browser.
-42. English screen. With a side viewer showing `~/workbench-check/markdown-sample.md`,
+42. English screen. With an editor pane showing `~/workbench-check/markdown-sample.md`,
     open System Settings → General → Language & Region and put English first under
     Preferred Languages; `defaults read -g AppleLanguages` now prints an English tag first.
     The viewer stays Korean. Cmd-click `~/workbench-check/main.js` in a tab without a
-    viewer: the viewer popup it opens and the side viewer already open are both English
-    within a few seconds. Esc, then, in the side viewer:
+    viewer: the file popup it opens and the editor pane already open are both English
+    within a few seconds. Esc, then, in the editor pane:
     - the markdown's switch reads `Rendered | Source`, and the tooltips read
       `Open in New Tab`, `Open in Default App` and `Show in Finder`;
     - type in the source: `Edited` and `Save` (tooltip `Save (⌘S)`). Run step 21's `echo`:
@@ -6939,7 +6995,7 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
     - the picture under `본문 이미지` reads `Couldn't read image: ../../preview.png`;
     - `: > ~/workbench-check/empty-en.md` and open it: `This file is empty.`.
       `herdr-app do pane.split --direction right --mod workbench --props '{"file":"/etc/hosts"}'`
-      shows `The viewer can't open this kind of file.`;
+      shows `Can't open this kind of file.`;
     - in `docs/samples/code-sample.md` the card labels are still `Shell`, `JavaScript` and
       so on. Run `sleep 30` in the shell pane and click `>_`: the notification's title
       `Not inserted into the terminal` and its body
@@ -6950,7 +7006,7 @@ each followed by a space or the end of the line. Keep a terminal open for the sh
     come back in Korean (a moment of English first is the gap in Watch out).
 44. `herdr-app status` reports no mod error after steps 1–43.
 
-### Side viewer: the path picker and remote spaces
+### Editor pane: the path picker and remote spaces
 
 Steps 45–50 are in a space on this Mac, with the setup above. Steps 51–63 are done twice:
 in a space on a Linux machine and in a space on another Mac, each a machine connected to
@@ -6975,15 +7031,15 @@ covered by the tests only.
     and that line goes.
 47. Type a few letters of one name, in capitals: only paths holding them stay. Type `zzzz`:
     `맞는 경로가 없습니다`. Clear it. ↓ and ↑ move the highlight, and ↓ on the last row goes to
-    the first. Enter: the popup closes and the file shows in the side viewer beside the
+    the first. Enter: the popup closes and the file shows in the editor pane beside the
     conversation, with the pane count unchanged. `cmd-o` and a click on a row: the same.
     `cmd-o` then Esc, `cmd-o` then the `Esc` button, `cmd-o` then a click beside the card:
     each closes it and nothing else changes.
-48. Close the side viewer, click the conversation's terminal, `cmd-o`, pick a file: it
-    shows in a viewer popup, and no pane is added. Click `옆에 두기`: a side viewer opens to
+48. Close the editor pane, click the conversation's terminal, `cmd-o`, pick a file: it
+    shows in a file popup, and no pane is added. Click `옆에 두기`: an editor pane opens to
     the right of the conversation.
-49. Click the side viewer beside the conversation and press `cmd-o`: the same rows as from
-    the terminal. In a viewer tab (step 35), `cmd-o` shows
+49. Click the editor pane beside the conversation and press `cmd-o`: the same rows as from
+    the terminal. In an editor pane in its own tab (step 35), `cmd-o` shows
     `대화 터미널을 클릭한 뒤 단축키를 다시 누르세요`. In a terminal whose screen is empty (`clear`),
     `cmd-o` shows `이 대화에 열 수 있는 파일 경로가 없습니다`. Narrow the Herdr window below
     640px and `cmd-o`: the card stays inside the window with `Esc` showing, long folders cut
@@ -7025,17 +7081,17 @@ printf '# home\n' > ~/workbench-remote.md && echo '~/workbench-remote.md'
     `box.svg` and `code-sample.md` (from the relative path, number dropped) on top (on a Mac the relative one may show under `/private/tmp`), `link.md` among them, and
     no `missing.md`. Then narrow the pane until the long `aaa…a.md` path wraps on screen, `clear`,
     run the `find` again and `cmd-o`: the long path is listed too.
-52. Cmd-click in that terminal, one at a time, with no side viewer in the tab, pressing Esc
+52. Cmd-click in that terminal, one at a time, with no editor pane in the tab, pressing Esc
     after each popup; the pane count stays. The absolute path of `markdown-sample.md` from
-    the `find` list: a viewer popup with the document, the folder
+    the `find` list: a file popup with the document, the folder
     `/tmp/workbench-remote/docs/samples` in its header.
     `docs/samples/code-sample.md:12` (relative, with a line number): `code-sample.md` in a
     popup, from the top. `~/workbench-remote.md`: that machine's file, its heading `home`.
     `$PWD/missing.md`: nothing happens, and no popup shows.
-53. Pick `markdown-sample.md`: a viewer popup with the document rendered, the picture under
+53. Pick `markdown-sample.md`: a file popup with the document rendered, the picture under
     `본문 이미지` drawn, the folder `/tmp/workbench-remote/docs/samples`. Its header has
     `렌더링 | 원문`, `옆에 두기`, `새 탭으로 열기` and `×`, and no `기본 앱으로 열기` or
-    `Finder에서 보기`. Click `옆에 두기`: a side viewer opens right of the terminal with the
+    `Finder에서 보기`. Click `옆에 두기`: an editor pane opens right of the terminal with the
     document; its header has `렌더링 | 원문` and `새 탭으로 열기`, and no
     `기본 앱으로 열기` or `Finder에서 보기`. `원문` shows the source.
 54. Pick in turn `main.js` (code view, colors, line numbers), `box.svg` (a blue box,
@@ -7120,9 +7176,9 @@ printf '# home\n' > ~/workbench-remote.md && echo '~/workbench-remote.md'
     # No such file or directory, or only other terminals' files
     ```
 
-### Side viewer: shell pane keymaps
+### Editor pane: shell pane keymaps
 
-Step 64 is in a space on this Mac, in the shell pane below the side viewer beside the
+Step 64 is in a space on this Mac, in the shell pane below the editor pane beside the
 conversation (step 32).
 
 64. A new zsh is prepared by the keymap of the one prepared before it. Clear the line
@@ -7146,37 +7202,37 @@ conversation (step 32).
     - Clear the line, run `rm -f /tmp/workbench-check-draft-ran`, and run `exit` four
       times, back to the shell pane's first zsh.
 
-### Side viewer: two conversations in one tab
+### Editor pane: two conversations in one tab
 
 Step 65 is in a space on this Mac, with the mod installed from this checkout (`node install.mjs`).
 In one tab put two agent conversations side by side, A started in `~/workbench-check` and
 B in the repository, and have each print the absolute path of the repository's
 `docs/samples/code-sample.md` and one path of its own that the other did not print. Close
-any side viewer and shell pane in that tab first.
+any editor pane and shell pane in that tab first.
 
-65. A side viewer follows the conversation that last sent it a file.
-    - In B, cmd-click the code sample: a viewer popup shows it; click `옆에 두기`: a side
+65. An editor pane follows the conversation that last sent it a file.
+    - In B, cmd-click the code sample: a file popup shows it; click `옆에 두기`: a side
       viewer opens right of B. Click `>_` on a
-      `Shell` card, clear the line (ctrl+C) and run `pwd`: B's folder. Click the side viewer
+      `Shell` card, clear the line (ctrl+C) and run `pwd`: B's folder. Click the editor pane
       and press `cmd-o`: the rows hold B's own path, not A's. Esc.
-    - Close the shell pane. In A, cmd-click the code sample: the side viewer takes it (the
+    - Close the shell pane. In A, cmd-click the code sample: the editor pane takes it (the
       pane count stays). `>_`, ctrl+C, `pwd`: A's folder. Click the viewer, `cmd-o`: A's
       own path is listed, not B's. Esc.
     - Close the shell pane, then close A's pane. Click the viewer, `>_`, ctrl+C, `pwd`: B's
       folder (the tab's agent). Click the viewer, `cmd-o`: B's own path is listed.
     - Close the shell pane and the tab. `herdr-app status` reports no mod error.
 
-### Side viewer: the viewer popup
+### Editor pane: the file popup
 
 Steps 66–75 are in a space on this Mac, with the mod installed from this checkout
 (`node install.mjs`) and the copies in `~/workbench-check` from "Editing, cards, tabs and
 language". Step 76 is in a space on another machine, with the setup of "The path picker and
-remote spaces". Each step starts in a tab with an agent's conversation and no side viewer;
+remote spaces". Each step starts in a tab with an agent's conversation and no editor pane;
 close any first. Have the conversation print the absolute paths of the repository's
 `docs/samples/markdown-sample.md` and `docs/samples/code-sample.md`, of
 `~/workbench-check/markdown-sample.md` and `~/workbench-check/main.js`, of a `.pdf`
 file, and `/tmp/workbench-nope.md`, each followed by a space or the end of the line. The
-popup's own handling of a side viewer that takes no request within 0.4 s, of a popup or
+popup's own handling of an editor pane that takes no request within 0.4 s, of a popup or
 tab move Herdr refuses, and of a tab the user picks after a popup went while its new tab was
 being placed, is checked by open-file.test.mjs, viewer-popup.test.mjs and viewer-tab.test.mjs,
 not here.
@@ -7208,11 +7264,11 @@ not here.
     shows over the popup, listing the conversation's paths. Pick `main.js`: one popup is
     left, showing `main.js`; `herdr-app status` lists one overlay. Esc.
 72. Keep beside. Cmd-click the repository's `markdown-sample.md`, click `원문` and scroll
-    down, then `옆에 두기`: the popup closes and a side viewer opens right of the clicked
+    down, then `옆에 두기`: the popup closes and an editor pane opens right of the clicked
     conversation with the document rendered from the top. Cmd-click `main.js`: the side
-    viewer takes it, the pane count stays, and no popup shows. Click the side viewer and
-    press `cmd-o`: the rows are that conversation's paths. Esc, then close the side viewer.
-73. Keep beside fails. With no side viewer in the tab, open a second terminal pane in it
+    viewer takes it, the pane count stays, and no popup shows. Click the editor pane and
+    press `cmd-o`: the rows are that conversation's paths. Esc, then close the editor pane.
+73. Keep beside fails. With no editor pane in the tab, open a second terminal pane in it
     and run `echo ~/workbench-check/markdown-sample.md; sleep 10; exit` there. Cmd-click
     the printed path in that pane: a popup. Once that pane has closed, click `옆에 두기`: a
     notification `옆에 둘 수 없습니다`, `대화 pane이 닫혀서 그 옆에 열 수 없습니다. 팝업은 그대로
@@ -7224,24 +7280,24 @@ not here.
     first one, with tabs after it: the new tab lands right after the current one. Close the
     tabs.
 75. No conversation. In a layout with a terminal block (a terminal drawn without a pane),
-    with no side viewer on screen, cmd-click a markdown path there: a viewer popup with no
-    `옆에 두기`. With a side viewer showing in that space, one the layout placed too, the
+    with no editor pane on screen, cmd-click a markdown path there: a file popup with no
+    `옆에 두기`. With an editor pane showing in that space, one the layout placed too, the
     same click goes to it and no popup shows. Skip this step when the layout in use has no
     terminal block.
 76. Remote. In a space on the other machine, in its terminal from step 51's setup, cmd-click
-    the absolute path of `markdown-sample.md`: a viewer popup with that machine's file, the
+    the absolute path of `markdown-sample.md`: a file popup with that machine's file, the
     folder `/tmp/workbench-remote/docs/samples`, and the buttons `옆에 두기`,
     `새 탭으로 열기` and `×` only. `새 탭으로 열기`: a tab in the same remote space with the
     document, and the popup is gone. Close that tab. In that terminal run
     `sleep 8; echo '밖에서 더한 줄' >> /tmp/workbench-remote/docs/samples/markdown-sample.md`
     and cmd-click the path at once: once the 8 seconds are up, the line shows at the end of
     the popup's document within a few seconds, without a click. Then
-    `옆에 두기`: a side viewer opens right of that terminal. Close it.
+    `옆에 두기`: an editor pane opens right of that terminal. Close it.
     `herdr-app status` reports no mod error.
 
-### Side viewer: find
+### Editor pane: find
 
-77. Code view. Cmd-click the repository's `mods/workbench/main.js` path so a side viewer
+77. Code view. Cmd-click the repository's `mods/workbench/main.js` path so an editor pane
     shows it, click in the code and press cmd+F: a find bar under the header, `찾기` in it.
     Type `closefind`: the first match from the cursor on is selected and in view, and the
     count reads like `1/5`. Enter: the next one is selected and scrolled to; Shift-Enter:
@@ -7252,7 +7308,7 @@ not here.
     and an arrow key moves the editor's cursor. Undo the letter.
 79. Source. Open `docs/samples/markdown-sample.md`, click `원문` and press cmd+F: the bar
     opens over the source. Type `항목`: the first match from the cursor is selected.
-80. Popup. With no side viewer in the tab, cmd-click the `main.js` path: a popup. Without a
+80. Popup. With no editor pane in the tab, cmd-click the `main.js` path: a popup. Without a
     click, press cmd+F: the bar opens. Esc: only the bar closes. Esc again: the popup
     closes. `herdr-app status` reports no mod error.
 81. Rendering. Cmd-click the repository's `RECIPE.md` by its absolute path, click the
@@ -7274,11 +7330,11 @@ not here.
     `렌더링` and `원문` again: the first match is on screen right after the switch.
 85. Two kinds of pane in one tab. Keep a file beside a conversation, then open the Git
     console and a Compare tab from the Log panel: neither takes the viewer's pane, and closing
-    the Compare tab leaves the viewer. Name a viewer tab `Console`: the Git console opens a tab
+    the Compare tab leaves the viewer. Name an editor pane in its own tab `Console`: the Git console opens a tab
     of its own. Split a viewer beside a conversation by hand (`herdr-app do pane.split` with
     `props.file` only): cmd-o in it reads the conversation, a path clicked in the conversation
-    opens in it, and `>_` opens a shell below it. With a viewer tab of `a.js` open, open Show
-    Diff of a file `a.js` in a new tab: the viewer tab keeps its file and the Diff tab's
+    opens in it, and `>_` opens a shell below it. With an editor pane in its own tab of `a.js` open, open Show
+    Diff of a file `a.js` in a new tab: the editor pane in its own tab keeps its file and the Diff tab's
     panels follow the repository.
 86. A failed opening. Open a file in the viewer, delete it from a terminal, then press
     `Open in Default App` and `Show in Finder`: each shows a warning with what `open` said

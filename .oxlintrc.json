@@ -418,7 +418,9 @@
     },
     {
       "files": [
-        "mods/workbench/adapters/in/viewer/side-viewer.js"
+        "mods/workbench/adapters/in/viewer/editor-pane.js",
+        "mods/workbench/adapters/in/viewer/file-popup.js",
+        "mods/workbench/adapters/in/viewer/file-view.js"
       ],
       "rules": {
         "no-restricted-imports": [

@@ -27,7 +27,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, theme, settings, panes } from "herdr";
 import { openTab, openDiffPopup, splitPane, close, watchSettled, notice, skeleton, skeletonSize, iconButton, errorStrip, spacer, fileGlyph, darkLook, WindowedList, notify, readFailure, shownOnce, reworded } from "../shared/ui.js";
 import { oneTimer, spawnOrUndo } from "../logic/later.js";
-import { popupExits, strayPress } from "../logic/diff-popup.js";
+import { popupExits, strayPress, diffProps } from "../logic/diff-popup.js";
 import { makeGit } from "../../out/git.js";
 import { readDiff, touchesDiff, MAX_ROWS, MAX_CHARS } from "../../../core/app/git-diff.js";
 import { rowColor } from "../logic/diff-colors.js";
@@ -48,8 +48,9 @@ import { LINE, SIZE, CHAR, STEP, SCROLL_KEYS, SYNTAX, expandTabs, stacked, paint
 //   oldPath: for a file the commit renamed, the path it had before (git-show.js `from`):
 //           the diff is then against that file.
 //   A pane's or a tab's props are saved with it, so everything here is plain JSON.
-export function openDiff({ root, on = null, path, commit = null, status = null, oldPath = null }, { tab = false, anchor } = {}) {
-  const props = { root, on, path, commit, status, oldPath };
+export function openDiff(target, { tab = false, anchor } = {}) {
+  const props = diffProps(target);
+  const { path } = props;
   if (tab) openTab("diff", props, path.split("/").pop());
   else openDiffPopup("diff", props, { anchor });
 }

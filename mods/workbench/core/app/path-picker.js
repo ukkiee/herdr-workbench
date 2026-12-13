@@ -18,7 +18,7 @@
 //   filterPaths(paths, typed) -> string[]
 //     the paths containing what was typed, ignoring case
 //   openTargetOf({ conversation, panes, records }) -> { viewer: pane } | { popup: { conversation } }
-//     where the pick opens: the side viewer shown in the conversation's tab, else a viewer popup
+//     where the pick opens: the editor pane shown in the conversation's tab, else a viewer popup
 import { viewOf } from "../domain/views.js";
 import { normalize } from "../domain/links.js";
 import { failureOf } from "../ports/remote-results.js";
@@ -26,6 +26,7 @@ import { sentConversation } from "./sent-conversation.js";
 import { spaceValue } from "./machine.js";
 import { MOD } from "../ports/mod-name.js";
 import { familyOf } from "./pane-family.js";
+import { openingOf } from "./request.js";
 
 // How many lines of history above the screen the picker reads for older paths.
 export const HISTORY_LINES = 1000;
@@ -155,11 +156,15 @@ export function openTargetOf({ conversation, panes, records }) {
   return viewer ? { viewer: viewer.pane } : { popup: { conversation } };
 }
 
-// The request a pick writes for a side viewer showing in the conversation's tab (request.js).
-// Only viewers on this screen read it, so the conversation keeps its address here.
+// The request a pick, a cmd-click or a press in Files writes for the editor pane showing in the
+// conversation's tab (request.js). Only viewers on this screen read it, so the conversation
+// keeps its address here. Throws for an opening request.js openingOf refuses.
 //   conversation: the conversation's pane id; space: its space value (machine.js); at: unix seconds
-export function pickedRequest({ id, file, at, space, conversation }) {
-  return { id, file, at, space, conversation };
+//   how, line, column: the opening (request.js openingOf); remember: whether the editor pane
+//   keeps the conversation as its tab's sent conversation
+export function pickedRequest({ id, file, at, space, conversation, how, line = null, column = null, remember = true }) {
+  if (typeof remember !== "boolean") throw new Error(`remember is no boolean: ${JSON.stringify(remember)}`);
+  return { id, file, at, space, conversation, ...openingOf({ how, line, column }), remember };
 }
 
 // The pane.split that puts a side viewer of `file` right of the conversation pane, which a
@@ -167,9 +172,10 @@ export function pickedRequest({ id, file, at, space, conversation }) {
 // are stored as given, and a machine may have another name on another screen (ADR 0006), so the
 // props keep the conversation's id without its machine prefix, as the space value does, and
 // `id`, the opening's id, which the viewer takes on its first start only (sent-conversation.js
-// takeOpening).
-export function pickedSplit({ file, space, conversation, id }) {
-  return { pane: conversation, direction: "right", mod: MOD, props: { file, space, conversation: spaceValue(conversation), id } };
+// takeOpening). `editor`, the new pane's id (editor-start.js editorId), is what its drafts and
+// restore text are kept under; without one the opening id stands in (editor-start.js editorKeyOf).
+export function pickedSplit({ file, space, conversation, id, editor = null }) {
+  return { pane: conversation, direction: "right", mod: MOD, props: { file, space, conversation: spaceValue(conversation), id, ...(editor ? { editor } : {}) } };
 }
 
 // The paths written in one line, in order. A code span with spaces is also tried whole, for

@@ -1,6 +1,6 @@
 # Workbench
 
-Herdr 데스크톱 앱 안에서 변경을 커밋하고 기록을 살펴보는 Git 화면들과, 에이전트 대화에 나온 파일을 대화 옆에서 보여 주는 뷰어를 한 mod(`workbench`)에 담은 Workbench의 용어다. 화면 이름은 코드와 RECIPE.md가 쓰는 영어 이름이고, 괄호 안은 한국어 화면에 보이는 말이다.
+Herdr 데스크톱 앱 안에서 변경을 커밋하고 기록을 살펴보는 Git 화면들과, 에이전트 대화에 나온 파일을 대화 옆에서 보여 주고 고치는 편집기 pane을 한 mod(`workbench`)에 담은 Workbench의 용어다. 화면 이름은 코드와 RECIPE.md가 쓰는 영어 이름이고, 괄호 안은 한국어 화면에 보이는 말이다.
 
 ## Language
 
@@ -23,16 +23,16 @@ _Avoid_: Git 창, 히스토리, 로그 뷰
 _Avoid_: 로그 버튼, Git 탭
 
 **Files panel**:
-포커스된 폴더를 트리로 보여 주는 사이드 패널. 파일을 누르면 File popup이, Cmd 클릭하면 File tab이 열린다. 우상단 Files 버튼이 연다.
+포커스된 폴더를 트리로 보여 주는 사이드 패널. 파일을 누르면 포커스된 pane의 탭에 있는 Editor pane의 Preview tab에, 없으면 File popup에 열리고, 두 번 누르거나 Cmd 클릭하면 남는 File tab으로 열린다. 우상단 Files 버튼이 연다.
 _Avoid_: 파일 창, 탐색기, 파일 트리
 
-**File popup**:
-Files panel에서 파일을 누르면 창 위에 뜨는 읽기 전용 파일 보기. Diff popup과 크기·닫기가 같고 편집기를 쓰지 않는다. 머리줄의 Show Diff가 그 파일의 Diff popup을 열고, Keep Beside(옆에 두기)와 Open in New Tab(새 탭으로 열기)이 File tab으로 옮긴다.
-_Avoid_: 미리보기, 파일 창, 빠른 보기, 뷰어 팝업(Viewer popup)
+**File popup**(파일 팝업):
+창 위에 파일 하나를 읽기 전용으로 띄우는 팝업. 포커스된 pane의 탭에 Editor pane이 없을 때 Files panel의 누름, cmd-클릭, Path picker가 연다. 편집기를 쓰지 않아 글을 고르거나 고칠 수 없고, 코드에서는 찾기가 없다. Keep Beside(옆에 두기)와 Open in New Tab(새 탭으로 열기)이 파일을 Editor pane으로 옮기고, git 표시가 있는 파일이면 Show Diff가 그 Diff popup을 연다.
+_Avoid_: 미리보기, 빠른 보기, 뷰어 팝업(Viewer popup)
 
-**File tab**:
-파일 하나를 편집하는 탭이나 옆 pane. File popup에서 옮기거나, Files panel의 Cmd 클릭·Open Beside(옆에 열기)·Open in New Tab, Commit details의 Edit Source가 연다. cmd+S와 Save로만 저장하고, 그사이 디스크가 바뀌었으면 덮어쓰기와 디스크에서 다시 읽기 가운데 고르게 한다. Open Repository Version은 커밋의 파일을 이 화면에 읽기 전용으로 연다.
-_Avoid_: 편집기 탭, 소스 탭, File view, 미리보기 탭
+**Revision file tab**:
+파일 하나를 읽기 전용으로 보여 주는 Git 화면의 탭. Commit details의 Open Repository Version이 커밋의 파일을 짧은 해시를 붙여 연다. Herdr가 예전부터 간직한 디스크 파일의 탭도 이 화면으로 열리며, 머리줄의 Open in Editor(편집기에서 열기)가 그 파일을 Editor pane에 연다.
+_Avoid_: File tab(Editor pane의 File tab과 다르다), 리비전 탭
 
 **Deleted Branches dialog**:
 저장소에 기록된 지운 브랜치를 골라 되살리는 창.
@@ -231,14 +231,26 @@ _Avoid_: 아이콘 팩, 파일 타입 아이콘
 버튼과 메뉴 항목에 붙는 동작 아이콘. Icon theme과 저자는 같지만 파일 이름이 아니라 동작에 맞춰 고른다.
 _Avoid_: 툴바 아이콘
 
-### 뷰어
+### 파일 보기
 
-**Side viewer**(사이드 뷰어):
-대화 오른쪽 pane에서 파일 하나를 보여 주는 화면. 마크다운, 코드·텍스트, 이미지 세 가지 보기를 가진다. Files panel이 여는 File tab과는 다른 화면이다.
-_Avoid_: 마크다운 뷰, 프리뷰, 사이드바
+**Editor pane**(편집기 pane):
+파일을 File tab으로 열어 보여 주고 고치는 pane. 대화 오른쪽에 열리거나 Herdr 탭 하나를 혼자 차지하며, Herdr 탭마다 하나를 쓴다. 마크다운, 코드·텍스트, 이미지 세 가지 View를 가진다.
+_Avoid_: 사이드 뷰어(Side viewer), 뷰어 탭(Viewer tab), 편집기 창
+
+**File tab**(파일 탭):
+Editor pane 안에서 파일 하나를 맡는 탭. 탭 줄에 이름과 ×가 있고, 저장하지 않은 수정이 있으면 점이 붙는다. 수정이 있는 탭을 닫으면 pane 안의 띠가 저장할지 묻는다.
+_Avoid_: 편집기 탭, 문서 탭, Herdr 탭(Herdr의 탭과 다르다)
+
+**Preview tab**(미리보기 탭):
+한 번 누름, cmd-클릭, Path picker, 마크다운 링크로 연 파일을 보여 주는 File tab. pane마다 많아야 하나이고 이름이 한 단계 흐린 색에 기울어지며, 그렇게 연 다음 파일이 이 자리를 차지한다. 글을 치거나, 제목을 두 번 누르거나, 메뉴의 "탭을 열린 상태로 유지"를 고르면 남는 탭이 된다. 남는 탭을 코드에서는 pinned(고정)라 부르지만 화면 글에는 "고정"을 쓰지 않는다.
+_Avoid_: 임시 탭, 고정 탭(화면 글에서)
+
+**Draft**(초안):
+File tab의 저장하지 않은 글을 앱 홈의 `data/workbench/drafts/`에 적어 둔 것. 치기를 멈추고 1초, 길어도 5초 뒤에 쓰고, 저장하거나 버리면 지운다. pane은 자기가 확실히 아는 초안만 지우고, 나머지는 30일 청소까지 남긴다. 다시 켠 pane이 되살리고, 닫힌 pane의 초안은 같은 파일을 연 File tab이 띠로 되살리기를 묻는다.
+_Avoid_: 자동 저장, 백업, 임시 파일
 
 **Link handler**(링크 핸들러):
-Herdr가 터미널 경로의 cmd-클릭을 넘겨주는 mod의 입구(`link.js`). 보여 줄 수 있는 파일이면 클릭한 대화의 탭에 있는 Side viewer에, 그 탭에 Side viewer가 없으면 Viewer popup에 열고, 아니면 클릭을 Herdr에 돌려준다.
+Herdr가 터미널 경로의 cmd-클릭을 넘겨주는 mod의 입구(`link.js`). 보여 줄 수 있는 파일이면 클릭한 대화의 탭에 있는 Editor pane의 Preview tab에, 그 탭에 Editor pane이 없으면 File popup에 열고, 아니면 클릭을 Herdr에 돌려준다.
 _Avoid_: 라우터, 클릭 훅, 오프너
 
 **Default app**(기본 앱):
@@ -246,11 +258,11 @@ _Avoid_: 라우터, 클릭 훅, 오프너
 _Avoid_: 원래 앱, 외부 앱
 
 **View**(보기):
-Side viewer가 파일 종류에 따라 고르는 표시 방식. 마크다운 보기, 코드 보기, 이미지 보기가 있다.
+Editor pane과 File popup이 파일 종류에 따라 고르는 표시 방식. 마크다운 보기, 코드 보기, 이미지 보기가 있다.
 _Avoid_: 모드, 렌더러
 
 **Source view**(원문 보기):
-마크다운이나 svg 파일을 그려진 모습 대신 원문으로 보여 주는 상태. 코드 보기와 함께 Side viewer에서 파일을 고칠 수 있는 곳이다.
+마크다운이나 svg 파일을 그려진 모습 대신 원문으로 보여 주는 상태. 코드 보기와 함께 Editor pane에서 파일을 고칠 수 있는 곳이다.
 _Avoid_: 소스 모드, 편집 모드
 
 **Find bar**(찾기 막대):
@@ -262,23 +274,15 @@ Find bar가 코드 보기나 원문 보기 위에 열려 있을 때 편집기 �
 _Avoid_: 미니맵, 스크롤 마커
 
 **Code block**(코드 블록):
-마크다운 문서 안에서 백틱 세 개로 감싼 코드. Side viewer는 이를 언어 이름, 복사 버튼과 함께 카드로 그리며, 카드 안 글자는 고칠 수 없다.
+마크다운 문서 안에서 백틱 세 개로 감싼 코드. Editor pane과 File popup은 이를 언어 이름, 복사 버튼과 함께 카드로 그리며, 카드 안 글자는 고칠 수 없다.
 _Avoid_: 코드 박스, 스니펫
 
-**Viewer tab**(뷰어 탭):
-Side viewer 하나만 있는 탭. 대화 옆이 아니라 탭 전체에 파일을 보여 준다.
-_Avoid_: 뷰어 창, 전체 화면 보기
-
-**Viewer popup**(뷰어 팝업):
-대화의 탭에 Side viewer가 없을 때 cmd-클릭이나 Path picker가 고른 파일을 창 위에 띄워 보여 주는 팝업. 파일을 고칠 수 없고, Side viewer나 Viewer tab으로 옮겨 둘 수 있다. Files panel이 여는 File popup과는 다른 화면이다.
-_Avoid_: 뷰어 창, 미리보기, 피크
-
 **Path picker**(경로 고르기 창):
-`cmd-o`로 여는 팝업. 대화에 나온 파일 경로 중 하나를 골라 Side viewer나 Viewer popup에 여는 곳이며, 파일 이름만 있는 경로나 화면 위로 지나간 경로처럼 cmd-클릭이 닿지 않는 경로의 입구다.
+`cmd-o`로 여는 팝업. 대화에 나온 파일 경로 중 하나를 골라 Editor pane이나 File popup에 여는 곳이며(줄 번호는 뗀다), 파일 이름만 있는 경로나 화면 위로 지나간 경로처럼 cmd-클릭이 닿지 않는 경로의 입구다.
 _Avoid_: 피커, 파일 선택기, 팔레트
 
 **Shell pane**(셸 pane):
-Code block의 `>_`가 Side viewer 아래에 여는 zsh 터미널 pane. 명령은 Enter 없이 이 pane의 입력 칸에 들어간다.
+Code block의 `>_`가 Editor pane 아래에 여는 zsh 터미널 pane. 명령은 Enter 없이 이 pane의 입력 칸에 들어간다.
 _Avoid_: 셸 창, 터미널 패널, 실행 pane
 
 **Prepare line**(준비 줄):
@@ -286,7 +290,7 @@ Shell pane의 zsh에 넣기 키 위젯을 가르치고, 그 zsh의 키맵을 키
 _Avoid_: 초기화 줄, 설치 줄, 가르치는 줄
 
 **Sent conversation**(보낸 대화):
-한 탭에서 마지막으로 cmd-클릭이나 Path picker로 Side viewer에 파일을 보낸 대화 pane. Side viewer는 탭마다 하나를 기억해, Shell pane의 시작 폴더와 뷰어에 포커스가 있을 때 Path picker가 읽을 대화로 쓴다.
+한 탭에서 마지막으로 cmd-클릭이나 Path picker로 Editor pane에 파일을 보낸 대화 pane. Editor pane은 탭마다 하나를 기억해, Shell pane의 시작 폴더와 Editor pane에 포커스가 있을 때 Path picker가 읽을 대화로 쓴다.
 _Avoid_: 현재 대화, 활성 대화, 마지막 대화
 
 ### 기계와 space

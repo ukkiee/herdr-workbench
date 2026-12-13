@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noEdits, typed, unsaved, shownText, saveOf, saved, diskRead, barOf as barIn, statusOf as statusIn, discarded, overwritten, startSave, takeEdit, putEdit, checkboxToggled, writeFailed } from "./edit-state.js";
+import { noEdits, typed, unsaved, shownText, saveOf, saved, unwritten, overtaken, diskRead, barOf as barIn, statusOf as statusIn, discarded, overwritten, startSave, takeEdit, putEdit, checkboxToggled, writeFailed } from "./edit-state.js";
 import { refusalFailureOf } from "../ports/write-refusal.js";
 import { translator } from "../i18n/i18n.js";
 
@@ -67,6 +67,39 @@ test("typing that lands while a save is under way stays unsaved, against the sav
   const after = saved(edits, A, "two\n");
   assert.equal(unsaved(after, A), true);
   assert.deepEqual(saveOf(after, A), { path: A, text: "three\n", expected: "two\n" });
+});
+
+// The disk holds "base"; "A" is being saved when the editor is typed back to "base". Once the
+// save lands the disk holds "A", so the "base" the person typed last is an unsaved edit.
+test("typing back to the text read before while a save is under way stays unsaved once the save lands", () => {
+  let edits = typed(noEdits(), A, "base\n", "A\n");
+  const start = startSave(edits, A);
+  assert.deepEqual(start.write, { path: A, text: "A\n", expected: "base\n" });
+  edits = typed(start.edits, A, "base\n", "base\n");
+  assert.equal(unsaved(edits, A), true);
+  assert.equal(shownText(edits, A, "base\n"), "base\n");
+  edits = saved(edits, A, "A\n");
+  assert.equal(unsaved(edits, A), true);
+  assert.deepEqual(saveOf(edits, A), { path: A, text: "base\n", expected: "A\n" });
+  // With no save under way, typing back to the disk text is no edit again.
+  assert.equal(unsaved(typed(edits, A, "A\n", "A\n"), A), false);
+});
+
+test("a save that ends without writing leaves an edit typed back to the text read before as no edit", () => {
+  let edits = startSave(typed(noEdits(), A, "base\n", "A\n"), A).edits;
+  edits = typed(edits, A, "base\n", "base\n");
+  const failed = writeFailed(unwritten(edits, A), A, { reason: "permission" }, null);
+  assert.equal(unsaved(failed, A), false);
+  // The disk changed meanwhile: the text typed back is not on disk, so it stays, under the conflict.
+  const changed = overtaken(edits, A, "theirs\n");
+  assert.deepEqual([unsaved(changed, A), changed[A].writing, barOf(changed, A).kind], [true, undefined, "conflict"]);
+  // Other typing stays, under the failure, and typing back after it is no edit.
+  let other = startSave(typed(noEdits(), A, "base\n", "A\n"), A).edits;
+  other = typed(other, A, "base\n", "B\n");
+  other = writeFailed(unwritten(other, A), A, { reason: "permission" }, null);
+  assert.equal(statusOf(other, A).message, "쓰기 권한이 없습니다");
+  assert.deepEqual(saveOf(other, A), { path: A, text: "B\n", expected: "base\n" });
+  assert.equal(unsaved(typed(other, A, "base\n", "base\n"), A), false);
 });
 
 test("a save of one file leaves the edits of the others alone", () => {
@@ -507,7 +540,37 @@ test("a refusal on this Mac is a failure a write shows as v2 did", () => {
     { kind: "failed", message: "저장하지 못했습니다", tip: "No space left on device (os error 28)", buttons: ["save"] });
 });
 
+test("a save whose look at the file's permission gave no answer says so, in both languages, and keeps the edits", () => {
+  const edits = writeFailed(typed(noEdits(), A, "one\n", "mine\n"), A, { reason: "unchecked" }, null);
+  assert.deepEqual(statusOf(edits, A), { kind: "failed", message: "권한을 확인할 수 없어 저장하지 않았습니다", tip: "권한을 확인할 수 없어 저장하지 않았습니다", buttons: ["save"] });
+  assert.equal(statusIn(edits, A, translator("en")).message, "Not saved: couldn't check permission");
+  assert.equal(shownText(edits, A, "one\n"), "mine\n");
+  // Nothing was written, so a read of the disk as it was leaves the status.
+  assert.equal(statusOf(diskRead(edits, A, "one\n").edits, A).message, "권한을 확인할 수 없어 저장하지 않았습니다");
+});
+
 test("a remote save's failure on a file without edits changes nothing", () => {
   const edits = noEdits();
   assert.equal(writeFailed(edits, A, { reason: "unreachable" }, "linux-box"), edits);
+});
+
+test("an edit typed back during a save stays until that save ends, a read of the old text meanwhile included", () => {
+  let edits = startSave(typed(noEdits(), A, "base\n", "A\n"), A).edits;
+  edits = typed(edits, A, "base\n", "base\n");
+  const read = diskRead(edits, A, "base\n");
+  assert.deepEqual([read.step, unsaved(read.edits, A)], ["keep", true], "the save may still write A");
+  const after = saved(read.edits, A, "A\n");
+  assert.deepEqual(saveOf(after, A), { path: A, text: "base\n", expected: "A\n" });
+  // The save's own text read back ends the edit as before.
+  const own = startSave(typed(noEdits(), A, "base\n", "A\n"), A).edits;
+  assert.equal(unsaved(diskRead(own, A, "A\n").edits, A), false);
+});
+
+test("a save refused over a changed disk keeps an edit typed back, under the conflict, and one the disk holds goes", () => {
+  let edits = startSave(typed(noEdits(), A, "base\n", "A\n"), A).edits;
+  edits = typed(edits, A, "base\n", "base\n");
+  const conflict = overtaken(edits, A, "third party\n");
+  assert.deepEqual(conflict[A], { disk: "base\n", text: "base\n", bar: { kind: "conflict", disk: "third party\n" } });
+  assert.equal(unsaved(overtaken(edits, A, "base\n"), A), false, "the disk holds the text typed back");
+  assert.deepEqual(overtaken(edits, A, undefined)[A], { disk: "base\n", text: "base\n" }, "a disk not read keeps it");
 });

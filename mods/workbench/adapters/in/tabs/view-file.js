@@ -1,45 +1,39 @@
-// File tab (view "compare-file"): one file in a tab or a pane. As it is on disk, to edit:
-// what a File popup's Keep Beside or Open in New Tab moved there, or the Files panel's
-// cmd-click, Open Beside and Open in New Tab, or the Log's Edit Source opened. As a commit
-// has it (Open Repository Version: `rev`), read only.
+// Revision file tab (view "compare-file"): one file in a tab, read only. As a commit has it
+// (Open Repository Version: `rev`), the tab named with its short hash; or as it is on disk, in
+// a tab Herdr saved before files were edited in editor panes, followed as the disk changes and
+// with Open in Editor in its header (editor-start.js opensInEditor), which opens the file pinned
+// in a new tab holding an editor pane. Edit Source opens a file on disk so only when no listed
+// space is on its machine (view-compare-files.js editSource), without that button.
 //
 // props, saved with the tab (plain JSON): { root, on, path, rev, line, at }. root: the folder
 // `path` is from, on its machine (null: this computer). line: the 1-based line the cursor
-// starts on (the line a File popup showed at its top). at: when it was opened (Date.now()):
-// only a copy opened just now takes the keyboard, not one Herdr makes again after a restart.
+// starts on. at: when it was opened (Date.now()): only a copy opened just now takes the
+// keyboard, not one Herdr makes again after a restart.
 //
-// Editing (file-edit.js): the file's text in an editor, saved by cmd+S or the header's Save
-// only, never on its own; the header marks unsaved edits and shows Save only while there
-// are any (file-edit.js saveShown). A save writes only over the text the edits started from
-// (file-write.js writeFile): a file changed on disk since then is a conflict, with a choice
-// between Overwrite and Reload from Disk (the edits dropped). A file that changes on disk
-// while there are no edits loads again. A failed save keeps the edits and says why. Read
-// only, the reason in the header: a commit's file, text with U+FFFD in it (not UTF-8, as
-// far as can be told), a machine whose files can't be saved from this window (file-write.js
-// saveLock). A text over EDIT_CHARS characters is drawn as rows, as the File popup draws it
+// The text shows in a read-only editor; one over EDIT_CHARS characters is drawn as rows
 // (code-rows.js); a binary or unreadable file is a notice.
-//
-// Herdr can't keep a tab or a pane from closing: closing one with unsaved edits drops them.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
-import { exec, theme, settings, readTextFile, writeTextFile, appHome, window as hostWindow } from "herdr";
-import { ROW, fileGlyph, darkLook, spacer, notice, skeleton, skeletonSize, errorStrip, button, openTab, openBeside, watchSettled, grouped } from "../shared/ui.js";
+import { exec, run, theme, settings, readTextFile, spaces } from "herdr";
+import { ROW, fileGlyph, darkLook, spacer, notice, skeleton, skeletonSize, button, openTab, watchSettled, grouped } from "../shared/ui.js";
 import { CodeRows, SCROLL_KEYS, SYNTAX, SIZE } from "../shared/code-rows.js";
 import { makeGit } from "../../out/git.js";
-import { writeFile, saveLock } from "../../out/file-write.js";
 import { readRevisionFile } from "../../../core/app/git-compare.js";
+import { editorTabOf, editorSpace } from "../../../core/app/open-file.js";
+import { opensInEditor } from "../../../core/app/editor-start.js";
 import { editorLanguage } from "../logic/editor-language.js";
 import { oneTimer, spawnOrUndo } from "../logic/later.js";
-import { joinPath, touchesFile, readOf, readRefusal, readStep, headerMarks, saveShown, keyboardOf, saveKey, lineStart, reloadEdit, opened, dirty, diskRead, saveOf, overwriteOf, discard, savedAs, NOTES, EDIT_CHARS, SHOW_LINES, SHOW_CHARS } from "../logic/file-edit.js";
+import { withSortedProps } from "../../../core/domain/props-order.js";
+import { joinPath, touchesFile, readOf, readRefusal, readStep, headerMarks, keyboardOf, lineStart, reloadEdit, NOTES, EDIT_CHARS, SHOW_LINES, SHOW_CHARS } from "../logic/file-edit.js";
 
 const SHORT = 7;
 const short = (hash) => String(hash ?? "").slice(0, SHORT);
 // How often the file on disk is read again without a watch saying so (another machine has
 // no watch, and a watch can miss things).
 const POLL = 10000;
-// ms: a first read still unanswered then is made again once. A copy that opens as a popup
-// closes (Keep Beside, Open in New Tab) can lose a read started in its first moments.
+// ms: a first read still unanswered then is made again once: a read started in a copy's
+// first moments can be lost.
 const FIRST_LOOK = 6000;
 // ms: a copy opened longer ago than this was made again by Herdr (a restart), not just now.
 const FRESH = 10000;
@@ -47,30 +41,27 @@ const FRESH = 10000;
 // goes up to the line asked for, and the editor, scrolling up only as far as it must, shows
 // that line at its top. A frame has been drawn by then.
 const AIM = 50;
-// px: the narrowest the conflict band's words go beside its buttons before taking a line of
-// their own.
-const WRAP_AT = 200;
-// What file-write.js needs of Herdr.
-const HOST = { exec, readTextFile, writeTextFile, appHome };
 
 // ---- opening
 
 const nameOf = (path) => String(path ?? "").split("/").pop();
 const propsOf = ({ root, on = null, path, rev = null, line = 1 }) => ({ root, on, path, rev, line, at: Date.now() });
 
-// openFileView(t, { root, on, path, rev, line }): a File tab in the shown space. rev: a
-// commit (Open Repository Version: read only, the tab named with its short hash), or null:
-// the file on disk, to edit. t: the opener's t (its language names a commit's tab).
+// openFileView(t, { root, on, path, rev, line }): a Revision file tab in the shown space. rev: a
+// commit (Open Repository Version, the tab named with its short hash), or null: the file on
+// disk, which only Edit Source still opens so, for a file of a machine no listed space is on.
+// t: the opener's t (its language names a commit's tab).
 export function openFileView(t, file) {
   const name = nameOf(file.path);
   openTab("compare-file", propsOf({ ...file, rev: file.rev ?? null }), file.rev ? t("compare.revisionFileTab", { name, rev: short(file.rev) }) : name);
 }
 
-// openFileBeside({ root, on, path, line }) → whether it opened: the file on disk, to edit,
-// in a pane right of the pane that has the focus, where a File popup's Keep Beside puts it
-// (ui.js openBeside). False when no pane has the focus. Throws when Herdr refuses the split.
-export function openFileBeside(file) {
-  return openBeside("compare-file", propsOf({ ...file, rev: null }), nameOf(file.path));
+// openEditorTab({ file, space }): `file` (an absolute path) pinned in a new tab whose only pane
+// is an editor pane (open-file.js editorTabOf), in the shown space. Not recorded as a git
+// screen's tab: an editor pane is a viewer (pane-family.js). Throws when Herdr refuses tab.new.
+//   space: the space value (machine.js) of the file's machine, or null: this Mac
+export function openEditorTab(target) {
+  run("tab.new", withSortedProps(editorTabOf(target)));
 }
 
 // ---- the tab
@@ -81,20 +72,16 @@ export default class FileTab {
     this.line = Number.isInteger(p.line) && p.line > 1 ? p.line : 1;
     this.file = this.root && this.path ? joinPath(this.root, this.path) : null;
     this.fresh = typeof p.at === "number" && Date.now() - p.at < FRESH;
-    // What is shown, one of: the editor (EditorState: read only when `lock`), the rows
+    // What is shown, one of: the editor (EditorState, read only), the rows
     // (CodeRows: a text over EDIT_CHARS characters), a note (a message key), or, before the
     // first answer, none of them.
     this.editor = null; this.rows = null; this.note = null;
     this.shown = null; // the text the editor or the rows were made from
     this.placed = false; // the cursor was put on `line`
-    // The file being edited (file-edit.js doc), null while it is read only.
-    this.doc = null;
-    // Why it is read only: "rev", readOf's lock ("notUtf8", "tooLong"), saveLock's ("window",
-    // "machine"), or null.
+    // Which file it shows: "rev" (a commit's) or "disk", null while it shows none.
     this.lock = null;
-    // saveLock's answer for this tab's machine, asked once: undefined until it comes.
-    this.machineLock = this.rev ? null : undefined;
-    this.unsaved = false; this.saving = false;
+    // Whether its header has Open in Editor: a file on disk (editor-start.js opensInEditor).
+    this.toEditor = opensInEditor(p);
     // read: an answer was taken (until then any answer shows, a missing file too). unread: why
     // the disk can't be read now, while there are edits to keep (file-edit.js readStep).
     this.read = false; this.unread = null;
@@ -103,7 +90,6 @@ export default class FileTab {
     this.made = false; this.typing = false;
     // The line the cursor goes to once the editor has been drawn (AIM), or null.
     this.aim = null; this.aiming = oneTimer();
-    this.keys = saveKey(hostWindow()?.platform ?? null);
     this.handle = cx.focus_handle();
     // drawn: render ran since the last wake. stale: a wake came while it hadn't.
     this.drawn = false; this.stale = false;
@@ -119,10 +105,9 @@ export default class FileTab {
   }
 
   // A closed copy neither reads nor keeps what lands after: letGo emptied it (main.js close).
-  // A read while a save runs waits for it: the save reads again when it ends.
   load(cx) {
     if (this.closed) return;
-    if (this.loading || this.saving) { this.again = true; return; }
+    if (this.loading) { this.again = true; return; }
     if (!this.file) { this.answered = true; this.note = NOTES.unreadable; return; }
     this.loading = true; this.again = false;
     spawnOrUndo(cx, () => { this.loading = false; }, async (cx) => {
@@ -133,7 +118,6 @@ export default class FileTab {
           this.answered = true;
           this.take(r.ok ? { text: r.binary ? "\0" : r.text } : { refused: "unreadable" });
         } else {
-          if (this.machineLock === undefined) this.machineLock = await saveLock(HOST, { on: this.on, platform: hostWindow()?.platform ?? null });
           const text = await readTextFile(this.file, { on: this.on });
           if (this.closed) return;
           this.answered = true;
@@ -152,12 +136,11 @@ export default class FileTab {
   }
 
   // A read's answer: { text } (readTextFile's: null when no file is there) or { refused }
-  // (file-edit.js readRefusal). With edits, a text goes to follow; else readStep decides.
+  // (file-edit.js readRefusal), as readStep decides: there are never edits to keep.
   take(answer) {
     const first = !this.read;
     this.read = true;
-    if (this.doc && !("refused" in answer)) { this.unread = null; this.follow(answer.text); return; }
-    const step = readStep({ read: !first, shown: this.shown, note: this.note, unread: this.unread, dirty: this.unsaved }, answer);
+    const step = readStep({ read: !first, shown: this.shown, note: this.note, unread: this.unread, dirty: false }, answer);
     if (step === "same") return;
     if (step.unread) { this.unread = step.unread; return; }
     this.unread = null;
@@ -166,40 +149,22 @@ export default class FileTab {
     if (!this.refresh(answer.text, read)) this.show(answer.text, read);
   }
 
-  // A new read of the file being edited (text: null when it is gone), beside the edits.
-  follow(text) {
-    const read = readOf(text);
-    const value = this.editor.value();
-    if (read.kind === "binary" || read.lock) {
-      // The disk now holds what can't be edited: shown so with no edits; with edits, a
-      // conflict whose Reload from Disk shows it so.
-      if (!dirty(this.doc, value)) this.show(text, read);
-      else this.doc = { ...this.doc, conflict: { disk: text } };
-      return;
-    }
-    const next = diskRead(this.doc, read.kind === "gone" ? null : text, value);
-    this.doc = next.doc;
-    if (next.load !== undefined) this.setText(next.load);
-    this.unsaved = dirty(this.doc, this.editor.value());
-  }
-
   // A read-only text that changed on disk goes into the editor or the rows already showing
   // it, not new ones: a released editor's memory may not come back to the mods' heap.
-  // False when it needs show (another kind of text, or a lock that changed).
+  // False when it needs show (another kind of text, or a size that needs the other body).
   refresh(text, read) {
     if (read.kind !== "text" || this.note) return false;
-    const lock = this.rev ? "rev" : read.lock ?? this.machineLock ?? null;
-    if (this.editor && lock && lock === this.lock && text.length <= EDIT_CHARS) this.setText(text);
-    else if (this.rows && text.length > EDIT_CHARS) { this.rows.show(text, this.path); this.lock = lock; }
+    if (this.editor && text.length <= EDIT_CHARS) this.setText(text);
+    else if (this.rows && text.length > EDIT_CHARS) this.rows.show(text, this.path);
     else return false;
     this.shown = text;
     return true;
   }
 
-  // A notice in place of the text (a NOTES key): what was shown goes, edits there were none.
+  // A notice in place of the text (a NOTES key): what was shown goes.
   showNote(note) {
     this.drop();
-    this.doc = null; this.unsaved = false; this.shown = null; this.lock = null;
+    this.shown = null; this.lock = null;
     this.note = note;
   }
 
@@ -217,14 +182,14 @@ export default class FileTab {
     return takes;
   }
 
-  // Shows a text afresh: in an editor (to edit unless locked), as rows, or as a note.
+  // Shows a text afresh: in a read-only editor, as rows, or as a note.
   show(text, read) {
     const at = this.cursor(), had = this.hasKeyboard();
     this.drop();
-    this.doc = null; this.unsaved = false; this.shown = text;
+    this.shown = text;
     if (read.kind !== "text") { this.note = NOTES[read.kind]; this.lock = null; return; }
     this.note = null;
-    this.lock = this.rev ? "rev" : read.lock ?? this.machineLock ?? null;
+    this.lock = this.rev ? "rev" : "disk";
     if (text.length > EDIT_CHARS) {
       this.rows = new CodeRows("file-tab-rows", this);
       this.rows.show(text, this.path);
@@ -234,21 +199,16 @@ export default class FileTab {
     }
     const t = theme(), tabs = /^\t/m.test(text);
     this.editor = EditorState.new({
-      language: editorLanguage(this.path), readonly: Boolean(this.lock), value: text,
+      language: editorLanguage(this.path), readonly: true, value: text,
       font_family: settings().font_family, font_size: SIZE,
       tab_size: tabs ? 4 : 2, hard_tabs: tabs,
       syntax: Object.fromEntries(Object.entries(SYNTAX).filter(([kind]) => kind !== "plain").map(([kind, color]) => [kind, t[color]])),
     });
-    if (!this.lock) {
-      this.doc = opened(text);
-      this.editor.on("change", (_e, cx) => this.edited(cx));
-    }
     this.editor.on("focus", () => { this.typing = true; });
     this.editor.on("blur", () => { this.typing = false; });
     // The cursor on the line asked for, the first time; afterwards where it was. An editor
     // scrolls only as far as shows its cursor, so the first time the cursor starts at the end
-    // and goes up to the line once drawn (AIM): the line is then at the top, as it was at the
-    // top of the File popup.
+    // and goes up to the line once drawn (AIM): the line is then at the top.
     if (this.placed) this.put(Math.min(at, text.length));
     else {
       const start = lineStart(text, this.line);
@@ -290,47 +250,6 @@ export default class FileTab {
     this.editor = null; this.rows = null; this.typing = false; this.aim = null;
   }
 
-  edited(cx) {
-    if (!this.doc || !this.editor) return;
-    const was = this.unsaved;
-    this.unsaved = dirty(this.doc, this.editor.value());
-    if (this.unsaved !== was) cx.notify();
-  }
-
-  // save(cx, how) → whether a write started. how: saveOf (cmd+S, Save) or overwriteOf (a
-  // conflict's Overwrite, or Save Again for a deleted file).
-  save(cx, how = saveOf) {
-    if (!this.doc || !this.editor || this.saving) return false;
-    const save = how(this.doc, this.editor.value());
-    if (!save) return false;
-    this.saving = true;
-    this.doc = { ...this.doc, failure: null };
-    spawnOrUndo(cx, () => { this.saving = false; }, async (cx) => {
-      let outcome;
-      try { outcome = await writeFile(HOST, this.file, save.text, save.expected, { on: this.on }); }
-      catch (error) { outcome = { saved: false, failure: { reason: "other", detail: String(error?.message ?? error ?? "") } }; }
-      this.saving = false;
-      if (this.closed || !this.doc || !this.editor) return;
-      this.doc = savedAs(this.doc, save, outcome);
-      this.unsaved = dirty(this.doc, this.editor.value());
-      // What changed on disk while it saved shows now.
-      this.load(cx);
-      cx.notify();
-    });
-    return true;
-  }
-
-  // Reload from Disk: the edits dropped for what the conflict found there.
-  reloadDisk() {
-    const next = this.doc && discard(this.doc);
-    if (!next) return;
-    const read = readOf(next.load);
-    if (read.kind !== "text" || read.lock) return this.show(next.load, read);
-    this.doc = next.doc;
-    this.setText(next.load);
-    this.unsaved = dirty(this.doc, this.editor.value());
-  }
-
   // Only this computer's folders can be watched; the root's watch is shared with the Files
   // panel's (Herdr gives a folder one watch for every caller).
   watch(cx) {
@@ -359,50 +278,39 @@ export default class FileTab {
   }
 
   // What a closed copy holds goes now: letGo (main.js close) empties one level of the screen
-  // only, and a conflict keeps the whole file's text a level down.
+  // only.
   close() {
     this.closed = true; this.unwatch(); this.drop();
-    this.doc = null; this.shown = null;
+    this.shown = null;
   }
 
-  // The words after the file's name (file-edit.js headerMarks): the commit, why it is read
-  // only, a file gone from disk, a disk that can't be read now, unsaved edits. They give way
-  // before the Save button does.
+  // The words after the file's name (file-edit.js headerMarks): the commit, or that the file
+  // on disk is read only here.
   marks(t) {
     const words = {
       rev: () => [t.muted, short(this.rev)],
-      lock: () => [t.muted, this.t(`files.edit.lock.${this.lock}`, { n: grouped(EDIT_CHARS) })],
-      gone: () => [t.ansi3, this.t("files.edit.gone")],
-      unread: () => [t.ansi3, this.t(this.unread === "tooLarge" ? "files.edit.unreadLarge" : "files.edit.unread")],
-      unsaved: () => [t.accent, `● ${this.t("files.edit.unsaved")}`],
+      lock: () => [t.muted, this.t("editor.fileTab.readOnly")],
     };
-    const marks = headerMarks({ rev: Boolean(this.rev), lock: Boolean(this.lock), gone: Boolean(this.doc?.gone), conflict: Boolean(this.doc?.conflict), unread: Boolean(this.unread), unsaved: this.unsaved });
-    return marks.map((mark) => {
+    return headerMarks({ rev: Boolean(this.rev), lock: Boolean(this.lock) }).map((mark) => {
       const [color, text] = words[mark]();
       return div().min_w(0).flex_shrink_1().truncate().text_size(12).text_color(color).child(text);
     });
   }
 
-  // A conflict: the file changed (or was deleted) on disk while there were edits.
-  conflictBar(t) {
-    const c = this.doc?.conflict;
-    if (!c) return null;
-    const gone = c.disk === null;
-    // The words take a line of their own once the pane is too narrow for them beside the
-    // buttons (WRAP_AT), and the buttons wrap under each other: every line shows.
-    return h_flex().id("file-tab-conflict").w_full().flex_none().flex_wrap().gap(8).px(10).py(5).items_center().border_b(1).border_color(t.border).bg(t.raised).text_size(12.5)
-      .child(div().flex_grow(1).flex_shrink(1).flex_basis(WRAP_AT).min_w(0).text_color(t.ansi3).child(this.t(gone ? "files.edit.deleted" : "files.edit.changed")))
-      .child(h_flex().flex_none().max_w_full().flex_wrap().gap(8)
-        .child(button("file-tab-overwrite", this.t(gone ? "files.edit.saveAgain" : "files.edit.overwrite"), t, { busy: this.saving, onClick: (_e, cx) => { this.save(cx, overwriteOf); cx.notify(); } }))
-        .when(!gone, (el) => el.child(button("file-tab-reload", this.t("files.edit.reload"), t, { disabled: this.saving, onClick: (_e, cx) => { this.reloadDisk(); cx.notify(); } }))));
+  // Where Open in Editor opens the file: the space of its machine (open-file.js editorSpace),
+  // looked up as the header is drawn and again at the press. Null while no listed space is on
+  // that machine, and the header has no Open in Editor then: an editor pane without one would
+  // read this Mac's file of that path.
+  editorPlace() {
+    if (!this.toEditor || !this.file) return null;
+    return editorSpace({ on: this.on, spaces: spaces() });
   }
 
-  failureStrip(t) {
-    const f = this.doc?.failure;
-    if (!f) return null;
-    const said = [this.t(`files.edit.failure.${f.reason}`), f.detail].filter(Boolean).join("\n");
-    // As tall as its words: one sentence and the system's reason, no git output to scroll.
-    return errorStrip("file-tab-failure", said, t, (_e, cx) => { if (this.doc) this.doc = { ...this.doc, failure: null }; cx.notify(); }, { fit: true });
+  // Open in Editor: the file pinned in a new tab holding an editor pane. This tab stays.
+  openInEditor() {
+    const place = this.editorPlace();
+    if (!place) return;
+    try { openEditorTab({ file: this.file, space: place.space }); } catch { /* Herdr refused tab.new: this tab stays as it is */ }
   }
 
   // Herdr hands this tab the keyboard (mod.json "focusable": pane.go onto it, or a popup over
@@ -424,13 +332,12 @@ export default class FileTab {
       : div().flex_1().min_h(0).w_full().child(skeleton(t, undefined, this.waitSize ??= skeletonSize("file-tab-wait")));
     const cut = this.rows?.cut === "lines" ? this.t("files.read.cutLines", { n: grouped(SHOW_LINES) })
       : this.rows?.cut === "chars" ? this.t("files.read.cutChars", { n: grouped(SHOW_CHARS) }) : null;
-    const marks = this.marks(t), conflict = this.conflictBar(t), failure = this.failureStrip(t);
+    const marks = this.marks(t), toEditor = Boolean(this.editorPlace());
     return v_flex().id("file-tab").size_full().min_w(0).min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .when(Boolean(this.rows), (el) => el.on_mouse_down("left", () => this.handle.focus()))
       // Keys reach here while the tab or the editor in it has the keyboard.
       .on_key_down((e, cx) => {
-        if (e.keystroke === this.keys.keystroke && this.doc) { cx.stop_propagation(); this.save(cx); cx.notify(); return; }
         const scroll = this.rows && SCROLL_KEYS[e.keystroke];
         if (!scroll) return;
         cx.stop_propagation();
@@ -442,13 +349,9 @@ export default class FileTab {
         .when(Boolean(folder), (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_color(t.dim).child(folder)))
         .children(marks)
         .child(spacer())
-        .when(Boolean(this.doc) && saveShown({ unsaved: this.unsaved, conflict: Boolean(this.doc?.conflict), saving: this.saving }), (el) => el.child(button("file-tab-save", this.t("files.edit.save"), t, {
-          kind: "primary", busy: this.saving,
-          title: this.t("files.edit.saveTip", { key: this.keys.label }), onClick: (_e, cx) => { this.save(cx); cx.notify(); },
+        .when(toEditor, (el) => el.child(button("file-tab-editor", this.t("editor.fileTab.open"), t, {
+          kind: "primary", onClick: (_e, cx) => { this.openInEditor(); cx.notify(); },
         }))))
-      .when(Boolean(conflict), (el) => el.child(conflict))
-      // Under the header, beside the Save that failed: at the foot of a tall pane it is out of sight.
-      .when(Boolean(failure), (el) => el.child(failure))
       .when(Boolean(cut), (el) => el.child(div().flex_none().w_full().px(10).py(5).border_b(1).border_color(t.border).bg(t.raised).text_size(12).text_color(t.ansi3).child(cut ?? "")))
       .child(body);
   }

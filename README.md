@@ -4,13 +4,13 @@
 
 Git tools and a file viewer for the [Herdr](https://herdr.dev) desktop app, in one mod. Commit,
 push, browse history and branches, stash, merge, rebase, resolve conflicts and fix older commits
-without leaving the window, and open a file path an agent printed in a viewer beside its
+without leaving the window, and open a file path an agent printed in an editor pane beside its
 conversation.
 
 ![Workbench's Git screens](preview.png)
 
 **Contents:** [Install](#install) · [Screens](#screens) · [Git operations](#git-operations) ·
-[Side viewer](#side-viewer) · [Language](#language) ·
+[Editor pane](#editor-pane) · [Language](#language) ·
 [What it runs and writes](#what-it-runs-and-writes) · [Known limits](#known-limits) ·
 [Icons and size](#icons-and-size) · [How it's built](#how-its-built) ·
 [Contributing](#contributing) · [License](#license)
@@ -204,7 +204,7 @@ another layout before would never take cmd-clicks in this one.
 
 - **A layout Herdr ships** (`main`, `terminals`, `win98`) has to be cloned first:
   `herdr-app do layout.clone --name <name>` makes `<name>-copy` and switches to it, and
-  Herdr turns the viewer on there.
+  Herdr turns Workbench's cmd-click on there.
 - **Taken out of `link_handlers`** by hand, the mod stays out: add its installed name
   (`"workbench"`, `"workbench-2"`) back to that list yourself. When the install copies aside
   a `workbench.json` it has no note of writing (After a Herdr update), the one it builds in
@@ -323,9 +323,11 @@ apps **before you delete it**: the record it gives them back from is of no use w
 - **Files panel** (Files button)
   - The focused pane's folder as a tree. Names are colored by their git status, with a
     dot beside folders with changes inside.
-  - A search box finds files by part of their path. Press a file to open it in a **File
-    popup**; Cmd-click it (Ctrl-click on Windows and Linux) to open it beside the focused
-    pane, to edit (a **File tab**).
+  - A search box finds files by part of their path. Press a file to open it in the preview
+    tab of the [editor pane](#editor-pane) in the focused pane's tab, or in the **file popup**
+    when that tab has none; press it twice to keep its tab open. Cmd-click it (Ctrl-click on
+    Windows and Linux) to open it in a tab that stays, in that editor pane or in a new one
+    beside the focused pane.
   - Right-click a row for Open Beside, Open in New Tab, Copy Path and Copy Relative Path,
     plus Show Diff on a changed file and Reveal in Finder on macOS for a space on this
     computer.
@@ -379,21 +381,18 @@ apps **before you delete it**: the record it gives them back from is of no use w
     Rebasing Commits dialogs, Show Diff in a New Tab in Commit details, Show Diff in New
     Tab in the Stash tab, and Show Changes to Parents on a merge commit (a tab per
     parent).
-- **File popup**: a file from the Files panel over the window, read only, with line
-  numbers and syntax colors. It follows the file and its git status as they change.
-  - Show Diff (a changed file; it comes and goes with the change) opens its Diff popup instead; **Keep Beside** and **Open in
-    New Tab** move it to a File tab, at the line you were looking at; ×, Esc or a click
-    outside closes it.
-- **File tab**: the file to edit, in a tab or a pane beside. Edit Source in Commit details
-  opens one too; Open Repository Version opens a commit's file read only.
-  - Saved only with `cmd-s` (`ctrl-s` on Windows and Linux) or Save. The header shows Save
-    and says so while there are unsaved edits, and says when the file on disk was deleted or
-    can't be read.
-  - When the file changed on disk since you started editing, saving writes nothing and
-    asks: Overwrite, or Reload from Disk and drop your edits. Without edits a change on
-    disk just loads, with the cursor and the view where they were (Cmd+Z takes it back).
-  - A save keeps the file's line ends (`\r\n` or `\n`). A deleted file, or one you can't
-    write, keeps your edits and says why.
+- **File popup**: a file over the window, read only, with line numbers and syntax colors
+  (see [The file popup](#the-file-popup)). It follows the file and, from the Files panel, its
+  git status as they change.
+  - Show Diff (a changed file; it comes and goes with the change) opens its Diff popup
+    instead, and goes while a link in the popup shows another file; **Keep Beside** and
+    **Open in New Tab** move the file to an editor pane; ×, Esc or a click outside closes it.
+  - A file of a machine whose space Herdr no longer lists opens nowhere, with a notification
+    that the machine can't be reached.
+- **Edit Source** in Commit details opens the file on disk in an editor pane of a new tab.
+- **Revision file tab**: Open Repository Version opens a commit's file read only, in a tab
+  named with its short hash. A tab Herdr kept from before files were edited in editor panes,
+  of a file on disk, opens read only the same way, with **Open in Editor** in its header.
 
 ### User filter
 
@@ -496,18 +495,18 @@ their license.
   helper or SSH agent, then git's error. Your commit is already made; set it up and
   press Push again. A push the remote or a hook refused shows git's error alone.
 
-## Side viewer
+## Editor pane
 
 Cmd-click a file path in an agent's conversation and the file opens in Herdr instead of in
-another app, also in a space on another machine: in the side viewer to the right of the
-conversation when its tab has one, else in a popup over the window.
+another app, also in a space on another machine: in the editor pane of the conversation's tab
+when it has one, else in a popup over the window.
 
-Read markdown drawn block by block, read and edit code with syntax colors, look at images,
-save with cmd+S, give a file a tab of its own, and put a document's shell command into a
-terminal's input line. `cmd-o` lists the paths a conversation printed and opens the one you
-pick, for the paths a cmd-click can't reach.
+An editor pane holds the files of one Herdr tab, each in a **file tab**. Read markdown drawn
+block by block, read and edit code with syntax colors, look at images, save with cmd+S, and
+put a document's shell command into a terminal's input line. `cmd-o` lists the paths a
+conversation printed and opens the one you pick, for the paths a cmd-click can't reach.
 
-![The side viewer](preview-viewer.png)
+![The editor pane](preview-viewer.png)
 
 - **Markdown** (`md`, `markdown`, `mdx`): rendered block by block, with code blocks as
   cards. The header's `Rendered | Source` switch shows
@@ -516,31 +515,108 @@ pick, for the paths a cmd-click can't reach.
   `html` is code here: you see and edit its source, not the page.
 - **Images**: drawn no wider than the pane. An `svg` also has the `Rendered | Source`
   switch, and its source can be edited.
-- **Saving** (cmd+S): edits are saved with cmd+S or the header's `Save` button, **never on
+- **File tabs** (see [File tabs](#file-tabs)): one row of tabs over the shown file. A file
+  you glance at opens in the **preview tab**, its title dimmer and in italics, which the next glance
+  reuses; a file you type in, or open on purpose, keeps a tab of its own.
+- **Saving** (cmd+S, Ctrl+S on Windows and Linux): edits are saved with that key or the header's `Save` button, **never on
   their own**. The one exception is a checkbox click in a file without edits (see
   [Edit and save](#edit-and-save)).
+- **Drafts**: unsaved text is kept on disk as you type, so a closed pane or a restart doesn't
+  lose it (see [Drafts](#drafts)).
 - **Find** (cmd+F): in the code view, the sources and the markdown rendering, a find bar
   under the header; Enter and Shift-Enter go through the matches (see [Find](#find-cmdf)).
-- **One viewer per tab**: a viewer already showing in the tab takes the next file, so panes
-  don't pile up, and `←` goes back to the file before. The viewer reloads when the file
-  changes on disk.
+- **One editor pane per tab**: the editor pane already in the tab takes the next file, so
+  panes don't pile up, and `←` goes back to the file before. A file reloads when it changes
+  on disk.
 - **Loading**: while a newly opened file is read, or an edited svg's preview is written, a
   small turning arc shows at the top left of the body, where a notice's text starts.
-- **Viewer tab**: the header's `Open in New Tab` button gives the file a tab of its own.
-- **`>_` on shell blocks**: types a code block's command into a shell pane below the viewer,
-  without running it (except when a zsh's keys differ from the ones the viewer remembers, or
-  the terminal's interrupt character was changed, see [Known limits](#viewer)).
+- **New tab**: the header's `Open in New Tab` button opens the file in an editor pane of a
+  Herdr tab of its own.
+- **`>_` on shell blocks**: types a code block's command into a shell pane below the editor
+  pane, without running it (except when a zsh's keys differ from the ones remembered, or
+  the terminal's interrupt character was changed, see
+  [Known limits](#editor-pane-and-file-popup)).
 - **Path picker** (`cmd-o`): a popup of the file paths in the focused conversation; pick one
   to open it where a cmd-click would (see [The path picker](#the-path-picker-cmd-o)).
-- **Viewer popup**: with no side viewer in the conversation's tab, a cmd-click or a pick
-  opens the file in a popup over the window, for reading, and splits no pane. `Keep Beside`
-  puts it in a side viewer right of the conversation (see
-  [The viewer popup](#the-viewer-popup)).
-- **Remote spaces**: in a space on a Linux or macOS machine, the viewer shows, edits
+- **File popup**: with no editor pane in the conversation's tab, a cmd-click or a pick opens
+  the file in a popup over the window, for reading, and splits no pane. `Keep Beside` puts it
+  in an editor pane right of the conversation (see [The file popup](#the-file-popup)).
+- **Remote spaces**: in a space on a Linux or macOS machine, the editor pane shows, edits
   and saves that machine's files, and `>_` types into a shell there (see
   [Remote spaces](#remote-spaces)).
 - **Outside Herdr** (Finder, another terminal) files keep opening in their default apps, as
   the system decides: Workbench changes no default app.
+
+### File tabs
+
+- **The row.** Tabs sit in one row over the file and scroll sideways when they don't fit; the
+  shown tab is always in view. Two files of the same name get their folder after the name. A
+  tab with unsaved edits has a dot, and each tab has `×`.
+- **The preview tab.** One press on a file in the Files panel, a cmd-click, a pick in `cmd-o`,
+  a link in a markdown document and `←` open the file in the preview tab, its title
+  dimmer and in italics. The next file opened that way takes its place, so glancing through files leaves no
+  trail of tabs. In a Herdr tab without an editor pane, the first three open the
+  [file popup](#the-file-popup) instead.
+- **Keeping a tab open.** The preview tab becomes an ordinary tab, in the same place, when you
+  type in it, double-click its title, double-press the file in the Files panel, or pick
+  `Keep Tab Open` in its menu. These open a file in a tab that stays: Open Beside and a
+  Cmd-press in the Files panel, Open in New Tab, a popup's `Keep Beside` and Edit Source.
+- **A file already open** shows in its tab instead of opening again. A cmd-click on
+  `app.ts:42:7` puts the cursor on line 42, column 7, in a new tab or an open one.
+- **Large files.** A preview of code over 15 KB is drawn as rows without the editor, under
+  `Large file preview: shown without the editor`; `Edit` keeps the tab open in the editor.
+  Code over 100 KB opens in a kept tab without colors, under
+  `Large file: shown without colors`, and `Turn on colors` colors it. Coloring a large file
+  holds up every mod while it runs.
+- **Closing.** `×` closes a tab. A tab with unsaved edits asks first, in a band under the
+  row: `Save the changes to <name> before closing?` with `Save`, `Don't Save` and `Cancel`.
+- **The tab menu.** Right-click a tab for `Close Tab`, `Close Other Tabs`, `Close All Tabs`,
+  `Close Tabs to the Left`, `Close Tabs to the Right` and `Keep Tab Open` (on the preview
+  tab only). Clean tabs close at once and each tab with unsaved edits asks in turn; `Cancel`
+  leaves it and the tabs not asked about yet open.
+- **The last tab.** Closing it also closes an editor pane opened beside a conversation, as
+  long as the Herdr tab holds another pane and no other Workbench pane (another editor pane
+  or a git screen). Any other editor pane stays, empty: one that is its Herdr tab's only pane
+  stays so the Herdr tab stays.
+- **Keys.** cmd+S (Ctrl+S on Windows and Linux) saves the shown tab. `cmd-w` is Herdr's everywhere, in an
+  editor pane too, and closes the whole Herdr tab, not the file tab. In an editor pane Workbench
+  opened (from Files, the file popup or a link), unsaved text already written as a draft stays on
+  disk, up to 400,000 UTF-16 units (an emoji counts as two) and 1 MiB as a draft file; the last
+  seconds of typing before the close can be lost. It doesn't come back by itself: open the file
+  in another such pane and press `Restore` on its band. An editor pane opened by hand with only
+  `file` in its props keeps no draft (see [Drafts](#drafts) and
+  [Known limits](#editor-pane-and-file-popup)).
+- **After a restart** an editor pane comes back with its tabs, its preview tab, the tab that
+  was shown and each tab's cursor line. An editor pane a layout places keeps neither its tabs
+  nor drafts on disk: it starts empty, or on the file the layout names, each time.
+
+### Drafts
+
+- **Written as you type.** Unsaved text goes to a draft in the app home's
+  `data/workbench/drafts/` 1 second after you stop typing, and at least every 5 seconds while
+  you type. The last seconds of typing before a pane closes can be lost, and a text over
+  400,000 UTF-16 units (an emoji counts as two), or one whose draft would pass 1 MiB, gets no draft: its edits last only
+  while its pane is open, and the status says `Unsaved changes not kept as a draft`.
+- **Gone when settled.** Saving, `Don't Save` and reloading the disk text delete the drafts
+  the pane knows; a draft it could not read stays until the 30-day cleanup. `Don't Save`
+  closes the tab at once, without waiting for the delete; when the delete fails, the draft
+  comes back the next time you open that file.
+- **Asked about before closing.** A tab not shown since the restart, or whose draft could not
+  be read yet, is asked about like a tab with unsaved edits when it has a draft. Until the tab
+  has looked for its draft the question takes only `Cancel`, and a tab found clean then closes
+  without it. When the draft or the file itself can't be read, `Save` and `Don't Save` act on
+  the edits shown, and the draft not read stays.
+- **Back after a restart.** An editor pane that comes back brings each tab's unsaved text back
+  as unsaved edits. When the file changed on disk meanwhile, the status says
+  `Changed on disk` with `Reload` and `Overwrite`, as for any edit.
+- **A closed pane's drafts.** Open that file in any editor pane and a band offers
+  `Unsaved draft from <time>` with `Restore` and `Discard`. `Discard` stops the offer; the
+  draft stays on disk, and comes back if its own pane starts again. `Restore` takes the draft
+  only while its pane is still closed and the draft is as offered; otherwise the band goes and
+  the status says why, and a newer draft its pane wrote stays that pane's.
+- **Cleaned up after 30 days**: a draft not written for 30 days is deleted, once each time the
+  mod loads. When the editor pane that was to clean up closes first, or the cleanup fails or
+  can't look into every pane's folder, the next one does.
 
 ### How a cmd-click opens a file
 
@@ -556,40 +632,41 @@ does this **only in a personal layout** (see [Turn on cmd-click](#turn-on-cmd-cl
   - **Absolute paths.**
   - **`~/…`** (the home of the terminal's machine).
   - **Paths relative** to the clicked terminal's folder.
-  - **Paths with a line number** (`a.md:12`, `a.md:12:3`, `a.md:12-20`; the number is
-    dropped).
+  - **Paths with a line number** (`a.md:12`, `a.md:12:3`, `a.md:12-20`): the cursor goes to
+    the line and column Herdr reads after the path.
   - **Paths in backticks.**
   - **Paths with ASCII punctuation** after them.
   - **`file://` links** a program printed for that machine.
 - **Letters of another script stuck to the end fall away.** `plan.md를` and `plan.md에서.`
   open `plan.md`, as the path picker reads them. ASCII letters or digits stuck to it
   (`plan.md-v2`) make it no path.
-- **Bare file names don't reach the viewer.** Herdr hands `RECIPE.md` or `c.json:3` to no
+- **Bare file names don't reach the editor pane.** Herdr hands `RECIPE.md` or `c.json:3` to no
   link handler and opens one it finds in its own file preview;
   [the path picker](#the-path-picker-cmd-o) finds them.
 - **Where it opens.** It depends on the clicked conversation, the pane you clicked in, not
   the focused one.
-  - **A side viewer showing in that tab** takes the file, so no pane is added, and that pane
-    becomes the conversation that last sent a file to the tab.
-  - **Otherwise, or when that viewer doesn't take it within about 0.4 s**, the file opens in
-    a [viewer popup](#the-viewer-popup) over the window, and no pane is split.
-  - **A terminal a layout draws without a pane** has no conversation: a side viewer showing
+  - **An editor pane showing in that tab** takes the file in its preview tab, so no pane is
+    added, and that pane becomes the conversation that last sent a file to the tab.
+  - **Otherwise, or when that editor pane doesn't take it within about 0.4 s**, the file opens
+    in the [file popup](#the-file-popup) over the window, at the clicked line, and no pane is
+    split.
+  - **A terminal a layout draws without a pane** has no conversation: an editor pane showing
     in its space takes the file, one the layout placed too, and when none takes it within
-    about 0.4 s it opens in a viewer popup without `Keep Beside`.
-- **Everything else goes on.** A path the viewer can't show (a file outside the list that
+    about 0.4 s it opens in the file popup without `Keep Beside`.
+- **Everything else goes on.** A path Workbench can't show (a file outside the list that
   isn't text, a folder), a file that doesn't exist, or a click whose popup Herdr can't open
   goes on to Herdr's usual opener on this computer (the file's default app) and does nothing in a
   remote space.
 - **A click that opens nothing says why.** When nothing else will open it (a path Herdr
   didn't find on this computer, any path in a remote space, no other link handler after
-  Workbench), a notification gives the reason, in the viewer's language:
+  Workbench), a notification gives the reason, in Workbench's language:
   - **`No such file`** with the path it looked for (`No such file on <machine>` in a remote
     space).
   - **`Couldn't read this as a path`** when a letter, digit, `_` or `/` follows the
     extension (`plan.md-v2`).
   - **`Can't show this file`** for a file outside the list that isn't text.
-  - **A machine out of reach or a Windows machine**, and a popup Herdr refused, in the
-    viewer's words for them.
+  - **A machine out of reach or a Windows machine**, and a popup Herdr refused, in
+    Workbench's words for them.
 - **Remote spaces.** On Linux and macOS machines a cmd-click works the same, on that
   machine's files. On a Windows machine it opens nothing and says so.
 
@@ -605,7 +682,7 @@ off the screen, and use from the keyboard alone.
 - **Which paths.** From the focused terminal's screen and the **1000 lines** above it:
   - **Absolute paths**, `~` paths and paths relative to the terminal's folder.
   - **Paths with a line number** (`a.md:12`, `a.md:12:3`, `a.md:12-20`; the number is
-    dropped).
+    dropped: the file opens where its tab's cursor was, or at the top).
   - **Paths in backticks.**
 - **Which files.** Only files with an extension in the [list](#extensions) that exist on
   that terminal's machine, newest (lowest on screen) first, each once, **at most 30**. Each
@@ -617,15 +694,15 @@ off the screen, and use from the keyboard alone.
 - **Picking.** Type to keep only the paths that contain what you typed (case ignored). ↑↓
   move, Enter or a click opens. Esc, the `Esc` button or a click beside the popup closes it
   and changes nothing.
-- **Where it opens.** A side viewer showing in the conversation's tab takes the file, so no
-  pane is added; otherwise, or when that viewer doesn't take it within about 0.4 s, the file
-  opens in a [viewer popup](#the-viewer-popup).
+- **Where it opens.** An editor pane showing in the conversation's tab takes the file in its
+  preview tab, so no pane is added; otherwise, or when that editor pane doesn't take it within
+  about 0.4 s, the file opens in the [file popup](#the-file-popup).
 - **When it closes.** The picker closes once that is settled, within about 0.5 s. When Herdr
   can't open the popup, a notification says so and the picker stays open for another pick.
-- **Focus.** With focus on a side viewer beside a conversation, the picker reads the
+- **Focus.** With focus on an editor pane beside a conversation, the picker reads the
   conversation that last sent a file to that tab (by cmd-click or this picker) while it is
   still a terminal in the tab, else the tab's conversation (an agent's terminal first).
-  Anywhere else without a terminal (a viewer tab, another mod) it says
+  Anywhere else without a terminal (an editor pane alone in its tab, another mod) it says
   `Click a conversation terminal, then press again.`
 - **Its other lines**:
   - **A small turning arc** while it looks, at the left where these lines start.
@@ -635,35 +712,40 @@ off the screen, and use from the keyboard alone.
   - **`Couldn't look for paths: <reason>`** for any other failure (the terminal closed,
     say).
 
-### The viewer popup
+### The file popup
 
-With no side viewer showing in the conversation's tab, a cmd-click or a pick opens the file
-in a **viewer popup**: a dialog in the middle of the window, 0.8 of its width and height,
-over the dimmed window.
+With no editor pane showing in the conversation's tab, a cmd-click or a pick opens the file
+in the **file popup**: a dialog in the middle of the window, 0.8 of its width and height,
+over the dimmed window. A press on a file in the Files panel of a Herdr tab without an editor
+pane opens the same popup.
 
-It shows the file as a side viewer does, and the tab's panes stay as they are. Herdr does
-not keep it: after a restart it is gone.
+It shows the file without an editor, and the tab's panes stay as they are. Herdr does not
+keep it: after a restart it is gone.
 
 - **Closing.** Esc, a click outside the popup, or the header's `×` (`Close`).
-- **Read only.** The file takes no typing (only the find bar does), a checkbox click
-  changes nothing, and cmd+S does nothing, so an Esc or a stray click can't lose an edit.
-  The `Rendered | Source` switch, a code block's copy button, links and `←` work as in a
-  side viewer, and it reloads when the file changes on disk. To edit, keep it beside or
-  open it in a new tab.
-- **No `>_`** on shell blocks: a popup has no viewer pane to open a shell below. Keep it
-  beside to use `>_`.
-- **Header buttons**, left to right: `Keep Beside`, `Open in New Tab`,
-  `Open in Default App`, `Show in Finder` and `×`, as in a side viewer: `Open in Default App`
-  only on macOS and Linux, `Show in Finder` only on macOS, and neither for a file on another
-  machine.
-- **`Keep Beside`** opens a side viewer of the shown file to the right of the clicked
-  conversation and closes the popup. That conversation becomes the one that last sent a file
-  to the tab, so the tab's next cmd-clicks go to this viewer, with no popup.
+- **Read only.** Code and the markdown and svg sources are drawn as rows, with line numbers
+  and colors, and take no typing; a checkbox click changes nothing, and cmd+S does nothing, so
+  an Esc or a stray click can't lose an edit. The `Rendered | Source` switch, a code block's
+  copy button, links and `←` work inside the popup, and it reloads when the file changes on
+  disk. To edit, keep it beside or open it in a new tab.
+- **At the clicked line.** A cmd-click on `app.ts:42` starts the code at line 42, marked.
+- **No find in code** (see [Known limits](#editor-pane-and-file-popup)): cmd+F finds in a
+  markdown rendering only.
+- **No `>_`** on shell blocks: a popup has no pane to open a shell below. Keep it beside to
+  use `>_`.
+- **Header buttons**, left to right: `Show Diff` (a Files panel file with changes),
+  `Keep Beside`, `Open in New Tab`, `Open in Default App`, `Show in Finder` and `×`:
+  `Open in Default App` only on macOS and Linux, `Show in Finder` only on macOS, and neither
+  for a file on another machine.
+- **`Keep Beside`** opens an editor pane with the shown file in a tab that stays, to the
+  right of the clicked conversation (from the Files panel, of the pane that had the focus),
+  and closes the popup. That conversation becomes the one that last sent a file to the tab,
+  so the tab's next cmd-clicks go to this editor pane, with no popup.
   - **A popup from a terminal without a conversation** (a layout's terminal block) has no
     `Keep Beside`.
   - **When the conversation pane has closed meanwhile**, a notification says
     `Couldn't keep it beside`, the popup stays, and `Keep Beside` leaves its header.
-- **`Open in New Tab`** opens the same viewer tab as a side viewer's button (see
+- **`Open in New Tab`** opens the file in an editor pane of a new Herdr tab (see
   [Open in a new tab](#open-in-a-new-tab)), and the popup closes once the tab is right after
   the current one and shown.
   - **Until then** `Open in New Tab`, `Keep Beside`, `×` and Esc do nothing; the rest of the
@@ -676,18 +758,19 @@ not keep it: after a restart it is gone.
     lists the tab within about 0.2 s, it is moved and shown then, unless you have switched
     to another tab by then, which stays shown. If that fails, you switched, or the tab isn't
     listed in time, the tab stays unshown and the same notification comes.
-- **From the top.** A viewer you keep beside or open in a new tab starts at the top of the
-  document, rendered.
+- **From the top.** An editor pane you keep it beside or open it in a new tab with starts at
+  the top of the file, rendered.
 - **One popup at a time.** A new popup closes the one shown before. `cmd-o` over a popup
-  opens the path picker on top of it, and the pick opens as above: with no side viewer in
+  opens the path picker on top of it, and the pick opens as above: with no editor pane in
   the tab, its popup takes the old one's place.
 - **Remote spaces.** A popup from a space on another machine shows that machine's file.
 
 ### Remote spaces
 
-A side viewer reads and writes the files of the machine its space is on. In a space on
+An editor pane reads and writes the files of the machine its space is on. In a space on
 another machine connected to Herdr, open a file with a cmd-click or `cmd-o`; links, `←` and
-viewer tabs then stay on that machine. **Linux and macOS machines are supported.**
+editor panes in tabs of their own then stay on that machine. **Linux and macOS machines are
+supported.**
 
 - **The same as on this computer**: markdown (rendered and source), code, images with the svg
   switch, pictures in markdown (relative to the document's folder, or absolute, on that
@@ -696,39 +779,40 @@ viewer tabs then stay on that machine. **Linux and macOS machines are supported.
   takes unsaved edits along.
 - **No `Open in Default App` or `Show in Finder`** in the header: both act on this computer,
   where the file is not.
-- **Changes show within about 3 seconds.** Every 3 seconds the viewer asks the machine for
+- **Changes show within about 3 seconds.** Every 3 seconds the editor pane asks the machine for
   the file's checksum and reads the file again only when it changed. With unsaved edits it
   reads nothing over them and says `Changed on disk`, as on this computer.
 - **Saving** writes the file on that machine.
-  - **Just before writing, the viewer reads it again**: if it no longer holds the text last
+  - **Just before writing, the editor pane reads it again**: if it no longer holds the text last
     read, nothing is written and the status says `Changed on disk`.
   - **The file keeps its mode** (an executable stays executable), and a file opened through
     a symbolic link stays a link, with its target changed.
   - **The text passes through a copy** in the data folder on this computer, deleted once the
     write ends.
-  - **Failures show as on this computer** (`No write permission`, `File deleted`,
-    `Too large to save`, `Couldn't save`).
-- **Links** in a remote document: markdown, code and image files open in the viewer; any
+  - **Failures show as on this computer** (`No write permission`,
+    `Not saved: couldn't check permission`, `File deleted`, `Too large to save`,
+    `Couldn't save`).
+- **Links** in a remote document: markdown, code and image files open in the editor pane; any
   other file gets a notification, `Can't show this file`, with its path. `~` is that
   machine's home. Web and mail links open on this computer (see
-  [Known limits](#viewer)).
-- **Out of reach.** When the machine can't be reached, the viewer shows
+  [Known limits](#editor-pane-and-file-popup)).
+- **Out of reach.** When the machine can't be reached, the editor pane shows
   `Can't reach the machine <name>.` instead of `This file no longer exists.`, and the picker
   says the same.
   - **Unsaved edits stay** in the editor, the status beside the file name says
     `Can't reach <name>` with the save button still there, and a save meanwhile fails the
     same way.
-  - **Once the machine is back**, the status goes and the viewer reads the file again at its
+  - **Once the machine is back**, the status goes and the editor pane reads the file again at its
     next check.
-- **Just after Herdr starts**, a remote viewer whose space Herdr hasn't listed yet shows a
+- **Just after Herdr starts**, a remote editor pane whose space Herdr hasn't listed yet shows a
   turning arc and reads and saves nothing; it reads the file once the space is listed.
-- **Windows machines are not supported.** The viewer and the picker show
+- **Windows machines are not supported.** The editor pane and the picker show
   `Files on Windows machines can't be shown yet.`, and a cmd-click there opens nothing and
   shows the same words in a notification.
 - **`>_` types into a shell on that machine.**
   - **The shell pane opens there**, in the folder of the conversation terminal beside the
-    viewer on that machine, the one that last sent a file to the tab first (in a viewer tab,
-    the document's folder; without either, that machine's home).
+    editor pane on that machine, the one that last sent a file to the tab first (in an editor
+    pane alone in its tab, the document's folder; without either, that machine's home).
   - **The zsh** is the one `command -v zsh` finds in that machine's login shell, else the
     first of `/bin/zsh`, `/usr/bin/zsh`, `/usr/local/bin/zsh` and `/opt/homebrew/bin/zsh`
     there.
@@ -736,9 +820,9 @@ viewer tabs then stay on that machine. **Linux and macOS machines are supported.
     `There's no zsh on that machine, so it can't be inserted. Use the copy button and paste it.`
   - **The command passes through a file** in `~/.cache/workbench/shell/` on that machine
     (folder mode 700), which the shell deletes as it takes it, and the zsh's keymap through
-    a `.keymap` file beside it, which the viewer deletes once read; nothing goes into the
+    a `.keymap` file beside it, which the editor pane deletes once read; nothing goes into the
     data folder on this computer.
-  - **The viewer waits longer for that shell**: 1.5 seconds after the key, 5 seconds after
+  - **The editor pane waits longer for that shell**: 1.5 seconds after the key, 5 seconds after
     the line that teaches it.
 - **`>_` on a machine out of reach** opens no pane and types nothing; the notification says
   `Can't reach the machine <name>`.
@@ -755,7 +839,7 @@ viewer tabs then stay on that machine. **Linux and macOS machines are supported.
   - **An empty `svgz` or picture** still gets only the notice. An `svgz` has no source view.
   - **The sources wrap long lines** to the pane; the code view does not. All three have line
     numbers.
-  - **In a [viewer popup](#the-viewer-popup)** none of them takes typing.
+  - **In the [file popup](#the-file-popup)** none of them takes typing.
 - **Edited.** Once you change something, the header shows `Edited` and a `Save` button.
   cmd+S or the button writes the file and both go away; so does undoing your change by hand.
   cmd+S with nothing changed does nothing.
@@ -763,23 +847,25 @@ viewer tabs then stay on that machine. **Linux and macOS machines are supported.
   disk shows there too, in red, in place of `Edited`. In a narrow pane the file name and
   folder are cut first, then the status; hover it to read all of it. Narrower still, the
   buttons hide whole from the right end, `Save` last.
-- **Kept per file, until the pane closes.** Edits not yet saved stay with that viewer, for
-  each file: follow a link, go back, or cmd-click another file, and when you return to the
-  file your edits and their status are back. Closing the pane or quitting Herdr drops them,
-  and nothing asks first.
+- **Kept per file, in a draft.** Edits not yet saved stay with the file's tab: switch tabs,
+  follow a link or cmd-click another file, and when you return to the file your edits and
+  their status are back. Closing a tab with edits asks first. Closing the pane or quitting
+  Herdr asks nothing, and the edits come back from their [draft](#drafts).
 - **Preview before saving.** Switch an edited source to `Rendered` and you see the document,
   or the svg's picture, drawn from your edits. The file is not written.
 - **Changed outside.** If the file changes on disk while you have edits (an agent wrote it,
-  say), the viewer does not read it over them. The status says `Changed on disk`, and two
+  say), the editor pane does not read it over them. The status says `Changed on disk`, and two
   buttons take the place of `Save`: `Reload` (drop your edits and show the disk) and
   `Overwrite` (save yours over it).
-  - **A save that finds the file changed** since the viewer last read it writes nothing and
+  - **A save that finds the file changed** since the editor pane last read it writes nothing and
     shows the same.
   - **You can keep typing meanwhile.**
-  - **Without edits the viewer reloads by itself**, as before.
+  - **Without edits the editor pane reloads by itself**, as before.
 - **Save failures.** When a save fails, the status says why, `Save` stays, and your edits
   stay:
   - **`No write permission`**;
+  - **`Not saved: couldn't check permission`** when the check before writing gave no answer,
+    so the file was left as it was (a Windows window saves its own files without that check);
   - **`File deleted`** (this also shows as soon as an edited file disappears);
   - **`Too large to save`** (over 1 MiB, 1,048,576 bytes);
   - **`Couldn't save`** for anything else, where hovering it shows the error.
@@ -792,12 +878,12 @@ viewer tabs then stay on that machine. **Linux and macOS machines are supported.
 
 ### Find (cmd+F)
 
-- **Where.** The code view, the markdown and svg sources, and the markdown rendering, in a
-  side viewer, a viewer tab or a viewer popup.
-- **Opening.** cmd+F while the keyboard is in the viewer opens a find bar under the header.
+- **Where.** The code view, the markdown and svg sources, and the markdown rendering, in an
+  editor pane; in the file popup, the markdown rendering only.
+- **Opening.** cmd+F while the keyboard is in the file opens a find bar under the header.
   In the code view and the sources, a selection of one line, up to 200 characters, fills it
-  in. A viewer popup has the keyboard as soon as it shows; in a side viewer or a viewer tab,
-  click in it first.
+  in. The file popup has the keyboard as soon as it shows; in an editor pane, click in it
+  first.
 - **Matching.** Case is ignored and what you type is found as it is, not as a pattern. In
   the code view and the sources, typing selects the first match from the cursor on and
   scrolls to it.
@@ -822,21 +908,23 @@ viewer tabs then stay on that machine. **Linux and macOS machines are supported.
   again in what shows.
 - **Closing.** Esc or `×` closes the bar, takes the paint away and gives the keyboard back;
   in a popup the first Esc closes only the bar. Opening another file closes it too.
-- **While you edit**, in a side viewer, the count follows your typing in the editor.
+- **While you edit**, in an editor pane, the count follows your typing in the editor.
 
 ### Open in a new tab
 
-The header's `Open in New Tab` button opens a **viewer tab**: a tab right after the current
-one, in the same space, holding only a side viewer of this file, and switches to it.
+The header's `Open in New Tab` button opens a Herdr tab right after the current one, in the
+same space, holding only an editor pane with this file in a tab that stays, and switches to
+it.
 
-- **The button** is the first icon on the right (after `Keep Beside` in a viewer popup),
-  there while a file is drawn, not on a notice such as `Too large to open in the viewer.` or
+- **The button** is the first icon on the right (after `Keep Beside` in the file popup),
+  there while a file is drawn, not on a notice such as `Too large to open.` or
   `This file no longer exists.`
-- **The tab is named after the file** and follows it through links, `←` and new files. It
-  starts with an empty history.
+- **The Herdr tab is named after the shown file** and follows it as you switch file tabs,
+  follow links, go back and open files. It starts with an empty history.
 - **The same file opens a new tab every time.**
-- **Unsaved edits move with the file**: the new tab shows them with their status, and the
-  viewer you left shows the disk text.
+- **Unsaved edits move with the file**, as the new pane's draft: the new tab shows them with
+  their status, and the editor pane you left shows the disk text. When the draft can't be
+  written they stay where they were, and the new tab shows the disk text.
 
 ### The markdown view
 
@@ -866,12 +954,13 @@ one, in the same space, holding only a side viewer of this file, and switches to
   - **A code block in a list** is indented with the item's text, one in a quote sits inside
     the quote's bar.
 - **`>_` on shell blocks.** A block with no language or with `sh`, `shell`, `bash`, `zsh`,
-  `fish` or `console` also has a `>_` button (not in a viewer popup). It opens a shell pane
-  below the viewer and types the command into its input line.
+  `fish` or `console` also has a `>_` button (not in the file popup). It opens a shell pane
+  below the editor pane and types the command into its input line.
   - **It does not press Enter** and does not touch the clipboard: check it, then press Enter
     yourself.
   - **The shell is zsh** and starts in the folder of the conversation terminal beside the
-    viewer (in a viewer tab, the document's folder). With two conversations in the tab, that
+    editor pane (in an editor pane alone in its tab, the document's folder). With two
+    conversations in the tab, that
     is the one that last sent a file to the tab (by cmd-click or the path picker) while it
     is still there, else an agent's terminal first.
   - **The next `>_` goes into the same shell pane** while it is open. If that shell is
@@ -887,7 +976,7 @@ one, in the same space, holding only a side viewer of this file, and switches to
     for each press, so when a new zsh started in that pane is taught again, typed text is
     moved aside there too with emacs keys, and erased, not run, with vi keys or when the
     keymap is not known, as it is when that file carries another press's mark (see
-    [Known limits](#viewer)).
+    [Known limits](#editor-pane-and-file-popup)).
   - **If the shell has not taken the file** 0.5 seconds after the key (3 seconds after the
     line), a notification says the command did not go in
     (`Couldn't insert into the terminal`) and the next `>_` teaches the shell again.
@@ -901,7 +990,7 @@ one, in the same space, holding only a side viewer of this file, and switches to
 ### Extensions
 
 The list lives in [`mods/workbench/extensions.json`](mods/workbench/extensions.json). It
-says which view and colors a file gets, and the viewer, the path picker and the link handler
+says which view and colors a file gets, and the editor pane, the path picker and the link handler
 read it.
 
 | Shown as | Extensions |
@@ -916,7 +1005,7 @@ are UTF-8 with no NUL byte.
 
 ## Language
 
-The Git screens and the viewer are Korean when your computer's first preferred language is
+The Git screens and the editor pane are Korean when your computer's first preferred language is
 Korean, and English otherwise. There is no switch in the mod.
 
 - macOS reads the system's preferred languages (the first entry of
@@ -927,17 +1016,17 @@ Korean, and English otherwise. There is no switch in the mod.
 A space on another machine still follows the computer the window is on.
 
 - **The Git screens**: after changing the system language, restart Herdr.
-- **The viewer** reads the language when it opens, and every viewer, viewer tabs included,
-  follows the language last read on this computer, by a new viewer or by a Git screen that
+- **The editor pane and the file popup** read the language when they open, and every one of
+  them follows the language last read on this computer, by a new one or by a Git screen that
   starts (when Herdr starts or a Git screen opens). After you change the system language,
-  viewers already open switch once one of those reads it (cmd-click a file in a tab without a
-  viewer, `Open in New Tab`, or open a Git screen); they don't read it again on their own.
-- **When it can't be read**, a viewer keeps the language it had (English the first time) and
+  those already open switch once one of those reads it (cmd-click a file in a tab without an
+  editor pane, `Open in New Tab`, or open a Git screen); they don't read it again on their own.
+- **When it can't be read**, an editor pane keeps the language it had (English the first time) and
   asks again after 1, 3 and 10 seconds, then every 15 seconds until it gets an answer.
 
 git's own messages are shown as git writes them. Herdr's errors Workbench knows (a machine it
 can't reach, git it can't start there, too many commands at once) and a git command that never
-answered are worded in this language; the reason ssh gives stays as it came. The viewer
+answered are worded in this language; the reason ssh gives stays as it came. The editor pane
 doesn't translate code block labels (`Shell`, `JavaScript` and so on), file names and paths,
 the error Herdr gives (shown when hovering `Couldn't save`), and the header's `Workbench` when
 no file is open.
@@ -949,7 +1038,7 @@ no file is open.
     is on another one), and `env` to pass `GIT_TERMINAL_PROMPT=0` to git.
   - The Files panel lists folders with `sh` (PowerShell for a folder on a Windows
     computer) where the space runs. Reveal in Finder runs `open -R`.
-  - The viewer runs shell commands (`sh`, `stat`, `cp`, `rm`, `sleep` and the like, and
+  - The editor pane runs shell commands (`sh`, `stat`, `cp`, `rm`, `sleep` and the like, and
     `herdr-app`), and reads the files you open. Its header's `Open in Default App` runs
     `open` (macOS) or `xdg-open` (Linux), and `Show in Finder` runs `open -R`.
   - For a cmd-click, Herdr runs the mod's `handleLink` (`link.js`), which checks that the
@@ -959,16 +1048,12 @@ no file is open.
   - To pick the language, on your own computer: `defaults read -g AppleLanguages`
     (macOS), `sh -c 'printf …'` printing `LC_ALL`, `LC_MESSAGES` and `LANG` (Linux), or
     `powershell -NoProfile -Command "(Get-UICulture).Name"` (Windows). The Git screens and the
-    viewer run the same command.
+    editor pane run the same command.
   - Saving a merge result and applying a patch from the clipboard run `sh` where the
     space runs (`mkdir -p`, `mktemp`, `printf`, `cp -p`, `mv`, `rm`); saving a merge
     result also reads it with `cat` there.
   - Apply Patch with a `~` path in a space on another machine runs `printenv HOME` there.
-  - Saving a File tab runs `sh` where the space runs (`test`, to stop at a file you
-    can't write or read). In a space on another machine it then runs, on your own
-    computer, `sh` with `hc file write --on` taking the text on its input and `rm` for
-    the copy it read.
-- **Programs on another machine**: in a remote space the viewer runs, on that machine
+- **Programs on another machine**: in a remote space the editor pane runs, on that machine
   through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
   files there.
   - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on
@@ -982,7 +1067,7 @@ no file is open.
     Update, or save a remote with Fetch from the remote on.
   - `git pull` for Pull and the branch menus' Pull into.
   - `git push` when you press Push, Force Push or Push Tag.
-  - The viewer opens no connection of its own. A file on another machine is read and
+  - The editor pane opens no connection of its own. A file on another machine is read and
     written through Herdr's connection to that machine. A web or mail link you click in a
     document is handed to the system: `open` on macOS, `xdg-open` on Linux, the window's own
     opener on Windows (`http` and `https` only).
@@ -1042,28 +1127,32 @@ no file is open.
     - `workbench.bus`: how its screens pass requests, menus' answers and news of a setting;
     - `git-tools.bus`: how every installed copy's screens tell each other a repository changed;
     - `git-tools.lock`: which repository a Workbench write is running on;
-    - `workbench.lang`: the system language last read, `"en"` or `"ko"`, which every viewer
-      reads;
+    - `workbench.lang`: the system language last read, `"en"` or `"ko"`, which every editor
+      pane and file popup reads;
     - `workbench.menu-rows`: the items of an open menu that settled after it opened;
     - `workbench.menus`: how many of its menus are open, so no tooltip covers them;
-    - `workbench.file-popup-closed`: the File popup that closed last, for the Files panel that
+    - `workbench.file-popup-closed`: the file popup that closed last, for the Files panel that
       opened it;
     - `workbench.copy`: the Commit panel id of the screens a tab or a pane opens, one for the
       app, so they don't each leave a rollback index file;
     - `git-tools.tabs`: its open tabs and the repository each was opened on, with the
       installed name of the copy that opened it, so a copy closes or reuses only its own Git
-      screens. A Workbench pane this record doesn't have is a viewer;
+      screens. A Workbench pane this record doesn't have is an editor pane;
     - `workbench.conversations`: the conversation pane that last sent a file to each tab
       (`{ "<tab id>": "<pane id>" }`), with tabs that are gone taken out;
-    - `workbench.openings`: each new viewer it opened, as
+    - `workbench.openings`: each editor pane it opened beside a conversation, as
       `{ "id": "<opening id>", "tab": "<tab id>" }` (`tab` is null while that tab is not
-      known, and filled in with its conversation's tab once that pane shows, when the viewer
+      known, and filled in with its conversation's tab once that pane shows, when the editor pane
       starts again or takes a file; never from the focus). It keeps all of those of tabs still
-      open and the latest 50 of the rest, so a viewer that starts again (after a mod file is
+      open and the latest 50 of the rest, so an editor pane that starts again (after a mod file is
       saved or the app restarts) does not put back a conversation another file was sent from
       since;
-    - `workbench.popup`: the overlay id of the viewer popup shown last, so the next popup
-      closes it.
+    - `workbench.popup`: the overlay id of the file popup shown last, so the next popup
+      closes it;
+    - `workbench.editors`: the editor panes open in this run of Herdr, by the key their drafts
+      are kept under, so a draft is offered back only when its own pane is closed.
+  - Each editor pane keeps its tabs, the shown tab and each tab's cursor line in its own
+    `localStorage` (`editor-tabs`), for after a restart.
   - Installed under another name (`workbench-2`), the mod puts that name in place of
     `workbench` in these keys. The three `git-tools.` keys keep their name: every installed
     copy shares them, whatever its name. Its files go in `workbench/installed-as/workbench-2/`
@@ -1076,39 +1165,39 @@ no file is open.
   - In the same folder it briefly keeps a `git-tools-result.*` file while a merge result
     is saved or a patch from the clipboard is applied (for a space on another machine, in
     that machine's temporary folder instead).
-  - In the same folder a File tab saving to another machine keeps a copy of the text in
-    `remote-saves/` (readable by you alone) until `hc` has written it; one left behind
-    (a crash, a tab closed before `hc` started) goes at a later save after 10 minutes.
-  - In its data folder, `data/workbench/`, the viewer writes:
+  - In its data folder, `data/workbench/`, the editor pane and the file popup write:
     - **`request.json` and `answer-<id>`**, the request a cmd-click or the path picker passes
-      to a viewer already showing;
+      to an editor pane already showing;
+    - **`drafts/`**, the unsaved text of editor panes' file tabs, one folder per pane (see
+      [Drafts](#drafts)), deleted when the edits are saved or dropped, or when not written for
+      30 days;
     - **`images/`**, copies of the images you view and of the pictures inside markdown
       documents, those from another machine too;
     - **`remote-saves/`**, the text of a save to another machine on its way there, deleted
       once the write ends (one left by a quit in the middle is deleted by a remote save at
       least 10 minutes later);
     - **`previews/`**, copies of edited svg sources, drawn before they are saved;
-    - **`handoff-<id>.json`**, the unsaved edits handed to a new viewer tab, deleted once the
-      tab has read them (one can be left behind if Herdr quits in between);
+    - **`handoff-<id>.json`**, left by older builds: the unsaved edits handed to a new tab,
+      read and deleted when that tab starts within 1 minute;
     - **`shell/<terminal>.txt`**, the command `>_` hands to a shell pane on this computer,
-      deleted by the shell as it puts it in the input line, or by the viewer when the shell has
+      deleted by the shell as it puts it in the input line, or by the editor pane when the shell has
       not taken it (one can be left behind if an `hc` call fails; the next `>_` replaces it);
     - **`shell/<terminal>.keymap`**, the press's mark and the keymap of the zsh last taught
-      there, written by that line and deleted by the viewer once read (one can be left behind
+      there, written by that line and deleted by the editor pane once read (one can be left behind
       if the shell took the line late; the next line replaces it).
 
     A copy in `images/` or `previews/` is deleted when a newer copy of the same file replaces
     it, or when not shown for 30 days.
 - **The clipboard**: Workbench writes to it only for Copy Revision Number, Copy Path, Copy
-  Relative Path, Create Patch to the clipboard and a code block's copy button in the viewer,
+  Relative Path, Create Patch to the clipboard and a code block's copy button in a markdown document,
   and reads it only for Apply Patch from Clipboard.
-- **Your files**: a File tab writes its file only when you save it. The viewer writes a file
-  when you save it or click a checkbox in it, on the machine of the viewer's space.
+- **Your files**: an editor pane writes a file when you save it or click a checkbox in it, on
+  the machine of its space.
 - **Another machine's home**: `>_` in a remote space writes its command to
   `~/.cache/workbench/shell/<machine>_<terminal>.txt` there (folder mode 700, file mode
-  600), deleted by the shell as it puts it in the input line, or by the viewer when the
+  600), deleted by the shell as it puts it in the input line, or by the editor pane when the
   shell has not taken it. The line that teaches the shell writes that press's mark and its
-  keymap to `<machine>_<terminal>.keymap` beside it, which the viewer reads and deletes once
+  keymap to `<machine>_<terminal>.keymap` beside it, which the editor pane reads and deletes once
   the shell has taken the command.
 - **Terminal**: the `>_` button opens a zsh pane and types into it through Herdr's `hc`
   (`hc send`, `hc keys`, `hc get`). A shell it opens gets one line binding an insert widget
@@ -1122,18 +1211,20 @@ no file is open.
   own.
 - **A Workbench tab's repository** is followed by the panels only once that tab has
   recorded itself (usually as it opens); until then they follow the space's folder.
-- **A Git tab or a Diff kept beside counts as a viewer until it has recorded itself** (usually
-  as it opens): meanwhile cmd-o in it reads its tab's conversation and a file opened from that
-  conversation may go to it, but nothing closes or replaces it. With two new Workbench panes
-  in one tab at once, Keep Beside records neither, and the Diff stays a viewer for the panels.
-- **A Git tab that can't tell its pane from a viewer's never records itself**, and so counts
-  as a viewer: a Git tab opened together with a viewer tab of the same name, one opened by
+- **A Git tab or a Diff kept beside counts as an editor pane until it has recorded itself**
+  (usually as it opens): meanwhile cmd-o in it reads its tab's conversation and a file opened
+  from that conversation may go to it, but nothing closes or replaces it. With two new
+  Workbench panes in one tab at once, Keep Beside records neither, and the Diff stays an
+  editor pane for the panels.
+- **A Git tab that can't tell its pane from an editor pane's never records itself**, and so
+  counts as an editor pane: a Git tab opened together with an editor pane's tab of the same
+  name, one opened by
   hand (`herdr-app do tab.new` with the mod's props), and a Diff kept beside a pane that
   closed before the Diff recorded itself. The panels follow the space's folder there.
-- **A viewer and a Git screen opened in the same tab at almost the same moment** (before
-  Herdr lists both) can have the Git screen record the viewer's pane as its own. When that
-  tab's name then fits a comparison's title, Compare Versions closes it, and the viewer's
-  unsaved edits are lost. This isn't expected when you do the two one after the other, but it
+- **An editor pane and a Git screen opened in the same tab at almost the same moment** (before
+  Herdr lists both) can have the Git screen record the editor pane as its own. When that
+  tab's name then fits a comparison's title, Compare Versions closes it; its unsaved text
+  comes back from its [draft](#drafts) when you open the file again. This isn't expected when you do the two one after the other, but it
   is unchecked in a real window.
 - **Right after you come back to a folder**, the Log panel and the VCS widget show what they
   showed there at once but **write nothing until they have found its repository again**
@@ -1170,24 +1261,17 @@ no file is open.
 - **The Merge Revisions dialog's middle pane is drawn**, not an editor with colored
   lines: to type in the result, switch to Edit Result Directly (a plain editor without
   colors) and switch back.
-- **The File tab's syntax colors** come from the Herdr editor's syntax set. Formats
+- **The editor's syntax colors** come from the Herdr editor's syntax set. Formats
   it lacks (TypeScript, TOML, Terraform, Kotlin, Swift and others) borrow the closest
   syntax, so keywords only that language has stay uncolored; formats with no close
   syntax (Vim script, Nix, Pug, Stylus, AsciiDoc, CSV and others) show without colors.
-  The File popup colors lines as a diff does, with the same gaps.
-- **Closing a File tab drops its unsaved edits without asking**, and so do closing its
-  pane, switching the layout and quitting Herdr: Herdr gives a mod no way to stop a tab
-  from closing. A save to another machine already handed to `hc` still finishes; a tab
-  closed in the moment before that writes nothing.
+  The file popup colors lines as a diff does, with the same gaps.
 - **On another machine, a file you can't read shows as deleted**: Herdr reads it as no
   file. Saving over it is refused.
 - **A save replaces the file with a new one** holding the same permissions: a hard link to
   it then keeps the old text, and the file's owner and extended attributes aren't kept.
-- **Some files open read only in a File tab**: one with characters that aren't UTF-8 (or
-  that holds U+FFFD), one over 400,000 characters, and one in a space on another machine
-  when the window is on Windows or that machine has no `sh` (Windows). A file over 1 MiB
-  doesn't open. The File popup shows at most 20,000 lines.
-- **Text selection in the File popup**: none; Keep Beside or Open in New Tab to copy.
+- **A file over 1 MiB doesn't open.** The file popup shows at most 20,000 lines.
+- **Text selection in the file popup**: none; Keep Beside or Open in New Tab to copy.
 - **The Files panel's search and tree**: the search reads its list again at most every
   10 s while you search, so a file made meanwhile shows within about 20 s. Inside or
   outside a repository it searches the first 20,000 files, and submodules aren't in the
@@ -1243,9 +1327,8 @@ no file is open.
 
 ### Platforms and languages
 
-- **In a space on another machine nothing watches the files**: a working file's diff,
-  a File popup and a File tab read again every 10 seconds while on screen. A file changed
-  there in the moment between a File tab's check and its write is overwritten.
+- **In a space on another machine nothing watches the files**: a working file's diff and a
+  Revision file tab read again every 10 seconds while on screen.
 - **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
   its toolbar.
@@ -1254,36 +1337,41 @@ no file is open.
   folder lists and search there, and the git operations' screens), Linux, and an English
   macOS.
 
-### Viewer
+### Editor pane and file popup
 
+- **A popup has no find in code.** A popup shows code and a markdown or svg source as
+  read-only rows, with no editor, so cmd-F finds only in a markdown rendering there: keep the
+  file beside or open it in a new tab to find in its code. A popup's code block cuts a line
+  wider than the card at its edge.
 - **Remote spaces can be on Linux or macOS machines**; **Windows machines are not supported**
-  (the viewer says so).
+  (the editor pane says so).
 - **On this computer, the header's file buttons depend on the system.** `Open in Default App`
   is on macOS (`open`) and Linux (`xdg-open`), `Show in Finder` on macOS only. On Windows
-  there is neither, and the viewer can't show this computer's files: it reads them with
+  there is neither, and the editor pane can't show this computer's files: it reads them with
   `sh`. When one of these, or a link's address, fails to open (no such program, an error
   from it, an address the window refuses), a notification says so, with what the program
-  said. The viewer is not checked on a real Linux or Windows computer.
+  said. The editor pane is not checked on a real Linux or Windows computer.
 - **A Windows window without `sh`, `mkdir` and the like can't save a remote file.** With a
   space on a Linux machine, reading works, but a save fails before anything is written there,
   images in a markdown file aren't copied over, and `Open in New Tab` opens the file without
-  your unsaved edits (they stay in the first viewer).
+  your unsaved edits (they stay in the first editor pane).
 - **A Windows window without a local `sleep` may open a popup for a remote file.** A cmd-click
-  on a markdown file on another machine doesn't wait for the viewer already beside the
-  conversation, so a popup opens instead even when that viewer would have answered in time.
+  on a markdown file on another machine doesn't wait for the editor pane already beside the
+  conversation, so a popup opens instead even when that editor pane would have answered in time.
 - **Under WSL, a distribution with `powershell.exe` but no `powershell` keeps the language
   unread.** Windows' display language is read with `powershell`; when the active WSL
   distribution has only `powershell.exe`, the screens stay in English (or the language read
   before) and keep asking.
 - **A cmd-click needs a personal layout.** In a layout Herdr ships, a cmd-click
-  never reaches the viewer (see [Turn on cmd-click](#turn-on-cmd-click)).
-- **Line numbers are ignored.** Clicking or picking `app.ts:12` shows the file from the top.
+  never reaches the editor pane (see [Turn on cmd-click](#turn-on-cmd-click)).
+- **The path picker drops line numbers.** Picking `app.ts:12` opens the file where its tab's
+  cursor was, or at the top; a cmd-click on it goes to line 12.
 - **A file outside the list that isn't text opens in its default app**: one whose first
   4 KB hold a NUL byte or aren't UTF-8 (`pdf`, `zip`, text written in EUC-KR). In a remote
   space it doesn't open, and a notification says so.
-- **A text file outside the list opens in the viewer even when the system has an app for it** (a
+- **A text file outside the list opens in the editor pane even when the system has an app for it** (a
   LaTeX `.cls` too). The header's `Open in Default App` hands it to that app. Only the first
-  4 KB are looked at, so a file whose UTF-8 breaks after them opens in the viewer too.
+  4 KB are looked at, so a file whose UTF-8 breaks after them opens in the editor pane too.
 - **The path picker lists only the extensions in the list.** A text file outside it opens
   only with a cmd-click.
 - **Every `.ts` file opens as code**, a `.ts` video (MPEG-2) too. The header's
@@ -1295,13 +1383,20 @@ no file is open.
 - **Not drawn in markdown**: `mermaid` diagrams (shown as a code card), math, GitHub alert
   boxes, HTML tags, definition lists, pictures from the web (`https`), and pictures inside a
   paragraph rather than on a line of their own. Web pictures are never fetched.
-- **No autosave and no "save changes?" prompt.** Edits not saved are gone when the pane
-  closes or Herdr quits. The one save without cmd+S is a checkbox click on a file without
-  edits.
+- **No autosave.** Edits are written to the file only by cmd+S, `Save` or a checkbox click on
+  a file without edits. Until then they live in a [draft](#drafts), written 1 to 5 seconds
+  after the typing, so the last seconds of typing before a pane closes or Herdr quits can be
+  lost. Closing a file tab with edits asks first; closing the pane, the Herdr tab or Herdr
+  asks nothing.
+- **`cmd-w` closes the whole Herdr tab**, with its editor pane, not the shown file tab: it is
+  Herdr's key. Close a file tab with its `×` or its menu. In an editor pane Workbench opened,
+  unsaved text already written as a draft, up to 400,000 UTF-16 units (1 MiB as a draft file),
+  stays as a draft, and comes back only through the `Restore` band when you open the file in
+  another such pane. A pane opened by hand with only `file` in its props keeps none.
 - **The first `>_` after starting a new zsh in the shell pane clears its screen, and can
   take a second press.**
   - **If you ran `zsh` there, or `exec zsh` with other arguments than the zsh taught last**,
-    the viewer sees a new zsh and sends it the line that teaches it the insert key again,
+    the editor pane sees a new zsh and sends it the line that teaches it the insert key again,
     then `clear`.
   - **When the arguments match** (a second `exec zsh` in a row, say), it can't tell: that
     `>_` leaves `;7~` in the input line, a notification says
@@ -1310,7 +1405,7 @@ no file is open.
     zsh there had: with emacs keys it is moved aside with alt+q and comes back after the
     command; with vi keys, or when the keymap is not known, `ctrl+c` erases it, so it is
     lost but never run.
-  - **The viewer learns a keymap only when it teaches a zsh**, so in two cases the keymap it
+  - **The editor pane learns a keymap only when it teaches a zsh**, so in two cases the keymap it
     remembers is wrong, a zsh with vi keys gets alt+q, and its typed text can run along with
     that line. One is the same zsh changing its keys after it was taught (`bindkey -v`) and
     being taught again, as by the `>_` after that notification. The other is a new zsh with
@@ -1326,14 +1421,14 @@ no file is open.
   shell pane opens, only a notification; use the copy button there.
 - **No keyboard navigation** between blocks, no `cmd+E` for the source switch, no filling in
   of `{{placeholders}}` in commands.
-- **A bare file name doesn't open in the viewer with a cmd-click.** Herdr hands `RECIPE.md`
+- **A bare file name doesn't open in the editor pane with a cmd-click.** Herdr hands `RECIPE.md`
   or `c.json:3`, with no folder in front, to no link handler and opens one it finds in its
   own file preview; use `cmd-o`.
-- **A cmd-click on a remote Windows machine opens nothing**, as the viewer can't show its
+- **A cmd-click on a remote Windows machine opens nothing**, as the editor pane can't show its
   files; a notification says so. On a Windows computer itself, a click on a file there is
   passed on without a notification: to the next link handler, and with none Herdr hands it
   to the system, which may open it in its default app.
-- **A remote save has a gap of under a second.** The viewer reads the file there again just
+- **A remote save has a gap of under a second.** The editor pane reads the file there again just
   before writing it, so a change that lands in between is overwritten without
   `Changed on disk`.
 - **The path picker misses some paths.** It cuts a path at a space and at `,;=*`. Text in
@@ -1341,15 +1436,15 @@ no file is open.
   `My Docs/a.md` in backticks is found, but `a,b.md` in backticks, or `My Docs/a.md` outside
   them, is not. A path longer than the terminal is wide, wrapped onto two lines on screen, is
   still found.
-- **A new viewer tab doesn't take the keyboard until you click in it.** Right after
+- **An editor pane opened in a new tab doesn't take the keyboard until you click in it.** Right after
   `Open in New Tab`, cmd+S does nothing; click anywhere in the tab, then cmd+S saves.
-- **cmd+F finds only while the keyboard is in the viewer**: click in a side viewer or a
-  viewer tab first (a viewer popup has it as soon as it shows). In the markdown rendering it
+- **cmd+F finds only while the keyboard is in the file**: click in an editor pane first (the
+  file popup has it as soon as it shows). In the markdown rendering it
   doesn't look in code block cards or link addresses: switch to `Source` for those.
-- **Web addresses go to the browser**, not the viewer. A web or mail link inside a markdown
+- **Web addresses go to the browser**, not the editor pane. A web or mail link inside a markdown
   document is handed to the system (`open` on macOS, `xdg-open` on Linux); on Windows only
   `http` and `https` links open, through the window, and a mail link gets
-  `Can't show this file`. A link to another markdown file opens in the viewer, and a link to
+  `Can't show this file`. A link to another markdown file opens in the editor pane, and a link to
   any other local file only shows it in Finder, on macOS; elsewhere it gets
   `Can't show this file` (in a remote space, see [Remote spaces](#remote-spaces)). A link that is only an anchor, such as `#install` in
   this README's contents, does nothing.
@@ -1358,8 +1453,8 @@ no file is open.
   where the system has them. An
   `svg` over 1 MB is drawn but has no source switch.
 - **English and Korean only**, picked from the system's first preferred language with no
-  switch (see [Language](#language)). Viewers already open follow a changed system language only
-  once a new viewer or a Git screen that starts reads it.
+  switch (see [Language](#language)). Editor panes already open follow a changed system language
+  only once a new one or a Git screen that starts reads it.
 
 ## Icons and size
 

@@ -1,13 +1,13 @@
-// Draws a long markdown document the way the viewer does, in Herdr's own script engine
-// (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
-// (RECIPE.md, Watch out). It draws the viewer's column and the largest chunk, each a few
-// times, and passes while both stay under LIMIT_MS.
+// Draws a long markdown document the way the viewer does, and an editor pane's row of 50 file
+// tabs, in Herdr's own script engine (`herdr-app check`), and fails when a render() comes near
+// the 50 ms Herdr allows one (RECIPE.md, Watch out). It draws the viewer's column, the largest
+// chunk and the tab row, each a few times, and passes while all three stay under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
 //
 // The check runs on a temporary copy of the mod: its main.js is replaced by a harness that
-// throws "[budget] N ms, M chunks" from render(), the only way to get a number out of
+// throws "[budget] N ms, M chunks" (or "M tabs") from render(), the only way to get a number out of
 // `herdr-app check`. A render() Herdr stops reads as "interrupted" and fails outright.
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -85,26 +85,57 @@ export default class Budget extends View {
 }
 `;
 
+// 50 tabs as a pane holds them: ten files share the name index.ts in folders that differ only
+// three levels up, so their titles take long hints; one preview tab, some unsaved, and the
+// last one active, so the row is asked to bring it into sight.
+const TABS = 50;
+
+const tabsHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { newStrip, renderTabStrip } from "./adapters/in/viewer/tab-strip.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const files = [];
+for (let i = 0; i < ${TABS}; i++) {
+  files.push(i % 5 === 0 ? \`/Users/me/work/app/packages/p\${i}/src/lib/index.ts\` : \`/Users/me/work/app/src/components/part-\${i}/Widget\${i}.tsx\`);
+}
+const TABS = files.map((file, i) => ({ id: i + 1, file, pinned: i !== 3, unsaved: i % 7 === 0 }));
+
+export default class Budget extends View {
+  init() {
+    this.strip = newStrip();
+  }
+
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    renderTabStrip(t, this.strip, { tabs: TABS, active: TABS.length, onPress: () => {}, onClose: () => {} }, tr);
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${TABS.length} tabs\`);
+  }
+}
+`;
+
 // Returns true when every draw of the part stays within the limit; stops at the first
 // draw that is interrupted or prints no budget line.
 function measure(probe, part) {
-  writeFresh(join(probe, "main.js"), harness(part));
+  writeFresh(join(probe, "main.js"), part === "tabs" ? tabsHarness() : harness(part));
   let worst = 0;
-  let chunks = "";
+  let count = "";
   for (let i = 0; i < runs; i++) {
     const r = spawnSync("herdr-app", ["check", probe], { encoding: "utf8", timeout: 120000 });
     if (r.error) throw r.error;
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-    const found = out.match(/\[budget\] (\d+) ms, (\d+) chunks/);
+    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs))/);
     if (!found) {
       if (out.includes("interrupted")) console.error(`${part}: render() was stopped (interrupted)`);
       else console.error(`${part}: unexpected check output:\n${out.trimEnd()}`);
       return false;
     }
     worst = Math.max(worst, Number(found[1]));
-    chunks = found[2];
+    count = found[2];
   }
-  console.log(`${part}: at most ${worst} ms over ${runs} draws (${chunks} chunks; limit ${limit} ms)`);
+  console.log(`${part}: at most ${worst} ms over ${runs} draws (${count}; limit ${limit} ms)`);
   return worst <= limit;
 }
 
@@ -116,7 +147,7 @@ function run() {
     // kept link would send the harness and fixture writes into the source.
     cpSync(realpathSync(mod), probe, { recursive: true, dereference: true });
     writeFresh(join(probe, "budget-fixture.js"), fixture());
-    return measure(probe, "column") && measure(probe, "chunk");
+    return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

@@ -1,10 +1,10 @@
-// node diff-popup.test.mjs: what the Diff popup and the File popup open with and where their
-// ways out go (no app, no git).
+// node diff-popup.test.mjs: what the Diff popup opens with and where its ways out go (no app,
+// no git).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { POPUP_SIZE, anchorPane, popupOverlay, movedProps, besideSplit, fileName, newTabOf, popupExits, strayPress } from "./diff-popup.js";
+import { POPUP_SIZE, anchorPane, popupOverlay, movedProps, besideSplit, fileName, newTabOf, popupExits, strayPress, diffProps } from "./diff-popup.js";
 import { isTabScreen, registerTab } from "./focus-repo.js";
 
 const term = (pane, tab = "tab1") => ({ pane, terminal: `t-${pane}`, tab, cwd: "/w" });
@@ -71,18 +71,14 @@ assert.equal(fileName(diff), "a.js");
 assert.equal(fileName({ ...diff, path: "top.txt" }), "top.txt");
 assert.equal(fileName({}), "");
 
-// The File popup moves into the File tab ("compare-file"), with the line it showed at its
-// top and without its Show Diff: the tab edits the file and has no Show Diff of its own.
-{
-  const file = { root: "/w/sub", on: null, path: "src/a.js", line: 120 };
-  const props = { ...file, view: "file-popup", repo: { root: "/w", prefix: "sub/" }, diff: { root: "/w", on: null, path: "sub/src/a.js", status: "modified" }, anchor: "p1", lang: "ko", overlay: "o1" };
-  assert.deepEqual(movedProps(props), { ...file, view: "compare-file" });
-  assert.deepEqual(newTabOf(props), { view: "compare-file", props: { ...file, view: "compare-file" }, name: "a.js" });
-  assert.deepEqual(besideSplit(props, [term("p1")]), { pane: "p1", direction: "right", mod: "workbench", props: { ...file, view: "compare-file", beside: "p1" } });
-  // The Diff popup's screens stay what they are.
-  assert.equal(movedProps({ view: "diff" }).view, "diff");
-  assert.equal(movedProps({ view: "compare-diff" }).view, "compare-diff");
-}
+// A Diff popup's screen stays what it is when it moves.
+assert.equal(movedProps({ view: "diff" }).view, "diff");
+assert.equal(movedProps({ view: "compare-diff" }).view, "compare-diff");
+
+// The Diff screen of a viewer popup's Diff button: a file's working diff (the Files panel's
+// target, files-tree.js diffTarget) with every field openDiff gives, the ones it lacks null.
+assert.deepEqual(diffProps({ root: "/w", on: null, path: "sub/src/a.js", status: "modified" }), { root: "/w", on: null, path: "sub/src/a.js", commit: null, status: "modified", oldPath: null });
+assert.deepEqual(diffProps({ root: "/w", on: "studio", path: "b.js", status: "added" }), { root: "/w", on: "studio", path: "b.js", commit: null, status: "added", oldPath: null });
 
 // A press is stray when it is the second (or later) of a double-click; a key or a lone
 // click is not.
@@ -97,7 +93,6 @@ function host(props, { panes = [term("p1")], refuse = null } = {}) {
   return {
     did,
     props,
-    openDiff: () => did.push(["diff"]),
     panes: () => panes,
     split: (args, name) => { if (refuse) throw new Error(refuse); did.push(["split", args.pane, name]); },
     openTab: (view, p, name) => did.push(["tab", view, name, p.anchor ?? null]),
@@ -179,7 +174,7 @@ function host(props, { panes = [term("p1")], refuse = null } = {}) {
 // popup (a Files panel row) or already acted. A press of its own (count 1) and a key act.
 {
   const props = { ...diff, view: "diff", anchor: "p1", overlay: "o1" };
-  for (const way of ["keepBeside", "toTab", "showDiff", "close"]) {
+  for (const way of ["keepBeside", "toTab", "close"]) {
     const h = host(props);
     const exits = popupExits(h);
     assert.equal(exits[way]({ click_count: 2 }), false, `${way}: a double-click's second press`);
@@ -188,47 +183,6 @@ function host(props, { panes = [term("p1")], refuse = null } = {}) {
   }
   const h = host(props);
   assert.equal(popupExits(h).close(), true, "Esc and the keys come with no press");
-}
-
-// Show Diff (the File popup's) opens the Diff popup, then closes; a popup without it does
-// nothing.
-{
-  const props = { root: "/w", on: null, path: "a.js", view: "file-popup", anchor: "p1", overlay: "o1" };
-  let h = host(props);
-  assert.equal(popupExits(h).showDiff(), true);
-  assert.deepEqual(h.did, [["diff"], ["close"]]);
-  h = host(props);
-  delete h.openDiff;
-  assert.equal(popupExits(h).showDiff(), false);
-  assert.deepEqual(h.did, []);
-}
-
-// The props are read at each press: the File popup moves with the line at its top then. Its
-// own words name the file, not a diff.
-{
-  let line = 1;
-  const did = [];
-  const h = {
-    get props() { return { root: "/w", on: null, path: "a.js", view: "file-popup", anchor: "p1", overlay: "o1", line }; },
-    panes: () => [term("p1")],
-    split: (args) => did.push(["split", args.props.view, args.props.line]),
-    openTab: (view, p) => did.push(["tab", view, p.line]),
-    notify: (n) => did.push(["notify", n.title, n.body]),
-    close: () => did.push(["close"]),
-    t: (key) => key,
-    words: { besideFailed: "files.popup.besideFailed", anchorGone: "files.popup.anchorGone" },
-  };
-  line = 40;
-  assert.equal(popupExits(h).keepBeside(), true);
-  assert.deepEqual(did, [["split", "compare-file", 40], ["close"]]);
-  did.length = 0;
-  line = 7;
-  assert.equal(popupExits(h).toTab(), true);
-  assert.deepEqual(did, [["tab", "compare-file", 7], ["close"]]);
-  did.length = 0;
-  const gone = { ...h, props: { ...h.props, anchor: null } };
-  assert.equal(popupExits(gone).keepBeside(), false);
-  assert.deepEqual(did, [["notify", "files.popup.besideFailed", "files.popup.anchorGone"]]);
 }
 
 // A closed popup copy reads nothing and keeps nothing: main.js close empties it once

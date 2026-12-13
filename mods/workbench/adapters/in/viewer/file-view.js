@@ -1,46 +1,71 @@
-// Side viewer: shows one file in a pane beside the conversation. A cmd-click (link.js) or
-// the path picker opens a file through open-beside.js: in the side viewer of the conversation's
-// tab, else in a viewer popup, a copy of this view that Herdr shows above the window with the
-// props of viewer-popup.js popupProps.
-// This file holds the viewer's state and most of its talk with Herdr: reading, saving,
-// taking open requests (request.js), watching and viewer tabs. The shown file is read on the
-// machine of the viewer's space (machine.js) through file-access.js. Two parts that keep their
-// own state and call Herdr themselves sit beside it: shell-pane.js (a shell code block's `>_`)
-// and markdown-image-loader.js (the document's image copies). Drawing is in header.js,
-// code-card.js and the views' modules (markdown-view.js, code-view.js,
-// image-view.js, notice-view.js), which get what to show and callbacks from here.
+// File view: one file of an editor pane's tab (editor-pane.js) or of a viewer popup
+// (file-popup.js), with its header, find bar and body. It reads the file on the machine of its
+// space (machine.js) through file-access.js, shows it in its view (code, a markdown rendering
+// or source, an image, an svg, a notice), keeps its unsaved edits and saves them, finds in it,
+// and watches it for changes. Two parts that keep their own state and call Herdr themselves
+// sit beside it: shell-pane.js (a shell code block's `>_`) and markdown-image-loader.js (the
+// document's image copies). Drawing is in header.js, code-card.js and the views' modules
+// (markdown-view.js, code-view.js, image-view.js, notice-view.js, code-rows.js), which get
+// what to show and callbacks from here.
+//
+// What is not one file's is its host's, the copy it is drawn in, which the view calls as
+// this.host:
+//   features, space, ownTab, shellPane      what the copy can do, its space value, whether it
+//                                            is alone in a tab of its own, its shell pane
+//                                            (shell-pane.js)
+//   words()                                 the copy's translator
+//   previewing(view)                        true in the preview tab, false in a pinned one,
+//                                            null in a popup (views.js bodyOf)
+//   makeEditor(view, options)               an EditorState for EditorState.new's options,
+//                                            whose typing reaches view.edited (editors.js)
+//   cardEditors                             the code cards' editors (card-pool.js CardEditors)
+//   freeEditor(view, editor)                the editor back: released, or kept for the next
+//                                            preview
+//   editorKey, liveEditors()                the key the pane keeps drafts under (editor-start.js,
+//                                            null: none) and the keys of the open panes
+//   draftRead(view, cx)                     the tab's first look for its draft has ended
+//                                            (read, or failed): the pane's question may go on
+// The editor calls come only from a host whose features have `editor` (viewer-popup.js
+// featuresOf). A popup's has not: its code and sources are code rows and its code cards lines,
+// and this module imports no EditorState, so the popup's modules make none.
+//   typed(view, cx), pin(view, cx)          the first typing; the rows' "edit"
+//   navigate(file, cx)                      a markdown link to a file this view can show
+//   canGoBack(), goBack(cx), conversation(), keepBeside(view), openTab(view, cx),
+//   closePopup(), escape(cx)                the header's history and actions, and Esc
+//   diffShown(), showDiff(press)            a popup's Diff button, when the host has one
+//   active()                                an editor pane's view shown, its active tab's; a
+//                                            popup has none, as it shows only this view
+//
 // The decisions live in modules without Herdr imports, each with its own tests: document.js,
-// views.js, image-copies.js, svg-preview.js, history.js, request.js, links.js,
-// edit-state.js, viewer-tab.js, viewer-popup.js, open-file.js, checkbox.js,
-// markdown-blocks.js, code-blocks.js, markdown-images.js, terminal-insert.js,
-// sent-conversation.js, machine.js, remote-results.js and file-probe.js.
+// views.js, image-copies.js, svg-preview.js, links.js, edit-state.js, checkbox.js,
+// markdown-blocks.js, code-blocks.js, markdown-images.js, terminal-insert.js, machine.js,
+// remote-results.js and file-probe.js.
 import { div } from "gpui-kit";
-import { v_flex, EditorState, InputState, ScrollHandle } from "gpui-base";
-import { props, readTextFile, writeTextFile, nextCommand, home, appHome, theme, settings, exec, watchFolder, run, spaces, focused, panes, notify, shared, setShared, machines, closeOverlay, window as hostWindow } from "herdr";
+import { v_flex, h_flex, InputState, ScrollHandle } from "gpui-base";
+import { readTextFile, writeTextFile, home, appHome, theme, settings, exec, watchFolder, run, spaces, notify, shared, setShared, machines, window as hostWindow } from "herdr";
 // Herdr's built-in module: an image's size is read from its bytes, which readTextFile cannot give.
 import * as fs from "fs/promises";
 import { contentOf, failedContentOf } from "../../../core/domain/document.js";
 import { failureOf, unavailable } from "../../../core/ports/remote-results.js";
 import { readProbe, PROBE } from "../../../core/app/file-probe.js";
-import { viewOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, editedContentOf, blankSvg, sourceOnlySvg, rendersEmpty } from "../../../core/domain/views.js";
-import { noEdits, typed, unsaved, shownText, saveOf, saved, diskRead, statusOf, discarded, overwritten, startSave, takeEdit, putEdit, checkboxToggled, writeFailed } from "../../../core/domain/edit-state.js";
-import { handoffFile, handoffId, handoffText, handoffFrom, tabProps, viewerTabOf, tabName, placeAfter, placeTab, ownTab, unplacedNotice } from "../../../core/app/viewer-tab.js";
+import { viewOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, editedContentOf, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf } from "../../../core/domain/views.js";
+import { noEdits, typed, unsaved, shownText, saveOf, saved, overtaken, diskRead, statusOf, discarded, overwritten, startSave, takeEdit, putEdit, checkboxToggled, writeFailed } from "../../../core/domain/edit-state.js";
 import { toggleCheckbox } from "../../../core/domain/checkbox.js";
 import { kindOf, copyName, sizeOf, staleCopies, olderCopies, FOLDER, LIST } from "../../../core/app/image-copies.js";
 import { PREVIEW_FOLDER, previewName, pictureOf } from "../../../core/app/svg-preview.js";
-import { start, open, back, canGoBack } from "../../../core/domain/history.js";
-import { takeRequest } from "../../../core/app/request.js";
 import { watchedFolder, linkAction, touches, unshownNotice } from "../../../core/domain/links.js";
 import { renderHeader } from "./header.js";
 import { renderMarkdown, renderChunk } from "./markdown-view.js";
 import { MarkdownDocument } from "./markdown-document.js";
 import { parseMemo, parsedOf } from "../logic/markdown-chunks.js";
 import { CodeCards } from "./code-card.js";
-import { ShellPane } from "../../out/shell-pane.js";
 import { renderCode } from "./code-view.js";
 import { renderFindBar } from "./find-bar.js";
 import { markShares, findMatches, matchIndex, matchAt, findLabel, seedOf } from "../logic/find.js";
 import { renderedTextOf, findRendered, highlightsOf, changedTops, blockAt, textStartOf, anchorOf } from "../logic/rendered-find.js";
+import { lineStart, reloadEdit } from "../logic/file-edit.js";
+import { EDITOR_CONTEXT, EDITOR_ACTIONS, editorKeys, keyStep } from "../logic/editor-keys.js";
+import { CodeRows, SCROLL_KEYS } from "../shared/code-rows.js";
 import { renderImage } from "./image-view.js";
 import { renderNotice } from "../shared/notice-view.js";
 import { MarkdownImages } from "../../out/markdown-image-loader.js";
@@ -51,11 +76,13 @@ import { machineOf } from "../../../core/app/machine.js";
 import { systemOpen, linkOpening, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { accessOf } from "../../out/file-access.js";
 import { readListed } from "../../out/listed-extensions.js";
-import { openBeside } from "../../out/open-beside.js";
-import { paneRecords } from "../../out/pane-records.js";
-import { popupOf, popupExits, popupFailedNotice, featuresOf, POPUP_KEY, popupToClose } from "../../../core/app/viewer-popup.js";
-import { CONVERSATIONS_KEY, OPENINGS_KEY, afterStart, afterRequest } from "../../../core/app/sent-conversation.js";
-import { PathPicker } from "../picker/picker-view.js";
+import { DraftLine, readDraft, hideOffered, orphanDrafts, readOffered, dropOffered } from "../../out/draft-store.js";
+import { probeFor, lastWrite, lookTold, Landed } from "../logic/draft-tab.js";
+import { watchSettled } from "../../out/folder-watch.js";
+import { letGoView, askLink, stillAsked } from "../logic/view-life.js";
+import { diskMarkOf, nextWriteAt, revivedEdit, draftTime, draftStep, orphanCheck, draftStatus } from "../../../core/app/drafts.js";
+import { afterHandoff } from "../../../core/domain/edit-handoff.js";
+import { lineOf } from "../../../core/app/editor-start.js";
 
 // Where the copies keep the system's language in Herdr's shared state ("ko" | "en"), for every
 // screen of the mod and the link handler's notifications.
@@ -69,6 +96,19 @@ const REMOTE_CHECK_MS = 3000;
 const REMOTE_CHECK_TIMEOUT_MS = 10000;
 // What a read was on (readOn) when the viewer's space was not listed: no access.
 const UNLISTED = "unlisted";
+// ms after the cursor is first put on the line asked for: it is put there again, by the
+// layout of the editor's first frame.
+const AIM_AGAIN_MS = 50;
+
+// The files the hosts read and create in the data folder: open requests (request.js) and
+// handoff files (viewer-tab.js).
+export const viewerFiles = {
+  read: (path) => readTextFile(path),
+  create: (path, text) => writeTextFile(path, text, null),
+};
+
+// What draft-store.js works with: the drafts are files in this computer's app home.
+export const draftHost = { exec, readTextFile, writeTextFile, appHome };
 
 // Carries out a way system-open.js gave, a command on this computer or the window's opener,
 // and says so when it fails (system-open.js runOpening): `kind`, "app", "reveal" or
@@ -81,51 +121,107 @@ function openWith(way, kind, tr, cx) {
   });
 }
 
-// Sets shared state `key` only when `after` differs from `before`: setting it draws every mod again.
-function setChanged(key, before, after) {
-  if (JSON.stringify(after) !== JSON.stringify(before)) setShared(key, after);
+// The keymap is the app's: the editor's keys (editor-keys.js) are bound once per load of this
+// module, with the save key of the window's platform then.
+let editorKeysBound = false;
+
+function bindEditorKeys(cx) {
+  if (editorKeysBound) return;
+  cx.bind_keys(editorKeys(hostWindow()?.platform ?? null));
+  editorKeysBound = true;
 }
 
-// The find bar's keys: cmd-F opens it and Esc closes it. The code editor and the bar's input
-// bind keys under their own key context, "Input", and keep them from the viewer's
-// on_key_down; a binding under the same context that is made later wins over theirs. Herdr
-// closes a popup on Esc before on_key_down hears it, so Esc is bound here too and goes on
-// to the editor and Herdr when the bar is shut. The root's bindings answer when the viewer
-// itself holds the keyboard. The keymap is the app's: bound once per load of this module.
-const FIND_ACTION = "side_viewer_find";
 // When the find bar places its current match again, after the next frames, by an up-to-date
 // layout: the editor's selection (reveal) and the rendering's box (showInRendering).
 const REVEAL_AGAIN_MS = [50, 200];
-const CLOSE_FIND_ACTION = "side_viewer_close_find";
-const FIND_KEYS = ["SideViewer", "SideViewer > Input"].flatMap((context) => [
-  { keystroke: "cmd-f", action: FIND_ACTION, context },
-  { keystroke: "escape", action: CLOSE_FIND_ACTION, context },
-]);
-let findKeysBound = false;
 
 // A theme color as the paint behind a find match: its #rrggbb with `alpha` (two hex digits).
 const tint = (color, alpha) => `${/^#[0-9a-fA-F]{6}/.test(color ?? "") ? color.slice(0, 7) : "#808080"}${alpha}`;
 
-export default class SideViewer {
-  init(given, cx) {
-    // A viewer popup (viewer-popup.js) is a viewer above the window, closed with
-    // closeOverlay(props().overlay). Any other copy Herdr shows as an overlay is the path
-    // picker (picker-view.js), opened by mod.open (the mod.json overlay), not a viewer:
-    // it takes no requests, since it would answer them itself, and reads no file.
-    this.popup = popupOf(props()) ?? popupOf(given);
-    if (!this.popup && (props()?.overlay ?? given?.overlay)) {
-      this.picker = new PathPicker({ open: (pick, cx) => this.openPicked(pick, cx), tr: this.words() }, cx);
-      this.askLang(cx, 0);
+// Where an editor's cursor is (UTF-16 offset), 0 when it can't say.
+function cursorOf(editor) {
+  try {
+    return editor.selected_range().start;
+  } catch {
+    return 0;
+  }
+}
+
+// The 1-based line and column of an editor's cursor, counted in its text (unsaved edits
+// included), as aimNow takes them.
+function placeOf(editor) {
+  const text = editor.value();
+  const at = Math.min(cursorOf(editor), text.length);
+  const line = lineOf(text, at);
+  return { line, column: at - lineStart(text, line) + 1 };
+}
+
+// set_selected_range throws for a place outside the text: the callers keep it inside.
+function placeCursor(editor, at) {
+  try {
+    editor.set_selected_range({ start: at, end: at });
+  } catch {}
+}
+
+// The body content of an editor state has now: "rows", "plain-editor" or "editor".
+function bodyIn(content) {
+  if (content.rows) return "rows";
+  if (content.plain) return "plain-editor";
+  return editorOf(content.state) ? "editor" : null;
+}
+
+// A text's length in UTF-8 bytes, for content whose disk size was not taken (edits over a notice).
+function byteLength(text) {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+// The system's language, read once when a copy starts and remembered in Herdr's shared state
+// for every copy, viewer tabs and later viewers too. Writing it there redraws every copy, so a
+// viewer showing another language switches at once. A read that fails leaves the language as
+// it was (English when nothing was ever read) and asks again (askAgainAfter). `holder`, the
+// copy, hears langKnown(cx) once it is known.
+export function askLang(holder, cx, attempt) {
+  cx.spawn(async (cx) => {
+    const lang = await readSystemLang();
+    if (!lang) {
+      cx.timer.after(askAgainAfter(attempt), (cx) => askLang(holder, cx, attempt + 1));
       return;
     }
-    // A popup's keep beside, new tab, × and Esc, one at a time (viewer-popup.js popupExits).
-    if (this.popup) {
-      this.exits = popupExits({ run, spaces, focused, panes, notify, close: () => closeOverlay(props().overlay), words: () => this.words() });
-    }
+    if (shared(LANG) !== lang) setShared(LANG, lang);
+    holder.langKnown?.(cx);
+  });
+}
+
+// A copy's translator (i18n.js): the remembered language, English until one is known. Asked
+// for at the moment the words are needed, so a notification written after a wait speaks the
+// language of that moment. Kept in holder.tr.
+export function wordsFor(holder) {
+  const remembered = shared(LANG);
+  const lang = LANGS.includes(remembered) ? remembered : "en";
+  if (holder.tr?.lang !== lang) holder.tr = translator(lang);
+  return holder.tr;
+}
+
+export class FileView {
+  // tab: { id, file }, the editor pane's tab id (null in a popup and for no file) and the file.
+  constructor(host, tab, cx) {
+    this.host = host;
+    this.tab = tab.id;
+    this.features = host.features;
+    this.space = host.space;
+    // Set once the tab is closed: its timers and reads still under way do nothing then.
+    this.gone = false;
     this.file = null;
-    this.visits = start();
-    // The id of the last open request this copy took (request.js).
-    this.answered = null;
     this.content = { state: "none" };
     // Counts content replacements: the markdown element needs a new id to draw new text.
     this.generation = 0;
@@ -140,10 +236,18 @@ export default class SideViewer {
     this.probed = null;
     // extensions.json, once it has been read.
     this.groups = null;
-    // Whether this copy has already deleted the old image copies.
+    // Whether this view has already deleted the old image copies.
     this.swept = false;
     // Whether the markdown or svg view shows the source.
     this.raw = false;
+    // The code rows of a large preview (views.js bodyOf), made once one is shown.
+    this.rows = null;
+    // Whether a large pinned file's colors were asked for.
+    this.colored = false;
+    // The line and column to put the cursor on once the editor is up (aimAt).
+    this.aim = null;
+    // Whether putText is putting a disk text in: not typing.
+    this.putting = false;
     // The find bar, while it is open: { input, target, matches, at }, and for the rendering
     // also { doc, highlights, anchor } (find.js, rendered-find.js). `target` is "editor" (the
     // code view's or a source's) or "rendering" (the markdown rendering).
@@ -156,10 +260,14 @@ export default class SideViewer {
     // The last preview of an edited svg (svg-preview.js), and the text being written as one.
     this.preview = null;
     this.previewing = null;
-    this.rechecking = false;
-    // The folder being watched, and a count that stops the loop of an earlier folder.
+    // The slow recheck (watch): its timer, cancelled when the tab closes.
+    this.recheck = null;
+    // The folder being watched, and its watch (folder-watch.js watchSettled), stopped when the
+    // shown file's folder changes and when the view goes.
     this.watched = null;
-    this.watchTurn = 0;
+    this.folderWatch = null;
+    // Counts the links followed, so a late answer of an earlier one does nothing (followLink).
+    this.linkTurn = 0;
     // The remote check (checkRemote): whether its timer runs, whether a check is under way,
     // and the last mark it took, as { file, access, mark }.
     this.checking = false;
@@ -182,145 +290,131 @@ export default class SideViewer {
     this.saves = new Map();
     // Checkbox clicks that came during a save, as { file, line }, taken when it ends.
     this.clicks = [];
+    // Who waits for the saves under way to end (saveThen): done(clean, cx) each.
+    this.saveWaits = [];
+    // The tab's draft (drafts.js): the unsaved text kept on disk under the pane's key while it
+    // is typed. None in a pane without a key or in a popup, which does not edit.
+    //   draftKey: the pane's key; drafts: the tab's DraftLine, made at the first need
+    //   typing: { first, last }, the times of the inputs not written yet; draftTimer: the Task
+    //     of the next write (nextWriteAt)
+    //   written: { text, disk } of the entry last handed to the draft, null when the draft is
+    //     known to be gone; landed: what is known to be the draft on disk (draft-tab.js Landed,
+    //     for lastWrite)
+    //   diskMark: { disk, mark }, the mark (diskMarkOf) of the disk text the edits stand on,
+    //     hashed once per such text, as it can be 400,000 characters
+    //   draftState: the tab's look for its draft (draft-tab.js DRAFT_STATES): "looking" until
+    //     the first read of the file, "unread" when the look failed and every read looks again,
+    //     "read" once it has, or in a view that keeps no draft
+    //   orphans: other panes' drafts of the file to offer back (drafts.js pickOrphans), the
+    //     first one shown in the band
+    //   draftNotice: what the header's status says about the draft (drafts.js draftStatus), or null
+    this.draftKey = this.features.edit ? host.editorKey ?? null : null;
+    this.drafts = null;
+    this.typing = null;
+    this.draftTimer = null;
+    this.written = null;
+    this.landed = new Landed();
+    this.diskMark = null;
+    this.draftState = this.draftKey !== null ? "looking" : "read";
+    this.orphans = [];
+    this.draftNotice = null;
+    // Whether a draft of the tab may be on disk: written, or brought back, and not dropped since.
+    this.onDisk = false;
     // The parse of the last texts shown, shared by the drawing, the code cards and the image
     // copies, so each text is parsed once and never while drawing (markdown-chunks.js).
     this.parses = parseMemo();
     const parse = (text) => parsedOf(this.parses, text);
-    // The markdown view's code block cards and their editor state (code-card.js).
-    this.codeCards = new CodeCards(parse);
+    // The markdown view's code block cards (code-card.js): editors from the host, or lines.
+    this.codeCards = new CodeCards(parse, this.features.editor ? host.cardEditors : null);
     // The markdown rendering's chunk views (markdown-document.js).
     this.document = new MarkdownDocument({ parse, draw: (part) => this.drawChunk(part), ring: () => run(`${MOD}.click`) });
-    // The shell pane a shell code block's `>_` puts its command into (shell-pane.js).
-    this.shellPane = new ShellPane();
-    // The viewer's own keyboard target: cmd+S is heard on the root that tracks it, whether
-    // it or the editor inside it holds the keyboard.
+    // The view's own keyboard target: the editor's key actions (save, find) reach the root
+    // that tracks it, whether it or the editor inside it holds the keyboard.
     this.focus = cx.focus_handle();
-    if (!findKeysBound) {
-      cx.bind_keys(FIND_KEYS);
-      findKeysBound = true;
-    }
-    // A popup takes the keyboard as it shows, so cmd-F finds before a click inside it.
-    if (this.popup) this.focus.focus();
+    bindEditorKeys(cx);
     // Copies of the images inside the shown markdown document (markdown-image-loader.js).
     this.images = new MarkdownImages({
       sweep: () => this.sweep(), dropOlder: (path) => this.dropOlder(path), access: () => this.access(), parse,
       changed: (image, cx) => this.document.imageChanged(image, cx),
     });
-    // Whether this copy is a viewer tab, a tab whose only pane is it (viewer-tab.js), rather
-    // than a viewer beside a conversation. Its props say so, and they never change.
-    const tab = viewerTabOf(props()) ?? viewerTabOf(given);
-    this.viewerTab = Boolean(tab);
-    // What this kind of viewer can do (viewer-popup.js featuresOf): a popup only reads.
-    this.features = featuresOf({ ...given, ...props() });
-    // The space value its opener gave (machine.js), which never changes. Without one the
-    // viewer is on this Mac.
-    this.space = props()?.space ?? given?.space ?? null;
-    // A viewer split off a conversation carries its opening (viewer-popup.js besideSplit). Only
-    // the first start of that opening changes the sent conversation (sent-conversation.js
-    // takeOpening), however often this copy starts again. A popup carries none and leaves
-    // the sent conversation alone.
-    if (!this.popup) this.takeOpened(given);
-    else this.replacePopup(given);
-    // A viewer tab starts with an empty history, as every new copy does: back only returns
-    // to files opened in this tab.
-    this.show(given?.file ?? props()?.file, cx);
-    if (tab?.handoff) this.receive(tab.handoff, cx);
+    this.show(tab.file, cx);
     this.watch(cx);
-    this.listen(cx);
-    this.askLang(cx, 0);
   }
 
-  // A new viewer tab taking the unsaved edits its opener handed over (viewer-tab.js). The
-  // file's read may already be on screen, so the editor is brought up to the edits, and the
+  // The copy's translator.
+  words() {
+    return this.host.words();
+  }
+
+  // Changing the shown file (a popup's link and back; a tab keeps its file). Another file
+  // starts in the rendered view.
+  show(file, cx) {
+    if (file !== this.file) this.raw = false;
+    this.file = file ?? null;
+    this.load(cx);
+  }
+
+  // A closed tab: its editor and its code cards' editors go back to the host (`park`: it was the
+  // preview tab's, whose editors the next preview may take), the rendering's views are released,
+  // and what it held is let go (view-life.js letGoView). Its recheck timer is cancelled and its
+  // folder watch and rows' paint stopped; the other timers and reads under way see `gone` and
+  // stop.
+  dispose(cx, park) {
+    this.gone = true;
+    this.recheck?.cancel();
+    this.recheck = null;
+    this.draftTimer?.cancel();
+    this.draftTimer = null;
+    this.typing = null;
+    this.orphans = [];
+    this.closeFind(null, false);
+    const editor = this.content?.editor;
+    if (editor) this.host.freeEditor(this, editor, park);
+    this.codeCards.release(park);
+    this.document.sync(null, cx);
+    this.content = { state: "none" };
+    this.edits = noEdits();
+    this.saveWaits = [];
+    this.preview = null;
+    letGoView(this);
+  }
+
+  // Unsaved edits of `file` handed over from the viewer that opened this tab (viewer-tab.js).
+  // The file's read may already be on screen, so the editor is brought up to the edits, and the
   // file is read again to compare the disk with the text the edits started from.
-  receive(id, cx) {
-    const path = `${appHome()}/data/${MOD}/${handoffFile(id)}`;
-    cx.spawn(async (cx) => {
-      const text = await readTextFile(path).catch(() => null);
-      exec("rm", ["-f", path]).catch(() => null);
-      const handoff = handoffFrom(text, { id, now: Date.now() });
-      if (!handoff?.edit) return;
-      this.edits = putEdit(this.edits, handoff.file, handoff.edit);
-      const content = this.content;
-      if (content.file === handoff.file && content.editor) {
-        const shown = shownText(this.edits, content.file, content.text);
-        if (content.editor.value() !== shown) content.editor.set_value(shown);
-      }
-      this.ensurePreview(cx);
-      this.generation++;
-      if (content.file === handoff.file) this.renderingFollows(cx);
-      this.probed = null;
-      this.load(cx);
-      this.redraw(cx);
-    });
+  receiveEdit(file, edit, cx) {
+    this.edits = putEdit(this.edits, file, edit);
+    this.editsShown(file, cx);
+    this.probed = null;
+    this.load(cx);
+    this.draftFollows(cx);
   }
 
-  // "Open in a new tab": a tab whose only pane is a viewer of this file, right after the tab
-  // this viewer is in, and shown. The same file opens a new tab every time. Unsaved edits go
-  // with it through a handoff file, and this viewer goes back to the disk text; when the
-  // handoff cannot be written they stay here and the tab opens on the disk text.
-  openTab(cx) {
-    const file = this.file;
-    if (!file) return;
-    if (this.popup) {
-      const placing = this.exits.toTab(file, this.space);
-      if (placing) cx.spawn((cx) => placing((ms) => cx.sleep(ms)));
-      return;
+  // Edits of `file` put in otherwise than by typing (a handoff, a draft offered back): the
+  // editor, the rendering and an svg's preview show them.
+  editsShown(file, cx) {
+    const content = this.content;
+    if (content.file === file && content.editor) {
+      const shown = shownText(this.edits, content.file, content.text);
+      if (content.editor.value() !== shown) content.editor.set_value(shown);
     }
-    // Taken now, while the click is handled: focused() is this viewer's tab.
-    const before = spaces();
-    const place = placeAfter(before, focused());
-    const { edit } = takeEdit(this.edits, file);
-    cx.spawn(async (cx) => {
-      const folder = `${appHome()}/data/${MOD}`;
-      let handoff = null;
-      if (edit) {
-        const id = handoffId(Date.now(), Math.random());
-        try {
-          await exec("mkdir", ["-p", folder]);
-          await writeTextFile(`${folder}/${handoffFile(id)}`, handoffText({ id, file, edit, now: Date.now() }), null);
-          handoff = id;
-        } catch {}
-      }
-      try {
-        run("tab.new", {
-          name: tabName(file), ...(place ? { space: place.space } : {}),
-          mod: MOD, props: tabProps({ file, handoff, space: this.space }),
-        });
-      } catch {
-        if (handoff) exec("rm", ["-f", `${folder}/${handoffFile(handoff)}`]).catch(() => null);
-        return;
-      }
-      if (handoff) this.handedOff(file, cx);
-      // A tab Herdr refused to move or show is still open, with no notification: moved
-      // already when only tab.select was refused, else where Herdr put it.
-      const placed = place ? await placeTab({ spaces, run, sleep: (ms) => cx.sleep(ms) }, { before, place }) : null;
-      if (placed === "missing") notify(unplacedNotice(file, this.words()));
-      this.redraw(cx);
-    });
+    this.ensurePreview(cx);
+    this.generation++;
+    if (content.file === file) this.renderingFollows(cx);
+    this.redraw(cx);
   }
 
-  // One viewer popup at a time: a popup that opens while another is shown closes that one
-  // (viewer-popup.js popupToClose) and leaves its own overlay id in shared state for the next.
-  // The id is set only when it changes, since setting shared state draws every mod again; a
-  // start again after a mod file is saved finds its own id there and does nothing.
-  replacePopup(given) {
-    const own = props()?.overlay ?? given?.overlay ?? null;
-    const shown = shared(POPUP_KEY);
-    const other = popupToClose({ shown, own });
-    // herdr.d.ts does not say what closeOverlay does with another mod copy's id or one already
-    // closed (Esc, a click beside it); whatever it does, this popup still opens.
-    if (other) {
-      try {
-        closeOverlay(other);
-      } catch {}
-    }
-    if (typeof own === "string" && own) setChanged(POPUP_KEY, shown, own);
+  // The unsaved edit of `file`, for a new tab to take (null without one).
+  editOf(file) {
+    return takeEdit(this.edits, file).edit;
   }
 
-  // The edits of `file` went to a viewer tab: this viewer shows the disk text again.
-  handedOff(file, cx) {
-    this.edits = takeEdit(this.edits, file).edits;
+  // The edit `handed` of `file` went to a viewer tab: this view shows the disk text again,
+  // unless it was typed in since, when its edits stay here (edit-handoff.js).
+  handedOff(file, handed, cx) {
+    const before = this.edits;
+    this.edits = afterHandoff(before, file, handed);
+    if (this.edits === before) return;
     const content = this.content;
     if (content.file === file && content.editor && content.editor.value() !== content.text) {
       content.editor.set_value(content.text);
@@ -329,6 +423,7 @@ export default class SideViewer {
     if (content.file === file) this.renderingFollows(cx);
     this.probed = null;
     this.load(cx);
+    this.draftFollows(cx);
   }
 
   // An open find bar counts again in the text now in the editor: set_value is not seen to
@@ -349,117 +444,13 @@ export default class SideViewer {
     this.images.prepare(content.file, shownText(this.edits, content.file, content.text), false, cx);
   }
 
-  // A viewer tab's name follows the shown file: after a link, back, and an open request.
-  // Not at the start, where tab.new already named it and the shown tab may still be the
-  // opener's.
-  nameTab() {
-    if (!this.viewerTab || !this.file) return;
-    const id = ownTab(focused(), panes(), paneRecords());
-    if (!id) return;
-    try {
-      run("tab.rename", { id, name: tabName(this.file) });
-    } catch {}
-  }
-
-  // Taking files from open-beside.js while this copy is showing: `<mod>.show` (MOD) wakes it, and
-  // the request waits in the data folder (request.js). Only a request for this viewer's space
-  // is taken, since a file on another machine than the space's is not one it can show.
-  listen(cx) {
-    const files = {
-      read: (path) => readTextFile(path),
-      create: (path, text) => writeTextFile(path, text, null),
-    };
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const command = await nextCommand();
-        // pane.go gave this copy the keyboard (mod.json "focusable"), or a popup over it closed.
-        if (command === "focus") {
-          this.focus.focus();
-          continue;
-        }
-        // A click inside the markdown rendering's chunks (markdown-document.js): every showing
-        // copy hears it, and only the one with clicks waiting has work.
-        if (command === "click") {
-          this.document.act(cx);
-          continue;
-        }
-        // A popup takes no request: the side viewer of a tab does (featuresOf).
-        if (command !== "show" || !this.features.requests) continue;
-        const folder = `${appHome()}/data/${MOD}`;
-        const request = await takeRequest(files, { folder, answered: this.answered, now: Date.now(), space: this.space, spaces: spaces() });
-        if (!request) continue;
-        this.answered = request.id;
-        this.keepSent(request.conversation);
-        this.show(request.file, cx);
-        this.nameTab();
-        this.watch(cx);
-      }
-    });
-  }
-
-  // The sent conversation (sent-conversation.js afterRequest): `conversation`, the pane that
-  // sent this viewer a file, is remembered for its tab; null, a request that names none, takes
-  // this viewer's tab out. This copy's opening still kept with no tab (this.unfilled) gets the
-  // tab of the conversation its props named once that pane shows. Setting shared state draws
-  // every mod again, so each value is set only when it changes.
-  keepSent(conversation) {
-    const conversations = shared(CONVERSATIONS_KEY);
-    const openings = shared(OPENINGS_KEY);
-    const after = afterRequest({ conversation, unfilled: this.unfilled, props: props(), focused: focused(), panes: panes(), spaces: spaces(), conversations, openings, records: paneRecords() });
-    setChanged(CONVERSATIONS_KEY, conversations ?? {}, after.conversations ?? {});
-    setChanged(OPENINGS_KEY, openings, after.openings);
-    this.unfilled = after.unfilled;
-  }
-
-  // The opening in this copy's props, taken on its first start only (sent-conversation.js
-  // afterStart): its conversation remembered for the tab, or the viewer's tab forgotten. An
-  // opening left with no tab is kept in this.unfilled for the requests this copy takes.
-  takeOpened(given) {
-    const conversations = shared(CONVERSATIONS_KEY);
-    const openings = shared(OPENINGS_KEY);
-    const after = afterStart({ given, props: props(), focused: focused(), panes: panes(), spaces: spaces(), conversations, openings, records: paneRecords() });
-    setChanged(CONVERSATIONS_KEY, conversations ?? {}, after.conversations ?? {});
-    setChanged(OPENINGS_KEY, openings, after.openings);
-    this.unfilled = after.unfilled;
-  }
-
-  // The path picker's pick, opened as a cmd-click opens a file (open-beside.js): in the side
-  // viewer of the conversation's tab, else in a viewer popup. The picker closes only once that
-  // is settled: a closed copy's tasks are cancelled, and the wait would end with them. A popup
-  // Herdr refuses leaves the picker open with its list, and a notification with Herdr's words.
-  //   conversation: the conversation's pane id; space: its space value (machine.js)
-  openPicked({ file, conversation, space }, cx) {
-    const fail = (error) => notify(popupFailedNotice(error, this.words()));
-    cx.spawn(async (cx) => {
-      const opened = await openBeside({ file, conversation, space, kind: "picker", sleep: (ms) => cx.sleep(ms), settle: () => closeOverlay(props().overlay), fail })
-        .catch((error) => {
-          fail(error);
-          return false;
-        });
-      if (!opened) this.picker.reopen(cx);
-    });
-  }
-
-  // Changing the shown file. Every way of opening a file ends here, and it is the only place
-  // that adds to the visit history.
-  show(file, cx) {
-    this.visits = open(this.visits, file);
-    // Another file starts in the rendered view.
-    if (this.visits.file !== this.file) this.raw = false;
-    this.file = this.visits.file;
+  // The shown file read once more, leaving a read still unanswered behind: a popup that opens
+  // in the same press that closes another (a file pressed in the Files panel while its popup is
+  // open) may never hear its first read. Its late answer, should it come, is dropped (load's turn).
+  readAgain(cx) {
+    if (!this.reading || this.gone) return;
+    this.reading = null;
     this.load(cx);
-  }
-
-  // Returning to the file before this one. Not through show(), which would add the file
-  // being left to the history again.
-  goBack(cx) {
-    if (!canGoBack(this.visits)) return;
-    this.visits = back(this.visits);
-    this.raw = false;
-    this.file = this.visits.file;
-    this.load(cx);
-    this.nameTab();
-    this.watch(cx);
   }
 
   // Reading the shown file into this.content.
@@ -498,7 +489,7 @@ export default class SideViewer {
     cx.spawn(async (cx) => {
       let result;
       try {
-        result = await this.read(file, opened ? null : this.probed);
+        result = await this.read(file, probeFor({ opened, state: this.draftState, probed: this.probed }));
       } catch (error) {
         // Another machine may refuse because it is out of reach or is a Windows machine,
         // which says so instead of "can't read" (remote-results.js).
@@ -506,10 +497,18 @@ export default class SideViewer {
         const content = access.remote ? failedContentOf(failureOf(error), access.machine) : { state: "unreadable" };
         result = { content, probe: null };
       }
-      // Another file was opened meanwhile, and its own read is under way.
-      if (turn !== this.reads) return;
+      // The tab's draft, looked for at the first read, and at every read after a look that
+      // failed; one another pane hid as an orphan is this tab's too (readDraft). A file that
+      // could not be read (a machine out of reach among the causes) ends the look as failed
+      // (drafts.js draftStep): the draft stays, and a question waiting on the tab acts on the
+      // edits shown.
+      const draft = this.draftState === "read" ? null
+        : result.text === undefined ? { failure: "unread file" } : await readDraft(draftHost, this.draftPlace());
+      // Another file was opened meanwhile, and its own read is under way; or the tab closed.
+      if (turn !== this.reads || this.gone) return;
       this.reading = null;
       this.probed = result.probe;
+      const looked = draft ? this.revive(file, draft, result.text, cx) : false;
       // A file with unsaved edits is not read again over them: a changed or deleted file
       // shows in the header's status instead (edit-state.js). Only a screen without its editor takes the read,
       // and a notice there gives way to the editor of the edits (views.js, editedContentOf).
@@ -521,8 +520,299 @@ export default class SideViewer {
         : result.content;
       if (result.content === null || read.step === "show" || !shown) this.apply(file, content, cx);
       else this.redraw(cx);
+      // The disk may have caught up with the edits (another pane saved the same text).
+      this.draftFollows(cx);
       if (this.again) this.load(cx);
+      // Last: the pane may close this tab now (a question about a tab found clean).
+      if (looked) this.host.draftRead?.(this, cx);
     });
+  }
+
+  // ---- the tab's draft (drafts.js, draft-store.js)
+
+  draftPlace() {
+    return { editor: this.draftKey, space: this.space ?? null, file: this.file };
+  }
+
+  // A new file gets a new line, and nothing is known to be its draft on disk yet.
+  draftLine() {
+    if (!this.drafts || this.drafts.place.file !== this.file) {
+      this.drafts = new DraftLine(draftHost, this.draftPlace());
+      this.landed = new Landed();
+    }
+    return this.drafts;
+  }
+
+  // The tab's draft (readDraft's answer) against the disk text `text` its read found
+  // (drafts.js revivedEdit): the draft's text comes back as the tab's unsaved edits, under the
+  // conflict band when the disk changed since, and a preview tab holding them is pinned (the
+  // host's typed). A draft the disk already holds goes. Edits the tab took meanwhile (an older
+  // build's handoff) stay, and their own draft is the newer one. A tab with no draft of its own
+  // looks for other panes' drafts of the file to offer back.
+  // Only a draft shown, or found to hold the disk's text, becomes the tab's to delete (DraftLine
+  // know); one that could not be read is looked for again at every read, and stays on disk
+  // whatever the tab writes or drops meanwhile.
+  // Says whether the pane hears of this look once the read is through (load, draft-tab.js
+  // lookTold): the first look ending, read or failed, or a later one that read the draft.
+  revive(file, got, text, cx) {
+    const step = draftStep(got, text);
+    if (step.step === "wait") return false;
+    const before = this.draftState;
+    if (step.step === "retry") {
+      this.draftState = "unread";
+      return lookTold(before, this.draftState);
+    }
+    this.draftState = "read";
+    if (step.step === "same") {
+      this.draftLine().know(got.id);
+      if (!unsaved(this.edits, file)) this.dropOwn();
+    }
+    if (step.step === "none" || step.step === "same") {
+      this.lookForOrphans(cx);
+    } else if (!unsaved(this.edits, file)) {
+      this.onDisk = true;
+      this.draftLine().know(got.id);
+      this.edits = putEdit(this.edits, file, step.edit);
+      this.written = { text: step.edit.text, disk: step.edit.disk };
+      this.landed.read(this.written);
+      this.host.typed(this, cx);
+    }
+    return lookTold(before, this.draftState);
+  }
+
+  // The drafts the tab knows go (DraftLine drop); none is known to be on disk from now.
+  dropOwn() {
+    const line = this.draftLine();
+    this.landed.handed();
+    line.drop();
+  }
+
+  // The tab's edits changed: an entry not on disk yet is written once typing pauses
+  // (nextWriteAt: 1 s after the last input, 5 s at most after the first one not written), and
+  // a tab left without one drops its draft (a save, the conflict's read again, typing back to
+  // the disk text).
+  draftFollows(cx) {
+    if (this.draftKey === null || !this.file || this.gone) return;
+    const entry = this.edits[this.file];
+    if (!entry) {
+      this.typing = null;
+      this.draftTimer?.cancel();
+      this.draftTimer = null;
+      this.written = null;
+      // No edits left: nothing is unkept.
+      if (this.draftNotice === "unkept") this.draftNotice = null;
+      if (this.onDisk) {
+        this.onDisk = false;
+        this.dropOwn();
+      }
+      return;
+    }
+    if (this.written?.text === entry.text && this.written.disk === entry.disk) return;
+    // What Restore found is old news once the tab has edits of its own.
+    if (this.draftNotice !== "unkept") this.draftNotice = null;
+    const now = Date.now();
+    this.typing = { first: this.typing?.first ?? now, last: now };
+    if (!this.draftTimer) this.armDraft(now, cx);
+  }
+
+  armDraft(now, cx) {
+    const at = nextWriteAt(this.typing.first, this.typing.last);
+    this.draftTimer = cx.timer.after(Math.max(0, at - now), (cx) => this.draftDue(cx));
+  }
+
+  // One timer waits for the write: typing since it was set moves the write later, so it sets
+  // itself again for what is left.
+  draftDue(cx) {
+    this.draftTimer = null;
+    if (this.gone || !this.typing) return;
+    const now = Date.now();
+    if (now < nextWriteAt(this.typing.first, this.typing.last)) {
+      this.armDraft(now, cx);
+      return;
+    }
+    const writing = this.writeDraft();
+    cx.spawn(async (cx) => this.draftWritten(await writing, cx));
+  }
+
+  // A write's outcome in the header's status: a draft not written says so until one is.
+  draftWritten(outcome, cx) {
+    if (this.gone || !outcome || outcome.skipped) return;
+    const notice = outcome.written ? null : "unkept";
+    if (this.draftNotice === notice) return;
+    this.draftNotice = notice;
+    this.redraw(cx);
+  }
+
+  // Resolves with DraftLine's outcome once the draft is written or not (undefined: nothing to
+  // write), never rejects.
+  writeDraft() {
+    const entry = this.file ? this.edits[this.file] : null;
+    const at = this.typing?.last ?? Date.now();
+    this.typing = null;
+    if (!entry) return Promise.resolve();
+    const written = { text: entry.text, disk: entry.disk };
+    this.written = written;
+    this.onDisk = true;
+    const line = this.draftLine();
+    const turn = this.landed.handed();
+    return line.write({ mark: this.markOf(entry.disk), text: entry.text, at }).then((outcome) => {
+      if (outcome.written) this.landed.landed(turn, written);
+      // Not written (a full disk, a text past DRAFT_CHARS): the next change tries again.
+      if (!outcome.written && !outcome.skipped && this.written === written) this.written = null;
+      return outcome;
+    });
+  }
+
+  // The pane is going: edits not known to be on disk (typing not written yet, or a write still
+  // under way) are written now, under the line's next name (DraftLine last), without waiting for
+  // the write under way: Herdr gives close 250 ms. Null when nothing is to be written.
+  flushDraft() {
+    if (this.gone || this.draftKey === null || !this.file) return null;
+    this.draftTimer?.cancel();
+    this.draftTimer = null;
+    this.typing = null;
+    const entry = this.edits[this.file];
+    if (!lastWrite({ entry, landed: this.landed.value })) return null;
+    return this.draftLine().last({ mark: this.markOf(entry.disk), text: entry.text, at: Date.now() });
+  }
+
+  // The mark of the disk text the edits stand on, hashed once for each such text.
+  markOf(disk) {
+    if (this.diskMark?.disk !== disk) this.diskMark = { disk, mark: diskMarkOf(disk) };
+    return this.diskMark.mark;
+  }
+
+  // The tab's edits are let go unsaved (Don't Save before a close): the drafts the tab knows go
+  // with them, while the pane closes the tab at once. A drop that fails leaves the draft to come
+  // back when the file opens again; one the tab could not read stays too.
+  discardDraft() {
+    this.draftTimer?.cancel();
+    this.draftTimer = null;
+    this.typing = null;
+    this.written = null;
+    if (this.draftKey === null || !this.file) return;
+    this.onDisk = false;
+    this.dropOwn();
+  }
+
+  // Other panes' drafts of the file (draft-store.js orphanDrafts): those of the panes still open
+  // stay theirs. Found, the first is offered back in the band.
+  lookForOrphans(cx) {
+    if (this.draftKey === null || !this.file) return;
+    const place = this.draftPlace();
+    const live = this.host.liveEditors?.() ?? [];
+    cx.spawn(async (cx) => {
+      const found = await orphanDrafts(draftHost, { ...place, live });
+      if (this.gone || this.file !== place.file || !found.orphans?.length) return;
+      this.orphans = found.orphans;
+      this.redraw(cx);
+    });
+  }
+
+  // The band shows while the tab has no unsaved edits of its own and its text is read.
+  orphanShown() {
+    return this.orphans.length > 0 && !unsaved(this.edits, this.file)
+      && this.content.file === this.file && typeof this.content.text === "string";
+  }
+
+  // Restore: the offered draft becomes this tab's unsaved edits (under the conflict band when the
+  // disk changed since it was typed) and this tab's own draft; the other pane's goes once this
+  // one is on disk. The rest of the offers stay on disk for another time.
+  // Only the draft offered moves, and only when, at the press, its pane is not open and its file
+  // still holds what was offered (drafts.js orphanCheck): else the band goes and the header's
+  // status says why. Once this tab's own draft is written, the offered file and the earlier
+  // writes of its line go (draft-store.js dropOffered); anything its pane wrote since stays.
+  restoreOrphan(cx) {
+    const orphan = this.orphans[0];
+    if (!orphan || !this.orphanShown()) return;
+    this.orphans = [];
+    const file = this.content.file;
+    const theirs = { editor: orphan.editor, space: orphan.space, file: orphan.file, id: orphan.id };
+    const live = () => this.host.liveEditors?.() ?? [];
+    if (live().includes(orphan.editor)) {
+      this.draftNotice = "live";
+      this.redraw(cx);
+      return;
+    }
+    cx.spawn(async (cx) => {
+      const now = await readOffered(draftHost, theirs);
+      if (this.gone || this.file !== file) return;
+      const check = orphanCheck(orphan, { live: live(), now });
+      if (check !== "restore") {
+        this.draftNotice = check;
+        this.redraw(cx);
+        return;
+      }
+      // Typed in meanwhile: the offer waits for the tab to be without edits again.
+      if (unsaved(this.edits, file) || this.content.file !== file || typeof this.content.text !== "string") {
+        this.orphans = [orphan];
+        this.redraw(cx);
+        return;
+      }
+      this.takeOrphan(orphan, theirs, cx);
+    });
+  }
+
+  takeOrphan(orphan, theirs, cx) {
+    const file = this.content.file;
+    const step = revivedEdit(orphan, this.content.text);
+    if (step.step !== "edit" && step.step !== "conflict") {
+      dropOffered(draftHost, theirs);
+      this.redraw(cx);
+      return;
+    }
+    this.edits = putEdit(this.edits, file, step.edit);
+    this.editsShown(file, cx);
+    this.host.pin(this, cx);
+    this.draftTimer?.cancel();
+    this.draftTimer = null;
+    this.typing = null;
+    const written = { text: step.edit.text, disk: step.edit.disk };
+    this.written = written;
+    this.onDisk = true;
+    const line = this.draftLine();
+    const turn = this.landed.handed();
+    const writing = line.write({ mark: this.markOf(written.disk), text: written.text, at: orphan.at });
+    cx.spawn(async (cx) => {
+      const outcome = await writing;
+      if (outcome.written) {
+        this.landed.landed(turn, written);
+        dropOffered(draftHost, theirs);
+      }
+      else if (!outcome.skipped && this.written === written) this.written = null;
+      this.draftWritten(outcome, cx);
+    });
+  }
+
+  // Discard: the offered draft, and the earlier writes of its line, are hidden, not deleted, and
+  // the next offer, if any, shows. Its pane may be open yet not started (a tab not looked at since
+  // the app started), and takes it back at its first read (draft-store.js hideOffered); otherwise
+  // the 30-day cleanup deletes it.
+  discardOrphan(cx) {
+    const orphan = this.orphans[0];
+    if (!orphan) return;
+    this.orphans = this.orphans.slice(1);
+    hideOffered(draftHost, { editor: orphan.editor, space: orphan.space, file: orphan.file, id: orphan.id });
+    this.redraw(cx);
+  }
+
+  renderOrphan(t, tr) {
+    const orphan = this.orphans[0];
+    const button = (choice, label, onPress) => h_flex().id(`editor-orphan-${choice}`).flex_none().h(24).px(8).items_center().rounded(4)
+      .border(1).border_color(choice === "restore" ? (t.accent ?? t.border) : t.border).text_size(12).text_color(t.foreground)
+      .cursor_pointer().hover((s) => s.bg(t.hover)).child(label).on_click((_event, cx) => onPress(cx));
+    return h_flex().id("editor-orphan").w_full().flex_none().gap(8).px(10).py(5).items_center()
+      .border_b(1).border_color(t.border).bg(t.raised).text_size(12.5)
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(tr("editor.orphan.text", { time: draftTime(orphan.at) })))
+      .child(button("restore", tr("editor.orphan.restore"), (cx) => this.restoreOrphan(cx)))
+      .child(button("discard", tr("editor.orphan.discard"), (cx) => this.discardOrphan(cx)));
+  }
+
+  // The 1-based line of the editor's cursor, for the pane's restore text; null without an editor.
+  cursorLine() {
+    const editor = this.content.editor;
+    if (!editor || this.content.file !== this.file) return null;
+    return lineOf(editor.value(), cursorOf(editor));
   }
 
   // Puts a finished read of `file` on screen. Null means the file is as it was at the last read.
@@ -536,45 +826,174 @@ export default class SideViewer {
     // Unchanged code and markdown are compared all the same, so their editors' colors follow
     // a change of theme.
     const next = content ?? (shown.state === "code" || shown.state === "markdown"
-      ? { state: shown.state, text: shown.text, language: shown.language }
+      ? { state: shown.state, text: shown.text, language: shown.language, bytes: shown.bytes }
       : null);
     if (!next) return;
     const syntax = this.syntax();
     if (editorOf(next.state)) next.theme = Object.values(syntax).join(" ");
-    const step = refreshOf(shown, next);
+    const body = this.bodyFor(next);
+    let step = refreshOf(shown, next);
+    // Rows and an editor, or an editor with colors and one without, are different bodies.
+    if (step !== "replace" && shown.state === next.state && bodyIn(shown) !== body) step = "replace";
     if (step === "keep") return;
     if (step === "recolor") {
-      const old = shown.editor;
+      this.host.freeEditor(this, shown.editor);
       shown.theme = next.theme;
-      shown.editor = this.makeEditor(shown, syntax, editorOf(shown.state));
-      old.release();
+      shown.editor = this.makeEditor(shown, syntax, editorOf(shown.state), false);
       this.findFollows(cx);
       this.redraw(cx);
       return;
     }
     if (step === "retext") {
       shown.text = next.text;
+      shown.bytes = next.bytes;
       if (next.state === "svg") Object.assign(shown, { path: next.path, size: next.size });
       const text = shownText(this.edits, shown.file, next.text);
-      if (shown.editor.value() !== text) shown.editor.set_value(text);
+      if (shown.editor.value() !== text) this.putText(shown.editor, text);
       this.findFollows(cx);
       this.redraw(cx);
       return;
     }
     next.file = file;
-    // Editor state cannot be created while drawing, so it is made here, once the text is in.
-    const options = editorOf(next.state);
-    if (options) next.editor = this.makeEditor(next, syntax, options);
+    // The editor goes back first, so a preview tab's next editor can be this one again.
+    if (shown.editor) {
+      this.host.freeEditor(this, shown.editor);
+      shown.editor = null;
+    }
+    this.fill(next, body);
     this.setContent(next, cx);
+    this.aimNow(cx);
+  }
+
+  // Gives content of an editor state its body (bodyFor): code rows, or an editor, made here,
+  // once the text is in: editor state cannot be created while drawing.
+  fill(content, body) {
+    if (body === "rows") {
+      content.rows = true;
+      this.rows ??= new CodeRows("side-viewer-rows", this);
+      this.rows.show(shownText(this.edits, content.file, content.text), content.file);
+      return;
+    }
+    const options = editorOf(content.state);
+    if (!options) return;
+    content.plain = body === "plain-editor";
+    content.editor = this.makeEditor(content, this.syntax(), options, content.plain);
+  }
+
+  // The body `content` gets in this tab (views.js bodyOf): a popup's is always code rows, as it
+  // makes no editor; a pinned tab's past the color limit gets colors once asked for.
+  bodyFor(content) {
+    if (!this.features.editor) return editorOf(content.state) ? "rows" : null;
+    const preview = this.host.previewing(this);
+    const bytes = Number.isInteger(content.bytes) ? content.bytes : byteLength(content.text ?? "");
+    const body = bodyOf(content.state, bytes, preview);
+    return body === "plain-editor" && this.colored ? "editor" : body;
+  }
+
+  // The shown content takes the body it should have now: after its tab was pinned (rows give
+  // way to the editor) or colors were asked for. Same file, so the edits stay. Rows giving way
+  // to the editor hand it the line they showed (rowsLine), and an editor giving way to another
+  // (colors on) hands it its cursor's place (placeOf); the new cursor goes there (aimNow), as a
+  // new editor starts at the top. A place already asked for (aimAt) goes first.
+  repaint(cx) {
+    const shown = this.content;
+    if (!editorOf(shown.state) || !shown.file || shown.text === undefined) return;
+    const body = this.bodyFor(shown);
+    if (body === bodyIn(shown)) return;
+    const line = shown.rows ? this.rowsLine() : null;
+    const place = shown.editor ? placeOf(shown.editor) : line !== null ? { line, column: 1 } : null;
+    const next = { state: shown.state, text: shown.text, language: shown.language, bytes: shown.bytes, theme: shown.theme, file: shown.file };
+    if (shown.state === "svg") Object.assign(next, { path: shown.path, size: shown.size });
+    if (shown.editor) {
+      this.host.freeEditor(this, shown.editor);
+      shown.editor = null;
+    }
+    this.fill(next, body);
+    this.setContent(next, cx);
+    if (place && !this.aim) this.aim = place;
+    this.aimNow(cx);
+  }
+
+  // The 1-based line the code rows show: the line the file was opened at (code-rows.js mark)
+  // while it is in view, else the middle line of the rows in view. Null with no rows.
+  rowsLine() {
+    const rows = this.rows;
+    if (!rows || rows.rows.length === 0) return null;
+    const { top, fit } = rows.list;
+    if (rows.mark !== null && rows.mark >= top && rows.mark < top + fit) return rows.mark + 1;
+    return Math.min(top + Math.floor((Math.max(1, fit) - 1) / 2), rows.rows.length - 1) + 1;
+  }
+
+  // A large pinned file's "turn colors on" (the bar over its editor).
+  colorsOn(cx) {
+    this.colored = true;
+    this.repaint(cx);
+  }
+
+  // A new disk text in the editor, with the cursor and the view where they were: the stretch
+  // that changed is selected and replaced (file-edit.js reloadEdit), then the cursor goes where
+  // the change carried it. set_value would put the cursor at the start and the view at the top;
+  // it is used only when the editor's text came out otherwise (a selection the editor widened
+  // to a whole character). What this puts in is not typing (edited).
+  putText(editor, text) {
+    const edit = reloadEdit(editor.value(), text, cursorOf(editor));
+    if (!edit) return;
+    this.putting = true;
+    try {
+      try {
+        editor.set_selected_range({ start: edit.start, end: edit.end });
+        editor.replace(edit.text);
+      } catch {}
+      if (editor.value() !== text) editor.set_value(text);
+      placeCursor(editor, edit.cursor);
+    } finally {
+      this.putting = false;
+    }
+  }
+
+  // Opening the file at 1-based `line` and `column`: the cursor goes there once the editor is
+  // up, or the rows scroll to the line. Asked before the read ends, it waits for it (apply).
+  aimAt(line, column, cx) {
+    if (!Number.isInteger(line) || line < 1) return;
+    this.aim = { line, column: Number.isInteger(column) && column >= 1 ? column : 1 };
+    this.aimNow(cx);
+  }
+
+  aimNow(cx) {
+    const aim = this.aim;
+    const content = this.content;
+    if (!aim || content.file !== this.file) return;
+    if (content.rows && this.rows) {
+      this.aim = null;
+      this.rows.scrollToLine(aim.line);
+      this.redraw(cx);
+      return;
+    }
+    const editor = content.editor;
+    if (!editor) return;
+    this.aim = null;
+    const text = editor.value();
+    const start = lineStart(text, aim.line);
+    const end = text.indexOf("\n", start);
+    const at = Math.min(start + aim.column - 1, end < 0 ? text.length : end);
+    placeCursor(editor, at);
+    // The editor scrolls to a selection by its last layout, which a new editor has not had yet.
+    cx.timer.after(AIM_AGAIN_MS, (cx) => {
+      if (this.content.editor !== editor || cursorOf(editor) !== at) return;
+      placeCursor(editor, at);
+      this.redraw(cx);
+    });
+    this.redraw(cx);
   }
 
   // Makes the code cards' editor state for the markdown `content` of `file` shows, with its
   // unsaved edits; any other content leaves no cards. Editor state cannot be made while
-  // drawing, so this runs after a read and on an edit.
+  // drawing, so this runs after a read and on an edit. Only the preview tab's view takes the
+  // card editors the last preview left (card-pool.js).
   prepareCards(file, content, cx) {
     const text = content.state === "markdown" ? shownText(this.edits, file, content.text) : "";
     const font = settings()?.font_family;
-    const look = { syntax: this.syntax(), font: typeof font === "string" && font ? font : null };
+    const look = { syntax: this.syntax(), font: typeof font === "string" && font ? font : null, spare: this.host.previewing(this) === true };
     if (this.codeCards.prepare(text, look)) this.redraw(cx);
   }
 
@@ -585,7 +1004,7 @@ export default class SideViewer {
     this.closeFind(null, false);
     // Another file starts at the top; the rendering's scroll is kept in this.scroll.
     if (content.file !== this.content?.file) this.scroll.scroll_to_item(0);
-    this.content?.editor?.release();
+    if (this.content?.editor) this.host.freeEditor(this, this.content.editor);
     this.content = content;
     this.generation++;
     this.redraw(cx);
@@ -629,7 +1048,10 @@ export default class SideViewer {
       return { content: { state: blocker }, probe: remembered, text: blocker === "missing" ? null : undefined };
     }
     const text = await access.read(file);
-    return { content: contentOf(file, text, found), probe: remembered, text };
+    const content = contentOf(file, text, found);
+    // Its size on disk picks the tab's body (views.js bodyOf).
+    if (editorOf(content.state)) content.bytes = probe.bytes;
+    return { content, probe: remembered, text };
   }
 
   // This viewer's machine (machine.js), asked again at each use: a viewer that starts before
@@ -790,33 +1212,36 @@ export default class SideViewer {
   }
 
   // Editor state for the code view and the markdown source, holding the file's unsaved edits
-  // if it has any. `options` comes from views.js (editorOf). A language of null, or one the
-  // editor does not know, draws as plain text.
-  makeEditor(content, syntax, options) {
+  // if it has any, from the tab's host (editor-pane.js, file-popup.js), which may hand back
+  // the preview tab's editor with this text in it. `options` comes from views.js (editorOf).
+  // A language of null, one the editor does not know, or `plain` draws as plain text.
+  makeEditor(content, syntax, options, plain) {
     const font = settings()?.font_family;
-    const editor = EditorState.new({
+    return this.host.makeEditor(this, {
       value: shownText(this.edits, content.file, content.text), ...options, readonly: !this.features.edit,
-      ...(content.language ? { language: content.language } : {}),
+      ...(content.language && !plain ? { language: content.language } : {}),
       ...(typeof font === "string" && font ? { font_family: font } : {}),
       syntax,
     });
-    editor.on("change", (_event, cx) => this.edited(editor, cx));
-    return editor;
   }
 
   // The editor's text changed by typing. Text put in with set_value is followed by its
-  // caller (renderingFollows). An editor that is no longer on screen is ignored: its content
-  // has been replaced.
+  // caller (renderingFollows), and a disk text put in by putText is not typing. An editor that
+  // is no longer on screen is ignored: its content has been replaced. The first typing in a
+  // preview tab pins it (the host's typed).
   edited(editor, cx) {
     const content = this.content;
-    if (content.editor !== editor) return;
+    if (content.editor !== editor || this.putting) return;
     const was = unsaved(this.edits, content.file);
     this.edits = typed(this.edits, content.file, content.text, editor.value());
     // The rendering draws the edited text, and the markdown element needs a new id for it.
     if (content.state === "markdown") this.generation++;
     if (content.state === "markdown") this.prepareCards(content.file, content, cx);
     if (content.state === "markdown") this.images.prepare(content.file, editor.value(), false, cx);
-    if (unsaved(this.edits, content.file) !== was) this.redraw(cx);
+    const now = unsaved(this.edits, content.file);
+    if (now !== was) this.redraw(cx);
+    if (now) this.host.typed(this, cx);
+    this.draftFollows(cx);
     // The occurrences moved with the edit, so the bar counts again.
     if (this.find?.target === "editor" && this.find.input.value()) this.recount(cx);
   }
@@ -853,18 +1278,47 @@ export default class SideViewer {
           this.edits = saved(this.edits, request.path, request.text);
           if (this.content.file === request.path) this.content.text = request.text;
         } else {
+          // Refused over a changed disk: the edits stand against what it holds now, an edit
+          // typed back during the save included (edit-state.js overtaken).
           this.edits = outcome.failure
             ? writeFailed(this.edits, request.path, outcome.failure, access.machine)
-            : diskRead(this.edits, request.path, outcome.disk).edits;
+            : overtaken(this.edits, request.path, outcome.disk);
         }
       } finally {
         this.saving = false;
         this.redraw(cx);
+        this.draftFollows(cx);
         this.takeClicks(cx);
         this.takeSaves(cx);
+        this.settleSaves(cx);
       }
     });
     return true;
+  }
+
+  // Saving the shown file for the pane's question before a close: done(clean, cx) runs once no
+  // save of this view is under way, at once when none starts, with whether the file has no
+  // unsaved edits left. A failed or refused save keeps them (false), and the header's status
+  // says why; so does typing that came during the save.
+  // A tab still looking for its draft has edits not in the view yet: it is not taken for clean
+  // (false), so it stays open. The question takes no Save until the look ends (draft-tab.js
+  // answerable); after a look that failed, the save is of the edits shown.
+  saveThen(cx, done) {
+    if (this.draftState === "looking") {
+      done(false, cx);
+      return;
+    }
+    this.saveWaits.push(done);
+    this.save(cx);
+    this.settleSaves(cx);
+  }
+
+  settleSaves(cx) {
+    if (this.saving || !this.saveWaits.length) return;
+    const waits = this.saveWaits;
+    this.saveWaits = [];
+    const clean = !unsaved(this.edits, this.file);
+    for (const done of waits) done(clean, cx);
   }
 
   // The saves asked for during a save, in order. One that starts a save makes the rest wait
@@ -895,6 +1349,9 @@ export default class SideViewer {
     if (text === null) return;
     const click = checkboxToggled(this.edits, file, content.text, text);
     this.edits = click.edits;
+    // Like the first typing: a preview tab holding the click is kept open (the host's typed),
+    // so the next preview cannot take its place before the click is saved.
+    if (unsaved(this.edits, file)) this.host.typed(this, cx);
     // The source's editor holds the same text, for when it is shown.
     if (content.editor && content.editor.value() !== text) content.editor.set_value(text);
     this.generation++;
@@ -902,6 +1359,7 @@ export default class SideViewer {
     this.images.prepare(file, text, false, cx);
     if (click.write) this.save(cx);
     this.redraw(cx);
+    this.draftFollows(cx);
   }
 
   // The checkbox clicks that waited for a save, in order. Clicks on a file no longer shown
@@ -926,6 +1384,7 @@ export default class SideViewer {
     this.probed = null;
     this.load(cx);
     this.redraw(cx);
+    this.draftFollows(cx);
   }
 
   // The conflict's "overwrite": a save that expects the disk text the conflict found. During
@@ -946,18 +1405,33 @@ export default class SideViewer {
       this.save(cx, file);
     }
     this.redraw(cx);
+    this.draftFollows(cx);
   }
 
-  // Keys reach here while the viewer or the editor inside it holds the keyboard.
+  // Keys reach here while the view or the editor inside it holds the keyboard.
   keyDown(event, cx) {
     // Herdr's Esc closes the top dialog, but the editor of the source or the code view may
-    // keep the key from it, so a popup closes itself as well.
-    if (this.popup && event.key === "escape") {
-      this.closePopup();
+    // keep the key from it, so a popup closes itself as well (the host's escape).
+    if (event.key === "escape" && this.host.escape(cx)) {
       cx.stop_propagation();
       return;
     }
-    if (this.features.edit && event.keystroke === "cmd-s" && this.save(cx)) cx.stop_propagation();
+    // Code rows have no editor to scroll them with the keys.
+    const scroll = this.rowsShown() ? SCROLL_KEYS[event.keystroke] : null;
+    if (scroll && this.rows.act(scroll)) {
+      cx.stop_propagation();
+      cx.notify();
+    }
+  }
+
+  // An action of the view's key bindings (editor-keys.js), done as keyStep says. Only a popup's
+  // view has the header's × (viewer-popup.js featuresOf).
+  keyAction(action, cx) {
+    const step = keyStep(action, { findOpen: Boolean(this.find), popup: Boolean(this.features.close), edits: Boolean(this.features.edit) });
+    if (step === "open-find") this.openFind(cx);
+    else if (step === "close-find") this.closeFind(cx);
+    else if (step === "close-popup") this.host.escape(cx);
+    else if (step === "save") this.save(cx);
   }
 
   // The editor the find bar finds in: the code view's or a shown source's, else null.
@@ -975,7 +1449,7 @@ export default class SideViewer {
 
   // cmd-F: opens the find bar, or takes the keyboard back to it. The editor's selection seeds
   // the query when it is one short line. False when there is nothing to find in (an image, a
-  // notice), so the key goes on.
+  // notice).
   openFind(cx) {
     const target = this.findTarget();
     if (!target) return false;
@@ -1146,25 +1620,6 @@ export default class SideViewer {
     };
   }
 
-  // A viewer popup's keep beside. A conversation pane found gone stays gone, so the popup
-  // forgets it and the header drops keep beside (viewer-popup.js popupExits keepBeside).
-  keepBeside() {
-    if (this.exits?.keepBeside(this.popup, this.file) === "gone") this.popup = { ...this.popup, conversation: null };
-  }
-
-  // The header's ×, and Esc, on a viewer popup.
-  closePopup() {
-    this.exits?.close();
-  }
-
-  // Herdr's last call to a copy that goes. A viewer popup that a click beside it or the next
-  // popup closed while its new tab was being placed places that tab now, or says it could not,
-  // as when the user is on another tab by then (viewer-popup.js closed()): the placing task is
-  // cancelled after this.
-  async close(cx) {
-    await this.exits?.closed((ms) => cx.sleep(ms));
-  }
-
   toggleRaw(cx) {
     this.raw = !this.raw;
     // The find bar stays and finds in what shows now; the rendering's chunks are made first.
@@ -1189,9 +1644,9 @@ export default class SideViewer {
 
   // A shell code block's `>_`: into the shell pane below this viewer, which starts in the
   // folder of the conversation that sent the file (else the tab's agent), or in the document's
-  // folder when the viewer is a tab of its own.
+  // folder when the viewer is alone in a tab of its own (the host's ownTab).
   insertIntoTerminal(command, cx) {
-    this.shellPane.insert(command, { file: this.file, viewerTab: this.viewerTab === true, tr: this.words() }, cx);
+    this.host.shellPane.insert(command, { file: this.file, viewerTab: this.host.ownTab === true, tr: this.words() }, cx);
   }
 
   revealInFinder(cx) {
@@ -1203,22 +1658,30 @@ export default class SideViewer {
   // not markdown is only shown in Finder, never opened, and announced where there is no Finder
   // (system-open.js linkOpening). On another machine `~` is that machine's
   // home, and a file the viewer cannot show is announced.
+  // The home folder's answer acts only while the view still shows that file, is still the
+  // pane's active tab, and no other link was followed since (view-life.js stillAsked): a tab
+  // closed or left meanwhile opens nothing.
   followLink(url, cx) {
+    const ask = askLink(this);
     const access = this.access();
     if (!access.remote) return this.takeLink(linkAction(url, this.file, home(), this.groups), cx);
-    const file = this.file;
     cx.spawn(async (cx) => {
       const folder = await access.home().catch(() => null);
-      this.takeLink(linkAction(url, file, folder, this.groups, true), cx);
+      if (!stillAsked(this, ask, this.shownView())) return;
+      this.takeLink(linkAction(url, ask.file, folder, this.groups, true), cx);
     });
+  }
+
+  // The view its host shows: an editor pane's active tab's (host.active()), or this one in a
+  // popup, which shows only it.
+  shownView() {
+    return typeof this.host.active === "function" ? this.host.active() : this;
   }
 
   // Carries out linkAction's `step`.
   takeLink(step, cx) {
     if (step.action === "show") {
-      this.show(step.file, cx);
-      this.nameTab();
-      this.watch(cx);
+      this.host.navigate(step.file, cx);
     } else if (step.action === "system" || step.action === "reveal") {
       const way = linkOpening(step, hostWindow()?.platform ?? null);
       if (way.unshown) notify(unshownNotice(way.unshown, this.words()));
@@ -1234,9 +1697,9 @@ export default class SideViewer {
   // rechecked (links.js). Another machine's file, or one whose machine is not known yet, has no
   // folder here to watch: the remote check follows it instead.
   watch(cx) {
-    if (!this.rechecking) {
-      this.rechecking = true;
-      cx.timer.every(RECHECK_MS, (cx) => {
+    if (!this.recheck) {
+      this.recheck = cx.timer.every(RECHECK_MS, (cx) => {
+        if (this.gone) return;
         this.watch(cx);
         if (this.file) this.load(cx);
       });
@@ -1246,23 +1709,20 @@ export default class SideViewer {
     const folder = place.remote || place.unlisted ? null : watchedFolder(this.file, home());
     if (folder === this.watched) return;
     this.watched = folder;
-    // A loop for an earlier folder sees a newer turn and stops.
-    const turn = ++this.watchTurn;
+    // The earlier folder's watch lets go of its pending call now: it would wait for that
+    // folder's next change, which in a quiet folder never comes.
+    this.folderWatch?.stop();
+    this.folderWatch = null;
     if (!folder) return;
-    cx.spawn(async (cx) => {
-      while (turn === this.watchTurn) {
-        let paths;
-        try {
-          paths = await watchFolder(folder);
-        } catch {
-          // The folder cannot be watched (it may be gone). Forget it so the recheck tries again.
-          if (turn === this.watchTurn) this.watched = null;
-          return;
-        }
-        if (turn !== this.watchTurn) return;
-        if (touches(paths, this.file)) this.load(cx);
-      }
-    });
+    this.folderWatch = watchSettled(watchFolder, folder, {
+      settle: 0,
+      wakes: (paths) => touches(paths, this.file),
+      wake: (cx) => this.load(cx),
+      // The folder cannot be watched (it may be gone). Forget it so the recheck tries again.
+      failed: () => {
+        this.watched = null;
+      },
+    }, cx);
   }
 
   // The remote check's timer: it runs only while the viewer is on another machine or on one not
@@ -1274,6 +1734,7 @@ export default class SideViewer {
     this.checking = true;
     cx.timer.after(REMOTE_CHECK_MS, (cx) => {
       this.checking = false;
+      if (this.gone) return;
       this.checkPlace(cx);
       this.checkRemote(cx);
       this.remoteTimer(cx);
@@ -1312,7 +1773,7 @@ export default class SideViewer {
         }
       }
       this.marking = false;
-      if (file !== this.file) return;
+      if (file !== this.file || this.gone) return;
       const last = this.marked;
       this.marked = { file, access, mark };
       if (last?.file !== file || last.access !== access || last.mark === mark) return;
@@ -1391,7 +1852,8 @@ export default class SideViewer {
     return { match: tint(t.ansi3, "59"), current: tint(t.accent, "99"), tick: tint(t.ansi3, "cc"), currentTick: tint(t.accent, "ff") };
   }
 
-  // What the header shows, and where its clicks go (header.js).
+  // What the header shows, and where its clicks go (header.js); the history, keep beside, new
+  // tab and × are the host's.
   // A file whose machine is not known yet has no actions of this Mac either.
   header(tr) {
     const place = this.place();
@@ -1399,36 +1861,61 @@ export default class SideViewer {
     return {
       file: this.file,
       home: this.headerHome(access),
-      canGoBack: canGoBack(this.visits),
+      canGoBack: this.host.canGoBack(),
       state: this.content.state,
       raw: this.raw,
       remote: access.remote || Boolean(place.unlisted),
       platform: hostWindow()?.platform ?? null,
       features: this.features,
-      conversation: this.popup?.conversation ?? null,
-      status: statusOf(this.edits, this.file, tr, this.away(access)),
+      conversation: this.host.conversation(),
+      diff: this.host.diffShown?.() === true,
+      status: draftStatus(statusOf(this.edits, this.file, tr, this.away(access)), this.draftNotice, tr),
       tr,
-      onBack: (cx) => this.goBack(cx),
+      onBack: (cx) => this.host.goBack(cx),
       onToggleRaw: (cx) => this.toggleRaw(cx),
       onSave: (cx) => this.save(cx),
       onDiscard: (cx) => this.discard(cx),
       onOverwrite: (cx) => this.overwrite(cx),
-      onBeside: () => this.keepBeside(),
-      onNewTab: (cx) => this.openTab(cx),
+      onDiff: (event) => this.host.showDiff(event),
+      onBeside: () => this.host.keepBeside(this),
+      onNewTab: (cx) => this.host.openTab(this, cx),
       onDefaultApp: (cx) => this.openDefaultApp(cx),
       onFinder: (cx) => this.revealInFinder(cx),
-      onClose: () => this.closePopup(),
+      onClose: () => this.host.closePopup(),
     };
   }
 
+  // The line over a body drawn otherwise than in full: what it is, and the button that changes it.
+  renderBar(t, note, label, onPress) {
+    return h_flex().w_full().flex_none().gap_2().px_3().py_1().items_center().border_b_1().border_color(t.border).text_size(12)
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(note))
+      .child(div().id("side-viewer-body-bar").flex_none().px_2().rounded_md().border_1().border_color(t.border).cursor_pointer()
+        .text_color(t.foreground).child(label).on_click((_event, cx) => onPress(cx)));
+  }
+
   // The body, by what this.content holds. tr: the viewer's translator (i18n.js).
-  renderBody(t, tr) {
+  // Whether the body is code rows: content given rows (bodyFor) that shows its text, not a
+  // popup's markdown or svg drawn as a rendering or a picture.
+  rowsShown() {
+    return Boolean(this.content.rows && this.rows) && editable(this.content.state, this.raw);
+  }
+
+  renderBody(t, tr, cx) {
     const content = this.content;
+    // A popup's code and sources: rows, read only, no line over them.
+    if (this.rowsShown() && !this.features.editor) return div().size_full().min_h(0).child(this.rows.render(t, cx));
+    // A preview of code past the preview limit: rows, no editor (views.js bodyOf).
+    if (this.rowsShown()) {
+      return v_flex().size_full().min_h(0)
+        .child(this.renderBar(t, tr("editor.rows.note"), tr("editor.rows.edit"), (cx) => this.host.pin(this, cx)))
+        .child(div().flex_1().min_h(0).w_full().child(this.rows.render(t, cx)));
+    }
     // The code view and the markdown and svg sources are the same editable editor; sources
     // wrap their lines (views.js, editorOf).
     if (editable(content.state, this.raw)) {
       const marks = this.find?.target === "editor" ? this.find.marks : null;
-      return renderCode(t, content, marks && { ...marks, ...this.marksOf(t) });
+      const bar = content.plain ? this.renderBar(t, tr("editor.plain.note"), tr("editor.plain.colors"), (cx) => this.colorsOn(cx)) : null;
+      return renderCode(t, content, marks && { ...marks, ...this.marksOf(t) }, bar);
     }
     if (content.state === "markdown") {
       const text = shownText(this.edits, content.file, content.text);
@@ -1469,49 +1956,19 @@ export default class SideViewer {
     return renderNotice(t, content, tr);
   }
 
-  // The system's language, read once when the copy starts and remembered in Herdr's shared
-  // state for every copy, viewer tabs and later viewers too. Writing it there redraws every
-  // copy, so a viewer showing another language switches at once. A read that fails leaves the
-  // language as it was (English when nothing was ever read) and asks again (askAgainAfter).
-  askLang(cx, attempt) {
-    cx.spawn(async (cx) => {
-      const lang = await readSystemLang();
-      if (!lang) {
-        cx.timer.after(askAgainAfter(attempt), (cx) => this.askLang(cx, attempt + 1));
-        return;
-      }
-      if (shared(LANG) !== lang) setShared(LANG, lang);
-      this.syncDocument(cx);
-    });
-  }
-
-  // The viewer's translator (i18n.js): the remembered language, English until one is known.
-  // Asked for at the moment the words are needed, so a notification written after a wait
-  // speaks the language of that moment.
-  words() {
-    const remembered = shared(LANG);
-    const lang = LANGS.includes(remembered) ? remembered : "en";
-    if (this.tr?.lang !== lang) this.tr = translator(lang);
-    return this.tr;
-  }
-
-  render(_cx) {
+  render(cx) {
     const t = theme();
     const tr = this.words();
-    if (this.picker) return this.picker.renderPicker(t, tr);
     return v_flex().id("side-viewer").size_full().min_h(0).bg(t.background).text_color(t.foreground)
-      .key_context("SideViewer").track_focus(this.focus).on_key_down((event, cx) => this.keyDown(event, cx))
-      .on_action(FIND_ACTION, (_event, cx) => {
-        if (!this.openFind(cx)) cx.propagate();
-      })
-      // The find bar's Esc closes the bar, not a popup around it. Enter and shift-Enter are
-      // the input's submit (openFind).
-      .on_action(CLOSE_FIND_ACTION, (_event, cx) => {
-        if (this.find) this.closeFind(cx);
-        else cx.propagate();
-      })
+      .key_context(EDITOR_CONTEXT).track_focus(this.focus).on_key_down((event, cx) => this.keyDown(event, cx))
+      // No handler passes its action on (editor-keys.js keyStep). Enter and shift-Enter in the
+      // find bar are the input's submit (openFind).
+      .on_action(EDITOR_ACTIONS.find, (_event, cx) => this.keyAction(EDITOR_ACTIONS.find, cx))
+      .on_action(EDITOR_ACTIONS.closeFind, (_event, cx) => this.keyAction(EDITOR_ACTIONS.closeFind, cx))
+      .on_action(EDITOR_ACTIONS.save, (_event, cx) => this.keyAction(EDITOR_ACTIONS.save, cx))
       .child(renderHeader(t, this.header(tr)))
+      .when(this.orphanShown(), (el) => el.child(this.renderOrphan(t, tr)))
       .when(Boolean(this.find), (el) => el.child(renderFindBar(t, this.findBar(tr), tr)))
-      .child(this.renderBody(t, tr));
+      .child(this.renderBody(t, tr, cx));
   }
 }
