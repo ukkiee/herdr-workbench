@@ -961,12 +961,14 @@ supported.**
   doesn't have, or any other character after `\`, shows `Malformed replacement string` and
   replaces nothing.
 - **Slow patterns.** A regex that takes too long on one search is stopped with `Pattern takes too
-  long`, and isn't run again until the query or an option changes, also after the bar is closed
-  and opened again (see [Known limits](#find-and-replace)). A Replace All whose replacement
-  takes too long to make stops the same way and replaces nothing.
-- **Memory.** The query, the replacement and the options stay when the bar closes: every tab
-  of an editor pane shares them while the pane is open, and the file popup keeps them while
-  it is open. A restart of Herdr starts them over.
+  long`. With the same options it isn't run again while the editor pane (or the popup) is open,
+  in any of its tabs, even after other queries or the bar closed and opened again; changing the
+  query or an option searches again (see [Known limits](#find-and-replace)). A Replace All whose
+  replacement takes too long to make stops the same way and replaces nothing.
+- **Memory.** The query, the replacement and the options stay when the bar closes, and a bar
+  opened next in any tab of the editor pane starts from the last ones you changed, while the
+  pane is open; the file popup keeps them while it is open. A bar already open in another tab
+  keeps its own and doesn't follow. A restart of Herdr starts them over.
 - **Switching** between `Rendered` and `Source` keeps the bar and its words, and finds
   again in what shows.
 - **Closing.** Esc or `×` closes the bar, takes the paint away and gives the keyboard back;
@@ -1565,7 +1567,14 @@ no file is open.
 
 - **A slow regex freezes the window once.** A pattern such as `(a+)+$` holds every mod's screen
   for about 0.5 s on one search before it stops with `Pattern takes too long`. After that the
-  same pattern isn't run again until the query or an option changes.
+  editor pane (or the popup) doesn't run the same pattern with the same options again while it
+  is open.
+- **Replace doesn't replace past the 10,000th match.** With the selection on a match after the
+  10,000 counted, `Replace` goes to the first match and replaces nothing. `Replace All` still
+  replaces every match.
+- **A very long replacement pauses the window.** A replacement of hundreds of thousands of
+  characters is read in one go when `Replace` or `Replace All` is pressed, which holds the
+  window briefly.
 - **Replacing in a large colored file freezes the window briefly.** One replace and Replace All
   both color the whole editor again, however little they change: about 0.3 to 0.4 s for 50 KB
   of colored code, about 0.6 to 0.8 s for 100 KB. An editor without colors takes a few ms, even
