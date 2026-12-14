@@ -268,8 +268,8 @@ export class FileView {
     this.beforePress = null;
     // The find bar, while it is open (openFind): its inputs, its search (find-turns.js) and
     // what it found, and for the rendering also { doc, highlights, anchor } (find.js,
-    // rendered-find.js). `target` is "editor" (the code view's or a source's) or "rendering"
-    // (the markdown rendering).
+    // rendered-find.js). `target` is "editor" (the code view's or a source's), "rows" (code
+    // rows, code-rows.js) or "rendering" (the markdown rendering).
     this.find = null;
     // Whether the find bar's replace is putting its text in (put): the editor's change then is
     // not counted at once.
@@ -1459,6 +1459,7 @@ export class FileView {
   keyAction(action, cx) {
     const step = keyStep(action, { findOpen: Boolean(this.find), popup: Boolean(this.features.close), edits: Boolean(this.features.edit) });
     if (step === "open-find") this.openFind(cx);
+    else if (step === "open-replace" && this.findTarget() === "rows" && this.features.editor) this.replaceFromRows(cx);
     else if (step === "open-replace") this.openFind(cx, { replace: true });
     else if (step === "find-next") this.findKey("next", cx);
     else if (step === "find-previous") this.findKey("previous", cx);
@@ -1534,10 +1535,12 @@ export class FileView {
     return true;
   }
 
-  // What the find bar finds in now: "editor", "rendering" (a markdown document drawn, its
-  // chunks made), or null (an image, a notice, code rows).
+  // What the find bar finds in now: "editor", "rows" (code rows: a popup's code and sources, a
+  // preview past the preview limit), "rendering" (a markdown document drawn, its chunks made),
+  // or null (an image, a notice).
   findTarget() {
     if (this.findEditor()) return "editor";
+    if (this.rowsShown()) return "rows";
     const content = this.content;
     return content.state === "markdown" && !this.raw && this.document.shown(content.file).doc ? "rendering" : null;
   }
@@ -1560,8 +1563,10 @@ export class FileView {
   // query, the bar counts its matches and leaves the selection where it is.
   // With `step` ("next" or "previous", the key of either with the bar closed), the bar opens
   // on the last query alone, the keyboard stays where it is, and the step is taken.
-  // False when there is nothing to find in (an image, a notice, code rows).
-  openFind(cx, { replace = false, step = null } = {}) {
+  // With `place` (a range of the editor's text), the bar opens on the last query with that
+  // range selected, so the count shows it as the current match (replaceFromRows).
+  // False when there is nothing to find in (an image, a notice).
+  openFind(cx, { replace = false, step = null, place = null } = {}) {
     const target = this.findTarget();
     if (!target) return false;
     if (this.find) {
@@ -1573,7 +1578,7 @@ export class FileView {
     }
     const memory = this.findMemory();
     const editor = this.findEditor();
-    const seed = editor && !step ? seedOf(editor.value(), editor.selected_range()) : "";
+    const seed = editor && !step && !place ? seedOf(editor.value(), editor.selected_range()) : "";
     const value = seed || memory.text;
     memory.text = value;
     const input = InputState.new({ placeholder: this.words()("find.placeholder"), value });
@@ -1593,6 +1598,7 @@ export class FileView {
       doc: null, searchDoc: null, highlights: null, anchor: null,
     };
     this.showReplace(replace);
+    if (place && editor) this.reveal(editor, place, cx);
     if (!step) (this.replaceShown() && value ? this.find.replaceInput : input).focus();
     if (step) this.findStep(step, cx);
     else if (value) this.findStep(seed ? "type" : "count", cx);
@@ -1655,6 +1661,7 @@ export class FileView {
     const find = this.find;
     if (!find) return;
     if (find.target === "rendering") return this.findInRendering(step, cx);
+    if (find.target === "rows") return this.findInRows(step, cx);
     const editor = this.findEditor();
     if (!editor) return;
     const source = editor.value();
@@ -1805,6 +1812,75 @@ export class FileView {
     for (const ms of REVEAL_AGAIN_MS) cx.timer.after(ms, again);
   }
 
+  // A step in the code rows, over the text they show (code-rows.js source), in the bar's turns
+  // as in the editor. The current match the rows last landed on (code-rows.js place) stands
+  // for the editor's selection; with none, a step starts from the line at the top of the view.
+  findInRows(step, cx) {
+    if (!this.rowsShown()) return;
+    const find = this.find;
+    const source = this.rows.source;
+    if (step !== "type" && !find.searching && find.found?.source === source) return this.landRows(step, cx);
+    this.find = { ...find, searching: step };
+    find.turns.find(cx, { source, query: this.findQuery(), limit: MATCH_LIMIT }, (event, cx) => this.rowsFound(source, event, cx));
+  }
+
+  rowsFound(source, event, cx) {
+    const find = this.find;
+    if (find?.target !== "rows" || !this.rowsShown() || this.rows.source !== source) return;
+    if (event.kind === "progress" || event.kind === "refused") {
+      this.find = { ...find, at: -1, count: event.count, ...(event.kind === "refused" ? { searching: null } : {}) };
+      this.redraw(cx);
+      return;
+    }
+    if (event.kind !== "done") {
+      const empty = event.kind === "empty";
+      this.rows.showFound(null, -1);
+      this.find = { ...find, matches: [], at: -1, count: 0, marks: null, searching: null, found: empty ? { source, matches: [] } : null, error: empty ? null : event.kind };
+      this.redraw(cx);
+      return;
+    }
+    const step = find.searching ?? "count";
+    this.find = { ...find, searching: null, error: null, found: { source, matches: event.matches } };
+    this.landRows(step, cx);
+  }
+
+  // A step over the matches of the rows' last search. "count" shows no current match.
+  landRows(step, cx) {
+    const find = this.find;
+    const { source, matches } = find.found;
+    let at = -1;
+    if (step !== "count") {
+      const place = this.rows.place;
+      const top = this.rows.topOffset();
+      const from = !place ? { start: top, end: top } : step === "type" ? { start: place.start, end: place.start } : place;
+      at = matchIndex(matches, from, step);
+    }
+    this.rows.showFound(matches, at);
+    this.find = { ...find, matches, at, count: matches.length, marks: markShares(source, matches, at) };
+    this.redraw(cx);
+  }
+
+  // The replace key in an editor pane's code rows (a preview past the preview limit): the tab
+  // is pinned and its rows give way to the editor (repaint), as the rows' "edit" does, and the
+  // find bar opens there with its replace row on the memory's query and options, the rows'
+  // current match selected. Making the editor can run the step past Herdr's limit, which stops
+  // it at the JS after that call (showFilled), so the bar opens in a timer set before. A tab
+  // that keeps its rows gets the find row alone there.
+  replaceFromRows(cx) {
+    const file = this.content.file;
+    const source = this.rows.source;
+    const match = this.find?.target === "rows" && this.find.at >= 0 ? this.find.matches[this.find.at] : null;
+    cx.timer.after(0, (cx) => {
+      if (this.content.file !== file) return;
+      const editor = this.findEditor();
+      const place = editor && match && editor.value().slice(match.start, match.end) === source.slice(match.start, match.end) ? match : null;
+      // The cursor goes to the match, not to the line the rows showed (repaint's aim).
+      if (place) this.aim = null;
+      this.openFind(cx, { replace: true, place });
+    });
+    this.host.pin(this, cx);
+  }
+
   // A step in the rendering, over the joined shown text (rendered-find.js) and in the bar's
   // turns as in the editor. "count" finds again with no current match and no scroll.
   findInRendering(step, cx) {
@@ -1910,6 +1986,7 @@ export class FileView {
     if (before.target === "rendering" && before.doc) {
       this.document.notifyTops(changedTops(renderedTextOf(before.doc), before.highlights, null), cx);
     }
+    if (before.target === "rows") this.rows?.showFound(null, -1);
     this.find = {
       ...before, target, matches: [], at: -1, count: 0, error: null, searching: null, found: null, marks: null,
       doc: null, searchDoc: null, highlights: null, anchor: null,
@@ -1929,8 +2006,8 @@ export class FileView {
 
   // Closes the find bar: its search stops, and the query, the replacement and the options stay
   // in the memory (findMemory). The keyboard goes to the editor, where the occurrence stays
-  // selected, or to the viewer from the rendering, unless `focus` is false: what it found in
-  // is leaving the screen too. No cx: the caller redraws, with a new generation that draws
+  // selected, or to the viewer from the rendering and the code rows, unless `focus` is false:
+  // what it found in is leaving the screen too. No cx: the caller redraws, with a new generation that draws
   // every chunk again.
   closeFind(cx, focus = true) {
     const find = this.find;
@@ -1942,8 +2019,9 @@ export class FileView {
     if (cx && find.target === "rendering" && find.doc) {
       this.document.notifyTops(changedTops(renderedTextOf(find.doc), find.highlights, null), cx);
     }
-    if (focus && find.target === "rendering") this.focus.focus();
-    else if (focus) this.findEditor()?.focus();
+    if (find.target === "rows") this.rows?.showFound(null, -1);
+    if (focus && find.target === "editor") this.findEditor()?.focus();
+    else if (focus) this.focus.focus();
     if (cx) this.redraw(cx);
   }
 
@@ -2249,19 +2327,20 @@ export class FileView {
   renderBody(t, tr, cx) {
     const content = this.content;
     // A popup's code and sources: rows, read only, no line over them.
-    if (this.rowsShown() && !this.features.editor) return div().size_full().min_h(0).child(this.rows.render(t, cx));
+    const rowsFind = this.find?.target === "rows" ? { shares: this.find.marks?.shares ?? [], current: this.find.marks?.current ?? null, colors: this.marksOf(t) } : null;
+    if (this.rowsShown() && !this.features.editor) return div().size_full().min_h(0).child(this.rows.render(t, cx, rowsFind));
     // A preview of code past the preview limit: rows, no editor (views.js bodyOf).
     if (this.rowsShown()) {
       return v_flex().size_full().min_h(0)
         .child(this.renderBar(t, tr("editor.rows.note"), tr("editor.rows.edit"), (cx) => this.host.pin(this, cx)))
-        .child(div().flex_1().min_h(0).w_full().child(this.rows.render(t, cx)));
+        .child(div().flex_1().min_h(0).w_full().child(this.rows.render(t, cx, rowsFind)));
     }
     // The code view and the markdown and svg sources are the same editable editor; sources
     // wrap their lines (views.js, editorOf).
     if (editable(content.state, this.raw)) {
       const marks = this.find?.target === "editor" ? this.find.marks : null;
       const bar = content.plain ? this.renderBar(t, tr("editor.plain.note"), tr("editor.plain.colors"), (cx) => this.colorsOn(cx)) : null;
-      return renderCode(t, content, marks && { ...marks, ...this.marksOf(t) }, bar, this.bodyMenu());
+      return renderCode(t, content, marks && { ...this.marksOf(t), ...marks }, bar, this.bodyMenu());
     }
     if (content.state === "markdown") {
       const text = shownText(this.edits, content.file, content.text);
