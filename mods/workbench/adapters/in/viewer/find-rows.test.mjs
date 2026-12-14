@@ -288,4 +288,69 @@ const inView = (rows, row) => row >= rows.list.top && row < rows.list.top + rows
   assert.ok(bar(view).replace);
 }
 
+// Esc takes the bar's place and its line's mark with it: opened again, a step starts from the
+// top of the view, not from the match the closed bar was on.
+{
+  const lines = Array.from({ length: 300 }, (_, i) => `line ${i}`);
+  lines[200] = "old";
+  lines[2] = "new";
+  lines[270] = "new";
+  const { view } = rowsView(lines.join("\n"));
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("old");
+  ring();
+  assert.equal(view.rows.mark, 200);
+  press(view, EDITOR_ACTIONS.closeFind);
+  assert.equal(view.rows.mark, null, "the match's line is no longer marked");
+  assert.equal(view.rows.place, null);
+  view.rows.act("top");
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("new");
+  ring();
+  assert.equal(bar(view).label, "1/2");
+  assert.equal(view.rows.mark, 2);
+}
+
+// A line the view was opened at keeps its mark when the bar closes without having landed.
+{
+  const { view } = rowsView(TEXT);
+  view.rows.scrollToLine(100);
+  press(view, EDITOR_ACTIONS.find);
+  press(view, EDITOR_ACTIONS.closeFind);
+  assert.equal(view.rows.mark, 99);
+}
+
+// The preview's replace key hands the editor the rows' bar's own query, not the one another
+// tab of the pane typed since.
+{
+  const memory = newFindMemory();
+  const { view, host } = rowsView(TEXT, { popup: false, memory });
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("target");
+  ring();
+  const other = rowsView(`other\n${TEXT}`, { popup: false, memory });
+  press(other.view, EDITOR_ACTIONS.find);
+  other.view.find.input.type("other");
+  ring();
+  assert.equal(memory.text, "other");
+  press(view, EDITOR_ACTIONS.replace);
+  ring();
+  assert.equal(view.find?.target, "editor");
+  assert.equal(view.find.input.value(), "target");
+  const first = TEXT.indexOf("target");
+  assert.deepEqual(host.editors.at(-1).range, { start: first, end: first + 6 });
+  assert.equal(bar(view).label, "1/2");
+}
+
+// The marks place a match among the lines the rows draw: no line is drawn after a last line
+// break, so y of x\ny\n is the middle of the second of two.
+{
+  const { view } = rowsView("x\ny\n");
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("y");
+  ring();
+  assert.equal(view.rows.rows.length, 2);
+  assert.equal(view.find.marks.current, 0.75);
+}
+
 console.log("ok");

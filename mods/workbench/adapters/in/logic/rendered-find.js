@@ -32,8 +32,9 @@ export function cellSource(text, footnotes) {
 const memo = new WeakMap();
 
 // The shown text of a parse (markdown-blocks.js), in document order: one unit per TextView or
-// plain cell, { key, top, item, row, source, plain, visible, base }, and `text`, the units'
-// shown texts joined with a line break, which the find bar searches (renderedMatches). `top` is the index of the
+// plain cell, { key, top, item, row, source, plain, visible, base }; `texts`, the units' shown
+// texts, which the find bar searches each on its own (find-turns.js); and `text`, them joined
+// with a line break, where the matches' offsets are (renderedMatches). `top` is the index of the
 // document block it sits in (the footnotes count as one block after the last); `item`, the
 // item it sits in when that block is a list, and `row`, its row when that block is a table,
 // else null; `base`, where its text starts in the whole document's shown text. Code blocks,
@@ -80,19 +81,20 @@ export function renderedTextOf(doc) {
     if (unit.item !== null) widen(items, `${unit.top}:${unit.item}`, unit);
     base += unit.visible.text.length + 1;
   }
-  const rendered = { units, tops, items, length: base, text: texts.join("\n") };
+  const rendered = { units, tops, items, length: base, texts, text: texts.join("\n") };
   memo.set(doc, rendered);
   return rendered;
 }
 
-// The rendering's matches, from `found`, the matches (find-query.js matchesFrom) of the find
-// bar's query in rendered.text, so the editor's rules find in the rendering too: { start, end }
-// in rendered.text, for find.js matchIndex; `key` and `from`, `to`, the source span in that
-// TextView's text, for highlight_range; `top`, `item`, `row` and `share`, how far into its
-// list item, else its block, it sits, for the scroll.
-// A match that runs past its TextView's text, over the line break that joins it to the next,
-// is left out: a highlight paints inside one TextView. The line break also makes ^ and $ (the
-// regex m flag) and a whole word stop at each TextView's ends.
+// The rendering's matches, from `found`, the matches of the find bar's query in each of
+// rendered.texts, at their offsets in rendered.text (find-turns.js with the texts as its
+// source), so the editor's rules find in the rendering too, each TextView on its own: a pattern
+// reads nothing of the next one, and ^, $ and a whole word stop at each one's ends.
+// Each is { start, end } in rendered.text, for find.js matchIndex; `key` and `from`, `to`, the
+// source span in that TextView's text, for highlight_range; `top`, `item`, `row` and
+// `share`, how far into its list item, else its block, it sits, for the scroll.
+// A match that runs past its TextView's text is left out: a highlight paints inside one
+// TextView.
 export function renderedMatches(rendered, found) {
   const matches = [];
   const units = rendered.units;

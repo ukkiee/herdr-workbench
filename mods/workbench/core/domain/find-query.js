@@ -231,11 +231,28 @@ export function replacedText(source, match, replacement) {
 // so replacing it at once is one edit and one undo. null when there are no matches.
 export function replaceAllSpan(source, matches, replacement) {
   if (!matches.length) return null;
-  let text = "";
-  let at = matches[0].start;
-  for (const match of matches) {
-    text += source.slice(at, match.start) + replacedText(source, match, replacement);
-    at = match.end;
+  const pieces = [];
+  spanPieces(source, matches, replacement, pieces);
+  return spanOf(matches, pieces);
+}
+
+// spanPieces(source, matches, replacement, pieces, { from, stop }) → the index of the next
+// match still to do: the pieces of replaceAllSpan's text for the matches from `from` on, pushed
+// onto `pieces` (the text before each match, then its replacement), so the span can be made a
+// part at a time. `stop`, when given, is asked after each match, as matchesFrom asks it.
+export function spanPieces(source, matches, replacement, pieces, { from = 0, stop } = {}) {
+  let k = from;
+  while (k < matches.length) {
+    const match = matches[k];
+    pieces.push(source.slice(k ? matches[k - 1].end : match.start, match.start), replacedText(source, match, replacement));
+    k++;
+    if (stop && stop()) break;
   }
-  return { start: matches[0].start, end: at, text };
+  return k;
+}
+
+// spanOf(matches, pieces) → replaceAllSpan's span once spanPieces has done every match. The
+// pieces are joined once, at the end, so the text is copied once.
+export function spanOf(matches, pieces) {
+  return { start: matches[0].start, end: matches.at(-1).end, text: pieces.join("") };
 }

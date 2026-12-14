@@ -87,15 +87,20 @@ const { FileView, newFindMemory } = await import("./file-view.js");
 const { featuresOf } = await import("../../../core/app/viewer-popup.js");
 const { EDITOR_ACTIONS } = await import("../logic/editor-keys.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
+const { WATCH_MS, TURN_MS } = await import("../logic/find-turns.js");
+const { parseMarkdown } = await import("../../../core/domain/markdown-blocks.js");
 
 // The host's timers: after(ms, fn) queues fn, which the test runs with ring(); cancel() drops it.
+// refuse(ms) true makes after throw, as Herdr does past its outstanding task limit.
 let timers = [];
+let refuse = () => false;
 const cx = new Proxy({}, {
   get: (_t, k) => {
     if (k === "then") return undefined;
     if (k === "timer") {
       return {
         after(ms, fn) {
+          if (refuse(ms)) throw new Error("cx.timer.after(ms, fn) exceeded the per-runtime outstanding host task limit of 1024");
           const timer = { ms, fn, cancelled: false };
           timers.push(timer);
           return { cancel() { timer.cancelled = true; } };
@@ -348,6 +353,224 @@ for (const all of [false, true]) {
   ring();
   assert.deepEqual(other.editor.range, { start: 0, end: 5 }, "the bar opened on the last query counts and leaves the selection");
   assert.equal(bar(other.view).label, "1/2");
+}
+
+// A clock for a test: each read moves it `step` ms; cut() makes the next read stop the step, as
+// Herdr cuts a turn caught in one exec. Put back with restore().
+class Cut extends Error {}
+function fakeClock(step) {
+  const realNow = Date.now;
+  let time = realNow(), cutting = false;
+  Date.now = () => {
+    if (cutting) { cutting = false; throw new Cut(); }
+    return (time += step);
+  };
+  return { cut() { cutting = true; }, restore() { Date.now = realNow; }, add(ms) { time += ms; }, time: () => time };
+}
+
+// Another tab of the host changes an option: back in this tab, Replace finds again with the
+// options now, and moves to the match they find rather than replacing the last search's.
+{
+  const memory = newFindMemory();
+  const a = codeView("ALPHA alpha", { memory });
+  press(a.view, EDITOR_ACTIONS.replace);
+  a.view.find.input.type("alpha");
+  a.view.find.replaceInput.type("beta");
+  ring();
+  assert.equal(selected(a.editor), "ALPHA");
+  const b = codeView("alpha", { memory });
+  press(b.view, EDITOR_ACTIONS.find);
+  bar(b.view).onOption("matchCase", cx);
+  ring();
+  bar(a.view).replace.onReplace(cx);
+  ring();
+  assert.equal(a.editor.text, "ALPHA alpha", "nothing the options now leave out is replaced");
+  assert.equal(selected(a.editor), "alpha", "the match with match case on is selected");
+}
+
+// A search the host refused leaves no matches to replace: the last query's are not used.
+{
+  const clock = fakeClock(25);
+  try {
+    const { view, editor } = codeView("a b b");
+    press(view, EDITOR_ACTIONS.replace);
+    view.find.input.type("a");
+    view.find.replaceInput.type("Y");
+    ring();
+    assert.equal(selected(editor), "a");
+    refuse = (ms) => ms === 0;
+    view.find.input.type("b");
+    bar(view).replace.onReplace(cx);
+    assert.equal(editor.text, "a b b", "nothing is replaced while the search is refused");
+  } finally {
+    refuse = () => false;
+    clock.restore();
+  }
+}
+
+// Replace puts nothing in when the text changed while its search went on and the editor's
+// change has not come: the bar counts again.
+{
+  const clock = fakeClock(25);
+  try {
+    const { view, editor } = codeView("x x", { change: "never" });
+    press(view, EDITOR_ACTIONS.replace);
+    view.find.input.type("x");
+    view.find.replaceInput.type("y");
+    ring();
+    editor.range = { start: 0, end: 1 };
+    view.find.input.type("x");
+    bar(view).replace.onReplace(cx);
+    assert.ok(timers.some((t) => t.ms === 0 && !t.cancelled), "the search goes on in a later turn");
+    editor.text = "Z x";
+    ring();
+    assert.equal(editor.text, "Z x");
+    assert.deepEqual(editor.calls.filter(([call]) => call === "replace"), []);
+  } finally {
+    clock.restore();
+  }
+}
+
+// A refused timer for what follows a replace: nothing is put in, no flag is left up, and the
+// next press replaces.
+for (const all of [false, true]) {
+  const { view, editor } = codeView("a a");
+  press(view, EDITOR_ACTIONS.replace);
+  view.find.input.type("a");
+  view.find.replaceInput.type("b");
+  ring();
+  refuse = (ms) => ms === 0;
+  try {
+    if (all) bar(view).replace.onReplaceAll(cx);
+    else bar(view).replace.onReplace(cx);
+  } finally {
+    refuse = () => false;
+  }
+  assert.equal(editor.text, "a a", `all ${all}: nothing is put in`);
+  assert.equal(view.replacing, false, `all ${all}: no flag is left up`);
+  if (all) bar(view).replace.onReplaceAll(cx);
+  else bar(view).replace.onReplace(cx);
+  ring();
+  assert.equal(editor.text, all ? "b b" : "b a", `all ${all}: the next press replaces`);
+}
+
+// Replace All makes its text in the bar's turns: however long the replacement takes to make,
+// no step holds past a turn's time and one match's. Here each upper-casing costs 25 ms.
+{
+  const clock = fakeClock(0);
+  const upper = String.prototype.toUpperCase;
+  const COST = 25;
+  try {
+    const { view, editor } = codeView("a ".repeat(40));
+    press(view, EDITOR_ACTIONS.replace);
+    bar(view).onOption("regex", cx);
+    view.find.input.type("(a)");
+    view.find.replaceInput.type("\\U$1");
+    ring();
+    const { onReplaceAll } = bar(view).replace;
+    String.prototype.toUpperCase = function () { clock.add(COST); return upper.call(this); };
+    const steps = [];
+    const step = (fn) => { const before = clock.time(); fn(); steps.push(clock.time() - before); };
+    step(() => onReplaceAll(cx));
+    for (let timer = timers.find((t) => t.ms === 0 && !t.cancelled); timer; timer = timers.find((t) => t.ms === 0 && !t.cancelled)) {
+      timer.cancelled = true;
+      step(() => timer.fn(cx));
+    }
+    String.prototype.toUpperCase = upper;
+    assert.equal(editor.text, "A ".repeat(40));
+    assert.equal(editor.calls.filter(([call]) => call === "replace").length, 1, "one replace");
+    assert.ok(Math.max(...steps) <= TURN_MS + COST, `the longest step took ${Math.max(...steps)} ms`);
+  } finally {
+    String.prototype.toUpperCase = upper;
+    clock.restore();
+  }
+}
+
+// A pattern whose turn was cut is not run again when the bar is closed and opened again.
+{
+  const clock = fakeClock(25);
+  try {
+    const { view } = codeView("aab ".repeat(50));
+    press(view, EDITOR_ACTIONS.find);
+    bar(view).onOption("regex", cx);
+    view.find.input.type("a+b");
+    clock.cut();
+    assert.throws(() => ring(), Cut);
+    timers.find((t) => t.ms === WATCH_MS && !t.cancelled).fn(cx);
+    assert.equal(bar(view).error, "slow");
+    press(view, EDITOR_ACTIONS.closeFind);
+    timers = [];
+    press(view, EDITOR_ACTIONS.find);
+    ring();
+    assert.equal(bar(view).error, "slow", "opened again, the bar says slow");
+    assert.equal(timers.filter((t) => t.ms === WATCH_MS).length, 0, "and runs no turn");
+  } finally {
+    clock.restore();
+  }
+}
+
+// Replace on a match past the ones counted (MATCH_LIMIT) replaces it when the selection is one.
+{
+  const text = "x ".repeat(10001);
+  const { view, editor } = codeView(text);
+  press(view, EDITOR_ACTIONS.replace);
+  view.find.input.type("x");
+  view.find.replaceInput.type("y");
+  ring();
+  assert.equal(bar(view).label, "1/10000+");
+  editor.range = { start: 20000, end: 20001 };
+  bar(view).replace.onReplace(cx);
+  ring();
+  assert.equal(editor.text, `${"x ".repeat(10000)}y `);
+}
+
+// The rendering's text changes under the bar and the host refuses the next turn of its search:
+// that ends the search for this document, so a draw does not start it again; the next step does.
+{
+  const clock = fakeClock(25);
+  try {
+    const memory = newFindMemory();
+    memory.text = "x";
+    const { view } = codeView("", { memory });
+    let doc = parseMarkdown("x x");
+    let refusals = 0;
+    view.document = { shown: () => ({ doc }), sync() {}, notifyTops() {} };
+    view.documentWanted = () => undefined;
+    view.content = { state: "markdown", file: "/demo/a.md", text: "x x" };
+    assert.equal(view.openFind(cx), true);
+    ring();
+    assert.equal(view.find.target, "rendering");
+    assert.equal(view.find.count, 2);
+    doc = parseMarkdown("x x x");
+    refuse = (ms) => ms === 0 && ++refusals > 0;
+    view.redraw(cx);
+    assert.equal(refusals, 1, "the refused search is not started again by the draw it asks for");
+    view.redraw(cx);
+    assert.equal(refusals, 1, "nor by a later draw");
+    refuse = () => false;
+    view.findStep("count", cx);
+    ring();
+    assert.equal(view.find.count, 3, "the next step finds again");
+  } finally {
+    refuse = () => false;
+    clock.restore();
+  }
+}
+
+// With the replace row hidden (the find key), its malformed replacement says nothing: the count
+// shows.
+{
+  const { view } = codeView("ab ab");
+  press(view, EDITOR_ACTIONS.replace);
+  bar(view).onOption("regex", cx);
+  view.find.input.type("(a)b");
+  ring();
+  view.find.replaceInput.type("$2");
+  bar(view).replace.onReplace(cx);
+  assert.equal(bar(view).error, "malformed");
+  press(view, EDITOR_ACTIONS.find);
+  assert.equal(bar(view).error, null);
+  assert.equal(bar(view).label, "1/2");
 }
 
 console.log("ok");

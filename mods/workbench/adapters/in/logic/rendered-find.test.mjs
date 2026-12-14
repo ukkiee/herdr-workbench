@@ -4,15 +4,23 @@ import { parseMarkdown } from "../../../core/domain/markdown-blocks.js";
 import { renderedTextOf, renderedMatches, highlightsOf, changedTops, blockAt, textStartOf, anchorOf, matchY, cellSource, BLOCK_GAP, ITEM_GAP, ROW_HEIGHT } from "./rendered-find.js";
 import { matchIndex, MATCH_LIMIT } from "./find.js";
 import { queryOf, matchesFrom } from "../../../core/domain/find-query.js";
+import { findTurns } from "./find-turns.js";
 
 const OFF = { matchCase: false, words: false, regex: false };
 
 // The find bar's search of the rendering, as the file view runs it through find-turns.js: the
-// query's matches in the joined shown text, then the rendering's matches among them.
+// query's matches in each TextView's shown text, then the rendering's matches among them. A
+// small document is found in the first turn; the host's timers are only held.
 function findRendered(rendered, text, limit = MATCH_LIMIT, options = OFF) {
-  const query = queryOf({ text, ...options });
-  assert.ok(query.ok, text);
-  return renderedMatches(rendered, matchesFrom(rendered.text, query, { limit }).matches);
+  assert.ok(queryOf({ text, ...options }).ok, text);
+  const cx = { timer: { after: () => ({ cancel() {} }) } };
+  let done = null;
+  findTurns().find(cx, { source: rendered.texts, query: { text, ...options }, limit }, (event) => {
+    if (event.kind === "done") done = event.matches;
+    else if (event.kind === "empty") done = [];
+  });
+  assert.ok(done, `${text} was found in one turn`);
+  return renderedMatches(rendered, done);
 }
 
 const DOC = [
@@ -68,6 +76,15 @@ test("matches don't run from one TextView into the next, and steps go through th
   assert.equal(matchIndex(found, found[0], "next"), 1);
   assert.equal(matchIndex(found, found[1], "next"), 0);
   assert.equal(matchIndex(found, { start: 0, end: 0 }, "type"), 0);
+});
+
+test("a pattern runs in each TextView on its own: it reads nothing of the next one", () => {
+  const rendered = renderedTextOf(parseMarkdown("a\n\nb"));
+  const REGEX = { ...OFF, regex: true };
+  const texts = (text) => findRendered(rendered, text, MATCH_LIMIT, REGEX).map((match) => rendered.text.slice(match.start, match.end));
+  assert.deepEqual(texts("a\\s+b|b"), ["b"], "a match across the two does not take the b after it");
+  assert.deepEqual(texts("a(?=\\sb)"), [], "a lookahead does not see the next paragraph");
+  assert.deepEqual(texts("[\\s\\S]+"), ["a", "b"], "a match runs to its TextView's end");
 });
 
 test("the count stops at the limit", () => {

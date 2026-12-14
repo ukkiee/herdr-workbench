@@ -2437,14 +2437,20 @@ The mod shows files, not agents, so it has no agent statuses.
     the options Match Case, Words and Regex, all off at first (case-insensitive and literal):
     flags `g` and `u`, `m` with Regex, `i` without Match Case; `invalid` for a regex that
     doesn't compile, `vague` for one that matches the empty string. `matchesFrom` skips
-    zero-length matches and, with Words, a match whose first or last character joins a letter,
-    digit or `_` (`[\p{L}\p{N}_]`) outside it. Offsets are UTF-16 units, like the editor's
+    zero-length matches and, with Words, a match whose first character and the one before it
+    are both letters, digits or `_` (`[\p{L}\p{N}_]`), or whose last character and the one
+    after it are: a match that starts or ends with a space or punctuation is not held back at
+    that end (`x.y` finds `.`). Offsets are UTF-16 units, like the editor's
     selection. Each search runs in timer turns of `TURN_MS` (20 ms; find-turns.js), the first in
     the handler, and counts up to `MATCH_LIMIT` (10,000); while it goes on the count is the
     matches so far. A turn Herdr cuts (a pattern that backtracks without end) is caught by the
     `WATCH_MS` (1,000 ms) timer set before it: the bar says `패턴이 너무 오래 걸립니다` and that
-    pattern is not run again, recounts after an edit included, until the query or an option
-    changes (Watch out).
+    pattern is not run again, recounts after an edit and the bar closed and opened again
+    included, until the query or an option changes: the host's memory keeps it (`slow`; Watch
+    out). A step takes the last search's matches only while the text, the query and the options
+    are the ones it searched with (`foundHolds`): another tab of the pane can change the
+    options meanwhile. A search the host refuses a turn for leaves no matches: the count stays
+    at what it found, and the next step searches again.
   - **Steps.** Typing selects the first match at or after the selection's start; Enter, `↓`,
     cmd-G and F3 the first after its end; Shift-Enter, `↑` and shift-F3 the last before its
     start; each wraps (`matchIndex`), and the editor scrolls to the selection, which is selected
@@ -2452,9 +2458,10 @@ The mod shows files, not agents, so it has no agent statuses.
     closed the next and previous keys open it on the last query and take the step, the keyboard
     left where it was; with no last query they open it as the find key does (`findKey`).
     The marks beside the editor are placed by line (`markShares`): the middle of the match's
-    line among the text's lines, one mark per 1/500 of the height.
+    line among the text's lines (in code rows, the lines drawn, with no line after a last line
+    break), and the matches in one 1/500 of the height share one mark.
     The count reads `3/12`, `결과 12개` (`결과 1개`) while the selection is on no match (after an
-    edit), `결과 0개`, and `10000+` at the cap (`findLabel`). An edit counts again, and so does text
+    edit), `결과 0개`, and `10000+` from 10,000 matches on (`findLabel`). An edit counts again, and so does text
     the viewer puts in the editor itself, which reports no change: a changed file read again,
     edits handed to or from an editor pane in its own tab, the conflict's read again, and a theme change, which
     makes a new editor (file-view.js `findFollows`).
@@ -2462,22 +2469,32 @@ The mod shows files, not agents, so it has no agent statuses.
     view and sources) opens the bar with its replace row (`keyStep` `open-replace`,
     `replaceShown`); in the rendering and a popup it opens the find row only. In an editor
     pane's code rows it pins the tab, the rows give way to the editor, and a 0 ms timer set
-    before opens the bar with its replace row on the memory's query, the rows' current match
-    selected when the editor holds the same text there (`replaceFromRows`). `바꾸기`, or Enter in
+    before opens the bar with its replace row on the rows' bar's query and options (the
+    memory's with that bar closed), the rows' current match selected when it was found with
+    them and the editor holds the same text there (`replaceFromRows`). `바꾸기`, or Enter in
     the replacement, replaces the match the selection is exactly (`matchAt`) and goes to the
-    next; with the selection on no match it only goes to the next. `모두 바꾸기` finds every match
-    with no limit, then puts `replaceAllSpan`'s one span, from the first match's start to the
-    last one's end; when the editor's text is no longer the one searched it puts nothing and
-    counts again, without a word. Both go through `put`: `set_selected_range` and `replace` as
-    the step's last call (one undo step), and a 0 ms timer set before takes the edit as typing
-    if the change has not (`edited`: `편집됨`, the draft, a preview tab pinned) and finds again.
+    next; with the selection on no match it only goes to the next. A selection past the
+    matches counted is looked up with one search from its start for one match, and replaced
+    when it is one (`replaceBeyond`); the steps past the cap still wrap to the first. When the
+    editor's text is no longer the one searched (an edit whose change has not come yet), it
+    puts nothing and counts again. `모두 바꾸기` finds every match with no limit and makes
+    `replaceAllSpan`'s one span, from the first match's start to the last one's end, in the
+    same turns (`spanPieces`, a turn cut there says `패턴이 너무 오래 걸립니다` and that
+    replacement is not made again while the pattern still counts), then puts it; when the
+    editor's text is no longer the one searched it puts nothing and counts again, without a
+    word. Both go through `put`: `set_selected_range` and `replace` as the step's last call
+    (one undo step), and a 0 ms timer set before takes the edit as typing if the change has not
+    (`edited`: `편집됨`, the draft, a preview tab pinned) and finds again. When the host refuses
+    that timer nothing is put in, and the next press tries again. A hidden replace row hides
+    its `malformed` too.
     `replacementOf` reads the replacement: as typed with Regex off; with Regex on `$1` to `$99`,
     `$<name>`, `$&`, `$$`, `\n`, `\t`, `\\`, `\l`, `\u`, `\L`, `\U` and `\E`, and `malformed`
     (`형식이 잘못된 대체 문자열`, nothing replaced) for a group the pattern lacks or another escape.
-  - **In the rendering** the bar searches the shown text of every TextView, joined with line
-    breaks in document order (rendered-find.js `renderedTextOf`'s `text`), and keeps the
-    matches inside one TextView each (`renderedMatches`), so `^`, `  - **In the rendering**  and Words stop at a
-    TextView's ends: rendered-text.js `visibleOf`
+  - **In the rendering** the bar searches the shown text of each TextView on its own
+    (rendered-find.js `renderedTextOf`'s `texts`, find-turns.js taking them as its source, the
+    turns' time and the cap shared), so a pattern reads nothing of the next TextView and `^`,
+    `$` and Words stop at a TextView's ends; the matches sit at their offsets in the texts
+    joined with line breaks in document order (`text`, `renderedMatches`). rendered-text.js `visibleOf`
     reads a block's inline markdown as CommonMark shows it (marks, escapes, code spans, link
     text without its address, autolinks, every HTML named entity from html-entities.js;
     images, tags and link addresses show nothing) and
@@ -2490,18 +2507,24 @@ The mod shows files, not agents, so it has no agent statuses.
     block's shown text (`matchY`). The sizes are the last frame's, another document's after
     an edit in the source, so the box is placed again 50 and 200 ms later while the match
     stays the current one. A changed rendering (an
-    edit, a reload) finds again with no current match and no scroll. Only the chunks whose
+    edit, a reload) finds again with no current match and no scroll; a search of it the host
+    refuses a turn for ends as no matches for that rendering, so the draw it asks for does not
+    start it again, and the next step does. Only the chunks whose
     paint changed draw again (`changedTops`, markdown-document.js `notifyTops`).
   - **In code rows** the bar searches the text the rows show (code-rows.js `source`: up to the cut
     at 20,000 lines or 400,000 characters). With no current match a step starts at the line at the
     top of the view; the current match's line is marked and scrolled to the middle, sideways too
     (`leftFor`). Each row paints its matches as layers of the row's text in a clear color with
-    the match's columns filled (`rowFinds`, columns counted as `expandTabs` counts them), at most
+    the match's columns filled (`rowFinds`, columns counted as `expandTabs` counts them, from
+    each line's tab places kept by `show`, `tabStops`, so a long line costs only the columns
+    in view), at most
     `FIND_PAINTS` (600) a draw shared by the rows drawn, the current match's first. A line with
     characters outside ASCII is drawn as pieces side by side (`painted`), so its paint can sit a
     few columns off. A read that brings new content closes the bar (`setContent`).
   - **Esc or `×`** closes the bar, takes the paint away and gives the keyboard back: to the
-    editor, where the match stays selected, or to the viewer from the rendering and the rows;
+    editor, where the match stays selected, or to the viewer from the rendering and the rows,
+    whose current match's place and line mark go with it (`clearFound`; a line a link aimed at
+    keeps its mark);
     the query, the replacement and the options stay in the memory. The
     `렌더링 | 원문` switch keeps the bar and its query and finds again in what shows (file-view.js
     `retarget`); opening another file, `←` and a link close it. Pictures and notices have
@@ -3675,7 +3698,7 @@ repositories):
 | `edit-state.js` | `SAVE_LIMIT` (1 MiB), `noEdits`, `typed`, `unsaved`, `putEdit`, `takeEdit` (edits handed to and from an editor pane in its own tab), `diskRead`, `discarded`, `overwritten`, `startSave` (marks the save under way, so typing back to the text read before stays an edit), `saveOf`, `saved`, `unwritten` (a save ended without writing), `overtaken` (a save stopped by a changed disk: the edits stand against what it holds, one typed back during the save included), `writeFailed` (save results and remote save failures), `statusOf`, `barOf` (the header's status), `shownText`, `checkboxToggled` |
 | `edit-handoff.js` | `afterHandoff(edits, file, handed)` (a view's edits once `handed` went to a new tab: without it while it is still the view's entry, as they were when typed in since) |
 | `markdown-blocks.js` | `parseMarkdown` (markdown → blocks), `literalStart` (a heading or cell that starts like a list stays one line of text), `withFootnoteMarks` |
-| `find-query.js` | `queryOf`, `matchesFrom`, `replacementOf`, `replacedText`, `replaceAllSpan` (the find bar's rules: a query with its options, its matches, a replacement and the one span of replace all) |
+| `find-query.js` | `queryOf`, `matchesFrom`, `replacementOf`, `replacedText`, `replaceAllSpan`, `spanPieces`, `spanOf` (the find bar's rules: a query with its options, its matches, a replacement and the one span of replace all, made at once or a part at a time) |
 | `checkbox.js` | `toggleCheckbox` (turning over a task line's first `[ ]`, `[x]` or `[X]`) |
 | `editor-tabs.js` | `noTabs` (a pane's tabs `{ tabs: [{ id, file, pinned }], active, next }`; `pinned: false` is the preview tab, at most one), `tabOf`, `previewTab`, `openPreview(pane, file, held)` (an open file becomes active; else the file takes the preview tab's place under a new id, or a new preview tab at the end; a preview tab `held` says has unsaved edits is pinned where it stands instead), `openPinned` (an open file is pinned where it stands; else a new pinned tab at the end), `pin`, `activate`, `CLOSE_KINDS` (`["this", "others", "right", "all"]`), `closePlan(pane, kind, id, unsaved)` → `{ close, ask }` (an unknown kind throws), `closeTabs` (the next active tab: the nearest to the right, else to the left), `restoreText`, `readRestore` (another version, shape or kind: no tabs) |
 | `props-order.js` | `sortedKeys(value)` (a copy whose plain objects, nested ones included, have their keys in code-unit order; arrays keep theirs), `withSortedProps(args)` (a `tab.new` or `pane.split`'s arguments with `props` so sorted: Herdr gives a pane or tab its props back sorted after a restart and names its localStorage by the props' text, so every `tab.new` and `pane.split` of the mod passes through it, which `props-order.test.mjs` checks) |
@@ -3703,10 +3726,10 @@ repositories):
 | `trash.js` | `TRASH` (`/usr/bin/trash`), `trashArgs(path)` → `["-s", path]` (an absolute path only, so a name starting with `-` is never an option; anything else throws), `moveToTrash(exec, path)` → `{ ok: true }` or `{ ok: false, reason: "noTrash" \| "unstarted" \| "missing" \| "denied" \| "failed", detail? }` (no `trash` on this Mac, exec refused with its words, trash's `NSCocoaErrorDomain` `Code=4` or `Code=513`, or another nonzero exit with the words its error quotes, else the first line it wrote) |
 | `write-refusal.js` | `NO_PERMISSION`, `refusalOf`, `refusalFailureOf`, `herdrMessageOf` (a refused `writeTextFile` on this computer: changed, permission, large or other) |
 | `find.js` | `MATCH_LIMIT` (10,000), `MARK_SLICES` (500), `matchIndex`, `matchAt`, `seedOf`, `findLabel`, `markShares` (the find bar's matches, steps, seed, count and the marks beside the editor) |
-| `find-turns.js` | `TURN_MS` (20 ms), `WATCH_MS` (1000 ms), `findTurns({ now })` → `{ find(cx, { source, query, limit }, report), drop() }` (find split into 0 ms timer turns of `TURN_MS`, a new find dropping the one going; reports `progress`, `done`, `empty`, `invalid`, `vague`, `slow` and `refused`. Each turn is watched by a `WATCH_MS` timer: a turn Herdr cuts ends the search as `slow`, and the same pattern is not run again until the find text or an option changes) |
+| `find-turns.js` | `TURN_MS` (20 ms), `WATCH_MS` (1000 ms), `findTurns({ now, memory })` → `{ find(cx, { source, query, limit, from, replacement }, report), drop() }` (find split into 0 ms timer turns of `TURN_MS`, a new find dropping the one going; `source` a string or an array of strings each searched on its own; with `replacement` the replace all span is made in the same turns; reports `progress`, `done`, `empty`, `invalid`, `vague`, `slow` and `refused`. Each turn is watched by a `WATCH_MS` timer: a turn Herdr cuts ends the search as `slow`, and `memory` (the host's find memory) keeps the pattern, not run again until the find text or an option changes, or the replacement when the cut came while making it) |
 | `rendered-text.js` | `visibleOf` (a block's shown text and each character's source span), `labelOf` |
 | `html-entities.js` | `namedEntity` (the HTML named entities it decodes) |
-| `rendered-find.js` | `BLOCK_GAP`, `ITEM_GAP`, `ROW_HEIGHT`, `renderedTextOf` (with `text`, the shown texts joined by line breaks, which the find bar searches), `renderedMatches` (the matches of that search inside one TextView each), `highlightsOf`, `blockAt`, `anchorOf`, `matchY`, `changedTops`, `textStartOf`, `cellKey`, `cellSource`, `footnoteKey`, `headingSource`, `inlineSource`, `partKey` (the rendering's matches, paints, keys and the scroll anchor) |
+| `rendered-find.js` | `BLOCK_GAP`, `ITEM_GAP`, `ROW_HEIGHT`, `renderedTextOf` (with `texts`, each TextView's shown text, which the find bar searches each on its own, and `text`, them joined by line breaks, where the matches sit), `renderedMatches` (the matches of that search inside one TextView each), `highlightsOf`, `blockAt`, `anchorOf`, `matchY`, `changedTops`, `textStartOf`, `cellKey`, `cellSource`, `footnoteKey`, `headingSource`, `inlineSource`, `partKey` (the rendering's matches, paints, keys and the scroll anchor) |
 | `markdown-chunks.js` | `CHUNK_SIZE` (about 4000 characters), `chunksOf`, `codeCountOf` (a chunk's first code card), `sizeOf`, `parseMemo`, `parsedOf` (the per-copy parse memo) |
 | `code-blocks.js` | `codeLanguageOf` (fence language → label, colors, shell), `wrappedRows`, `editorRows`, `cardFill` |
 | `card-pool.js` | `cardPlan(held, spare, blocks)` → `{ cards, release }` (each code block keeps its card when its fence language and code are unchanged, else takes a free editor of its syntax language, the view's own before one the pane kept, else a new one; the editors no block takes are released), `CardEditors` (an editor pane's card editors: `make`, `park(editors, look)` when the preview tab's view goes, `spareFor(look)`, which releases those of another look, `drop()` when the pane goes), `editorsFor(pool, held, blocks, look, optionsOf, takeSpare)` (the plan carried out: `set_value`, `release`, `make`; the parked editors only with `takeSpare`, the preview tab's view, so another tab's read leaves them) |
@@ -5613,8 +5636,8 @@ Platform:
   key with nothing to do do nothing (editor-keys.js `keyStep`). The
   keymap is the app's and keeps the bindings until Herdr quits; each load of the mod binds
   them again, which changes nothing.
-- One regex `exec` can't be split: a pattern that backtracks without end (`(a+)+$` on 24 a's,
-  `\w*y` on an 8,000-character word) holds its step until Herdr cuts it at about 0.5 s, every
+- One regex `exec` can't be split: a pattern that backtracks without end (`(a+)+$` on 24 a's
+  followed by `!`, `\w*y` on an 8,000-character word) holds its step until Herdr cuts it at about 0.5 s, every
   mod's screen frozen meanwhile, and a cut step runs no `catch` or `finally`. A timer set before
   the step still rings, late (1,549 ms for one set at 1,000), so find-turns.js sets its watch
   before each turn and takes a ring with the turn still open as a cut (Herdr 0.1.21). The first

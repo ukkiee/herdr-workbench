@@ -48,11 +48,15 @@ export function matchIndex(matches, selection, step) {
 // one per slice (MARK_SLICES) holding an occurrence, in order, at the slice's start; `current`,
 // the middle of occurrence `at`'s line, or null. The share of a line is its place among the
 // text's lines, which is where the editor draws it while no line wraps: exact in the code
-// view, close in a source, whose long lines wrap.
-export function markShares(text, matches, at, slices = MARK_SLICES) {
+// view, close in a source, whose long lines wrap. `lines`, when given, is how many lines are
+// drawn, for a view that draws no line after a last line break (code-rows.js).
+export function markShares(text, matches, at, slices = MARK_SLICES, lines = null) {
   const source = String(text ?? "");
-  let lines = 1;
-  for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) lines++;
+  if (lines === null) {
+    lines = 1;
+    for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) lines++;
+  }
+  if (!Number.isInteger(lines) || lines < 1) throw new RangeError(`markShares: lines ${String(lines)}`);
   const shares = [];
   let current = null;
   let line = 0;
