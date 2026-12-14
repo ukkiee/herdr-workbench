@@ -1241,8 +1241,8 @@ above it, kept inside the window's left and top edges. `popover` background, tex
 
 ### Settings popup
 
-A popup 620×430, placed as the System popup is, over the element pressed (the settings button,
-or the bar where it was right-pressed). `popover` background, text 12.8px.
+A popup 620×430, placed as the System popup is, over the element pressed: the settings button,
+or the bar for a right press. `popover` background, text 12.8px.
 
 - **Header**, 40px, 14px side padding, a line under it: the sliders icon at 14px in `muted`,
   `Status bar` semibold, and at its right end `{shown} of {total} shown` in `muted`.
