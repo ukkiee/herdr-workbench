@@ -3,6 +3,7 @@
 // it runs under `node --test`. Offsets are UTF-16 code units, as the editor's selected_range()
 // and set_selected_range() count them, and as JS strings index.
 import { wordsOf } from "../../../core/i18n/i18n.js";
+import { queryOf, matchesFrom } from "../../../core/domain/find-query.js";
 
 // More occurrences than this are not counted: a one-letter query in a 1 MB file would make a
 // list too long to be of use, and the bar then reads "10000+".
@@ -25,17 +26,12 @@ export function seedOf(text, range) {
 }
 
 // The occurrences of `query` in `text`, ignoring case, as [{ start, end }] in order, at most
-// `limit`. An empty query has none.
+// `limit`: find-query.js with match case, words and regex off. An empty query has none.
 export function findMatches(text, query, limit = MATCH_LIMIT) {
-  if (!query) return [];
-  // Each character the u flag treats as syntax is escaped; any other escape is an error there.
-  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
-  const matches = [];
-  for (const found of String(text ?? "").matchAll(pattern)) {
-    matches.push({ start: found.index, end: found.index + found[0].length });
-    if (matches.length >= limit) break;
-  }
-  return matches;
+  const found = queryOf({ text: String(query ?? ""), matchCase: false, words: false, regex: false });
+  // Written-as-is text always compiles and never matches the empty string.
+  if (!found.ok) throw new Error(`find of written text failed: ${found.error}`);
+  return matchesFrom(String(text ?? ""), found, { limit }).matches.map(({ start, end }) => ({ start, end }));
 }
 
 // The occurrence a step lands on, from the editor's `selection` ({ start, end }), wrapping
