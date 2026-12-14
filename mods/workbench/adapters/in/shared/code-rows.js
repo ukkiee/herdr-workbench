@@ -16,6 +16,15 @@
 //   this.code.scrollToLine(line) that line marked, in the middle of the view once its height
 //                                is known (line-aim.js aimedRows); past the end, the last line
 //   this.code.cut                "lines" | "chars" | null: what show left out
+//   this.code.source             the text the rows show, as the find bar searches it: the
+//                                start of show's text, up to where the cut is
+//   this.code.showFound(matches, at)  the find bar's matches (UTF-16 offsets in source) and
+//                                the current one (-1: none): its line marked and scrolled to,
+//                                sideways too; null matches: none painted
+//   this.code.place              the current match the find bar last landed on, or null
+//   this.code.topOffset()        where the line at the top of the view starts in source
+//   this.code.render(t, cx, find)  with find { shares, current, colors } (find.js markShares,
+//                                the view's find colors): the matches painted, the marks beside
 //   this.code.stop()             the screen goes: the paint stops, a part already waiting for
 //                                its timer does nothing, and the lines go
 
@@ -43,13 +52,138 @@ export const SCROLL_KEYS = { up: "up", down: "down", pageup: "page-up", pagedown
 // are given (view-file.js).
 export const SYNTAX = { plain: "foreground", keyword: "ansi5", string: "ansi2", comment: "dim", function: "ansi4", type: "ansi3", number: "ansi1", constant: "ansi6" };
 
+// The spaces a tab at `column` becomes: up to the next tab stop. expandTabs and the find
+// bar's columns (nextColumn) both count by it, so a match's columns are where its characters
+// are drawn.
+const tabWidth = (column) => TAB - (column % TAB);
+// The column after the UTF-16 unit `code` written at `column`.
+const nextColumn = (column, code) => column + (code === 9 ? tabWidth(column) : 1);
+
 // Tabs become spaces up to the next tab stop: a row is one text run and a raw tab
 // character has no width of its own there.
 export function expandTabs(text) {
   if (!text.includes("\t")) return text;
   let out = "";
-  for (const ch of text) out += ch === "\t" ? " ".repeat(TAB - (out.length % TAB)) : ch;
+  for (const ch of text) out += ch === "\t" ? " ".repeat(tabWidth(out.length)) : ch;
   return out;
+}
+
+// tabColumns(line, offsets) → the column of each UTF-16 offset of `line` once its tabs are
+// expanded (expandTabs), for offsets in ascending order; an offset past the end is the end.
+export function tabColumns(line, offsets) {
+  if (!line.includes("\t")) return offsets.map((offset) => Math.min(Math.max(0, offset), line.length));
+  const out = [];
+  let at = 0, column = 0;
+  for (const offset of offsets) {
+    const to = Math.min(Math.max(0, offset), line.length);
+    if (to < at) throw new RangeError(`tabColumns: offset ${offset} after ${at}`);
+    for (; at < to; at++) column = nextColumn(column, line.charCodeAt(at));
+    out.push(column);
+  }
+  return out;
+}
+
+// shownSource(text, lines, cut) → { starts, source }: where each of codeLines' lines starts in
+// `text` (UTF-16 offsets), and the part of `text` they show: all of it, or up to the end of
+// the last line shown when codeLines cut it. Offsets in `source` are offsets in `text`.
+export function shownSource(text, lines, cut) {
+  const starts = [];
+  let at = 0;
+  for (let i = 0; i < lines.length; i++) {
+    starts.push(at);
+    const end = text.indexOf("\n", at);
+    at = end < 0 ? text.length : end + 1;
+  }
+  const end = cut && lines.length ? starts.at(-1) + lines.at(-1).length : text.length;
+  return { starts, source: end === text.length ? text : text.slice(0, end) };
+}
+
+// The row whose line holds `offset` (starts: shownSource's), -1 before the first.
+export function rowOf(starts, offset) {
+  let lo = 0, hi = starts.length - 1, row = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] <= offset) { row = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return row;
+}
+
+// rowFinds({ line, start, matches, at, from, to, most }) → the parts of the find bar's matches
+// (in order, not overlapping) on the row of raw `line`, which starts at offset `start`, as
+// [{ from, to, current }] in expanded columns (tabColumns) cut to the columns from..to in
+// view; current: the part is match `at`'s. A match over several lines has a part on each, and
+// matches that touch (a pattern like "." finds every character) paint as one. At most `most`
+// parts: the current one, then the first others.
+export function rowFinds({ line, start, matches, at, from, to, most = Infinity }) {
+  const end = start + line.length;
+  let lo = 0, hi = matches.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (matches[mid].end <= start) lo = mid + 1; else hi = mid;
+  }
+  // The current match is on this row and still to come: room is kept for it.
+  const ahead = (k) => at > k && at < matches.length && matches[at].start < end;
+  const out = [];
+  const tabs = line.includes("\t");
+  let raw = 0, column = 0;
+  const columnOf = (offset) => {
+    if (!tabs) return offset;
+    for (; raw < offset; raw++) column = nextColumn(column, line.charCodeAt(raw));
+    return column;
+  };
+  for (let k = lo; k < matches.length && matches[k].start < end; k++) {
+    const rawStart = Math.max(matches[k].start, start) - start;
+    // A column is never left of its offset, so a match from `to` on is out of view.
+    if (rawStart >= to) break;
+    const current = k === at;
+    if (!current && out.length >= most - (ahead(k) ? 1 : 0)) {
+      if (!ahead(k)) break;
+      k = at - 1;
+      continue;
+    }
+    const s = Math.max(columnOf(rawStart), from), e = Math.min(columnOf(Math.min(matches[k].end, end) - start), to);
+    if (e <= s) continue;
+    const last = out.at(-1);
+    if (last && last.to === s && !last.current && !current) last.to = e;
+    else out.push({ from: s, to: e, current });
+  }
+  return out;
+}
+
+// The paints one draw makes at most, shared by the rows drawn (rowFinds' most): each is a few
+// elements, and a draw of thousands (a one-letter query over dense lines) runs past the 50 ms
+// Herdr gives a render.
+export const FIND_PAINTS = 600;
+
+// The first column of the view (left) that shows the columns from..to of a match, for a view
+// `columns` wide scrolled to `left`, at most `most`: left as it is when the match is in
+// view, else the match a step (STEP) in from the edge it was past.
+export function leftFor({ left, columns, most }, from, to) {
+  if (from >= left && to <= left + columns) return left;
+  const next = from < left ? from - STEP : Math.min(from - STEP, to - columns + STEP);
+  return Math.max(0, Math.min(next, most));
+}
+
+// A text color that draws nothing: a match's layer holds the row's text so its paint sits
+// where the text's own run puts those characters, and the run above it shows them.
+const CLEAR = "#00000000";
+
+// The paint behind one match on a row: the columns before it and its own, drawn over the row
+// from the same place, the text in CLEAR. Each match is its own layer, so a piece's width
+// rounding to whole pixels (stacked) can move a paint by one piece's at most.
+function findLayer(text, left, part, colors) {
+  const layer = h_flex().absolute().top_0().left_0().whitespace_nowrap().text_color(CLEAR);
+  return (part.from > left ? layer.child(text.slice(left, part.from)) : layer)
+    .child(div().bg(part.current ? colors.current : colors.match).child(text.slice(part.from, part.to)));
+}
+
+// One of the find bar's marks beside the rows and beside the editor (code-view.js): at
+// `share` (find.js markShares) of the height, the current match's taller.
+const MARK_WIDTH = 6;
+const MARK_HEIGHT = 2;
+const CURRENT_HEIGHT = 3;
+export function findMark(share, current, color) {
+  return div().absolute().right(0).w(MARK_WIDTH).h(current ? CURRENT_HEIGHT : MARK_HEIGHT).top(`${(share * 100).toFixed(3)}%`).bg(color);
 }
 
 // A colored line as one text per color (diff-syntax.js layers), drawn over each other from
@@ -90,6 +224,10 @@ export class CodeRows {
     this.width = 0; this.sideways = 0;
     this.paint = null; // the rows' colors, worked out a part at a time (diff-syntax.js paintJob)
     this.painter = oneTimer();
+    this.lines = []; this.starts = []; this.source = "";
+    // The find bar's matches in source and the current one's index (showFound), and the
+    // current match last landed on, which the next step starts from as an editor's selection.
+    this.found = null; this.at = -1; this.place = null;
   }
 
   show(text, path) {
@@ -102,6 +240,9 @@ export class CodeRows {
     if (text === this.text) return;
     this.text = text;
     const { lines, cut } = codeLines(text);
+    Object.assign(this, shownSource(text, lines, cut));
+    this.lines = lines;
+    this.found = null; this.at = -1; this.place = null;
     let widest = 0;
     this.rows = lines.map((line) => {
       const expanded = expandTabs(line);
@@ -118,6 +259,29 @@ export class CodeRows {
     this.paint = null;
     this.rows = [];
     this.text = null;
+    this.lines = []; this.starts = []; this.source = "";
+    this.found = null; this.at = -1; this.place = null;
+  }
+
+  topOffset() { return this.starts[this.list.top] ?? 0; }
+
+  // The find bar's matches and its current one. The current match's line is marked and, when
+  // it is out of view, scrolled to the middle (scrollToLine); the view slides sideways to show
+  // the match. -1 leaves the view and the place as they are.
+  showFound(matches, at) {
+    this.found = matches;
+    this.at = matches && at >= 0 && at < matches.length ? at : -1;
+    if (this.at < 0) return;
+    const match = matches[this.at];
+    this.place = match;
+    const row = rowOf(this.starts, match.start);
+    if (row < 0) return;
+    const { top, fit } = this.list;
+    if (row >= top && row < top + Math.max(1, fit) && this.list.height > 0) this.mark = row;
+    else this.scrollToLine(row + 1);
+    const start = this.starts[row];
+    const [from, to] = tabColumns(this.lines[row], [match.start - start, Math.min(match.end, start + this.lines[row].length) - start]);
+    this.left = leftFor({ left: this.left, columns: this.columns(), most: this.maxLeft() }, from, Math.max(to, from + 1));
   }
 
   top() { return this.list.top + 1; }
@@ -180,21 +344,30 @@ export class CodeRows {
     const colors = this.paint?.colors[i];
     const parts = colors ? layers(text, colors, this.left, to) : null;
     const marked = i === this.mark;
+    const line = parts ? stacked(parts, look.palette)
+      : colors ? h_flex().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().children(painted(text, colors, this.left, to, look.palette))
+      : div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_color(t.foreground).child(text.slice(this.left, to));
+    const finds = look.find && this.found?.length
+      ? rowFinds({ line: this.lines[i], start: this.starts[i], matches: this.found, at: this.at, from: this.left, to: Math.min(to, text.length), most: look.paints })
+      : [];
     return h_flex().h(LINE).w_full().flex_none().items_center().when(marked, (row) => row.bg(t.selected))
       .child(div().w(look.gutter).flex_none().pr(12).text_right().text_color(marked ? t.foreground : t.dim).child(String(i + 1)))
-      .child(parts ? stacked(parts, look.palette)
-        : colors ? h_flex().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().children(painted(text, colors, this.left, to, look.palette))
-        : div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_color(t.foreground).child(text.slice(this.left, to)));
+      .child(finds.length
+        ? div().relative().flex_1().min_w(0).overflow_hidden().children(finds.map((part) => findLayer(text, this.left, part, look.find))).child(line)
+        : line);
   }
 
-  render(t, cx) {
+  render(t, cx, find = null) {
     // Nothing may start inside render but a timer: the next part of the paint is one.
     if (this.paint && !this.paint.done && !this.painter.busy()) this.painter.after(cx, 0, (cx) => this.paintMore(cx));
     // The list's size report redraws, and this draw scrolls to a line asked for before it.
     this.aimNow();
-    const look = { gutter: this.gutter(), columns: this.columns(), palette: KINDS.map((kind) => t[SYNTAX[kind]]) };
+    const look = {
+      gutter: this.gutter(), columns: this.columns(), palette: KINDS.map((kind) => t[SYNTAX[kind]]),
+      find: find?.colors ?? null, paints: Math.max(1, Math.floor(FIND_PAINTS / Math.max(1, this.list.drawn(this.rows.length)))),
+    };
     // Only the lines are in the terminal's font; notices stay in the interface's.
-    return div().id(`${this.id}-body`).size_full().min_h(0).min_w(0).overflow_hidden()
+    return div().id(`${this.id}-body`).relative().size_full().min_h(0).min_w(0).overflow_hidden()
       .font_family(settings().font_family ?? "JetBrains Mono").text_size(SIZE)
       .on_size_change((size, cx) => {
         if (size.width === this.width) return;
@@ -212,6 +385,8 @@ export class CodeRows {
         this.sideways -= steps * CHAR;
         if (this.slide(steps)) cx.notify();
       })
-      .child(this.list.render(this.rows.length, (i) => this.renderRow(i, t, look), t));
+      .child(this.list.render(this.rows.length, (i) => this.renderRow(i, t, look), t))
+      .when(Boolean(find), (el) => el.children(find.shares.map((share) => findMark(share, false, find.colors.tick)))
+        .when(find.current !== null, (el) => el.child(findMark(find.current, true, find.colors.currentTick))));
   }
 }

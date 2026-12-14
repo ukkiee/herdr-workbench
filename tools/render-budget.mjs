@@ -1,7 +1,8 @@
-// Draws a long markdown document the way the viewer does, and an editor pane's row of 50 file
-// tabs, in Herdr's own script engine (`herdr-app check`), and fails when a render() comes near
-// the 50 ms Herdr allows one (RECIPE.md, Watch out). It draws the viewer's column, the largest
-// chunk and the tab row, each a few times, and passes while all three stay under LIMIT_MS.
+// Draws a long markdown document the way the viewer does, an editor pane's row of 50 file
+// tabs, and code rows painting the find bar's matches, in Herdr's own script engine
+// (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
+// (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row and the
+// rows, each a few times, and passes while all four stay under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -116,17 +117,54 @@ export default class Budget extends View {
 }
 `;
 
+// About 1 MB of code rows (code-rows.js) under a one-letter query: every other character of
+// the lines in view is a match, the most paints a draw can be asked for, and the bar's
+// 10,000 matches are found as the find bar finds them. The colors of the rows in view are
+// worked out first, as they are once the paint has gone past them.
+const rowsHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { CodeRows } from "./adapters/in/shared/code-rows.js";
+import { paintSome } from "./adapters/in/logic/diff-syntax.js";
+import { markShares, MATCH_LIMIT } from "./adapters/in/logic/find.js";
+import { queryOf, matchesFrom } from "./core/domain/find-query.js";
+
+export default class Budget extends View {
+  init() {
+    const text = Array.from({ length: 4000 }, (_, i) => \`\\tconst b\${i} = \${"b ".repeat(120)};\`).join("\\n");
+    this.rows = new CodeRows("budget-rows", this);
+    this.rows.show(text, "/tmp/budget/dense.js");
+    for (let k = 0; k < 6 && !this.rows.paint.done; k++) paintSome(this.rows.paint);
+    const query = queryOf({ text: "b", matchCase: false, words: false, regex: false });
+    this.matches = matchesFrom(this.rows.source, query, { limit: MATCH_LIMIT }).matches;
+    Object.assign(this.rows.list, { height: 1200, fit: 60 });
+    this.rows.width = 1600;
+    this.rows.showFound(this.matches, 5);
+    this.marks = markShares(this.rows.source, this.matches, 5);
+  }
+
+  render(cx) {
+    const t = theme();
+    const colors = { match: "#ffff0059", current: "#0000ff99", tick: "#ffff00cc", currentTick: "#0000ffff" };
+    const start = Date.now();
+    this.rows.render(t, cx, { ...this.marks, colors });
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${this.matches.length} matches\`);
+  }
+}
+`;
+
+const HARNESSES = { tabs: tabsHarness, rows: rowsHarness };
+
 // Returns true when every draw of the part stays within the limit; stops at the first
 // draw that is interrupted or prints no budget line.
 function measure(probe, part) {
-  writeFresh(join(probe, "main.js"), part === "tabs" ? tabsHarness() : harness(part));
+  writeFresh(join(probe, "main.js"), HARNESSES[part]?.() ?? harness(part));
   let worst = 0;
   let count = "";
   for (let i = 0; i < runs; i++) {
     const r = spawnSync("herdr-app", ["check", probe], { encoding: "utf8", timeout: 120000 });
     if (r.error) throw r.error;
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs))/);
+    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs|matches))/);
     if (!found) {
       if (out.includes("interrupted")) console.error(`${part}: render() was stopped (interrupted)`);
       else console.error(`${part}: unexpected check output:\n${out.trimEnd()}`);
@@ -147,7 +185,7 @@ function run() {
     // kept link would send the harness and fixture writes into the source.
     cpSync(realpathSync(mod), probe, { recursive: true, dereference: true });
     writeFresh(join(probe, "budget-fixture.js"), fixture());
-    return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs");
+    return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

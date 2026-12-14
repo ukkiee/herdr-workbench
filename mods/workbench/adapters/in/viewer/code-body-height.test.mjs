@@ -28,8 +28,10 @@ Bun.plugin({
     build.module("gpui-kit", () => ({ loader: "object", exports: { div: () => element("div") } }));
     build.module("gpui-base", () => ({
       loader: "object",
-      exports: { v_flex: () => element("v_flex"), Editor: { new: (state) => Object.assign(element("editor"), { state }) } },
+      exports: { v_flex: () => element("v_flex"), h_flex: () => element("h_flex"), Editor: { new: (state) => Object.assign(element("editor"), { state }) } },
     }));
+    // code-view.js draws its marks with code-rows.js, which reads the font from Herdr's settings.
+    build.module("herdr", () => ({ loader: "object", exports: { settings: () => ({}) } }));
   },
 });
 const { renderCode } = await import("./code-view.js");
