@@ -16,6 +16,9 @@ export const STATUS_ICONS = {
   disk: `${PHOSPHOR}database.svg`,
 };
 
+// The Status bar's settings button at its right end, which opens the Settings popup.
+export const SETTINGS_ICON = `${PHOSPHOR}sliders-horizontal.svg`;
+
 // A meter is this many cells, lit for the share it shows.
 export const CELLS = 6;
 

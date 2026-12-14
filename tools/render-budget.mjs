@@ -3,7 +3,8 @@
 // (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
-// times, the Status bar with its items and the System popup with its cells, and passes while every draw stays under LIMIT_MS.
+// times, the Status bar with its items, the System popup with its cells and the Settings popup with
+// its rows, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -228,9 +229,36 @@ export default class Budget extends View {
 }
 `;
 
+// The Settings popup with every item of the table, two of them off, one with its reason line, and
+// both notes.
+const statusSettingsHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { statusSettingsElement } from "./adapters/in/dialogs/view-status-settings.js";
+import { settingsModel } from "./adapters/in/logic/status-settings-rows.js";
+import { STATUS_ITEMS } from "./core/domain/status-items.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const ITEMS = STATUS_ITEMS.map((item) => ({ id: item.id, section: item.section, state: "none",
+  ...(item.id === "pr" ? { why: { key: "status.settings.saveFailed", args: { err: "no pull request" } } } : {}) }));
+const CHOICES = { cpu: false, version: false };
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    const model = settingsModel(ITEMS, CHOICES, tr);
+    const notes = [tr("status.settings.broken", { file: "/app/workbench/settings.json" }), tr("status.settings.saveFailed", { err: "denied" })];
+    statusSettingsElement(t, model, notes, () => {});
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${ITEMS.length} items\`);
+  }
+}
+`;
+
 const HARNESSES = {
   "status-bar": statusHarness,
   "system-popup": systemPopupHarness,
+  "status-settings": statusSettingsHarness,
   tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
   "tab-rows": () => rowsHarness("tab-rows"),
 };
@@ -268,7 +296,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "system-popup");
+      && measure(probe, "status-bar") && measure(probe, "system-popup") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

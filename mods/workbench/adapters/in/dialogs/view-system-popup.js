@@ -1,6 +1,6 @@
 // System popup: what the Status bar's System Section reads of this Mac, a cell per System item
 // in a grid of two a row, under a header naming the Mac (props.view "system-popup"). A press on
-// a System item opens it right over the item (view-status-bar.js openSystem); Esc or a press
+// a System item opens it right over the item (view-status-bar.js openPopup); Esc or a press
 // outside closes it, as Herdr closes a popup. system-cells.js decides what each cell shows.
 //
 // The popup reads nothing itself: it draws the bar's reads. The read the bar kept comes in its

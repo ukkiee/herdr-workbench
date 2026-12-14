@@ -1,6 +1,6 @@
 # Phosphor icon notice
 
-The Status bar's item icons in `regular/` come from Phosphor Icons, MIT License (full text in
+The Status bar's icons in `regular/` come from Phosphor Icons, MIT License (full text in
 `LICENSE`).
 
 - Source: the npm package `@phosphor-icons/core` 2.1.1

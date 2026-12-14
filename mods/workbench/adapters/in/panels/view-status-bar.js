@@ -10,7 +10,13 @@
 //
 // A press on a System item opens the System popup (view-system-popup.js) right over it. The
 // popup draws this copy's reads: what was kept goes with it as it opens, and each read after
-// is left in latestKept for the popup to take while it is open.
+// is left in latestKept for the popup to take while it is open. The settings button at the
+// right end, or a right press anywhere on the bar, opens the Settings popup
+// (view-status-settings.js) over it.
+//
+// Which items show is the person's choice, app-wide (status-settings.js): every copy, in any
+// layout, and the popups go by the same module state, read from the settings file when a copy
+// starts (from its first timer) and again whenever a copy saved a choice (CHOICES_EVENT).
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -18,8 +24,11 @@ import { exec, theme, window, settings, openOverlay } from "herdr";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
 import { statusItems, keepReading, readStatus, dueRead, FAST_MS } from "../../../core/app/status-read.js";
-import { faceOf, CELLS, TONE_COLORS } from "../logic/status-face.js";
+import { NO_CHOICES, takeSettings } from "../../../core/app/status-settings.js";
+import { readAppSettings } from "../../out/app-files.js";
+import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.js";
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
+import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressAbove } from "../logic/ui-size.js";
 import { tip } from "../shared/ui.js";
@@ -34,28 +43,55 @@ export const DIM = 0.5;
 // ms after the bar starts: a first read still unanswered then is made again once.
 const FIRST_LOOK = 6000;
 
-// The person's choices of which items show: none are saved yet, so every item keeps its
-// default (status-items.js).
-const choices = () => null;
+// The bus event that tells every copy the choices were saved: they read them again.
+export const CHOICES_EVENT = "status-choices";
+
+// The person's choices of which items show and the reason they couldn't be read
+// (status-settings.js takeSettings). Module state: the copies share the module.
+let chosen = NO_CHOICES;
+// Counts the reads and the choices made: a read that answers after a newer one was asked or a
+// choice was made is dropped.
+let turns = 0;
+
+// statusChoices() → { choices, reason }, what every copy goes by now.
+export const statusChoices = () => chosen;
+
+// loadChoices() → reads the settings file and takes what it holds (a failed read keeps the
+// choices from before).
+export async function loadChoices() {
+  const turn = ++turns;
+  const read = await readAppSettings();
+  if (turn === turns) chosen = takeSettings(read, chosen);
+}
+
+// useChoices(choices): the choices the Settings popup just made, taken at once, before they
+// are saved.
+export function useChoices(choices) {
+  turns++;
+  chosen = { choices, reason: chosen.reason };
+}
 
 // statusHere() → the Status bar's port on this Herdr; the System popup reads its items with it too.
-export const statusHere = () => statusPort({ snapshot: window, exec, readFile: null, now: Date.now, settings: choices });
+export const statusHere = () => statusPort({ snapshot: window, exec, readFile: null, now: Date.now, settings: () => chosen.choices });
 
 // The last read any Status bar copy kept, or null. Module state: the copies share the module.
 let latest = null;
 export const latestKept = () => latest;
 
-const popupKey = () => `system-popup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const popupKey = (view) => `${view}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export default class StatusBar {
   init(_props, cx) {
     this.port = statusHere();
-    this.presses = popupPress(); // whether a press on a System item opens the popup or closes it
+    // Whether a press that opens a popup opens it or is the one closing it: one for both popups,
+    // so the press that closes either opens neither.
+    this.presses = popupPress();
+    this.choicesRead = false;
     this.kept = keepReading(null, null);
     this.busySince = null;
     this.asks = 0;
     this.answered = false;
-    cx.timer.after(0, (cx) => this.tick(cx));
+    cx.timer.after(0, (cx) => { this.readChoices(cx); this.tick(cx); });
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     cx.timer.every(FAST_MS, (cx) => this.tick(cx));
   }
@@ -63,8 +99,10 @@ export default class StatusBar {
   // A read started straight from init, when the layout is switched back to, has been seen to
   // get no answer at all (docs/herdr-mod-platform.md), and while it counts as going (STUCK_MS)
   // no other read starts. So the first read starts from a timer, and one still unanswered at
-  // FIRST_LOOK, before any answer, is given up and made again once.
+  // FIRST_LOOK, before any answer, is given up and made again once; so is the first read of the
+  // choices.
   firstLook(cx) {
+    if (!this.choicesRead) this.readChoices(cx);
     if (this.answered || this.busySince === null) return;
     this.busySince = null;
     this.tick(cx);
@@ -89,12 +127,26 @@ export default class StatusBar {
     });
   }
 
-  // e: the press on a System item. The popup answers its key when it closes (view-system-popup.js).
-  openSystem(e) {
+  readChoices(cx) {
+    cx.spawn(async (cx) => {
+      await loadChoices();
+      this.choicesRead = true;
+      cx.notify();
+    });
+  }
+
+  // Another copy saved the choices (the Settings popup): read them again.
+  event(e, cx) {
+    if (e?.type === CHOICES_EVENT) this.readChoices(cx);
+  }
+
+  // e: the press that opens the popup. size: SYSTEM_POPUP or SETTINGS_POPUP. The popup answers
+  // its key when it closes (view-system-popup.js, view-status-settings.js).
+  openPopup(e, size, props) {
     if (!this.presses.opens()) return;
-    const key = popupKey(), answer = this.bus.wait(key), shown = this.presses.opened();
-    const at = pressAbove(e, SYSTEM_POPUP);
-    openOverlay({ mod: MOD, kind: "popup", ...SYSTEM_POPUP, ...(at ? { at } : {}), props: { view: "system-popup", key, lang: this.lang, kept: this.kept } });
+    const key = popupKey(props.view), answer = this.bus.wait(key), shown = this.presses.opened();
+    const at = pressAbove(e, size);
+    openOverlay({ mod: MOD, kind: "popup", ...size, ...(at ? { at } : {}), props: { ...props, key, lang: this.lang } });
     answer.finally(() => this.presses.closed(shown));
   }
 
@@ -102,21 +154,35 @@ export default class StatusBar {
     const t = theme();
     const faces = statusItems(this.kept, this.port).map((item) => ({ section: item.section, face: faceOf(item, this.t) }))
       .filter((one) => one.face);
-    return statusBarElement(t, faces, settings()?.font_family, (e) => this.openSystem(e));
+    return statusBarElement(t, faces, settings()?.font_family, (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: this.kept }), {
+      press: (e) => this.openPopup(e, SETTINGS_POPUP, { view: "status-settings" }),
+      tip: this.t("status.settings.open"),
+    });
   }
 }
 
-// The bar for the faces to draw ({ section, face }, in the table's order). A zone with no
-// face takes no room: the System Section keeps the right end. openSystem(e): what a press on a
-// System item does.
-export function statusBarElement(t, faces, font, openSystem) {
+// The bar for the faces to draw ({ section, face }, in the table's order), the settings button
+// at its right end. A zone with no face takes no room: the System Section keeps the right end.
+// openSystem(e): what a press on a System item does. settings: { press(e), tip }, what a press on
+// the settings button or a right press on the bar does and the button's tooltip; without it the
+// button is drawn but does nothing.
+export function statusBarElement(t, faces, font, openSystem, settings) {
   const left = faces.filter((one) => one.section !== "system");
   const right = faces.filter((one) => one.section === "system");
   return h_flex().id("status-bar").w_full().h(BAR_HEIGHT).min_w(0).px(8).gap(12).items_center().overflow_hidden()
     .bg(t.chrome).text_color(t.muted).text_size(TEXT)
+    .when(Boolean(settings?.press), (el) => el.on_mouse_down("right", (e, cx) => { cx.stop_propagation(); settings.press(e); }))
     .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font)))
     .child(div().flex_1())
-    .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, openSystem)));
+    .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, openSystem)))
+    .child(settingsButton(t, settings));
+}
+
+function settingsButton(t, settings) {
+  const el = h_flex().id("status-settings").flex_none().items_center()
+    .child(svg(SETTINGS_ICON).size(ICON).flex_none().text_color(t.muted))
+    .when(Boolean(settings?.press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); settings.press(e); }));
+  return tip(el, settings?.tip, "status-settings");
 }
 
 function zone(t, id, faces, font, press) {

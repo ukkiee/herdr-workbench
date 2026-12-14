@@ -67,6 +67,19 @@ const parseSettings = (text) => {
   } catch { return null; }
 };
 
+// readAppSettings() → { state, file, value?, err? }: the settings file read, telling apart what a
+// caller does differently (status-settings.js takeSettings): "missing" (no file yet), "ok" with
+// value (the settings object; an empty file is {}), "broken" (not one JSON object) and "error"
+// with err (the read failed). file: the file's path.
+export async function readAppSettings() {
+  const file = pathOf(SETTINGS);
+  let text;
+  try { text = await readTextFile(file); } catch (error) { return { state: "error", file, err: String(error?.message ?? error) }; }
+  if (text == null) return { state: "missing", file };
+  const value = parseSettings(text);
+  return value === null ? { state: "broken", file } : { state: "ok", file, value };
+}
+
 // appSettings() → the settings object ({} when there is none yet or it can't be read).
 export async function appSettings() {
   try { return parseSettings(await readTextFile(pathOf(SETTINGS))) ?? {}; } catch { return {}; }
@@ -82,13 +95,21 @@ export async function appSetting(key, fallback = undefined) {
 // removes it). Another copy's keys saved in the meantime are kept: the change is made again
 // on what the file holds when a write is refused. A file that isn't one JSON object is left
 // as it is and nothing is saved (msg ui.settingsUnreadable).
-export async function saveAppSetting(key, value) {
+export function saveAppSetting(key, value) {
+  return changeAppSetting(key, () => value);
+}
+
+// changeAppSetting(key, change) → saveAppSetting's answer, saving change(value) where value is
+// what the file holds under `key` as the write is made (undefined when nothing is), so a part
+// of the key another copy saved in the meantime is kept too.
+export async function changeAppSetting(key, change) {
   let unreadable = false;
   const r = await updateText(fileIo(SETTINGS), (text) => {
     const now = parseSettings(text);
     unreadable = now === null;
     if (unreadable) return text;
     const next = { ...now };
+    const value = change(now[key]);
     if (value === undefined) delete next[key];
     else next[key] = value;
     const out = `${JSON.stringify(next, null, 2)}\n`;

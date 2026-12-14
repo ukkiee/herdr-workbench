@@ -1,5 +1,6 @@
 // The words of the Status bar: what an item's tooltip says and why a reading failed
-// (status-system.js, status-face.js) (i18n.js). Keys start with "status.".
+// (status-system.js, status-face.js), and the Settings popup's (status-settings-rows.js)
+// (i18n.js). Keys start with "status.".
 
 export const en = {
   "status.failed": "{command} failed (exit {code}): {detail}",
@@ -24,6 +25,28 @@ export const en = {
   "status.popup.swap": "Swap {used} of {total} GB",
   "status.popup.free": "{free} GB free of {total} GB",
   "status.popup.empty": "Nothing read yet",
+  "status.settings.open": "Status bar settings",
+  "status.settings.title": "Status bar",
+  "status.settings.shown": "{shown} of {total} shown",
+  "status.settings.broken": "{file} isn't one JSON object, so every item shows as it does by default. Fix or remove it to save your choices again.",
+  "status.settings.saveFailed": "Couldn't save the choice: {err}",
+  "status.section.agent": "Agent",
+  "status.section.git": "Git",
+  "status.section.system": "System",
+  "status.item.model": "Model",
+  "status.item.context": "Context",
+  "status.item.cache": "Cache",
+  "status.item.tokens": "Tokens",
+  "status.item.limits": "Usage limits",
+  "status.item.version": "Version",
+  "status.item.branch": "Branch",
+  "status.item.sync": "Ahead and behind",
+  "status.item.operation": "Operation in progress",
+  "status.item.pr": "Pull request",
+  "status.item.cpu": "CPU",
+  "status.item.memory": "Memory",
+  "status.item.pressure": "Memory pressure",
+  "status.item.disk": "Disk",
 };
 
 export const ko = {
@@ -49,4 +72,26 @@ export const ko = {
   "status.popup.swap": "스왑 {total} GB 중 {used} GB",
   "status.popup.free": "{total} GB 중 {free} GB 남음",
   "status.popup.empty": "아직 읽은 값이 없습니다",
+  "status.settings.open": "Status bar 설정",
+  "status.settings.title": "Status bar",
+  "status.settings.shown": "{total}개 중 {shown}개 보임",
+  "status.settings.broken": "{file} 파일이 JSON 객체 하나가 아니어서 모든 항목을 기본값대로 보입니다. 고치거나 지워야 고른 것을 다시 저장합니다.",
+  "status.settings.saveFailed": "고른 것을 저장하지 못했습니다: {err}",
+  "status.section.agent": "에이전트",
+  "status.section.git": "Git",
+  "status.section.system": "시스템",
+  "status.item.model": "모델",
+  "status.item.context": "컨텍스트",
+  "status.item.cache": "캐시",
+  "status.item.tokens": "토큰",
+  "status.item.limits": "사용 한도",
+  "status.item.version": "버전",
+  "status.item.branch": "브랜치",
+  "status.item.sync": "앞선·뒤진 커밋",
+  "status.item.operation": "진행 중인 작업",
+  "status.item.pr": "풀 리퀘스트",
+  "status.item.cpu": "CPU",
+  "status.item.memory": "메모리",
+  "status.item.pressure": "메모리 압력",
+  "status.item.disk": "디스크",
 };
