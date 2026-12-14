@@ -145,6 +145,8 @@ for (const [view, from, to] of [
   if (from >= view.left && to <= view.left + view.columns) assert.equal(left, view.left, "a match in view leaves the view");
 }
 assert.equal(leftFor({ left: 0, columns: 80, most: 50 }, 200, 203), 50, "never past the most");
+assert.equal(leftFor({ left: 300, columns: 80, most: 500 }, 11, 17), 0, "back to the line's start when its first view shows the match");
+assert.equal(leftFor({ left: 300, columns: 80, most: 500 }, 100, 106), 92, "a match past the first view still a step in");
 
 // A row draws a layer per match in view behind its text: the columns before it and its own,
 // in the row's expanded text, the current match in the current color; and the marks beside.

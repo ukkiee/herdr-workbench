@@ -199,9 +199,12 @@ export const FIND_PAINTS = 600;
 
 // The first column of the view (left) that shows the columns from..to of a match, for a view
 // `columns` wide scrolled to `left`, at most `most`: left as it is when the match is in
-// view, else the match a step (STEP) in from the edge it was past.
+// view, else the match a step (STEP) in from the edge it was past. A match the line's first
+// view shows a step in from its right edge takes the view back to the line's start, so the
+// start is never left a few columns out of view.
 export function leftFor({ left, columns, most }, from, to) {
   if (from >= left && to <= left + columns) return left;
+  if (to + STEP <= columns) return 0;
   const next = from < left ? from - STEP : Math.min(from - STEP, to - columns + STEP);
   return Math.max(0, Math.min(next, most));
 }
