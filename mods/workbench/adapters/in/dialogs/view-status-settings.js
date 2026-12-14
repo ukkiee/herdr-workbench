@@ -1,5 +1,6 @@
-// Settings popup: which Status items the Status bar shows, a row per item of the table grouped
-// by Section in two columns, under a header counting those shown (props.view "status-settings").
+// Settings popup: which Status items the Status bar shows, a row per item of the Sections it
+// draws, grouped by Section in two columns, under a header counting those shown (props.view
+// "status-settings").
 // The bar's settings button, or a right press on the bar, opens it right over the bar
 // (view-status-bar.js openPopup); Esc or a press outside closes it, as Herdr closes a popup.
 // status-settings-rows.js decides what each row shows.

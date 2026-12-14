@@ -229,13 +229,13 @@ export default class Budget extends View {
 }
 `;
 
-// The Settings popup with every item of the table, two of them off, one with its reason line, and
-// both notes.
+// The Settings popup with every Section listed, the most it can hold: every item of the table,
+// two of them off, one with its reason line, and both notes.
 const statusSettingsHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { statusSettingsElement } from "./adapters/in/dialogs/view-status-settings.js";
 import { settingsModel } from "./adapters/in/logic/status-settings-rows.js";
-import { STATUS_ITEMS } from "./core/domain/status-items.js";
+import { STATUS_ITEMS, SECTIONS } from "./core/domain/status-items.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const ITEMS = STATUS_ITEMS.map((item) => ({ id: item.id, section: item.section, state: "none",
@@ -247,7 +247,7 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const model = settingsModel(ITEMS, CHOICES, tr);
+    const model = settingsModel(ITEMS, CHOICES, tr, SECTIONS);
     const notes = [tr("status.settings.broken", { file: "/app/workbench/settings.json" }), tr("status.settings.saveFailed", { err: "denied" })];
     statusSettingsElement(t, model, notes, () => {});
     throw new Error(\`[budget] \${Date.now() - start} ms, \${ITEMS.length} items\`);

@@ -178,11 +178,11 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   press(view(bar.render(h.cx)), "right", h);
   assert.equal(overlays.length, 2);
   assert.equal(overlays[1].props.view, "status-settings");
-  // The popup: every item of the table, all on, under its Section; no note.
+  // The popup: every item the bar can draw, all on, under its Section; no note.
   const { popup: p2, h: ph } = await openPopup(StatusSettings, overlays[1]);
-  assert.equal(rows(p2, ph).length, 14);
-  assert.equal(textOf(find(p2.render(ph.cx), "status-settings-count")[0]), "14 of 14 shown");
-  assert.deepEqual(find(p2.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent", "status-settings-section-git", "status-settings-section-system"]);
+  assert.deepEqual(rows(p2, ph).map(idOf), ["status-settings-row-cpu", "status-settings-row-memory", "status-settings-row-pressure", "status-settings-row-disk"]);
+  assert.equal(textOf(find(p2.render(ph.cx), "status-settings-count")[0]), "4 of 4 shown");
+  assert.deepEqual(find(p2.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-system"]);
   assert.deepEqual(notes(p2, ph), []);
   p2.close();
   await h.settle();
@@ -203,7 +203,7 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   await ph.settle();
   assert.deepEqual(JSON.parse(files.get(SETTINGS)), { statusItems: { cpu: false } });
   assert.ok(posted().includes("status-choices"));
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "13 of 14 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "3 of 4 shown");
   popup.close();
   await h.settle();
   bar.event({ type: "status-choices" }, h.cx);
@@ -244,6 +244,23 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   const said = notes(popup, ph);
   assert.equal(said.length, 2);
   assert.ok(said[1].startsWith("고른 것을 저장하지 못했습니다: "), said[1]);
+  popup.close();
+  await h.settle();
+}
+
+// Choices saved for items the bar doesn't draw stay in the file: the popup leaves them out and
+// a choice made in it keeps them.
+{
+  files.set(SETTINGS, JSON.stringify({ theme: "x", statusItems: { model: false, pr: true, disk: false } }));
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "3 of 4 shown");
+  rows(popup, ph).find((n) => idOf(n) === "status-settings-row-cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  await ph.settle();
+  assert.deepEqual(JSON.parse(files.get(SETTINGS)), { theme: "x", statusItems: { model: false, pr: true, disk: false, cpu: false } });
   popup.close();
   await h.settle();
 }

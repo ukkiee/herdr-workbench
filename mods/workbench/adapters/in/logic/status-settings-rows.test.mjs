@@ -1,8 +1,10 @@
-// bun status-settings-rows.test.mjs: the Settings popup's model: every item of the table once,
-// under its Section, in two columns; on or off as chosen; an item's reason line.
+// bun status-settings-rows.test.mjs: the Settings popup's model: every item of the Sections the
+// Status bar draws once, under its Section, in two columns; on or off as chosen; an item's reason
+// line.
 import assert from "node:assert/strict";
 import { settingsModel, SETTINGS_COLUMNS, SETTINGS_POPUP } from "./status-settings-rows.js";
 import { SECTIONS, STATUS_ITEMS } from "../../../core/domain/status-items.js";
+import { DRAWN_SECTIONS } from "../../../core/app/status-read.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
 const en = translator("en"), ko = translator("ko");
@@ -13,9 +15,10 @@ assert.equal(SETTINGS_COLUMNS.length, 2);
 assert.deepEqual(SETTINGS_COLUMNS.flat().sort(), [...SECTIONS].sort());
 assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
 
-// Nothing chosen: all fourteen on, each under its own Section, in the table's order.
+// Every Section drawn, nothing chosen: all fourteen on, each under its own Section, in the
+// table's order.
 {
-  const model = settingsModel(none, null, en);
+  const model = settingsModel(none, null, en, SECTIONS);
   assert.deepEqual(model.head, { title: "Status bar", detail: "14 of 14 shown" });
   const sections = model.columns.flat();
   assert.deepEqual(sections.map((s) => [s.id, s.title]), [["agent", "Agent"], ["git", "Git"], ["system", "System"]]);
@@ -30,7 +33,7 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
 
 // Choices: off where chosen off; the count follows.
 {
-  const model = settingsModel(none, { cpu: false, pr: false, disk: true }, ko);
+  const model = settingsModel(none, { cpu: false, pr: false, disk: true }, ko, SECTIONS);
   const rows = Object.fromEntries(model.columns.flat().flatMap((s) => s.rows).map((r) => [r.id, r]));
   assert.equal(rows.cpu.on, false);
   assert.equal(rows.pr.on, false);
@@ -42,8 +45,28 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
 // An item's reader saying why it is hidden: that line under its row, in the copy's language.
 {
   const items = none.map((item) => (item.id === "pr" ? { ...item, why: { key: "status.settings.saveFailed", args: { err: "gh" } } } : item));
-  const rows = settingsModel(items, null, en).columns.flat().flatMap((s) => s.rows);
+  const rows = settingsModel(items, null, en, SECTIONS).columns.flat().flatMap((s) => s.rows);
   assert.deepEqual(rows.filter((r) => r.why).map((r) => [r.id, r.why]), [["pr", "Couldn't save the choice: gh"]]);
+}
+
+// Only the Sections the bar draws are listed, and the count is theirs: a choice saved for an item
+// of another Section counts for nothing. A column left with no Section is left out.
+{
+  const model = settingsModel(none, { model: false, pr: false, cpu: false }, en, ["system"]);
+  assert.deepEqual(model.columns.map((column) => column.map((s) => s.id)), [["system"]]);
+  assert.deepEqual(model.columns[0][0].rows.map((r) => [r.id, r.on]), [["cpu", false], ["memory", true], ["pressure", true], ["disk", true]]);
+  assert.deepEqual(model.head, { title: "Status bar", detail: "3 of 4 shown" });
+  const two = settingsModel(none, null, en, ["agent", "system"]);
+  assert.deepEqual(two.columns.map((column) => column.map((s) => s.id)), [["agent"], ["system"]]);
+  assert.equal(two.head.detail, "10 of 10 shown");
+}
+
+// By default the popup lists what the Status bar draws (status-read.js DRAWN_SECTIONS), in the
+// columns' order.
+{
+  const listed = settingsModel(none, null, en).columns.flat().map((s) => s.id);
+  assert.deepEqual(listed, SETTINGS_COLUMNS.flat().filter((id) => DRAWN_SECTIONS.includes(id)));
+  assert.ok(listed.length > 0);
 }
 
 console.log("ok");
