@@ -23,7 +23,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 
 // The option buttons, in the bar's order. The names are queryOf's options
-// (core/domain/find-query.js); find-bar.test.mjs fails when the two lists part.
+// (core/domain/find-query.js); find-bar-rows.test.mjs fails when the two lists part.
 const OPTIONS = [
   { name: "matchCase", id: "side-viewer-find-match-case", letter: "Cc", tip: "find.matchCase" },
   { name: "words", id: "side-viewer-find-words", letter: "W", tip: "find.words" },

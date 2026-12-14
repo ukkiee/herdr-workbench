@@ -1,4 +1,4 @@
-// bun find-bar.test.mjs: what the find bar draws from what it is given. Without the new parts
+// bun find-bar-rows.test.mjs: what the find bar draws from what it is given. Without the new parts
 // it is the one row it has always been; with options it draws the three option buttons on or
 // off; with replace a second row; an error takes the count's place and colors the input it is
 // about. Herdr's element modules are stood in by ones that keep the tree, each element's id,
