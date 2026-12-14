@@ -388,7 +388,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 항목·설정 단추·우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지를(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지를).
 
 ### 사본과 상태
 
@@ -1847,6 +1847,9 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **팝업 자리는 누른 곳 바로 위다**(`ui-size.js`의 `pressAbove`). Status bar가 창 맨 아래에 있고 System Section이 오른쪽
   끝이라, 팝업의 오른쪽 끝을 누른 요소의 오른쪽 끝에 맞추고 요소 2px 위에 둔다. 막대를 오른쪽 누르면 누른 요소가 막대
   전체라, 그때는 팝업 오른쪽 끝을 누른 x에 둔다(`edge: "press"`). 창 왼쪽·위 끝 밖으로는 나가지 않는다.
+- **막대의 항목과 설정 단추는 막대 높이를 꽉 채운다**(`h_full`, 내용은 그 안 가운데). `pressAbove`는 누른 요소의 위를
+  기준으로 삼으므로, 요소 위가 곧 막대 위여야 어느 요소를 눌러도 팝업 아래 끝이 막대 2px 위에 온다. 항목이 내용 높이로
+  막대 가운데 놓이면 요소 위가 막대 위보다 낮아 팝업이 그만큼 막대 안으로 내려간다. 누를 자리도 막대 높이만큼 넓어진다.
 - **자리는 창 px로, 크기는 zoom을 곱해 셈한다.** Herdr는 `at`을 창 px 그대로 쓰고 `width`·`height`는 zoom을 곱해
   그린다(`docs/herdr-mod-platform.md`). 누른 자리도 창 px라, `pressAbove`가 크기에 zoom을 곱해 뺀다. zoom은 여는 쪽
   (`view-status-bar.js` `openPopup`)이 `settings()`에서 `zoomOf`로 한 번 읽어 넘기고, 팝업마다 따로 곱하지 않는다.

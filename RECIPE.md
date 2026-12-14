@@ -1191,7 +1191,10 @@ everything else and across the window's whole width, under the sidebar too. `chr
 background, text at 12px in `muted`, 8px side padding, 12px between its parts. From the
 left: the Agent and Git Sections (empty: the bar draws neither), a gap, the System
 Section, then the settings button. Only the System Section is read, and only on macOS:
-elsewhere the bar holds the settings button alone.
+elsewhere the bar holds the settings button alone. Each item and the settings button is as
+tall as the bar (`h_full()`), its parts in the middle: a popup goes over the top of the element
+pressed, which is then the bar's top. An item only as tall as its text would put the popup
+that much into the bar.
 
 - **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells
   (3×8px, 1px corners, 2px apart) lit from the left for the item's share in the accent, or in
@@ -1221,7 +1224,7 @@ elsewhere the bar holds the settings button alone.
 ### System popup
 
 A popup (`openOverlay`, `kind: "popup"`) 620×330, its right edge on the pressed item's, 2px
-above it, kept inside the window's left and top edges. Herdr draws it zoom times that size in
+above it (so 2px above the bar), kept inside the window's left and top edges. Herdr draws it zoom times that size in
 window px while `at` stays window px, so the spot takes off the zoomed size
 (`settings().zoom`): at zoom 0.9 the 558×297 popup still ends on the item and 2px above the bar.
 The card is 330px tall, not `size_full()`: a popup overlay is as tall as what it draws, so it
