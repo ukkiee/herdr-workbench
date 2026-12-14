@@ -3797,6 +3797,11 @@ repositories):
 | `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
 | `hand-over.js` | `handOver(key, value)`, `takeOver(key)` (what an opener has read, handed to the popup it opens without copying it; one slot, emptied when taken) |
 | `facts-cache.js` | `CACHE_MAX` (32: the sets of commits kept), `factsKey(repo, hashes)` (the repository, its machine and the commits in their order; null with none), `factsCache(max)` → `{ get(key, refs), put(key, refs, facts), clear(), size() }` (edit facts kept per key at the refs' state they were read at; another state or none known finds nothing; only facts that were read are kept; past `max` the one used longest ago goes), `menuFacts(kept)` → `{ now(), first(facts), done(facts), late() }` (what a commit menu's items get while the facts are read: kept facts at once, else waiting, then the first facts, then the whole; `late()` after 3 s stops the waiting and keeps what is known), `sameFacts(a, b)` (equal but for git's own words) |
+| `status-items.js` | `STATUS_ITEMS` (the Status bar's item table, in drawing order: each item's `id`, its `section` and whether it is `shown` when nothing is saved; all fourteen shown), `SECTIONS` (`agent`, `git`, `system`), `itemShown(item, saved)` (the saved true or false for the item's id, else its default) |
+| `status-port.js` | `statusPort(given)` → `given` once its members are functions (`snapshot`, `exec`, `now` and `settings`; `readFile` may be null), else a TypeError naming the member (the Status bar's port: what its readers may ask of Herdr) |
+| `status-system.js` | `SYSTEM_SCRIPT` (iostat, vm_stat, sysctl and df in one `sh -c`, each part after a line naming it and before one with its exit code), `readSystem(port)` → `{ at, cpu, memory, pressure, disk }` (one exec, 10 s timeout; an exec that can't start fails all four with `status.cantRun`), `systemOf(stdout)` → the four readings, each `{ ok: true, value }` or `{ ok: false, msg }` (`status.failed`, `status.unreadable` or `status.noAnswer`, naming the command; memory needs vm_stat and sysctl) |
+| `status-read.js` | `statusItems(kept, port)` → every item of the table with its state (`none`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age), `keepReading(kept, reading)` (the last value and failure per System item, and when the last read asked), `readStatus(port, kept)` (one System read kept), `dueRead(kept, port, busySince)` (only while the window shows, on macOS, with a System item on: every `FAST_MS` in front, `SLOW_MS` behind, never while a read younger than `STUCK_MS` goes), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s) |
+| `status-face.js` | `faceOf(item, t)` → `{ id, icon, text, cells, tone, dim, tip }` or null for a hidden item (the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk and at warning pressure, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason), `STATUS_ICONS` (each System item's Phosphor file), `CELLS` (6) |
 
 Each of these files' header says what it exports and why.
 
@@ -4220,7 +4225,8 @@ dialogs), `messages-remote.js` (Pull, Update Project, Update Info), `messages-pi
 `messages-revision.js` (repository at revision, history, patch), `messages-patch.js`
 (Create Patch, Apply Patch, Git Remotes), `messages-worktree.js`,
 `messages-graph.js` (graph and view options), `messages-branch-tree.js`,
-`messages-vcs.js` (VCS widget), `messages-vcs-ops.js` and `messages-console.js`; new keys
+`messages-vcs.js` (VCS widget), `messages-vcs-ops.js`, `messages-console.js` and
+`messages-status.js` (Status bar); new keys
 of the older areas (the Log panel's menus in `messages-log.js` and `messages-branches.js`,
 Restore's `Reset` and `Checkout` records in `messages-restore.js`) are there too. The
 Korean names are the ones Korean developer tools give the same actions (`현재 브랜치를
@@ -5906,7 +5912,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (168 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (173 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
