@@ -3,6 +3,7 @@
 // stops having changed nothing, how it copies the two mods, how it merges keys, and what it
 // carries over from the two mods Workbench replaces (git-tools and Side Viewer).
 import "./tools/test-env.mjs";
+import { tempDir } from "./tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -132,7 +133,7 @@ test("an action that isn't a string is compared as JSON and added as it is", () 
 
 // replaceFile writes the merged keys and renamed layouts over the person's files.
 test("replacing a file keeps its permissions, and a link stays a link", () => {
-  const dir = fs.mkdtempSync(`${tmpdir()}/workbench-keys-`);
+  const dir = tempDir("workbench-keys-");
   try {
     const real = `${dir}/dotfiles/keys.json`, link = `${dir}/keys.json`;
     fs.mkdirSync(`${dir}/dotfiles`);
@@ -153,7 +154,7 @@ test("replacing a file keeps its permissions, and a link stays a link", () => {
 });
 
 test("a file already at the temporary name beside keys.json is neither written through nor removed", () => {
-  const dir = fs.mkdtempSync(`${tmpdir()}/workbench-keys-`);
+  const dir = tempDir("workbench-keys-");
   try {
     const file = `${dir}/keys.json`, theirs = `${dir}/theirs.json`;
     fs.writeFileSync(file, "{}\n");
@@ -258,7 +259,7 @@ const LAUNCHED = ["main.js", "mod.json", LAUNCHER_MARK.file].sort();
 // herdr-app check writes) and the repository's keys.json, and an app home Herdr has opened
 // once: its main layout and its keys.json are there.
 const withSetup = (fn, { mainLayout = main(), keys = { global: { "alt-1": "space.select:1" } } } = {}) => {
-  const dir = fs.realpathSync(fs.mkdtempSync(`${tmpdir()}/workbench-install-`));
+  const dir = fs.realpathSync(tempDir("workbench-install-"));
   try {
     const here = `${dir}/repo`, home = `${dir}/home`;
     const source = `${here}/mods/workbench`, launcherSource = `${here}/mods/workbench-commit`;
@@ -654,7 +655,7 @@ test("a folder of the mod's name holding only a file shaped like one written bes
 });
 
 test("the install name: a copy holding the mark first (lowest number), else the first free name", () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(`${tmpdir()}/workbench-names-`));
+  const dir = fs.realpathSync(tempDir("workbench-names-"));
   try {
     const home = `${dir}/home`, mods = `${home}/mods`;
     assert.equal(installName(fs, home, "workbench", MAIN_MARK, [MAIN_MARK.file]), "workbench", "no mods folder yet");
@@ -690,7 +691,7 @@ test("the install name: a copy holding the mark first (lowest number), else the 
 });
 
 test("layouts: Herdr's own and those skipped are never written, one that isn't JSON is named, a link stays a link", () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(`${tmpdir()}/workbench-layouts-`));
+  const dir = fs.realpathSync(tempDir("workbench-layouts-"));
   try {
     const home = `${dir}/home`, layouts = `${home}/layouts`;
     const shipped = JSON.stringify({ link_handlers: ["side-viewer"] });
@@ -721,7 +722,7 @@ test("layouts: Herdr's own and those skipped are never written, one that isn't J
 });
 
 test("an app file that appears while it is copied is not replaced, and nothing is left beside it", () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(`${tmpdir()}/workbench-carry-`));
+  const dir = fs.realpathSync(tempDir("workbench-carry-"));
   try {
     put(`${dir}/git-tools/settings.json`, "old\n");
     const racing = { ...fs, linkSync: (a, b) => { fs.writeFileSync(b, "the new mod's\n"); return fs.linkSync(a, b); } };
@@ -978,7 +979,7 @@ test("a workbench layout that is a link stays a link, and the file it links to k
 });
 
 test("old app files that are links are copied from what they link to, with its permissions; one that can't be read is named", () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(`${tmpdir()}/workbench-carry-`));
+  const dir = fs.realpathSync(tempDir("workbench-carry-"));
   try {
     put(`${dir}/dotfiles/settings.json`, '{"update":"rebase"}\n');
     fs.chmodSync(`${dir}/dotfiles/settings.json`, 0o600);
@@ -1364,7 +1365,7 @@ test("a file already at a temporary name in the mod is neither written through n
 
 // macOS volumes are case-insensitive unless formatted otherwise; these tests need one that is.
 const caseInsensitive = (() => {
-  const dir = fs.mkdtempSync(`${tmpdir()}/workbench-case-`);
+  const dir = tempDir("workbench-case-");
   try { fs.writeFileSync(`${dir}/a`, ""); return fs.existsSync(`${dir}/A`); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })();
 

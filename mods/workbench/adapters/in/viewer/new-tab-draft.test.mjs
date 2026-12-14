@@ -13,10 +13,10 @@
 // opened from, whether Herdr's "focus" for the closed popup comes before the answer or after it;
 // a tab menu closed without a pick gives it to the shown view.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,7 +49,7 @@ function element(kind) {
   });
   return self;
 }
-const home = realpathSync(mkdtempSync(join(tmpdir(), "workbench-editor-pane-")));
+const home = realpathSync(tempDir("workbench-editor-pane-"));
 // Herdr's exec, readTextFile and writeTextFile, as draft-store.test.mjs stands them in: a real
 // sh, null for a file that is not there, and a write only over `expected` (null: no file yet).
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {

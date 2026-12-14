@@ -6,9 +6,10 @@
 // close, then letGo. What is kept is found by walking the screen's fields for a name only the
 // repository's big lists hold.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,7 +116,7 @@ function holds(root, marker) {
 // A late redraw of the closed screen must not throw.
 const draws = (view, what) => assert.doesNotThrow(() => view.render(cx), what);
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-closed-dialogs-")));
+const base = realpathSync(tempDir("git-tools-closed-dialogs-"));
 try {
   // repo: tags and branches only it names, and untracked files under a folder only it names.
   const repo = join(base, "repo");

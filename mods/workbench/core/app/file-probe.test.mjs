@@ -1,10 +1,10 @@
 // node --test: the command that asks about a file before it is read, run with a real sh.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { readProbe, PROBE } from "./file-probe.js";
 
@@ -12,7 +12,7 @@ import { readProbe, PROBE } from "./file-probe.js";
 const run = (file) => readProbe(spawnSync("sh", ["-c", PROBE, "sh", file], { encoding: "utf8" }).stdout);
 
 test("the probe reports a file's size and first bytes without reading it into the mod", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-probe-"));
+  const dir = tempDir("side-viewer-probe-");
   const file = join(dir, "a b.txt");
   writeFileSync(file, "GIF89a" + "x".repeat(5000));
   const seen = run(file);
@@ -25,7 +25,7 @@ test("the probe reports a file's size and first bytes without reading it into th
 });
 
 test("the probe tells a missing file from one that cannot be read", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-probe-"));
+  const dir = tempDir("side-viewer-probe-");
   assert.deepEqual(run(join(dir, "none.txt")), { found: false });
   assert.deepEqual(run(dir), { found: true, readable: false });
   const locked = join(dir, "locked.txt");

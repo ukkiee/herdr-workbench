@@ -1,8 +1,8 @@
 // bun tools/viewer-modules.test.mjs: the viewer's module list reads every relative import,
 // whichever quotes it is written with, as a JavaScript parser (Bun's) reads them.
+import { tempDir } from "./temp-dir.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { viewerModules, relativeImports, modulesFrom, VIEWER_ENTRIES, POPUP_ENTRY } from "./viewer-modules.mjs";
@@ -10,7 +10,7 @@ import { viewerModules, relativeImports, modulesFrom, VIEWER_ENTRIES, POPUP_ENTR
 // A mod whose entries import with single quotes, double quotes, re-exports, a bare import and
 // a dynamic one: every module they reach is listed.
 {
-  const root = mkdtempSync(join(tmpdir(), "viewer-modules-"));
+  const root = tempDir("viewer-modules-");
   try {
     const put = (rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
     put(VIEWER_ENTRIES[0], "import { a } from './a.js';\nimport \"./b.js\";\n");
@@ -47,7 +47,7 @@ const editorStateIn = (modRoot, files) => [...files].filter((file) => /\bEditorS
 // The check finds EditorState two imports away from the popup's file, through a namespace too,
 // and not in a comment or in a module the popup does not reach.
 {
-  const root = mkdtempSync(join(tmpdir(), "popup-modules-"));
+  const root = tempDir("popup-modules-");
   try {
     const put = (rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
     put(POPUP_ENTRY, "import { a } from './a.js';\nimport { c } from './c.js';\n// EditorState is not made here.\nexport const p = [a, c];\n");

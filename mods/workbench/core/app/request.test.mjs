@@ -1,9 +1,10 @@
 // node --test: reading the request open-beside.js leaves for a showing viewer, without Herdr.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, utimesSync, readdirSync } from "node:fs";
+import { writeFileSync, utimesSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REQUEST_FILE, answerFile, requestFrom, takeRequest, CLEAR_ANSWERS, openingOf, OPEN_HOWS } from "./request.js";
@@ -273,7 +274,7 @@ test("a request already answered by this viewer leaves no second answer", async 
 });
 
 test("answers older than a minute are cleared before a request; newer ones and other files stay", () => {
-  const folder = mkdtempSync(join(tmpdir(), "side-viewer-answers-"));
+  const folder = tempDir("side-viewer-answers-");
   const old = Date.now() / 1000 - 120;
   for (const name of ["answer-1-old", "request.json", "handoff-1"]) {
     writeFileSync(join(folder, name), "x");

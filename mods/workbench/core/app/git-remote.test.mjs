@@ -3,10 +3,10 @@
 // the repositories again with git itself: HEAD, branch positions, remote branches, the
 // working tree, and what the commits hold.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { pull, pullRemoteBranch, readPullTargets, pullDefault, togglePullOption, splitRemoteBranch, readTracking, updateBranch, updateBranches, checkoutAndUpdate, updateProject, resetToRemote, readUpdate, failureText, branchesFailureText, cannotReach, remoteFailure } from "./git-remote.js";
@@ -27,7 +27,7 @@ process.env.SSH_ASKPASS = "";
 // Some checks match git's own words, which git gives in the locale's language: C keeps them English.
 process.env.LC_ALL = "C";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-remote-`));
+const base = realpathSync(tempDir("git-tools-remote-"));
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

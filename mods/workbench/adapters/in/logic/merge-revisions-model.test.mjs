@@ -2,9 +2,9 @@
 // one conflicted file, with no app: the pane titles, the aligned rows of the picture, the
 // chunk buttons, the toolbar, the count, the edit round trip, the save request.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { paneTitles, openFile, layoutRows, chunkButtons, toolbar, countWords, seekConflict, nextFile, leftToDecide, saveQuestion, leaveQuestion, stageSave, saveRequest, keepRequest } from "./merge-revisions-model.js";
 import { localPlacer, remotePlacer, readVersions } from "../../../core/app/git-conflict.js";
@@ -220,7 +220,7 @@ const versions = (base, ours, theirs, extra = {}) => ({ ok: true, path: "src/alp
 // removes the staged file. A request without a path, or whose file isn't a staged
 // result, is refused and touches nothing.
 {
-  const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-merge-revisions-`));
+  const base = realpathSync(tempDir("git-tools-merge-revisions-"));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_EDITOR: "true" };
   const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
     execFile(cmd, args, { cwd, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

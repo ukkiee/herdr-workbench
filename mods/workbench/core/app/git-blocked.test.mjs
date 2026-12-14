@@ -2,9 +2,9 @@
 // repositories, and that git-smart.js hands out this module's functions themselves.
 // blockedBy and the checkouts are tested through git-smart.js (git-smart.test.mjs).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { checkoutTarget, blockedBy, checkoutBranch, checkoutRevisionOf } from "./git-blocked.js";
@@ -14,7 +14,7 @@ import * as smart from "./git-smart.js";
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-blocked-`));
+const base = realpathSync(tempDir("git-tools-blocked-"));
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

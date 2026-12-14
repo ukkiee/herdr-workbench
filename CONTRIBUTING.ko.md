@@ -96,6 +96,10 @@ oxlint를 설치합니다.
   `GIT_INDEX_FILE`, `GIT_QUARANTINE_PATH`, `GIT_AUTHOR_NAME`, `GIT_EDITOR` 등)를 테스트의
   환경에서 빼므로, 훅 안에서 돌린 테스트도 자기 임시 저장소에만 쓰고 자기 작성자로 커밋합니다.
   그러지 않은 테스트는 `tools/test-env.test.mjs`가 실패시킵니다.
+- 테스트는 임시 폴더를 `tools/temp-dir.mjs`의 `tempDir(prefix)`로 만듭니다. 이 함수는 프로세스가
+  어떻게 끝나든(실패한 단언 포함) 그 폴더를 지우고, 테스트가 `chmod`로 닫은 폴더도 열고 지웁니다.
+  `tools/check.mjs`는 테스트 파일마다 빈 `TMPDIR`을 따로 주고 무언가 남긴 파일을 실패시키며,
+  `tools/temp-dir.test.mjs`는 `tmpdir()`에 `mkdtemp`를 직접 부르는 스크립트를 실패시킵니다.
 - CI는 `main`에 푸시할 때마다, 그리고 풀 리퀘스트마다 macOS에서 `bun install --frozen-lockfile`과
   `bun run check`를 돌린 뒤 `node layout.test.mjs`와 `node --test install.test.mjs`를 돌립니다.
   사용자는 `node`로 설치하므로 설치 쪽은 node에서도 통과해야 합니다. CI에는 Herdr 앱이 없어서

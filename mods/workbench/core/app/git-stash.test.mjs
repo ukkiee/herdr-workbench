@@ -2,9 +2,9 @@
 // needed). Each case reads the repository again with git itself: the stash list, the
 // index and the working tree.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { createStash, listStashes, stashFiles, applyStash, dropStash, clearStashes } from "./git-stash.js";
@@ -14,7 +14,7 @@ import { translator, sentence } from "../i18n/i18n.js";
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-stash-`));
+const base = realpathSync(tempDir("git-tools-stash-"));
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

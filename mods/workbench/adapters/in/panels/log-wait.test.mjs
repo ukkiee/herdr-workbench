@@ -14,10 +14,10 @@
 // list read again after refs moved are the scenes that run git, each in a repository of
 // its own.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1256,7 +1256,7 @@ const realExec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject)
 });
 
 {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-log-branches-")));
+  const base = realpathSync(tempDir("git-tools-log-branches-"));
   const repo = join(base, "repo");
   try {
     git(base, "init", "-q", "-b", "main", repo);
@@ -1337,7 +1337,7 @@ const realExec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject)
 // the list is scrolled where it was left, unless its rows changed meanwhile. git runs here,
 // in a repository of its own with more tags than the list shows at once.
 {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-log-tags-")));
+  const base = realpathSync(tempDir("git-tools-log-tags-"));
   const repo = join(base, "repo");
   try {
     git(base, "init", "-q", "-b", "main", repo);
@@ -1865,7 +1865,7 @@ const realExec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject)
     // ≫ and Skip passing that rebase leave it too, its conflict resolved. sub
     // has become a repository of its own while ■ asks: the yes that comes after the read does
     // nothing.
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-write-target-")));
+    const base = realpathSync(tempDir("git-tools-write-target-"));
     const repo = join(base, "repo"), sub = join(repo, "sub");
     try {
       git(base, "init", "-q", "-b", "main", repo);
@@ -2119,7 +2119,7 @@ console.log(JSON.stringify(out));
 // reference for which commits and where; the rows (graph, labels, long edge cuts) must be
 // those a new list builds. And a row holds each of its graph lines once.
 {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-log-reread-")));
+  const base = realpathSync(tempDir("git-tools-log-reread-"));
   const repo = join(base, "repo");
   try {
     git(base, "init", "-q", "-b", "main", repo);

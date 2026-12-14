@@ -1,11 +1,11 @@
 // node --test: which files count as images, how their copies are named and cleaned up, and
 // the size an image's bytes give.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, utimesSync, statSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, utimesSync, statSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { kindOf, copyName, sizeOf, staleCopies, olderCopies, COPY, REMOTE_COPY, LIST } from "./image-copies.js";
 
@@ -92,7 +92,7 @@ test("only files named like copies are ever stale", () => {
 const sh = (script, ...args) => spawnSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8" });
 
 test("copying puts the image in the folder, private to the user", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   const source = join(dir, "my shot.png"), copy = join(dir, "data folder", "images", "aaaa-8-1.png");
   writeFileSync(source, Buffer.from(PNG));
   assert.equal(sh(COPY, source, copy).status, 0);
@@ -101,7 +101,7 @@ test("copying puts the image in the folder, private to the user", () => {
 });
 
 test("opening an image again keeps its copy fresh instead of copying again", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   const source = join(dir, "shot.png"), copy = join(dir, "images", "aaaa-8-1.png");
   writeFileSync(source, Buffer.from(PNG));
   sh(COPY, source, copy);
@@ -114,7 +114,7 @@ test("opening an image again keeps its copy fresh instead of copying again", () 
 });
 
 test("copying a file that cannot be copied fails without leaving a copy", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   const copy = join(dir, "images", "aaaa-8-1.png");
   assert.notEqual(sh(COPY, join(dir, "none.png"), copy).status, 0);
   assert.equal(existsSync(copy), false);
@@ -135,13 +135,13 @@ test("a new copy replaces the earlier copies of the same image, and no others", 
 });
 
 test("the listing of a real folder names the older copies of an image", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   for (const name of ["aaaa-8-1.png", "aaaa-9-2.png", "aaaab-8-1.png", "bbbb-8-1.png"]) writeFileSync(join(dir, name), "x");
   assert.deepEqual(olderCopies(sh(LIST, dir).stdout, "aaaa-9-2.png"), ["aaaa-8-1.png"]);
 });
 
 test("the listing of a real folder names the copies that went stale", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   const now = Math.floor(Date.now() / 1000);
   for (const [name, age] of [["aaaa-8-1.png", 45], ["bbbb-8-1.png", 2]]) {
     writeFileSync(join(dir, name), "x");
@@ -179,7 +179,7 @@ function picture(size) {
 }
 
 test("a remote image over hc's 8 MB output limit is copied whole", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   try {
     const env = fakeRemote(dir);
     const source = join(dir, "big shot.png"), copy = join(dir, "images", "aaaa-9-1.png");
@@ -196,7 +196,7 @@ test("a remote image over hc's 8 MB output limit is copied whole", () => {
 });
 
 test("a remote image whose size is not the probe's leaves no copy", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   try {
     const env = fakeRemote(dir);
     const source = join(dir, "shot.png"), copy = join(dir, "images", "aaaa-9-1.png");
@@ -212,7 +212,7 @@ test("a remote image whose size is not the probe's leaves no copy", () => {
 });
 
 test("a remote image already copied is only touched", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   try {
     const env = fakeRemote(dir);
     const source = join(dir, "shot.png"), copy = join(dir, "images", "aaaa-8-1.png");
@@ -230,7 +230,7 @@ test("a remote image already copied is only touched", () => {
 });
 
 test("hc is found in ~/.local/bin when PATH lacks it, as an app opened from Finder has", () => {
-  const dir = mkdtempSync(join(tmpdir(), "side-viewer-copies-"));
+  const dir = tempDir("side-viewer-copies-");
   try {
     const { PATH: _path, ...rest } = fakeRemote(join(dir, "home", ".local"));
     const env = { ...rest, PATH: "/usr/bin:/bin", HOME: join(dir, "home") };

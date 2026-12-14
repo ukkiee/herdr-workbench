@@ -2,9 +2,9 @@
 // older commit), and Commit details' Extract and Drop Selected Changes, against throwaway
 // repositories (no app needed). Each case reads the history again with git itself.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readEditFacts, fixupInto, extractChanges, dropChanges } from "./git-rewrite.js";
@@ -17,7 +17,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 process.env.GIT_SEQUENCE_EDITOR = "false";
 process.env.GIT_EDITOR = "false";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-fixup-`));
+const base = realpathSync(tempDir("git-tools-fixup-"));
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

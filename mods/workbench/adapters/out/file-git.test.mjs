@@ -1,13 +1,13 @@
 // bun file-git.test.mjs: an editor tab's file's repository and git mark (file-git.js
 // readFileGit), against throwaway repositories.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync, symlinkSync } from "node:fs";
 import assert from "node:assert/strict";
 import { readFileGit } from "./file-git.js";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-file-git-`));
+const base = realpathSync(tempDir("git-tools-file-git-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

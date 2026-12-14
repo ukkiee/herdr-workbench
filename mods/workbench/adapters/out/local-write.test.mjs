@@ -2,11 +2,11 @@
 // for Herdr's: it compares, then puts a new file with the old one's mode in its place, which a
 // file's own mode does not stop (docs/herdr-mod-platform.md).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, renameSync, chmodSync, statSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, readFileSync, renameSync, chmodSync, statSync, existsSync } from "node:fs";
 import { writeLocal } from "./local-write.js";
 
 const exec = (cmd, args = []) => new Promise((resolve, reject) => {
@@ -31,7 +31,7 @@ const writeTextFile = async (path, text, expected) => {
   renameSync(temp, path);
 };
 const host = { exec, readTextFile, writeTextFile };
-const folder = () => mkdtempSync(`${tmpdir()}/workbench-local-write-`);
+const folder = () => tempDir("workbench-local-write-");
 
 test("a file the user cannot write is refused for permission and keeps its text", async () => {
   const path = `${folder()}/locked.md`;

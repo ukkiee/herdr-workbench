@@ -2,11 +2,11 @@
 // panel takes it (revealAction), a Files panel started after the request was posted taking it, and
 // one that follows another folder by then judging it by that folder (bun only).
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FILES_REVEAL, FILES_REVEAL_MS, revealRequest, revealAction } from "./files-reveal.js";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -82,11 +82,11 @@ test("a Files panel shown for the first time by the request selects the file, a 
   const never = () => new Promise(() => {});
   const inputState = ({ value = "" } = {}) => new Proxy({ value: () => value, set_value: (v) => { value = String(v); }, on: () => true }, { get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : ANY) });
 
-  const ROOT = mkdtempSync(join(tmpdir(), "files-reveal-"));
+  const ROOT = tempDir("files-reveal-");
   mkdirSync(join(ROOT, "src/ui"), { recursive: true });
   writeFileSync(join(ROOT, "src/ui/a.js"), "");
   writeFileSync(join(ROOT, "b.js"), "");
-  const OTHER = mkdtempSync(join(tmpdir(), "files-reveal-other-"));
+  const OTHER = tempDir("files-reveal-other-");
   writeFileSync(join(OTHER, "c.js"), "");
   const STATE = new Map(); // Herdr's shared state
   let notes = 0; // notifications shown

@@ -5,9 +5,10 @@
 // modules are stood in, as closed-dialogs.test.mjs does) and its key handler is the one
 // render puts on the popup.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,7 +98,7 @@ function type(view, text) {
   for (const fn of view.input.changes) fn({}, cx);
 }
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-vcs-popup-keys-")));
+const base = realpathSync(tempDir("git-tools-vcs-popup-keys-"));
 try {
   const repo = join(base, "repo");
   git(base, "init", "-q", "-b", "main", repo);

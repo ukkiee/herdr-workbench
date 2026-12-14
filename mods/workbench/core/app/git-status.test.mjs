@@ -1,8 +1,8 @@
 // node git-status.test.mjs: readStatus against throwaway repositories (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync, statSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync, realpathSync, statSync, utimesSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readStatus } from "./git-status.js";
@@ -14,7 +14,7 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 // Some checks match git's own words, which git gives in the locale's language: C keeps them English.
 process.env.LC_ALL = "C";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-status-`));
+const base = realpathSync(tempDir("git-tools-status-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {

@@ -4,9 +4,9 @@
 // last two checks read the source, so they run only when ICON_THEME_SOURCE names the unpacked
 // iconGenerator folder (see gen-icon-theme.mjs); without it they are skipped, since the mod's
 // own tests read only the committed output.
+import { tempDir } from "./temp-dir.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DATA_FILE, PATTERN_FIXES, assertFixesKept, fixPatterns, generate, hintOf, sourceRules } from "./gen-icon-theme.mjs";
@@ -123,7 +123,7 @@ if (!src) {
 }
 
 const committed = join(dirname(fileURLToPath(import.meta.url)), "../mods/workbench");
-const out = mkdtempSync(join(tmpdir(), "icon-theme-"));
+const out = tempDir("icon-theme-");
 
 const listFiles = (dir) =>
   readdirSync(dir, { recursive: true })

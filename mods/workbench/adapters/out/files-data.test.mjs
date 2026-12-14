@@ -1,14 +1,14 @@
 // node files-data.test.mjs: the Files panel's reads against throwaway folders and
 // repositories (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, symlinkSync, readdirSync, statSync, chmodSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync, symlinkSync, readdirSync, statSync, chmodSync } from "node:fs";
 import assert from "node:assert/strict";
 import { readFolder, readMarks, readMark, readSearchList, roomFor } from "./files-data.js";
 import { markLookup } from "../in/logic/files-tree.js";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-files-`));
+const base = realpathSync(tempDir("git-tools-files-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

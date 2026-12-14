@@ -2,9 +2,9 @@
 // (no app needed). Each case reads the repository again with git itself: HEAD, the index
 // and the working tree, and the snapshot a hard reset records first.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, chmodSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, chmodSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { resetTo, checkCommit, RESET_MODES } from "./git-reset.js";
@@ -16,7 +16,7 @@ import { en } from "../i18n/messages-reset.js";
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-reset-`));
+const base = realpathSync(tempDir("git-tools-reset-"));
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);

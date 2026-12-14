@@ -8,10 +8,10 @@
 // function of its imports: the modules node can load are given for real, the others as
 // stand-ins that throw when called, so a path this test doesn't mean to take fails loudly.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { widgetFace } from "../../../core/app/git-heads.js";
@@ -128,7 +128,7 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
 {
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   process.env.GIT_CONFIG_NOSYSTEM = "1";
-  const repo = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-widget-`));
+  const repo = realpathSync(tempDir("git-tools-widget-"));
   const raw = (args) => execFileSync("git", args, {
     cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },

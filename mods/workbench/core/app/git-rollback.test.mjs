@@ -1,9 +1,9 @@
 // node git-rollback.test.mjs: rollback against throwaway repositories (no app needed).
 // Each case rolls back, then reads the repository again with git itself.
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { rollback as rollbackOnly, wordRollback, rollbackNotice } from "./git-rollback.js";
@@ -37,7 +37,7 @@ async function rollback(run, repo, options = {}) {
   return r;
 }
 
-const base = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-rollback-`));
+const base = realpathSync(tempDir("git-tools-rollback-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd }, (err, stdout, stderr) => {

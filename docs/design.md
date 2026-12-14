@@ -2596,7 +2596,7 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
 
 ## 6. 테스트
 
-- **진짜 임시 저장소로 보는 git 모듈.** 테스트가 `mkdtemp`로 저장소를 만들고 함수를 부른 뒤,
+- **진짜 임시 저장소로 보는 git 모듈.** 테스트가 임시 폴더(`tempDir`, 아래 "임시 폴더는 남기지 않는다")에 저장소를 만들고 함수를 부른 뒤,
   저장소의 상태(커밋에 든 파일, 인덱스, 작업 트리, ref, 원격)를 git으로 다시 읽어 확인한다.
   어떤 git 명령을 불렀는지는 보지 않는다. 예외는 "옵션 없는 `--force`를 만들지 않는다"는
   규칙으로, 실행 인자를 기록해 확인한다. 푸시는 로컬 bare 저장소를 원격으로 쓴다.
@@ -2788,10 +2788,22 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
 저장소에 자기 작성자와 날짜로 커밋한다. 그리고 프로그램을 띄우는 `*.test.mjs`마다 첫 import가 이 파일인지
 본다(작은따옴표 import, `import("child_process")`, `Bun.spawn`도 센다).
 
+**임시 폴더는 남기지 않는다:** 테스트와 도구는 임시 폴더를 `tools/temp-dir.mjs`의 `tempDir(prefix)`로만 만든다.
+`os.tmpdir()` 아래에 `mkdtempSync`로 만들고, 프로세스가 끝날 때(정상 종료, `process.exit`, 던진 단언, 처리 안 된
+거부, SIGINT·SIGTERM·SIGHUP) 지운다. 테스트 끝에서만 지우는 폴더는 단언이 실패해 멈추면 남기 때문이다. 테스트가
+권한을 뺀 폴더(chmod 000·500)도 권한을 열고 지운다. 지우지 못하면 그 경로를 stderr에 적고 exit 1로 끝낸다.
+SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대로라, 실경로가 필요한 테스트는 `realpathSync`로
+감싼다(macOS의 `/var`는 `/private/var`의 링크). 만든 임시 폴더 안(`${base}/x-`)에 다시 `mkdtempSync`로 만드는
+것은 함께 지워져 괜찮다. `tools/temp-dir.test.mjs`는 테스트를 돌린 런타임과, PATH에 있으면 다른 쪽(bun·node)에서
+자식 프로세스가 닫힌 폴더를 든 임시 폴더를 만든 뒤 정상 종료·`process.exit`·실패한 단언·처리 안 된 거부·SIGTERM으로
+끝나도 폴더가 없어지고 종료 코드와 신호가 그대로인지 보고, 저장소의 `.mjs`가 `os.tmpdir()`에 `mkdtemp`를 직접
+부르지 않는지 본다.
+
 **전체 오프라인 검사:** `bun tools/check.mjs`가 한 번에 돌린다. 저장소의 `*.test.mjs`(`node_modules/`, `icons/` 밖: 루트의
 `layout.test.mjs`·`install.test.mjs`, `mods/workbench`의 것 각각, Launcher의 `pick-main.test.mjs`, `tools/`의
-`gen-icon-theme.test.mjs`·`mod-folders.test.mjs`·`docs.test.mjs`·`test-env.test.mjs`)를 이 스크립트를 돌린 런타임으로
-하나씩 돌려 모두 exit 0이고, `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
+`gen-icon-theme.test.mjs`·`mod-folders.test.mjs`·`docs.test.mjs`·`test-env.test.mjs`·`temp-dir.test.mjs`)를 이 스크립트를 돌린 런타임으로
+하나씩 돌려 모두 exit 0이고, 저마다 자기만의 빈 `TMPDIR`에 아무것도 남기지 않으며(남기면 그 파일을 실패로 두고 남은
+항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
 쪽으로도 돈다. `log-wait.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,

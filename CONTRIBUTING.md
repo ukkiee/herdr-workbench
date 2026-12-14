@@ -102,6 +102,11 @@ The docs say more:
   (`GIT_DIR`, `GIT_INDEX_FILE`, `GIT_QUARANTINE_PATH`, `GIT_AUTHOR_NAME`, `GIT_EDITOR`, …), so
   a test run from a hook writes only to its own temporary repositories and commits as its
   own author. `tools/test-env.test.mjs` fails a test that doesn't.
+- A test makes its temporary folders with `tempDir(prefix)` from `tools/temp-dir.mjs`, which
+  removes them when the process ends, however it ends (a failed assertion too), and opens up
+  folders the test closed with `chmod`. `tools/check.mjs` runs each test file with an empty
+  `TMPDIR` of its own and fails a file that leaves anything in it; `tools/temp-dir.test.mjs`
+  fails a script that calls `mkdtemp` on `tmpdir()` itself.
 - CI runs on every push to `main` and every pull request, on macOS: `bun install
   --frozen-lockfile` and `bun run check`, then `node layout.test.mjs` and
   `node --test install.test.mjs`: people install with `node`, so the install side has to pass

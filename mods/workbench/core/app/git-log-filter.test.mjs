@@ -1,9 +1,9 @@
 // node git-log-filter.test.mjs: filter values → `git log` arguments, checked by the
 // commits git-log.js reads back with them from a throwaway repository (no app needed).
 import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
@@ -11,7 +11,7 @@ import { readLog, resolveCommit } from "./git-log.js";
 import { filterArgs, isHash, isDate, readMe, userOf, readBranchNames, readAuthors, matchAuthors, DATE_PRESETS, datePreset, dateText, repoPath } from "./git-log-filter.js";
 import { translator } from "../i18n/i18n.js";
 
-const tmp = realpathSync(mkdtempSync(`${tmpdir()}/git-tools-filter-`));
+const tmp = realpathSync(tempDir("git-tools-filter-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {

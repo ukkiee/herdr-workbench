@@ -4,10 +4,10 @@
 // repository, in a receive hook's quarantine and in a real pre-commit hook), and every test
 // that starts a program imports it before anything else.
 import { TAKEN_OUT } from "./test-env.mjs";
+import { tempDir } from "./temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -31,7 +31,7 @@ for (const name of ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DI
 //   commit is the hook's author's, at the hook's date.
 // With test-env.mjs first, each commit is made in the test's own repository, as its own author
 // at its own date, and the bait keeps its refs and its config.
-const base = realpathSync(mkdtempSync(join(tmpdir(), "git-tools-test-env-")));
+const base = realpathSync(tempDir("git-tools-test-env-"));
 try {
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
