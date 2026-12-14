@@ -21,8 +21,11 @@
 //   this.code.showFound(matches, at)  the find bar's matches (UTF-16 offsets in source) and
 //                                the current one (-1: none): its line marked and scrolled to,
 //                                sideways too; null matches: none painted
-//   this.code.clearFound()       the find bar closes: no match painted, and its place and its
-//                                line's mark go; a line marked by scrollToLine stays
+//   this.code.clearFound()       the find bar closes: no match painted, and its place, its
+//                                line's mark and its scroll not made yet go; a line marked
+//                                by scrollToLine stays
+//   this.code.mark               the 0-based row drawn marked: the find bar's current match's
+//                                line while it has one, else scrollToLine's, or null
 //   this.code.place              the current match the find bar last landed on, or null
 //   this.code.topOffset()        where the line at the top of the view starts in source
 //   this.code.render(t, cx, find)  with find { shares, current, colors } (find.js markShares,
@@ -99,6 +102,19 @@ export function columnAt(stops, offset) {
   return column + tabWidth(column) + offset - stops.at[k] - 1;
 }
 
+// offsetAt(stops, column, length) → the last UTF-16 offset of a line `length` long, `stops`
+// its tabStops, whose column (columnAt) is at most `column`: what lies before it is drawn
+// left of that column.
+function offsetAt(stops, column, length) {
+  if (!stops) return Math.min(column, length);
+  let lo = 0, hi = length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (columnAt(stops, mid) <= column) lo = mid; else hi = mid - 1;
+  }
+  return lo;
+}
+
 // tabColumns(line, offsets) → the column of each UTF-16 offset of `line` once its tabs are
 // expanded (expandTabs), for offsets in ascending order; an offset past the end is the end.
 export function tabColumns(line, offsets, stops = tabStops(line)) {
@@ -142,13 +158,16 @@ export function rowOf(starts, offset) {
 // view; current: the part is match `at`'s. A match over several lines has a part on each, and
 // matches that touch (a pattern like "." finds every character) paint as one. At most `most`
 // parts: the current one, then the first others. `stops` is the line's tabStops, made once
-// per line by the caller that draws it often.
+// per line by the caller that draws it often. The matches left of the view are skipped by a
+// search, not looked at one by one: a row scrolled far right can have thousands of them.
 export function rowFinds({ line, start, matches, at, from, to, most = Infinity, stops = tabStops(line) }) {
   const end = start + line.length;
+  // A match ending at or before this offset ends at or left of column `from`.
+  const first = start + offsetAt(stops, from, line.length);
   let lo = 0, hi = matches.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (matches[mid].end <= start) lo = mid + 1; else hi = mid;
+    if (matches[mid].end <= first) lo = mid + 1; else hi = mid;
   }
   // The current match is on this row and still to come: room is kept for it.
   const ahead = (k) => at > k && at < matches.length && matches[at].start < end;
@@ -237,11 +256,12 @@ export class CodeRows {
     this.list = new WindowedList(id, { rowHeight: LINE });
     this.text = null; // the text shown, to tell a read that changed nothing
     this.path = null; // the file shown: another one starts at the top, unmarked
-    // The 0-based row of the line the view was opened at, drawn marked, or null; and the
-    // 1-based line still to be scrolled to once the list knows how many rows fit (render).
-    // markedByFind: the mark is the find bar's current match's line (showFound).
-    this.mark = null; this.markedByFind = false;
-    this.aim = null;
+    // The 0-based row of the line the view was opened at (scrollToLine) and of the find bar's
+    // current match (showFound), each drawn marked (mark) or null; and the 1-based line still
+    // to be scrolled to once the list knows how many rows fit (render), aimByFind when the
+    // find bar asked for it. The find bar's go when it closes, the others stay.
+    this.lineMark = null; this.findMark = null;
+    this.aim = null; this.aimByFind = false;
     this.rows = []; this.digits = 1; this.widest = 0; this.cut = null;
     this.left = 0; // columns scrolled sideways
     this.width = 0; this.sideways = 0;
@@ -256,8 +276,8 @@ export class CodeRows {
   show(text, path) {
     if (path !== this.path) {
       this.path = path;
-      this.mark = null;
-      this.aim = null;
+      this.lineMark = null; this.findMark = null;
+      this.aim = null; this.aimByFind = false;
       this.list.top = 0;
     }
     if (text === this.text) return;
@@ -289,6 +309,8 @@ export class CodeRows {
 
   topOffset() { return this.starts[this.list.top] ?? 0; }
 
+  get mark() { return this.findMark ?? this.lineMark; }
+
   // The find bar's matches and its current one. The current match's line is marked and, when
   // it is out of view, scrolled to the middle (scrollToLine); the view slides sideways to show
   // the match. -1 leaves the view, the place and the mark as they are.
@@ -301,9 +323,8 @@ export class CodeRows {
     const row = rowOf(this.starts, match.start);
     if (row < 0) return;
     const { top, fit } = this.list;
-    if (row >= top && row < top + Math.max(1, fit) && this.list.height > 0) this.mark = row;
-    else this.scrollToLine(row + 1);
-    this.markedByFind = true;
+    if (row >= top && row < top + Math.max(1, fit) && this.list.height > 0) this.findMark = row;
+    else this.aimAt(row + 1, true);
     const start = this.starts[row];
     const [from, to] = tabColumns(this.lines[row], [match.start - start, Math.min(match.end, start + this.lines[row].length) - start], this.stops[row]);
     this.left = leftFor({ left: this.left, columns: this.columns(), most: this.maxLeft() }, from, Math.max(to, from + 1));
@@ -311,15 +332,27 @@ export class CodeRows {
 
   clearFound() {
     this.found = null; this.at = -1; this.place = null;
-    if (this.markedByFind) this.mark = null;
-    this.markedByFind = false;
+    this.findMark = null;
+    if (this.aimByFind) {
+      this.aim = null;
+      this.aimByFind = false;
+    }
   }
 
   top() { return this.list.top + 1; }
+  // A line asked for from outside the find bar (a link, a line to open at): its mark is the
+  // one drawn until the bar lands again.
   scrollToLine(line) {
-    this.markedByFind = false;
+    this.findMark = null;
+    this.aimAt(line, false);
+  }
+
+  aimAt(line, byFind) {
+    const { mark } = aimedRows({ line, count: this.rows.length, fit: this.list.fit });
+    if (byFind) this.findMark = mark;
+    else this.lineMark = mark;
     this.aim = line;
-    this.mark = aimedRows({ line, count: this.rows.length, fit: this.list.fit }).mark;
+    this.aimByFind = byFind;
     this.aimNow();
   }
 
@@ -329,6 +362,7 @@ export class CodeRows {
     if (this.aim === null || !(this.list.height > 0)) return;
     const { top } = aimedRows({ line: this.aim, count: this.rows.length, fit: this.list.fit });
     this.aim = null;
+    this.aimByFind = false;
     this.list.scrollTo(top, this.rows.length);
   }
 

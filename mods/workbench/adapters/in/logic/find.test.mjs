@@ -74,3 +74,8 @@ test("a mark sits at its line's place among the text's lines, one per slice", ()
   assert.deepEqual(markShares(text, matches, -1, 4).current, null);
   assert.deepEqual(markShares("x", [], -1), { shares: [], current: null });
 });
+
+test("an empty text drawn as no line has no marks, and no match to mark", () => {
+  assert.deepEqual(markShares("", [], -1, 4, 0), { shares: [], current: null });
+  assert.throws(() => markShares("", [{ start: 0, end: 1 }], 0, 4, 0), RangeError);
+});

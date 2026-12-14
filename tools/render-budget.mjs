@@ -2,8 +2,8 @@
 // tabs, and code rows painting the find bar's matches, in Herdr's own script engine
 // (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
-// rows and one long row at its left and right ends, each a few times, and passes while every
-// draw stays under LIMIT_MS.
+// rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
+// times, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -125,6 +125,12 @@ export default class Budget extends View {
 // "long-row" is one line of a tab and 399,999 letters under the regex .+, one match as long as
 // the line, drawn at the left edge and scrolled to the right end: a match's paint may only cost
 // the columns in view, wherever the view is.
+// "tab-rows" is 86 rows in a taller view, scrolled 1,200 columns right under the regex a: eight
+// rows of 879 matches followed by 27,000 tabs, all left of the view, then 78 rows of 305 tabs
+// and 38 matches in view. The matches left of the view may cost nothing. Its colors are not
+// worked out, so the draw is the find's paint over plain rows: with colors, the Hangul in view
+// draws those 78 rows a piece at a time (code-rows.js painted), which costs about as much as
+// this limit without any find (docs/design.md section 7).
 const rowsHarness = (part = "rows") => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { CodeRows } from "./adapters/in/shared/code-rows.js";
@@ -134,18 +140,23 @@ import { queryOf, matchesFrom } from "./core/domain/find-query.js";
 
 export default class Budget extends View {
   init() {
-    const long = "${part}" !== "rows";
-    const text = long ? \`\\t\${"a".repeat(399999)}\` : Array.from({ length: 4000 }, (_, i) => \`\\tconst b\${i} = \${"b ".repeat(120)};\`).join("\\n");
+    const tabRows = "${part}" === "tab-rows";
+    const long = "${part}".startsWith("long-row");
+    const text = tabRows
+      ? ("a".repeat(879) + "\\t".repeat(27000) + "\\n").repeat(8) + ("\\t".repeat(305) + "한 " + "a=1; ".repeat(38) + "\\n").repeat(78)
+      : long ? \`\\t\${"a".repeat(399999)}\` : Array.from({ length: 4000 }, (_, i) => \`\\tconst b\${i} = \${"b ".repeat(120)};\`).join("\\n");
     this.rows = new CodeRows("budget-rows", this);
     this.rows.show(text, "/tmp/budget/dense.js");
-    for (let k = 0; k < 6 && !this.rows.paint.done; k++) paintSome(this.rows.paint);
-    const query = long ? queryOf({ text: ".+", matchCase: false, words: false, regex: true }) : queryOf({ text: "b", matchCase: false, words: false, regex: false });
+    for (let k = 0; !tabRows && k < 6 && !this.rows.paint.done; k++) paintSome(this.rows.paint);
+    const query = long ? queryOf({ text: ".+", matchCase: false, words: false, regex: true })
+      : queryOf({ text: tabRows ? "a" : "b", matchCase: false, words: false, regex: tabRows });
     this.matches = matchesFrom(this.rows.source, query, { limit: MATCH_LIMIT }).matches;
-    Object.assign(this.rows.list, { height: 1200, fit: 60 });
+    Object.assign(this.rows.list, tabRows ? { height: 1720, fit: 86 } : { height: 1200, fit: 60 });
     this.rows.width = 1600;
-    const at = long ? 0 : 5;
+    const at = long || tabRows ? 0 : 5;
     this.rows.showFound(this.matches, at);
     if ("${part}" === "long-row-right") this.rows.left = this.rows.maxLeft();
+    if (tabRows) this.rows.left = 1200;
     this.marks = markShares(this.rows.source, this.matches, at);
   }
 
@@ -159,7 +170,10 @@ export default class Budget extends View {
 }
 `;
 
-const HARNESSES = { tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right") };
+const HARNESSES = {
+  tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
+  "tab-rows": () => rowsHarness("tab-rows"),
+};
 
 // Returns true when every draw of the part stays within the limit; stops at the first
 // draw that is interrupted or prints no budget line.
@@ -193,7 +207,7 @@ function run() {
     cpSync(realpathSync(mod), probe, { recursive: true, dereference: true });
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
-      && measure(probe, "long-row") && measure(probe, "long-row-right");
+      && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

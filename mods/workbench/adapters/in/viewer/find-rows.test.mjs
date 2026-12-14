@@ -3,7 +3,8 @@
 // scrolls its line into view, sideways too; a pattern runs only in the bar's turns
 // (find-turns.js); only the text the rows show is searched; the replace key in the preview
 // keeps the tab and gives it the editor, whose bar opens with its replace row on the same
-// query and the current match selected, while a popup's replace key opens the find row alone.
+// query and the current match selected, while a popup's replace key opens the find row alone;
+// closing the bar takes only what it marked and scrolled to; an empty file finds nothing.
 // Herdr's modules are stood in by ones that keep the tree and the action handlers, the editor
 // by one that keeps its text and selection, and the host's timers by a queue the test runs.
 import assert from "node:assert/strict";
@@ -89,13 +90,16 @@ const { SHOW_LINES } = await import("../logic/file-edit.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 // The host's timers: after(ms, fn) queues fn, which ring() runs for the 0 ms ones, in order.
+// refuse(ms) true makes after throw, as Herdr does past its outstanding task limit.
 let timers = [];
+let refuse = () => false;
 const cx = new Proxy({}, {
   get: (_t, k) => {
     if (k === "then") return undefined;
     if (k === "timer") {
       return {
         after(ms, fn) {
+          if (refuse(ms)) throw new Error("cx.timer.after(ms, fn) exceeded the per-runtime outstanding host task limit of 1024");
           const timer = { ms, fn, cancelled: false };
           timers.push(timer);
           return { cancel() { timer.cancelled = true; } };
@@ -318,6 +322,73 @@ const inView = (rows, row) => row >= rows.list.top && row < rows.list.top + rows
   press(view, EDITOR_ACTIONS.find);
   press(view, EDITOR_ACTIONS.closeFind);
   assert.equal(view.rows.mark, 99);
+}
+
+// A line the view was opened at keeps its mark when the bar landed elsewhere and closes.
+{
+  const { view } = rowsView(TEXT);
+  view.rows.scrollToLine(100);
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("target");
+  ring();
+  assert.equal(view.rows.mark, 1999, "the match's line is marked while the bar is open");
+  press(view, EDITOR_ACTIONS.closeFind);
+  assert.equal(view.rows.mark, 99);
+}
+
+// A scroll the bar asked for before the rows had their height goes with the bar: reported
+// after it closed, the height scrolls nowhere.
+{
+  const { view } = rowsView(TEXT);
+  view.rows.list.height = 0;
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("target");
+  ring();
+  press(view, EDITOR_ACTIONS.closeFind);
+  view.rows.list.height = FIT * 20;
+  view.rows.aimNow();
+  assert.equal(view.rows.list.top, 0);
+  assert.equal(view.rows.mark, null);
+}
+
+// A refused search leaves nothing of the last query painted, current or marked; the next step
+// finds again.
+{
+  const realNow = Date.now;
+  let time = realNow();
+  try {
+    // The bar's turns read the clock they were made with.
+    Date.now = () => (time += 25);
+    const { view } = rowsView("a\nb\nb");
+    press(view, EDITOR_ACTIONS.find);
+    view.find.input.type("a");
+    ring();
+    assert.equal(view.rows.mark, 0);
+    refuse = (ms) => ms === 0;
+    view.find.input.type("b");
+    assert.equal(view.rows.found, null, "no match painted");
+    assert.equal(view.rows.at, -1);
+    assert.equal(view.rows.mark, null, "no line marked");
+    assert.equal(view.find.marks, null, "no mark beside");
+    refuse = () => false;
+    view.find.input.submit();
+    ring();
+    assert.equal(bar(view).label, "1/2");
+    assert.equal(view.rows.mark, 1);
+  } finally {
+    refuse = () => false;
+    Date.now = realNow;
+  }
+}
+
+// An empty file shows no rows, and finds nothing in them.
+{
+  const { view } = rowsView("");
+  press(view, EDITOR_ACTIONS.find);
+  view.find.input.type("y");
+  ring();
+  assert.equal(bar(view).label, "0 results");
+  assert.deepEqual(view.find.marks, { shares: [], current: null });
 }
 
 // The preview's replace key hands the editor the rows' bar's own query, not the one another

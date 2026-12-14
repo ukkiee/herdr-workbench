@@ -121,6 +121,19 @@ assert.equal(rowOf([], 0), -1);
   assert.equal(rowFinds({ line: line10, start: 0, matches: spaced, at: -1, from: 4, to: 9 }).map((p) => p.from).join(" "), "4 6 8");
 }
 
+// A row scrolled right starts from the first match in view, through tabs too: every `from`
+// gives the parts a view from column 0 gives, cut to the columns in view.
+{
+  const line = "aa\t\ta\taa a\t a";
+  const matches = [...line.matchAll(/a/g)].map((m) => ({ start: m.index, end: m.index + 1 }));
+  const whole = rowFinds({ line, start: 0, matches, at: -1, from: 0, to: 100 });
+  const width = expandTabs(line).length;
+  for (let from = 0; from <= width + 1; from++) {
+    const cut = whole.map((part) => ({ ...part, from: Math.max(part.from, from) })).filter((part) => part.to > part.from);
+    assert.deepEqual(rowFinds({ line, start: 0, matches, at: -1, from, to: 100 }), cut, `from ${from}`);
+  }
+}
+
 // The view slides only for a match out of view, and then shows all of it, within 0..most.
 for (const [view, from, to] of [
   [{ left: 0, columns: 80, most: 500 }, 10, 13], [{ left: 0, columns: 80, most: 500 }, 200, 203],
