@@ -1,5 +1,6 @@
-// Find in the code view and the sources (the find bar): where a query occurs in the editor's
-// text, which occurrence a step moves to, and what the bar's count reads. No Herdr imports, so
+// Find in the code view and the sources (the find bar): which occurrence a step moves to, where
+// the marks beside the editor sit, and what the bar's count reads; the matches themselves come
+// from core/domain/find-query.js through find-turns.js. No Herdr imports, so
 // it runs under `node --test`. Offsets are UTF-16 code units, as the editor's selected_range()
 // and set_selected_range() count them, and as JS strings index.
 import { wordsOf } from "../../../core/i18n/i18n.js";
@@ -22,20 +23,6 @@ export const MARK_SLICES = 500;
 export function seedOf(text, range) {
   const picked = String(text ?? "").slice(range.start, range.end);
   return picked && !picked.includes("\n") && picked.length <= SEED_LIMIT ? picked : "";
-}
-
-// The occurrences of `query` in `text`, ignoring case, as [{ start, end }] in order, at most
-// `limit`. An empty query has none.
-export function findMatches(text, query, limit = MATCH_LIMIT) {
-  if (!query) return [];
-  // Each character the u flag treats as syntax is escaped; any other escape is an error there.
-  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
-  const matches = [];
-  for (const found of String(text ?? "").matchAll(pattern)) {
-    matches.push({ start: found.index, end: found.index + found[0].length });
-    if (matches.length >= limit) break;
-  }
-  return matches;
 }
 
 // The occurrence a step lands on, from the editor's `selection` ({ start, end }), wrapping
@@ -61,11 +48,17 @@ export function matchIndex(matches, selection, step) {
 // one per slice (MARK_SLICES) holding an occurrence, in order, at the slice's start; `current`,
 // the middle of occurrence `at`'s line, or null. The share of a line is its place among the
 // text's lines, which is where the editor draws it while no line wraps: exact in the code
-// view, close in a source, whose long lines wrap.
-export function markShares(text, matches, at, slices = MARK_SLICES) {
+// view, close in a source, whose long lines wrap. `lines`, when given, is how many lines are
+// drawn, for a view that draws no line after a last line break (code-rows.js): none for an
+// empty text, which has no match to mark either.
+export function markShares(text, matches, at, slices = MARK_SLICES, lines = null) {
   const source = String(text ?? "");
-  let lines = 1;
-  for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) lines++;
+  if (lines === null) {
+    lines = 1;
+    for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) lines++;
+  }
+  if (!Number.isInteger(lines) || lines < 0 || (lines === 0 && matches.length)) throw new RangeError(`markShares: lines ${String(lines)} for ${matches.length} matches`);
+  if (lines === 0) return { shares: [], current: null };
   const shares = [];
   let current = null;
   let line = 0;
@@ -91,12 +84,15 @@ export function matchAt(matches, selection) {
   return matches.findIndex((match) => match.start === selection.start && match.end === selection.end);
 }
 
-// What the bar's count reads for `query`: nothing before a query is typed, "no results",
-// "3/12" on an occurrence, or the count alone. A count at the limit reads "10000+".
-export function findLabel(query, matches, at, tr) {
+// What the bar's count reads for `query` with `count` matches found (so far, while a search
+// goes on): nothing before a query is typed, "0 results", "3/12" on an occurrence, or the count
+// alone ("1 result", "12 results"). A count at the limit reads "10000+".
+export function findLabel(query, count, at, tr) {
   const words = wordsOf(tr);
+  if (!Number.isInteger(count) || count < 0) throw new TypeError(`findLabel: count ${String(count)}`);
   if (!query) return "";
-  if (!matches.length) return words("find.none");
-  const count = matches.length >= MATCH_LIMIT ? `${MATCH_LIMIT}+` : String(matches.length);
-  return at >= 0 ? words("find.at", { at: at + 1, count }) : words("find.count", { count });
+  if (!count) return words("find.none");
+  const shown = count >= MATCH_LIMIT ? `${MATCH_LIMIT}+` : String(count);
+  if (at >= 0) return words("find.at", { at: at + 1, count: shown });
+  return count === 1 ? words("find.one") : words("find.count", { count: shown });
 }

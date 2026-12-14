@@ -1,7 +1,8 @@
 // node --test: the editor pane's key bindings.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { editorKeys, keyStep } from "./editor-keys.js";
+import { editorKeys, keyStep, keyLabel, findKeyLabels, EDITOR_ACTIONS } from "./editor-keys.js";
+import { saveKey } from "./file-edit.js";
 
 const CONTEXTS = ["WorkbenchEditor", "WorkbenchEditor > Input"];
 const bound = (platform, keystroke) => editorKeys(platform).filter((b) => b.keystroke === keystroke);
@@ -25,9 +26,59 @@ test("cmd-W is left to Herdr: no binding takes it, nor ctrl-W", () => {
   }
 });
 
-test("find opens on cmd-F and closes on Esc in both contexts", () => {
-  assert.deepEqual(bound("macos", "cmd-f"), CONTEXTS.map((context) => ({ keystroke: "cmd-f", action: "workbench_editor_find", context })));
-  assert.deepEqual(bound("macos", "escape"), CONTEXTS.map((context) => ({ keystroke: "escape", action: "workbench_editor_close_find", context })));
+// The find keys by platform, each bound in both contexts to its action.
+const FIND_KEYS = {
+  macos: [["cmd-f", "find"], ["cmd-r", "replace"], ["cmd-g", "find_next"], ["f3", "find_next"], ["shift-f3", "find_previous"], ["escape", "close_find"]],
+  windows: [["ctrl-f", "find"], ["ctrl-r", "replace"], ["f3", "find_next"], ["shift-f3", "find_previous"], ["escape", "close_find"]],
+  linux: [["ctrl-f", "find"], ["ctrl-r", "replace"], ["f3", "find_next"], ["shift-f3", "find_previous"], ["escape", "close_find"]],
+};
+
+test("each platform's find keys reach their actions in both contexts", () => {
+  for (const [platform, keys] of Object.entries(FIND_KEYS)) {
+    for (const [key, action] of keys) {
+      assert.deepEqual(bound(platform, key), CONTEXTS.map((context) => ({ keystroke: key, action: `workbench_editor_${action}`, context })), `${platform} ${key}`);
+    }
+  }
+  assert.deepEqual(editorKeys(null), editorKeys("macos"), "a platform not known has macOS's keys, as its save key");
+});
+
+test("every binding is a find key or the save key: nothing else is taken", () => {
+  for (const [platform, keys] of Object.entries(FIND_KEYS)) {
+    const want = [...keys.map(([key]) => key), saveKey(platform).keystroke].sort();
+    for (const context of CONTEXTS) {
+      assert.deepEqual(editorKeys(platform).filter((b) => b.context === context).map((b) => b.keystroke).sort(), want, `${platform} ${context}`);
+    }
+  }
+});
+
+test("cmd-shift-G stays the Git panel's: no binding takes it on any platform", () => {
+  for (const platform of ["macos", "windows", "linux", null]) {
+    for (const key of ["cmd-shift-g", "shift-cmd-g", "ctrl-shift-g"]) {
+      assert.deepEqual(bound(platform, key), [], `${platform} ${key}`);
+    }
+  }
+});
+
+test("the find bar's tooltips name the platform's keys from the same table", () => {
+  assert.deepEqual(findKeyLabels("macos"), { previous: "⇧F3", next: "⌘G", close: "Esc" });
+  assert.deepEqual(findKeyLabels(null), findKeyLabels("macos"));
+  for (const platform of ["windows", "linux"]) assert.deepEqual(findKeyLabels(platform), { previous: "Shift+F3", next: "F3", close: "Esc" }, platform);
+  // Each label is of a key that is bound to its action.
+  for (const platform of ["macos", "windows", "linux"]) {
+    const labels = findKeyLabels(platform);
+    for (const [name, action] of [["previous", EDITOR_ACTIONS.findPrevious], ["next", EDITOR_ACTIONS.findNext], ["close", EDITOR_ACTIONS.closeFind]]) {
+      assert.ok(editorKeys(platform).some((b) => b.action === action && keyLabel(b.keystroke, platform) === labels[name]), `${platform} ${name}`);
+    }
+  }
+});
+
+test("a key is written as the save key's label writes it", () => {
+  for (const platform of ["macos", "windows", "linux", null]) {
+    assert.equal(keyLabel(saveKey(platform).keystroke, platform), saveKey(platform).label, String(platform));
+  }
+  assert.equal(keyLabel("shift-cmd-g", "macos"), "⇧⌘G", "macOS orders its modifiers itself");
+  assert.equal(keyLabel("ctrl-shift-r", "linux"), "Ctrl+Shift+R");
+  assert.throws(() => keyLabel("hyper-g", "macos"), /modifier/);
 });
 
 // Every combination of an open find bar, a popup and an editing view, for each action.
@@ -47,6 +98,17 @@ test("the save key saves only in a view that edits, and cmd-F always asks the fi
   }
 });
 
+test("cmd-R opens the replace row only in a view that edits, else the find bar alone", () => {
+  for (const flags of FLAGS) assert.equal(keyStep("workbench_editor_replace", flags), flags.edits ? "open-replace" : "open-find", JSON.stringify(flags));
+});
+
+test("the next and previous keys step whether the bar is open or not", () => {
+  for (const flags of FLAGS) {
+    assert.equal(keyStep("workbench_editor_find_next", flags), "find-next", JSON.stringify(flags));
+    assert.equal(keyStep("workbench_editor_find_previous", flags), "find-previous", JSON.stringify(flags));
+  }
+});
+
 test("an action no binding sends, or a flag that is not a boolean, is refused", () => {
   const flags = { findOpen: false, popup: false, edits: true };
   assert.throws(() => keyStep("overlay.close", flags));
@@ -57,5 +119,4 @@ test("an action no binding sends, or a flag that is not a boolean, is refused", 
 
 test("every binding is under the view's context or its editor's", () => {
   for (const b of editorKeys("linux")) assert.ok(CONTEXTS.includes(b.context), b.context);
-  assert.equal(editorKeys("macos").length, 6);
 });

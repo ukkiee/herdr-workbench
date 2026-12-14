@@ -91,7 +91,7 @@ for (const popup of [true, false]) {
   const escapes = [], released = [];
   const view = viewOf(popup, escapes);
   view.renderBody = () => element("body");
-  view.find = { target: "rendering", input: { value: () => "", focus() {}, release: () => released.push("release") }, matches: [], at: -1, doc: null, highlights: null, anchor: null };
+  view.find = { target: "rendering", input: { value: () => "", focus() {}, release: () => released.push("release") }, turns: { drop() {} }, matches: [], at: -1, count: 0, error: null, doc: null, highlights: null, anchor: null };
   const root = view.render(cx).node;
   const esc = root.actions[EDITOR_ACTIONS.closeFind];
   assert.equal(typeof esc, "function", "the root takes the Esc action");
@@ -120,7 +120,7 @@ for (const plain of [false, true]) {
   for (const marked of [false, true]) {
     const view = viewOf(false, []);
     view.content = { state: "code", file: "/demo/a.js", editor: { name: "state" }, plain };
-    view.find = marked ? { target: "editor", marks: { shares: [0.25, 0.75], current: 0.75 }, input: { value: () => "", focus() {}, release() {} }, matches: [], at: -1 } : null;
+    view.find = marked ? { target: "editor", marks: { shares: [0.25, 0.75], current: 0.75 }, input: { value: () => "", focus() {}, release() {} }, turns: { drop() {} }, matches: [], at: -1, count: 0, error: null } : null;
     const drawn = view.render(cx);
     const where = JSON.stringify({ plain, marked });
     const editors = editorsIn(drawn);

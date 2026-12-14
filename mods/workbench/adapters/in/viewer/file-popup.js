@@ -22,7 +22,7 @@ import { readMark } from "../../out/files-data.js";
 import { ShellPane } from "../../out/shell-pane.js";
 import { openBeside } from "../../out/open-beside.js";
 import { PathPicker } from "../picker/picker-view.js";
-import { FileView, askLang, wordsFor } from "./file-view.js";
+import { FileView, askLang, wordsFor, newFindMemory } from "./file-view.js";
 
 // How often a Files panel popup reads its file's git mark again, for its Diff button.
 const MARK_POLL_MS = 10000;
@@ -47,6 +47,9 @@ export class ViewerPopup {
     // What a popup can do (viewer-popup.js featuresOf): it only reads.
     this.features = featuresOf({ ...given, ...props() });
     this.space = props()?.space ?? given?.space ?? null;
+    // What the find bar remembers while the popup lives, across the files its links show
+    // (file-view.js).
+    this.findMemory = newFindMemory();
     // How it closed: "escape" when Esc closed it, which the Files panel is told (close).
     this.how = null;
     // The Diff button's target (view-diff.js openDiff's argument), or null: what the Files
