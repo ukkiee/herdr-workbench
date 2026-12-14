@@ -1,6 +1,7 @@
 // bun status-bar-scene.test.mjs: the Status bar copy (view-status-bar.js) draws the System Section from one read of
 // recorded command output, reads only while the window shows and on macOS, keeps one timer,
-// and draws a failed read dim with its reason. Herdr's modules are stood in (as
+// draws a failed read dim with its reason, and opens a popup from any item or button 2 px above
+// the bar. Herdr's modules are stood in (as
 // vcs-popup-keys.test.mjs does); every element records what was set on it.
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
@@ -59,12 +60,15 @@ const kindsOf = (node, kind, out = []) => {
 let win = { platform: "macos", visible: true, active: true };
 let execs = [];
 let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+let appSettings = {};
+const overlays = [];
 const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0", ansi6: "#0ff" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
-    exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => ({}),
+    exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => appSettings,
+    openOverlay: (spec) => { overlays.push(spec); },
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
   },
 };
@@ -217,6 +221,73 @@ const FIRST_LOOK = 6000;
     assert.equal(kindsOf(n, "div").filter((d) => d.calls.w?.[0] === 3).length, 0);
     assert.equal(n.calls.tooltip[0], "시스템 명령을 실행할 수 없습니다: cannot run /bin/sh");
   }
+}
+
+// Where a popup opened from the bar ends: 2 px above the bar's top, at zoom 1 and 0.9, whichever
+// item or button was pressed. Herdr hands the handler the pressed element's own box, so the
+// stand-in lays the bar out as GPUI does it for these calls: h(n), size(n) and h_full() set a
+// height, any other element is as tall as its tallest child (a text line is LINE times its
+// size), and a row's items_center() puts each child in the middle of the row's height. The bar
+// is a block BAR_HEIGHT px tall at the window's bottom.
+{
+  const LINE = 1.5;
+  const sizeOf = (node, room, text) => {
+    if (node.calls.h) return node.calls.h[0];
+    if (node.calls.size) return node.calls.size[0];
+    if (node.calls.h_full) return room;
+    const size = node.calls.text_size?.[0] ?? text;
+    let tall = 0;
+    for (const c of node.children) tall = Math.max(tall, typeof c === "string" ? size * LINE : view(c) ? sizeOf(view(c), room, size) : 0);
+    return tall;
+  };
+  // Every element under node with a left press, with its top and height in layout px.
+  const pressable = (node, top, height, text, out = []) => {
+    if (node.calls.on_mouse_down?.[0] === "left") out.push({ node, top, height });
+    const size = node.calls.text_size?.[0] ?? text;
+    for (const c of node.children) {
+      const child = view(c);
+      if (!child) continue;
+      const tall = sizeOf(child, height, size);
+      pressable(child, node.calls.items_center ? top + (height - tall) / 2 : top, tall, size, out);
+    }
+    return out;
+  };
+  const WINDOW_H = 1025;
+  const { SYSTEM_POPUP } = await import("../logic/system-cells.js");
+  const { SETTINGS_POPUP } = await import("../logic/status-settings-rows.js");
+  const wrong = [];
+  for (const zoom of [1, 0.9]) {
+    appSettings = { zoom };
+    const { bar, h } = open();
+    ring(h, "after", 0);
+    await h.settle();
+    const drawn = view(bar.render(h.cx));
+    const barTop = WINDOW_H - drawn.calls.h[0] * zoom;
+    const presses = pressable(drawn, 0, drawn.calls.h[0], 12);
+    assert.deepEqual(presses.map((p) => p.node.calls.id[0].split("~")[0]),
+      ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk", "status-settings"]);
+    // The right press on the bar: the element pressed is the whole bar.
+    presses.push({ node: drawn, top: 0, height: drawn.calls.h[0], right: true });
+    for (const p of presses) {
+      const before = overlays.length;
+      const local = { x: 4, y: (p.height * zoom) / 2 };
+      const e = { position: { x: 900, y: barTop + p.top * zoom + local.y }, local_position: local, bounds: { x: 896, y: barTop + p.top * zoom, width: 40 * zoom, height: p.height * zoom } };
+      // A fresh copy for each press: a press while a popup is open only closes it.
+      bar.presses = (await import("../logic/popup-press.js")).popupPress();
+      bar.bus = { wait: () => new Promise(() => {}) };
+      const handler = p.node.calls.on_mouse_down;
+      if (p.right) assert.equal(handler[0], "right");
+      handler[1](e, h.cx);
+      assert.equal(overlays.length, before + 1, `${p.node.calls.id[0]} opens a popup`);
+      const spec = overlays.at(-1);
+      const size = p.node.calls.id[0].startsWith("status-item-") ? SYSTEM_POPUP : SETTINGS_POPUP;
+      assert.equal(spec.height, size.height);
+      const bottom = spec.at.y + spec.height * zoom;
+      if (Math.abs(bottom - (barTop - 2)) > 0.5) wrong.push(`zoom ${zoom}, ${p.node.calls.id[0].split("~")[0]}: popup ends at ${bottom}, the bar's top is ${barTop}`);
+    }
+  }
+  appSettings = {};
+  assert.deepEqual(wrong, []);
 }
 
 console.log("ok");

@@ -179,19 +179,21 @@ export function statusBarElement(t, faces, font, openSystem, settings) {
     .child(settingsButton(t, settings));
 }
 
+// The items and the settings button fill the bar's height: pressAbove puts a popup over the top of
+// the element pressed, and only an element as tall as the bar has the bar's top as its own.
 function settingsButton(t, settings) {
-  const el = h_flex().id("status-settings").flex_none().items_center()
+  const el = h_flex().id("status-settings").flex_none().h_full().items_center()
     .child(svg(SETTINGS_ICON).size(ICON).flex_none().text_color(t.muted))
     .when(Boolean(settings?.press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); settings.press(e); }));
   return tip(el, settings?.tip, "status-settings");
 }
 
 function zone(t, id, faces, font, press) {
-  return h_flex().id(id).flex_none().gap(10).items_center().children(faces.map((one) => itemElement(t, one.section, one.face, font, press)));
+  return h_flex().id(id).flex_none().h_full().gap(10).items_center().children(faces.map((one) => itemElement(t, one.section, one.face, font, press)));
 }
 
 function itemElement(t, section, face, font, press) {
-  const el = h_flex().id(`status-item-${face.id}`).flex_none().gap(4).items_center()
+  const el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
     .when(face.dim, (el) => el.opacity(DIM))
     .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e); }))
     .child(svg(face.icon).size(ICON).flex_none().text_color(t[SECTION_COLORS[section]] ?? t.muted))
