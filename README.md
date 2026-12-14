@@ -923,14 +923,17 @@ supported.**
   current match.
 - **Options.** Three buttons right of the query turn them on and off: `Cc` Match Case, `W`
   Words and `.*` Regex. All start off, so case is ignored and what you type is found as it is.
-  - **Words** skips a match when the character before or after it is a letter, a digit or an
-    underscore. Korean letters count as letters.
+  - **Words** skips a match cut out of a longer word: one whose first character and the
+    character before it are both letters, digits or underscores, or whose last character and
+    the one after it are. A match that starts or ends with a space or punctuation isn't held
+    back at that end. Korean letters count as letters.
   - **Regex** reads a JavaScript regular expression, and `^` and `$` match at every line. A
     pattern that doesn't compile shows `Bad pattern`, and one that matches empty text (`a*`,
     `^`) shows `Vague pattern`; neither finds anything.
 - **Showing the matches.**
-  - **Code view and sources**: the current match is selected and scrolled to. Every match gets a
-    thin mark on the right edge, over the scrollbar, and the current one a thicker mark in a
+  - **Code view and sources**: the current match is selected and scrolled to. The matches get
+    thin marks on the right edge, over the scrollbar, one for each 1/500 of the height that holds
+    any, and the current one a thicker mark in a
     color of its own. The text itself isn't painted (see [Known limits](#find-and-replace)).
   - **Rows** (a large file's preview, the file popup's code and sources): the matches are
     painted and the current one in a color of its own; its line is marked and scrolled to the
@@ -944,7 +947,7 @@ supported.**
   Shift+F3 open it on the last query and take one step, and the keyboard stays in the editor;
   with no last query they do what cmd+F does.
 - **Count.** The bar shows where you are, such as `3/12`; `12 results` when none of them is the
-  current one (after an edit); or `0 results`. Past 10,000 matches it counts `10000+`. A large
+  current one (after an edit); or `0 results`. From 10,000 matches on it counts `10000+`. A large
   file is searched a part at a time, so the count grows while it searches.
 - **Replacing.** `Replace`, or Enter in the replacement, replaces the current match when the
   selection is exactly one match, then goes to the next one; with the selection on no match it
@@ -958,8 +961,9 @@ supported.**
   doesn't have, or any other character after `\`, shows `Malformed replacement string` and
   replaces nothing.
 - **Slow patterns.** A regex that takes too long on one search is stopped with `Pattern takes too
-  long`, and isn't run again until the query or an option changes (see
-  [Known limits](#find-and-replace)).
+  long`, and isn't run again until the query or an option changes, also after the bar is closed
+  and opened again (see [Known limits](#find-and-replace)). A Replace All whose replacement
+  takes too long to make stops the same way and replaces nothing.
 - **Memory.** The query, the replacement and the options stay when the bar closes: every tab
   of an editor pane shares them while the pane is open, and the file popup keeps them while
   it is open. A restart of Herdr starts them over.
