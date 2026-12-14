@@ -1845,7 +1845,14 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   바뀌는 값과 그 경과 시간도 다시 그린다. CPU·메모리 칸의 막대그래프는 `keepReading`이 남긴 최근 좋은 읽기
   `SERIES`(24)번의 몫이다(창이 앞이면 2분). 머리줄의 메모리 크기는 메모리 값을 읽은 뒤에 붙는다.
 - **팝업 자리는 누른 곳 바로 위다**(`ui-size.js`의 `pressAbove`). Status bar가 창 맨 아래에 있고 System Section이 오른쪽
-  끝이라, 팝업의 오른쪽 끝을 누른 요소의 오른쪽 끝에 맞추고 요소 2px 위에 둔다. 창 왼쪽·위 끝 밖으로는 나가지 않는다.
+  끝이라, 팝업의 오른쪽 끝을 누른 요소의 오른쪽 끝에 맞추고 요소 2px 위에 둔다. 막대를 오른쪽 누르면 누른 요소가 막대
+  전체라, 그때는 팝업 오른쪽 끝을 누른 x에 둔다(`edge: "press"`). 창 왼쪽·위 끝 밖으로는 나가지 않는다.
+- **자리는 창 px로, 크기는 zoom을 곱해 셈한다.** Herdr는 `at`을 창 px 그대로 쓰고 `width`·`height`는 zoom을 곱해
+  그린다(`docs/herdr-mod-platform.md`). 누른 자리도 창 px라, `pressAbove`가 크기에 zoom을 곱해 뺀다. zoom은 여는 쪽
+  (`view-status-bar.js` `openPopup`)이 `settings()`에서 `zoomOf`로 한 번 읽어 넘기고, 팝업마다 따로 곱하지 않는다.
+  `openOverlay`에 주는 크기는 레이아웃 px 그대로다.
+- **팝업 카드 높이는 px로 준다**(`SYSTEM_POPUP.height`, `SETTINGS_POPUP.height`). 팝업 오버레이는 mod가 그린 내용의
+  높이를 따르므로 `size_full()`로 그린 카드는 내용에서 끝나 막대와 띈다.
   System popup과 Settings popup은 `popupPress` 하나를 함께 써서, 한 팝업을 닫는 누름이 다른 팝업을 열지 않는다. 다른
   팝업을 닫은 누름으로 연 팝업은 `init`의 첫 호출이 답하지 않기 때문이다(`popup-press.js`). 같은 까닭으로 Settings
   popup도 설정 파일을 타이머에서 읽는다.
