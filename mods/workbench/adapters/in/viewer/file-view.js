@@ -1666,12 +1666,14 @@ export class FileView {
   }
 
   // An option button: the option flips in this bar, which finds again, and the memory takes
-  // the bar's options for the bars opened next.
+  // that option alone for the bars opened next: the others there may be another tab's later
+  // presses.
   toggleOption(name, cx) {
     if (!FIND_OPTIONS.includes(name)) throw new Error(`find option ${JSON.stringify(name)}`);
     const options = { ...this.find.options, [name]: !this.find.options[name] };
     this.find = { ...this.find, options };
-    this.findMemory().options = { ...options };
+    const memory = this.findMemory();
+    memory.options = { ...memory.options, [name]: options[name] };
     this.findStep("type", cx);
     this.redraw(cx);
   }

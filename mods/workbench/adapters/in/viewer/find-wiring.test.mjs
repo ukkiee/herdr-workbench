@@ -445,6 +445,22 @@ for (const all of [false, true]) {
   assert.equal(a.editor.text, "ALPHA beta");
 }
 
+// Two open bars press different options: the memory keeps both presses, so a bar opened
+// again in the first tab has match case from its own press and words from the other's.
+{
+  const memory = newFindMemory();
+  const a = codeView("ALPHA alpha", { memory });
+  const b = codeView("alpha", { memory });
+  press(a.view, EDITOR_ACTIONS.find);
+  press(b.view, EDITOR_ACTIONS.find);
+  bar(a.view).onOption("matchCase", cx);
+  bar(b.view).onOption("words", cx);
+  ring();
+  press(a.view, EDITOR_ACTIONS.closeFind);
+  press(a.view, EDITOR_ACTIONS.find);
+  assert.deepEqual(bar(a.view).options, { matchCase: true, words: true, regex: false });
+}
+
 // A search the host refused leaves no matches to replace or mark: the last query's are not
 // used. With the timers back, Replace finds again and only moves to the new query's match.
 {

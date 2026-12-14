@@ -174,8 +174,9 @@ export function rowFinds({ line, start, matches, at, from, to, most = Infinity, 
   const out = [];
   for (let k = lo; k < matches.length && matches[k].start < end; k++) {
     const rawStart = Math.max(matches[k].start, start) - start;
-    // A column is never left of its offset, so a match from `to` on is out of view.
-    if (rawStart >= to) break;
+    // A column is never left of its offset, so a match from `to` on is out of view; the
+    // column itself stops the walk where tabs push the rest past the view's right edge.
+    if (rawStart >= to || columnAt(stops, rawStart) >= to) break;
     const current = k === at;
     if (!current && out.length >= most - (ahead(k) ? 1 : 0)) {
       if (!ahead(k)) break;
