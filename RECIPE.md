@@ -4690,7 +4690,8 @@ plain strings (`VIEWER_TABLES`).
   `mod-dir` or `main.js` is never written to. It needs `herdr-app` on `PATH`. Both run under `bun` or `node`.
   Its parts: the column, the largest chunk, 50 tabs, dense code rows under a one-letter query,
   one long row at both ends, and `tab-rows`, rows scrolled right past thousands of matches
-  behind tens of thousands of tabs, drawn without colors so the draw is the find's paint.
+  behind tens of thousands of tabs, drawn without colors so the draw is the find's paint,
+  and `status-bar`, the Status bar with its System items.
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
   alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
@@ -5912,7 +5913,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (173 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (174 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`

@@ -82,6 +82,7 @@ import MergeRevisions from "./adapters/in/dialogs/view-merge-revisions.js";
 import Stash from "./adapters/in/dialogs/view-stash.js";
 import Unstash from "./adapters/in/dialogs/view-unstash.js";
 import VcsWidget from "./adapters/in/panels/view-vcs-widget.js";
+import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import VcsPopup from "./adapters/in/dialogs/view-vcs-popup.js";
 import VcsOps, { vcsOpsCommand } from "./adapters/in/dialogs/view-vcs-ops.js";
 import Reword from "./adapters/in/dialogs/view-reword.js";
@@ -143,6 +144,7 @@ export const VIEWS = {
   "stash": Stash, // Stash dialog, and the Drop and Clear questions (view-stash.js openStash, openStashConfirm)
   "unstash": Unstash, // Unstash dialog (view-unstash.js openUnstash)
   "vcs-widget": VcsWidget, // VCS widget: the `git-vcs-widget` block left of the Git button
+  "status-bar": StatusBar, // Status bar: a row of Status items along the window
   "vcs-popup": VcsPopup, // VCS widget popup, and the question before an abort
   "vcs-ops": VcsOps, // VCS Operations popup (cmd-shift-v, view-vcs-ops.js vcsOpsCommand)
   "reword": Reword, // Edit Commit Message dialog (view-reword.js openReword)

@@ -1,0 +1,186 @@
+// bun status-bar-scene.test.mjs: the Status bar copy (view-status-bar.js) draws the System Section from one read of
+// recorded command output, reads only while the window shows and on macOS, keeps one timer,
+// and draws a failed read dim with its reason. Herdr's modules are stood in (as
+// vcs-popup-keys.test.mjs does); every element records what was set on it.
+import "../../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+if (typeof Bun === "undefined") {
+  console.log("skip: the stand-ins for Herdr's modules need bun");
+  process.exit(0);
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const MOD = join(here, "../../..");
+
+// What SYSTEM_SCRIPT printed on a Mac (macOS 27.0, arm64, 48 GB), whole.
+const BUNDLE = "@@iostat\n      cpu    load average\n us sy id   1m   5m   15m\n 10  8 82  8.90 12.16 9.98\n 18 11 71  8.90 12.16 9.98\n\n@@exit 0\n@@vm_stat\nMach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                    10809.\nPages active:                                 687882.\nPages inactive:                               686030.\nPages speculative:                              2615.\nPages throttled:                                   0.\nPages wired down:                             653117.\nPages purgeable:                               23294.\n\"Translation faults\":                   125945137440.\nPages copy-on-write:                     13772325110.\nPages zero filled:                       39545933213.\nPages reactivated:                        6928950908.\nPages purged:                              551205494.\nFile-backed pages:                            340811.\nAnonymous pages:                             1035716.\nPages stored in compressor:                  2038762.\nPages occupied by compressor:                1046548.\nDecompressions:                           5971216268.\nCompressions:                             6782057135.\nPageins:                                  3374752925.\nPageouts:                                    1782639.\nSwapins:                                    78888278.\nSwapouts:                                  100774592.\nPages tagged:                                 294971.\nPages tagged resident:                        256446.\nPages tagged compressed:                       38525.\nPages tag-storage:                             98304.\nPages tag-storage holding tags:                13922.\nPages tag-storage free:                           39.\nPages tag-storage non-tag pageable:            84229.\nPages tag-storage non-tag wired:                  20.\nBytes of compressed tags:                    6114880.\nTagged compressions:                        68417279.\nTagged decompressions:                      66155873.\n\n@@exit 0\n@@sysctl\n51539607552\n1\ntotal = 16384.00M  used = 15130.00M  free = 1254.00M  (encrypted)\n\n@@exit 0\n@@df\nFilesystem   1024-blocks      Used Available Capacity  iused      ifree %iused  Mounted on\n/dev/disk3s5   971298980 692499020 232749856    75% 21788799 2327498560    1%   /System/Volumes/Data\n\n@@exit 0";
+
+const ANY = new Proxy(function () {}, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? (hint) => (hint === "number" ? 0 : "") : k === "then" ? undefined : k === Symbol.iterator ? function* () {} : ANY),
+  apply: () => ANY,
+  construct: () => ANY,
+});
+// Each element keeps its kind, the calls made on it and its children.
+const nodes = new WeakMap();
+function element(kind, arg) {
+  const node = { kind, arg, calls: {}, children: [] };
+  const self = new Proxy({}, {
+    get(_t, k) {
+      if (k === "then" || typeof k === "symbol") return undefined;
+      if (k === "when") return (on, fn) => (on ? fn(self) : self);
+      if (k === "child") return (c) => { node.children.push(c); return self; };
+      if (k === "children") return (cs) => { node.children.push(...cs); return self; };
+      return (...args) => { node.calls[k] = args; return self; };
+    },
+  });
+  nodes.set(self, node);
+  return self;
+}
+const view = (el) => nodes.get(el);
+// Every element under el (el included) whose id starts with prefix.
+function find(el, prefix, out = []) {
+  const node = view(el);
+  if (!node) return out;
+  if (String(node.calls.id?.[0] ?? "").startsWith(prefix)) out.push(node);
+  for (const c of node.children) find(c, prefix, out);
+  return out;
+}
+const textOf = (node) => node.children.map((c) => (typeof c === "string" ? c : textOf(view(c)))).join("");
+const kindsOf = (node, kind, out = []) => {
+  if (node.kind === kind) out.push(node);
+  for (const c of node.children) if (view(c)) kindsOf(view(c), kind, out);
+  return out;
+};
+
+let win = { platform: "macos", visible: true, active: true };
+let execs = [];
+let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0" };
+const FAKES = {
+  "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
+  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
+  herdr: {
+    exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => ({}),
+    shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
+  },
+};
+const imported = {};
+for (const path of readdirSync(MOD, { recursive: true }).filter((p) => p.endsWith(".js") && !p.startsWith("icons/"))) {
+  for (const m of readFileSync(join(MOD, path), "utf8").matchAll(/import \{([^}]+)\} from "(gpui-kit|gpui-base|herdr)"/g)) {
+    for (const name of m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean)) (imported[m[2]] ??= new Set()).add(name);
+  }
+}
+Bun.plugin({
+  setup(build) {
+    for (const [spec, names] of Object.entries(imported)) {
+      build.module(spec, () => ({ loader: "object", exports: Object.fromEntries([...names].map((n) => [n, FAKES[spec]?.[n] ?? ANY])) }));
+    }
+  },
+});
+
+const { default: StatusBar } = await import("./view-status-bar.js");
+const { translator } = await import("../../../core/i18n/i18n.js");
+
+// The host's context: tasks run when settle() waits for them; timers are kept, to ring by hand.
+function host() {
+  const h = { tasks: [], timers: [], notified: 0 };
+  h.cx = new Proxy({}, {
+    get: (_t, k) => {
+      if (k === "spawn") return (fn) => { h.tasks.push(fn(h.cx)); return ANY; };
+      if (k === "notify") return () => { h.notified++; };
+      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return ANY; } };
+      return k === "then" ? undefined : ANY;
+    },
+  });
+  h.settle = async () => { while (h.tasks.length) { const now = h.tasks; h.tasks = []; await Promise.all(now); } };
+  return h;
+}
+function open(lang = "en") {
+  const h = host();
+  const bar = new StatusBar();
+  bar.t = translator(lang);
+  bar.lang = lang;
+  bar.init({ view: "status-bar" }, h.cx);
+  return { bar, h };
+}
+const items = (bar, h) => find(bar.render(h.cx), "status-item-");
+
+// One read on opening, through one exec; the System Section's four items, each an icon, a
+// six-cell meter and its value, with its tooltip. The Agent and Git zone isn't drawn.
+{
+  execs = [];
+  const { bar, h } = open();
+  await h.settle();
+  assert.equal(execs.length, 1);
+  assert.equal(execs[0][0], "/bin/sh");
+  assert.deepEqual(h.timers.map((one) => Object.keys(one)[0]), ["every"], "one timer");
+  const drawn = bar.render(h.cx);
+  assert.equal(view(drawn).calls.h[0], 26);
+  assert.deepEqual(find(drawn, "status-left"), []);
+  const shown = items(bar, h);
+  assert.deepEqual(shown.map((n) => n.calls.id[0].split("~")[0]), ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk"]);
+  const parts = shown.map((n) => ({
+    icon: kindsOf(n, "svg")[0].arg.split("/").at(-1), text: textOf(n),
+    lit: kindsOf(n, "div").filter((d) => d.calls.w?.[0] === 3).map((d) => d.calls.bg[0]), tip: n.calls.tooltip?.[0], dim: "opacity" in n.calls,
+  }));
+  assert.deepEqual(parts.map((p) => [p.icon, p.text, p.dim]), [["cpu.svg", "29%", false], ["memory.svg", "41.4G", false], ["pulse.svg", "14.8G", false], ["database.svg", "76%", false]]);
+  for (const p of parts) assert.equal(p.lit.length, 6);
+  assert.deepEqual(parts.map((p) => p.lit.filter((c) => c === COLORS.accent).length), [2, 5, 6, 5]);
+  assert.equal(parts[3].tip, "Disk 76% in use · 222 GB free");
+  // Every icon is the item's Phosphor file in the System Section's color.
+  for (const n of shown) assert.equal(kindsOf(n, "svg")[0].calls.text_color[0], COLORS.ansi4);
+}
+
+// A hidden window and `herdr-app check` (no window) read nothing; the timer reads once the
+// window shows again, and not again before its period.
+{
+  execs = [];
+  win = { platform: "macos", visible: false, active: false };
+  const { bar, h } = open();
+  await h.settle();
+  assert.equal(execs.length, 0);
+  assert.deepEqual(items(bar, h), []);
+  win = null;
+  open();
+  assert.equal(execs.length, 0);
+  win = { platform: "macos", visible: true, active: true };
+  h.timers[0].fn(h.cx);
+  await h.settle();
+  assert.equal(execs.length, 1);
+  h.timers[0].fn(h.cx);
+  await h.settle();
+  assert.equal(execs.length, 1, "read again only after the period");
+}
+
+// On another platform nothing is read or drawn.
+{
+  execs = [];
+  win = { platform: "linux", visible: true, active: true };
+  const { bar, h } = open();
+  await h.settle();
+  assert.equal(execs.length, 0);
+  assert.deepEqual(items(bar, h), []);
+  win = { platform: "macos", visible: true, active: true };
+}
+
+// An exec that can't start: each item dim, a dash and no meter, the reason as its tooltip, in
+// the copy's language.
+{
+  answer = async () => { throw new Error("cannot run /bin/sh"); };
+  const { bar, h } = open("ko");
+  await h.settle();
+  const shown = items(bar, h);
+  assert.equal(shown.length, 4);
+  for (const n of shown) {
+    assert.equal(textOf(n), "—");
+    assert.deepEqual(n.calls.opacity, [0.5]);
+    assert.equal(kindsOf(n, "div").filter((d) => d.calls.w?.[0] === 3).length, 0);
+    assert.equal(n.calls.tooltip[0], "시스템 명령을 실행할 수 없습니다: cannot run /bin/sh");
+  }
+}
+
+console.log("ok");

@@ -3,13 +3,13 @@
 // (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
-// times, and passes while every draw stays under LIMIT_MS.
+// times, and the Status bar with its items, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
 //
 // The check runs on a temporary copy of the mod: its main.js is replaced by a harness that
-// throws "[budget] N ms, M chunks" (or "M tabs") from render(), the only way to get a number out of
+// throws "[budget] N ms, M chunks" (or "M tabs", "M items") from render(), the only way to get a number out of
 // `herdr-app check`. A render() Herdr stops reads as "interrupted" and fails outright.
 import { tempDir } from "./temp-dir.mjs";
 import { spawnSync } from "node:child_process";
@@ -170,7 +170,36 @@ export default class Budget extends View {
 }
 `;
 
+// The Status bar with every item it can show drawn, each with a value and a meter, two of them
+// in their warning colors.
+const statusHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { statusBarElement } from "./adapters/in/panels/view-status-bar.js";
+import { faceOf } from "./adapters/in/logic/status-face.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const GiB = 2 ** 30;
+const ITEMS = [
+  { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
+  { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
+  { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
+  { id: "disk", section: "system", state: "stale", value: { used: 0.76, free: 222 * GiB, total: 926 * GiB }, age: 70000 },
+];
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    const faces = ITEMS.map((item) => ({ section: item.section, face: faceOf(item, tr) }));
+    statusBarElement(t, faces, "JetBrains Mono");
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${faces.length} items\`);
+  }
+}
+`;
+
 const HARNESSES = {
+  "status-bar": statusHarness,
   tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
   "tab-rows": () => rowsHarness("tab-rows"),
 };
@@ -185,7 +214,7 @@ function measure(probe, part) {
     const r = spawnSync("herdr-app", ["check", probe], { encoding: "utf8", timeout: 120000 });
     if (r.error) throw r.error;
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs|matches))/);
+    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs|matches|items))/);
     if (!found) {
       if (out.includes("interrupted")) console.error(`${part}: render() was stopped (interrupted)`);
       else console.error(`${part}: unexpected check output:\n${out.trimEnd()}`);
@@ -207,7 +236,8 @@ function run() {
     cpSync(realpathSync(mod), probe, { recursive: true, dereference: true });
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
-      && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows");
+      && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
+      && measure(probe, "status-bar");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);
