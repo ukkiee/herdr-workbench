@@ -1,9 +1,9 @@
-// Find in the code view and the sources (the find bar): where a query occurs in the editor's
-// text, which occurrence a step moves to, and what the bar's count reads. No Herdr imports, so
+// Find in the code view and the sources (the find bar): which occurrence a step moves to, where
+// the marks beside the editor sit, and what the bar's count reads; the matches themselves come
+// from core/domain/find-query.js through find-turns.js. No Herdr imports, so
 // it runs under `node --test`. Offsets are UTF-16 code units, as the editor's selected_range()
 // and set_selected_range() count them, and as JS strings index.
 import { wordsOf } from "../../../core/i18n/i18n.js";
-import { queryOf, matchesFrom } from "../../../core/domain/find-query.js";
 
 // More occurrences than this are not counted: a one-letter query in a 1 MB file would make a
 // list too long to be of use, and the bar then reads "10000+".
@@ -23,15 +23,6 @@ export const MARK_SLICES = 500;
 export function seedOf(text, range) {
   const picked = String(text ?? "").slice(range.start, range.end);
   return picked && !picked.includes("\n") && picked.length <= SEED_LIMIT ? picked : "";
-}
-
-// The occurrences of `query` in `text`, ignoring case, as [{ start, end }] in order, at most
-// `limit`: find-query.js with match case, words and regex off. An empty query has none.
-export function findMatches(text, query, limit = MATCH_LIMIT) {
-  const found = queryOf({ text: String(query ?? ""), matchCase: false, words: false, regex: false });
-  // Written-as-is text always compiles and never matches the empty string.
-  if (!found.ok) throw new Error(`find of written text failed: ${found.error}`);
-  return matchesFrom(String(text ?? ""), found, { limit }).matches.map(({ start, end }) => ({ start, end }));
 }
 
 // The occurrence a step lands on, from the editor's `selection` ({ start, end }), wrapping
@@ -87,14 +78,15 @@ export function matchAt(matches, selection) {
   return matches.findIndex((match) => match.start === selection.start && match.end === selection.end);
 }
 
-// What the bar's count reads for `query`: nothing before a query is typed, "0 results",
-// "3/12" on an occurrence, or the count alone ("1 result", "12 results"). A count at the limit
-// reads "10000+".
-export function findLabel(query, matches, at, tr) {
+// What the bar's count reads for `query` with `count` matches found (so far, while a search
+// goes on): nothing before a query is typed, "0 results", "3/12" on an occurrence, or the count
+// alone ("1 result", "12 results"). A count at the limit reads "10000+".
+export function findLabel(query, count, at, tr) {
   const words = wordsOf(tr);
+  if (!Number.isInteger(count) || count < 0) throw new TypeError(`findLabel: count ${String(count)}`);
   if (!query) return "";
-  if (!matches.length) return words("find.none");
-  const count = matches.length >= MATCH_LIMIT ? `${MATCH_LIMIT}+` : String(matches.length);
-  if (at >= 0) return words("find.at", { at: at + 1, count });
-  return matches.length === 1 ? words("find.one") : words("find.count", { count });
+  if (!count) return words("find.none");
+  const shown = count >= MATCH_LIMIT ? `${MATCH_LIMIT}+` : String(count);
+  if (at >= 0) return words("find.at", { at: at + 1, count: shown });
+  return count === 1 ? words("find.one") : words("find.count", { count: shown });
 }

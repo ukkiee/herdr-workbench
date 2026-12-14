@@ -1,8 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseMarkdown } from "../../../core/domain/markdown-blocks.js";
-import { renderedTextOf, findRendered, highlightsOf, changedTops, blockAt, textStartOf, anchorOf, matchY, cellSource, BLOCK_GAP, ITEM_GAP, ROW_HEIGHT } from "./rendered-find.js";
-import { matchIndex } from "./find.js";
+import { renderedTextOf, renderedMatches, highlightsOf, changedTops, blockAt, textStartOf, anchorOf, matchY, cellSource, BLOCK_GAP, ITEM_GAP, ROW_HEIGHT } from "./rendered-find.js";
+import { matchIndex, MATCH_LIMIT } from "./find.js";
+import { queryOf, matchesFrom } from "../../../core/domain/find-query.js";
+
+const OFF = { matchCase: false, words: false, regex: false };
+
+// The find bar's search of the rendering, as the file view runs it through find-turns.js: the
+// query's matches in the joined shown text, then the rendering's matches among them.
+function findRendered(rendered, text, limit = MATCH_LIMIT, options = OFF) {
+  const query = queryOf({ text, ...options });
+  assert.ok(query.ok, text);
+  return renderedMatches(rendered, matchesFrom(rendered.text, query, { limit }).matches);
+}
 
 const DOC = [
   "# Install **now**",
@@ -121,4 +132,31 @@ test("the anchor is as tall as the view and centers the match, inside the conten
   assert.deepEqual(at(1, 0.5), { top: 40 + 100 + BLOCK_GAP + 200 - 150, height: 300 });
   assert.deepEqual(at(0, 0), { top: 0, height: 300 });
   assert.deepEqual(at(2, 1, 500), { top: 200, height: 300 });
+});
+
+test("each option finds in the rendering what it finds in the editor's text", () => {
+  // One paragraph, so the rendering's shown text is the text as written.
+  const text = "Find find FIND finder refind 찾기 찾기를 a1 b22 end";
+  const rendered = renderedTextOf(parseMarkdown(text));
+  assert.equal(rendered.text, text);
+  const cases = [
+    ["find", OFF], ["find", { ...OFF, matchCase: true }], ["find", { ...OFF, words: true }],
+    ["찾기", { ...OFF, words: true }], ["[a-z]\\d+", { ...OFF, regex: true }], ["^find", { ...OFF, regex: true }],
+    ["FIND", { matchCase: true, words: true, regex: false }], ["f\\w+d", { matchCase: false, words: true, regex: true }],
+  ];
+  for (const [query, options] of cases) {
+    const found = queryOf({ text: query, ...options });
+    const editor = matchesFrom(text, found).matches.map(({ start, end }) => [start, end]);
+    assert.ok(editor.length > 0, `${query} ${JSON.stringify(options)} finds something to compare`);
+    assert.deepEqual(findRendered(rendered, query, MATCH_LIMIT, options).map(({ start, end }) => [start, end]), editor, `${query} ${JSON.stringify(options)}`);
+  }
+});
+
+test("^ and $ and whole words stop at each TextView's ends, and a regex match over two is left out", () => {
+  const rendered = renderedTextOf(parseMarkdown("alpha beta\n\ngamma alpha"));
+  const regex = { ...OFF, regex: true };
+  assert.deepEqual(findRendered(rendered, "^\\w+", MATCH_LIMIT, regex).map((m) => rendered.text.slice(m.start, m.end)), ["alpha", "gamma"]);
+  assert.deepEqual(findRendered(rendered, "\\w+$", MATCH_LIMIT, regex).map((m) => rendered.text.slice(m.start, m.end)), ["beta", "alpha"]);
+  assert.deepEqual(findRendered(rendered, "beta\\sgamma", MATCH_LIMIT, regex), []);
+  assert.deepEqual(findRendered(rendered, "\\s", MATCH_LIMIT, regex).map((m) => m.key), ["b.0", "b.1"], "the joining line break is no match");
 });

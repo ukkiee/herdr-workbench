@@ -71,6 +71,7 @@ Bun.plugin({
 const { renderFindBar, newReplaceInput, FIND_OPTIONS, FIND_ERRORS } = await import("./find-bar.js");
 const { queryOf } = await import("../../../core/domain/find-query.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
+const { findKeyLabels } = await import("../logic/editor-keys.js");
 
 const T = { border: "border", accent: "accent", background: "background", dim: "dim", muted: "muted", foreground: "foreground", hover: "hover", selected: "selected", ansi1: "error" };
 const ko = translator("ko"), en = translator("en");
@@ -84,6 +85,7 @@ const calls = [];
 const base = {
   input: query, label: "2/3",
   onPrevious: () => calls.push("previous"), onNext: () => calls.push("next"), onClose: () => calls.push("close"),
+  keys: findKeyLabels("macos"),
 };
 const OPTION_IDS = ["side-viewer-find-match-case", "side-viewer-find-words", "side-viewer-find-regex"];
 const REPLACE_IDS = ["side-viewer-find-replace", "side-viewer-find-replace-all"];
@@ -98,6 +100,9 @@ const REPLACE_IDS = ["side-viewer-find-replace", "side-viewer-find-replace-all"]
   assert.equal(byId(bar, "side-viewer-find-previous").tooltip, "이전 찾은 항목 (⇧F3)");
   assert.equal(byId(bar, "side-viewer-find-next").tooltip, "다음 찾은 항목 (⌘G)");
   assert.equal(byId(renderFindBar(T, base, en), "side-viewer-find-next").tooltip, "Next Occurrence (⌘G)");
+  const windows = renderFindBar(T, { ...base, keys: findKeyLabels("windows") }, en);
+  assert.deepEqual(["previous", "next", "close"].map((name) => byId(windows, `side-viewer-find-${name}`).tooltip), ["Previous Occurrence (Shift+F3)", "Next Occurrence (F3)", "Close (Esc)"]);
+  assert.throws(() => renderFindBar(T, { ...base, keys: undefined }, ko), /key previous/);
   for (const id of ["side-viewer-find-previous", "side-viewer-find-next", "side-viewer-find-close"]) byId(bar, id).click(null, "cx");
   assert.deepEqual(calls.splice(0), ["previous", "next", "close"]);
 }
@@ -149,6 +154,7 @@ const REPLACE_IDS = ["side-viewer-find-replace", "side-viewer-find-replace-all"]
   input.handlers.submit({ shift: false }, "cx");
   assert.deepEqual(replaced, ["cx"]);
   assert.throws(() => newReplaceInput(ko), /onReplace/);
+  assert.equal(newReplaceInput(ko, () => {}, "$1").options.value, "$1", "it starts with the remembered replacement");
 }
 
 // An error takes the count's place in the error color, and colors the input it is about.

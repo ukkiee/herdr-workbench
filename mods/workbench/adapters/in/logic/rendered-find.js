@@ -8,7 +8,6 @@
 // markdown-view.js draws with the same helpers, so a match's key finds its TextView.
 import { withFootnoteMarks, literalStart } from "../../../core/domain/markdown-blocks.js";
 import { visibleOf, labelOf } from "./rendered-text.js";
-import { findMatches, MATCH_LIMIT } from "./find.js";
 
 // The rendering's fixed sizes that place a match (markdown-view.js draws with them): the
 // space between blocks in the column, between a list's items, and a table row's height.
@@ -33,7 +32,8 @@ export function cellSource(text, footnotes) {
 const memo = new WeakMap();
 
 // The shown text of a parse (markdown-blocks.js), in document order: one unit per TextView or
-// plain cell, { key, top, item, row, source, plain, visible, base }. `top` is the index of the
+// plain cell, { key, top, item, row, source, plain, visible, base }, and `text`, the units'
+// shown texts joined with a line break, which the find bar searches (renderedMatches). `top` is the index of the
 // document block it sits in (the footnotes count as one block after the last); `item`, the
 // item it sits in when that block is a list, and `row`, its row when that block is a table,
 // else null; `base`, where its text starts in the whole document's shown text. Code blocks,
@@ -64,6 +64,7 @@ export function renderedTextOf(doc) {
   walk(doc.blocks, "b", null, null);
   for (const note of footnotes) add(footnoteKey(note.number), doc.blocks.length, null, null, inlineSource(note.text, footnotes));
   let base = 0;
+  const texts = [];
   const tops = new Map();
   const items = new Map();
   const widen = (spans, key, unit) => {
@@ -74,34 +75,42 @@ export function renderedTextOf(doc) {
   for (const unit of units) {
     unit.visible = visibleOf(unit.source, labels);
     unit.base = base;
+    texts.push(unit.visible.text);
     widen(tops, unit.top, unit);
     if (unit.item !== null) widen(items, `${unit.top}:${unit.item}`, unit);
     base += unit.visible.text.length + 1;
   }
-  const rendered = { units, tops, items, length: base };
+  const rendered = { units, tops, items, length: base, text: texts.join("\n") };
   memo.set(doc, rendered);
   return rendered;
 }
 
-// The matches of `query` in the shown text (find.js findMatches, case ignored, as typed), at
-// most `limit`: { start, end } in the whole shown text, for find.js matchIndex; `key` and
-// `from`, `to`, the source span in that TextView's text, for highlight_range; `top`, `item`,
-// `row` and `share`, how far into its list item, else its block, it sits, for the scroll.
-export function findRendered(rendered, query, limit = MATCH_LIMIT) {
+// The rendering's matches, from `found`, the matches (find-query.js matchesFrom) of the find
+// bar's query in rendered.text, so the editor's rules find in the rendering too: { start, end }
+// in rendered.text, for find.js matchIndex; `key` and `from`, `to`, the source span in that
+// TextView's text, for highlight_range; `top`, `item`, `row` and `share`, how far into its
+// list item, else its block, it sits, for the scroll.
+// A match that runs past its TextView's text, over the line break that joins it to the next,
+// is left out: a highlight paints inside one TextView. The line break also makes ^ and $ (the
+// regex m flag) and a whole word stop at each TextView's ends.
+export function renderedMatches(rendered, found) {
   const matches = [];
-  if (!query) return matches;
-  for (const unit of rendered.units) {
-    if (matches.length >= limit) break;
+  const units = rendered.units;
+  let index = 0;
+  for (const match of found) {
+    while (index + 1 < units.length && units[index + 1].base <= match.start) index++;
+    const unit = units[index];
+    if (!unit) break;
     const { text, from, to } = unit.visible;
-    for (const match of findMatches(text, query, limit - matches.length)) {
-      const start = unit.base + match.start;
-      const span = unit.item === null ? rendered.tops.get(unit.top) : rendered.items.get(`${unit.top}:${unit.item}`);
-      matches.push({
-        start, end: unit.base + match.end, key: unit.key, from: from[match.start], to: to[match.end - 1],
-        top: unit.top, item: unit.item, row: unit.row,
-        share: span.end > span.start ? (start - span.start) / (span.end - span.start) : 0,
-      });
-    }
+    const start = match.start - unit.base;
+    const end = match.end - unit.base;
+    if (start < 0 || end > text.length) continue;
+    const span = unit.item === null ? rendered.tops.get(unit.top) : rendered.items.get(`${unit.top}:${unit.item}`);
+    matches.push({
+      start: match.start, end: match.end, key: unit.key, from: from[start], to: to[end - 1],
+      top: unit.top, item: unit.item, row: unit.row,
+      share: span.end > span.start ? (match.start - span.start) / (span.end - span.start) : 0,
+    });
   }
   return matches;
 }

@@ -39,7 +39,7 @@ import { CONVERSATIONS_KEY, OPENINGS_KEY, afterStart, afterRequest } from "../..
 import { MOD, sharedKey } from "../../../core/ports/mod-name.js";
 import { ShellPane } from "../../out/shell-pane.js";
 import { paneRecords } from "../../out/pane-records.js";
-import { FileView, askLang, wordsFor, viewerFiles, draftHost } from "./file-view.js";
+import { FileView, askLang, wordsFor, viewerFiles, draftHost, newFindMemory } from "./file-view.js";
 import { newEditor, cardEditor } from "./editors.js";
 import { CardEditors } from "../logic/card-pool.js";
 import { releasePane } from "../logic/view-life.js";
@@ -99,6 +99,8 @@ export default class EditorPane {
     this.cardEditors = new CardEditors(cardEditor);
     // The tab row's scroll and titles (tab-strip.js).
     this.strip = newStrip();
+    // What the find bar of every tab here remembers while this copy lives (file-view.js).
+    this.findMemory = newFindMemory();
     // Every editor this pane made, by editor: its slot.
     this.slots = new Map();
     // The files opened in this pane, for the header's back.

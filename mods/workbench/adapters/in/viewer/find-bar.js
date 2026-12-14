@@ -5,6 +5,8 @@
 //   input,        the query's input state, which holds the keyboard while the bar is open
 //   label,        the count (find.js findLabel)
 //   onPrevious, onNext, onClose: (cx) => void
+//   keys,         { previous, next, close }: the keys the ↑, ↓ and × tooltips name
+//                 (editor-keys.js findKeyLabels)
 //   options,      optional { matchCase, words, regex }, each a boolean: the three option
 //                 buttons, drawn on or off. Without it the bar has no option buttons.
 //   onOption,     (name, cx) => void, name one of FIND_OPTIONS: an option button was pressed.
@@ -43,17 +45,19 @@ const ERRORS = {
 
 export const FIND_ERRORS = Object.keys(ERRORS);
 
-// The replacement's input: Enter replaces the current match, as the Replace button does.
-export function newReplaceInput(tr, onReplace) {
+// The replacement's input, holding `value`: Enter replaces the current match, as the Replace
+// button does.
+export function newReplaceInput(tr, onReplace, value = "") {
   if (typeof onReplace !== "function") throw new TypeError("newReplaceInput needs onReplace");
-  const input = InputState.new({ placeholder: tr("find.replacePlaceholder") });
+  const input = InputState.new({ placeholder: tr("find.replacePlaceholder"), value });
   input.on("submit", (_event, cx) => onReplace(cx));
   return input;
 }
 
 export function renderFindBar(t, bar, tr) {
-  const { input, label, onPrevious, onNext, onClose, options, onOption, error = null, replace } = bar;
+  const { input, label, onPrevious, onNext, onClose, keys, options, onOption, error = null, replace } = bar;
   const said = errorOf(error);
+  const tips = keysOf(keys);
   const shownOptions = options === undefined ? null : optionsOf(options, onOption);
   const replaceRow = replace === undefined ? null : replaceOf(replace);
   const status = said ? tr(said.words) : label;
@@ -61,9 +65,9 @@ export function renderFindBar(t, bar, tr) {
     .child(renderInput(t, input, said?.input === "query"))
     .child(div().flex_none().min_w(56).text_right().text_size(11).text_color(said ? t.ansi1 : t.dim).child(status))
     .when(Boolean(shownOptions), (el) => el.children(OPTIONS.map((option) => renderOption(t, option, shownOptions[option.name], onOption, tr))))
-    .child(renderKey(t, "side-viewer-find-previous", "↑", tr("find.previous"), onPrevious))
-    .child(renderKey(t, "side-viewer-find-next", "↓", tr("find.next"), onNext))
-    .child(renderKey(t, "side-viewer-find-close", "×", tr("find.close"), onClose));
+    .child(renderKey(t, "side-viewer-find-previous", "↑", tr("find.previous", { key: tips.previous }), onPrevious))
+    .child(renderKey(t, "side-viewer-find-next", "↓", tr("find.next", { key: tips.next }), onNext))
+    .child(renderKey(t, "side-viewer-find-close", "×", tr("find.close", { key: tips.close }), onClose));
   if (!replaceRow) return query.border_b(1).border_color(t.border);
   return v_flex().flex_none().border_b(1).border_color(t.border)
     .child(query)
@@ -71,6 +75,13 @@ export function renderFindBar(t, bar, tr) {
       .child(renderInput(t, replaceRow.input, said?.input === "replacement"))
       .child(renderTextButton(t, "side-viewer-find-replace", tr("find.replace"), replaceRow.onReplace))
       .child(renderTextButton(t, "side-viewer-find-replace-all", tr("find.replaceAll"), replaceRow.onReplaceAll)));
+}
+
+function keysOf(keys) {
+  for (const name of ["previous", "next", "close"]) {
+    if (typeof keys?.[name] !== "string" || !keys[name]) throw new Error(`find bar: key ${name} ${JSON.stringify(keys?.[name])}`);
+  }
+  return keys;
 }
 
 function errorOf(error) {

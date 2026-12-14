@@ -1,5 +1,6 @@
 // The words of the find bar (find-bar.js, find.js), which cmd-F opens under the header of
 // the code view and the sources. Keys start with "find.".
+// The tooltips' {key} is the platform's key (editor-keys.js findKeyLabels).
 // The side viewer's sentences are plain strings (i18n.test.mjs), so English "1 result" has its
 // own key, find.one.
 
@@ -19,9 +20,9 @@ export const en = {
   "find.replacePlaceholder": "Replace",
   "find.replace": "Replace",
   "find.replaceAll": "Replace All",
-  "find.previous": "Previous Occurrence (⇧F3)",
-  "find.next": "Next Occurrence (⌘G)",
-  "find.close": "Close (Esc)",
+  "find.previous": "Previous Occurrence ({key})",
+  "find.next": "Next Occurrence ({key})",
+  "find.close": "Close ({key})",
 };
 
 export const ko = {
@@ -40,7 +41,7 @@ export const ko = {
   "find.replacePlaceholder": "바꾸기",
   "find.replace": "바꾸기",
   "find.replaceAll": "모두 바꾸기",
-  "find.previous": "이전 찾은 항목 (⇧F3)",
-  "find.next": "다음 찾은 항목 (⌘G)",
-  "find.close": "닫기 (Esc)",
+  "find.previous": "이전 찾은 항목 ({key})",
+  "find.next": "다음 찾은 항목 ({key})",
+  "find.close": "닫기 ({key})",
 };

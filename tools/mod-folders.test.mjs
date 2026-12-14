@@ -58,6 +58,7 @@ const UNPAIRED_TESTS = new Set([
   "adapters/in/viewer/code-body-height.test.mjs", "adapters/in/viewer/view-wiring.test.mjs", "adapters/in/viewer/popup-esc.test.mjs",
   "adapters/in/viewer/new-tab-draft.test.mjs", "adapters/in/viewer/save-tip.test.mjs", "adapters/in/viewer/rows-to-editor.test.mjs",
   "adapters/in/viewer/popup-close.test.mjs", "adapters/in/viewer/find-bar-rows.test.mjs",
+  "adapters/in/viewer/find-wiring.test.mjs",
 ]);
 
 // A test may import the repository's test helpers (tools/*.mjs): tests stay in the repository.
