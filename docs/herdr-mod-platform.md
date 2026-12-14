@@ -44,6 +44,8 @@
 - **stack의 뒤 자식이 앞으로 와도 그 사본의 그리기가 그것을 알아채지 못했다.** Log panel이 render에서 `layout()`으로 앞에 왔는지 보고 밀린 읽기를 하게 두었더니, `layout.select`로 앞으로 온 뒤 읽기는 다음 10초 타이머 때에야 돌았다(세 번 재어 7~12초 안에 읽기 없음, 또는 10초 뒤). render가 불리지 않는 것인지, 불릴 때 `layout()`이 아직 옛 값인지는 [미확인]. 그래서 뒤에 있는 사본은 밀린 것이 있을 때 타이머로 `layout()`을 본다. [실험: herdr-app 0.1.18, macOS]
 - 사본 여럿이 함께 시작하는 동안 `cx.timer.after`가 예정보다 0.4~2.8초 늦게 불렸다. 화면 잠금 탓인지는 가르지 않았다. [관측]
 - **macOS 화면이 잠긴 동안에는 감시·`exec`·타이머가 몇 초씩 몰려서 온다.** 터미널에서 커밋한 뒤 git 폴더 감시의 결과와 `exec`의 답이 따로따로 오지 않고 3~4초 간격의 묶음으로 왔고, `cx.timer.every(10000)`은 10~16초 간격으로 울렸다. 그래서 앞에 보이는 Log panel이 커밋을 0.5~8.4초 뒤에야 다시 읽었다(6번). 같은 앱에서 화면이 풀린 뒤에는 감시가 0.03~0.32초에 깨고 `git log`가 0.23~0.93초에 돌았다(재로드 직후 6번, 새로 켠 뒤 6번). 그래서 늦음은 풀린 화면에서 잰다. [실험: herdr-app 0.1.18, macOS]
+- **루트를 column으로 감싼 레이아웃도 받는다.** 레이아웃의 루트(row)를 새 루트 column의 첫 자식으로 넣고 그 아래에 26px mod 블록을 두자, `layout.switch`는 `ok: true`였고 `herdr-app status`의 `errors`에도 앱 홈의 `layout.error`에도 레이아웃 줄이 없었으며, 블록은 사이드바 아래까지 창 전체 폭으로 그려졌다. 루트 전용 속성(`options`, `titlebar`, `traffic_lights`, `terminal_padding`, `link_handlers`, `cloned_from`)은 새 루트로 옮기고, 옛 루트에는 `background`를 남겼다. `herdr-app shot`의 그림은 바꾸기 전후 모두 4000×2220(창 2000×1110의 두 배)이라 `"titlebar": "none"`은 그대로 들었다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] macOS 신호등 단추가 `traffic_lights` 자리에 그대로 그려지는지는 [미확인]: `shot`에는 시스템 단추가 그려지지 않고, 화면이 잠겨 있어 창을 캡처하지 못했다.
+- **다른 레이아웃에 갔다 돌아오면 저장된 보이기가 빠질 수 있다.** 바꾸기 전에는 열려 있던 사이드 패널(레이아웃 파일의 기본값은 `hidden: true`)이 돌아온 뒤 닫혀 있었다. 그때 `layouts/.state/<이름>.json`이 다시 쓰여 `panel`에는 `hidden` 키가 없었고, 같은 파일의 다른 블록(`git-log`)의 `"hidden": false`는 남았다. `layout.show`로 다시 열렸다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] 한 번 본 것이고, 왜 그 블록만 빠졌는지는 [미확인].
 
 ## UI 부품
 
@@ -103,6 +105,10 @@
   같은 글로 거절하는지는 [미확인]. 그래서 Workbench는 이 꼴만 읽어 화면의 언어로 바꾸고(`host-failure.js`, design.md
   "호스트 실패"), API 이름이 없는 hc의 글은 `cannot reach <기계>:`까지 있을 때만 받는다.
 - **동시에 도는 `exec`에는 한도가 있다.** 넘으면 아무것도 실행하지 않고 곧바로 `'herdr.exec': 16 execs are running already`로 거절한다. 문구는 herdr-core(`hc`)의 exec 처리에서 나온다. 앱을 다시 켠 직후 원격 space를 보는 창에서 패널들이 한꺼번에 읽을 때 한 번 보였고, 다음 새로고침에는 사라졌다. [관찰] 한도가 기계마다인지, 앱 연결마다인지, mod마다인지는 가르지 않았다.
+- **`terminals()`에는 foreground pid가 있다. 다른 기계의 터미널도 그렇다.** 원소의 키는 32개로, `pid`(터미널이 띄운 셸)와 `foreground`(`{ argv, cwd, name, pid }`, 지금 앞에서 도는 프로그램)가 있다. 터미널 29개(이 컴퓨터 9개, 다른 기계 셋(Linux 하나, macOS 둘) 20개)가 모두 `foreground.pid`를 가졌고, Claude Code 터미널은 `foreground.name`이 `claude`였다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] `focused()`(`space`, `tab`, `pane`, `terminal`, `shown`, `agent`, `cwd`, `selection`)와 `agents()`(주소·pane·space·tab·상태·`app`·`program` 등 16개)에는 pid가 없다. 그래서 에이전트의 프로세스는 `focused().terminal`이나 `agents()[i].address`로 `terminals()`의 원소를 찾아 `foreground.pid`로 안다.
+- **다른 기계 pane의 `panes()[i].branch`도 채워진다.** 다른 기계 셋의 터미널 pane 14개 중 `branch`가 있는 10개는 그 기계에서 `git branch --show-current`로 읽은 값과 같았고, git 저장소가 아닌 폴더 3개는 `null`이었다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱]
+- **mod의 `exec`로 `hc`를 부를 수 있다.** mod에서 `sh -c 'echo "$PATH"; command -v hc'`는 `~/.local/bin`이 든 PATH와 `~/.local/bin/hc`를 돌려줬고, `exec("hc", ["get", "<기계>/<터미널>", "--json"])`과 절대 경로로 부른 것 모두 0으로 끝나 `pid`·`foreground`가 든 JSON을 줬다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] 이 컴퓨터의 터미널 주소로 부르는 것과, 다른 설치에서도 PATH에 `hc`가 있는지는 [미확인].
+- mod 안 `exec({ on })`의 왕복 지연은 [미확인]이다. 화면이 잠긴 동안에는 `exec`가 몰려서 오므로(위 "화면이 잠긴 동안" 항목), 풀린 화면의 실행 중인 앱에서 잰다.
 - **끝나지 않은 호스트 작업은 runtime 하나에 1,024개까지다.** `herdr-app check`로 `init`에서 각각 1,100번 부르면
   `cx.sleep`, `cx.timer.after`, `exec`, `cx.spawn` 모두 1,024번까지 받고 1,025번째부터 곧바로 던졌다. 문구는 차례로
   `cx.sleep(ms) exceeded the per-runtime outstanding host task limit of 1024`, `cx.timer.after(ms, fn) exceeded …`,
