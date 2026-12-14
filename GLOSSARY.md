@@ -240,7 +240,7 @@ Status bar의 System 항목을 누르면 그 항목 바로 위에 뜨는 620×33
 _Avoid_: 시스템 창, 상세 팝업
 
 **Settings popup**(Status bar 설정):
-Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Section별로 두 단에 나눠 Status item마다 체크박스를 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`).
+Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section별로 두 단에 나눠 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`).
 _Avoid_: 환경설정, Settings(Herdr의 설정 창과 헷갈림)
 
 ### 모습

@@ -73,7 +73,8 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   팝업. 항목마다 칸 하나를 두 칸씩 놓고, CPU·메모리 칸에는 최근 읽기의 막대그래프를 그린다. 열린 채 다시 누르면 닫히기만
   한다(`popup-press.js`).
 - **Settings popup** (`view-status-settings.js`, 줄은 `status-settings-rows.js`): Status bar의 설정 단추나 우클릭이 여는
-  620×430 팝업. 왼쪽 단에 Agent, 오른쪽 단에 Git·System의 항목마다 체크박스를 둔다.
+  620×430 팝업. Status bar가 그리는 Section의 항목마다 체크박스를 두고, 단 자리는 왼쪽에 Agent, 오른쪽에 Git·System이다.
+  지금은 System Section만 그리므로 System 한 단만 보인다.
 - **충돌 창**: Conflicts dialog (`view-conflicts.js`)와 Merge Revisions dialog
   (`view-merge-revisions.js`). 동작이 충돌로 멈추면 그 동작을 연 사본이 Conflicts dialog를 연다.
 - **동작 창**: Smart dialog (`view-smart.js`), Stash와 Unstash (`view-stash.js`, `view-unstash.js`),
@@ -387,7 +388,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지를).
 
 ### 사본과 상태
 
@@ -1805,9 +1806,11 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 ### Status bar
 
 - **항목 표 하나를 Status bar와 Settings popup이 함께 읽는다**(`status-items.js`의 `STATUS_ITEMS`). 항목마다 id,
-  Section, 처음 보임이 있고 표의 순서가 그리는 순서다. Status bar는 표에서 보일 항목을 골라 그리고, Settings popup은
-  표의 모든 줄을 Section별로 나열한다. 그래서 새 읽기가 가져오는 항목은 표에 한 줄을 더하면 두 화면에 함께 나타난다.
-  표에는 Agent·Git·System 세 Section의 항목 14개가 다 있지만 값을 읽는 것은 System Section뿐이라, 나머지는 늘 none이다.
+  Section, 처음 보임이 있고 표의 순서가 그리는 순서다. 표에는 Agent·Git·System 세 Section의 항목 14개가 다 있다.
+- **그리는 Section도 한 곳에서 정한다**(`status-read.js`의 `DRAWN_SECTIONS`, 지금은 System뿐). `statusItems`는 이
+  Section 밖의 항목을 늘 none으로 두고, Settings popup(`status-settings-rows.js`)은 이 Section의 줄만 나열한다. 그래서
+  Section에 읽기를 붙일 때 여기에 더하면 Status bar와 Settings popup이 함께 따르고, 그리지 않는 항목이 체크박스로만
+  남지 않는다. 저장 파일의 다른 Section 항목 키는 읽고 쓸 때 그대로 둔다(`status-settings.js`의 `choose`).
 - **항목 상태는 넷이고 core가 정한다**(`status-read.js`의 `statusItems`). none은 그리지 않는다: 꺼 두었거나, 아직 읽은
   값이 없거나, 이 플랫폼에 그 항목의 읽기가 없다. shown은 값, failed는 마지막 읽기의 실패 이유 한 줄과 그 전에 읽은
   값(있으면 그 값을, 없으면 `—`를 흐리게), stale은 `STALE_MS`(65초)보다 오래 전에 읽은 값과 경과 시간(흐리게)이다.
@@ -2984,8 +2987,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 ## 7. 알려진 한계
 
 - Status bar는 `workbench` 레이아웃에만 있다([ADR 0013](adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)). System Section은 macOS에서만 읽고, 다른 OS의
-  Status bar는 설정 단추만 그린다. Settings popup은 Agent·Git Section의 항목도 나열해 켜고 끌 수 있지만, 그 항목을 읽는
-  것이 없어 Status bar에는 그려지지 않는다.
+  Status bar는 설정 단추만 그린다. Agent·Git Section은 읽는 것이 없어 Status bar에 그리지 않고, Settings popup에도 나오지
+  않는다.
 - System popup은 Status bar와 모듈을 함께 쓰는 것(`latestKept`)으로 새 읽기를 받는다. 사본끼리 모듈을 함께 쓰지 않는
   경우에는 연 순간의 값만 보이고 65초 뒤 흐려진다. 그런 경우가 실제로 생기는지는 확인하지 않았다(`hand-over.js`가
   말하는 경우와 같다).

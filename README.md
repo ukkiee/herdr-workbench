@@ -1089,9 +1089,8 @@ fails, the item is drawn dim with the last value it read (or `—`), and the too
   the last 24 reads (2 minutes while the window is in front). It shows the bar's reads as they
   come. Esc, a click outside it, or pressing the item again closes it.
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
-  the Status bar settings: every item by Section in two columns, each with a checkbox. A change
-  shows at once and is saved for every layout. The Agent and Git rows are listed too, but the
-  bar has nothing to show for them.
+  the Status bar settings: every item the bar can show, by Section, each with a checkbox. A
+  change shows at once and is saved for every layout.
 
 When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
 

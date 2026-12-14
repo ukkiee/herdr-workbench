@@ -1189,7 +1189,7 @@ no `>_` on the cards.
 On every OS, a 26px block `status-bar` at the bottom of the `workbench` layout, under
 everything else and across the window's whole width, under the sidebar too. `chrome`
 background, text at 12px in `muted`, 8px side padding, 12px between its parts. From the
-left: the Agent and Git Sections (empty: no item of theirs has a value), a gap, the System
+left: the Agent and Git Sections (empty: the bar draws neither), a gap, the System
 Section, then the settings button. Only the System Section is read, and only on macOS:
 elsewhere the bar holds the settings button alone.
 
@@ -1250,13 +1250,16 @@ or the bar for a right press. `popover` background, text 12.8px.
   JSON object (`{file} isn't one JSON object, so every item shows as it does by default. Fix or
   remove it to save your choices again.`), and a save that failed
   (`Couldn't save the choice: {err}`).
-- **Two columns**, 10px padding and gap, scrolling when taller: Agent at the left, Git then
-  System at the right. A Section is a card (8px corners, a 1px `border` line) with its name at
-  11.5px in `muted` (`Agent`, `Git`, `System`) and a row per item of the table: a 14px
-  checkbox drawn as the Commit panel's, 8px, the item's name (`Model`, `Context`, `Cache`,
-  `Tokens`, `Usage limits`, `Version`; `Branch`, `Ahead and behind`,
-  `Operation in progress`, `Pull request`; `CPU`, `Memory`, `Memory pressure`, `Disk`),
-  `hover` under the pointer. A press on the row or its checkbox turns the item on or off. A
+- **Columns**, 10px padding and gap, scrolling when taller, holding only the Sections the bar
+  draws (`status-read.js` `DRAWN_SECTIONS`): Agent at the left, Git then System at the right,
+  a column with none of them left out. This build draws the System Section alone, so the popup
+  has one column, System, and the header counts its four items. A Section is a card (8px
+  corners, a 1px `border` line) with its name at 11.5px in `muted` (`Agent`, `Git`,
+  `System`) and a row per item of it in the table: a 14px checkbox drawn as the Commit panel's,
+  8px, the item's name (`Model`, `Context`, `Cache`, `Tokens`, `Usage limits`, `Version`;
+  `Branch`, `Ahead and behind`, `Operation in progress`, `Pull request`; `CPU`, `Memory`,
+  `Memory pressure`, `Disk`), `hover` under the pointer. The saved choices of items not
+  listed stay in the file, and a press on a row keeps them. A press on the row or its checkbox turns the item on or off. A
   row whose reader says why it hides an item that is on would show that reason at 11.5px under
   the name; no reader gives one.
 
@@ -3932,11 +3935,11 @@ repositories):
 | `status-items.js` | `STATUS_ITEMS` (the Status bar's item table, in drawing order: each item's `id`, its `section` and whether it is `shown` when nothing is saved; all fourteen shown), `SECTIONS` (`agent`, `git`, `system`), `itemShown(item, saved)` (the saved true or false for the item's id, else its default) |
 | `status-port.js` | `statusPort(given)` → `given` once its members are functions (`snapshot`, `exec`, `now` and `settings`; `readFile` may be null), else a TypeError naming the member (the Status bar's port: what its readers may ask of Herdr) |
 | `status-system.js` | `SYSTEM_SCRIPT` (iostat, vm_stat, sysctl and df in one `sh -c`, each part after a line naming it and before one with its exit code), `readSystem(port)` → `{ at, cpu, memory, pressure, disk }` (one exec, 10 s timeout; an exec that can't start fails all four with `status.cantRun`), `systemOf(stdout)` → the four readings, each `{ ok: true, value }` or `{ ok: false, msg }` (`status.failed`, `status.unreadable` or `status.noAnswer`, naming the command; memory needs vm_stat and sysctl) |
-| `status-read.js` | `statusItems(kept, port)` → every item of the table with its state (`none`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `readStatus(port, kept)` (one System read kept), `dueRead(kept, port, busySince)` (only while the window shows, on macOS, with a System item on: every `FAST_MS` in front, `SLOW_MS` behind, never while a read younger than `STUCK_MS` goes), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`) |
+| `status-read.js` | `DRAWN_SECTIONS` (the Sections the bar draws and the Settings popup lists: `system`), `statusItems(kept, port)` → every item of the table with its state (`none` for an item outside `DRAWN_SECTIONS`) (`none`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `readStatus(port, kept)` (one System read kept), `dueRead(kept, port, busySince)` (only while the window shows, on macOS, with a System item on: every `FAST_MS` in front, `SLOW_MS` behind, never while a read younger than `STUCK_MS` goes), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`) |
 | `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`, or a key that isn't an object: the defaults and `status.settings.broken` naming the file; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws) |
 | `status-face.js` | `faceOf(item, t)` → `{ id, icon, text, cells, tone, dim, tip }` or null for a hidden item (the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk and at warning pressure, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason), `STATUS_ICONS` (each System item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ageWords(ms, t)` (how long ago a value was read: seconds under two minutes, else minutes) |
 | `system-cells.js` | `systemCells(items, series, t)` → `{ head: { title, detail }, cells }` (the System popup: the Mac and its memory once read; a cell per System item the Status bar would draw, `{ id, title, big, detail, lit, tone, chart, dim, note }`: the value large, its detail line, the meter's lit cells of `POPUP_CELLS`, the CPU and memory history as shares, dim with the failed read's reason or a stale value's age; tone and dim from `faceOf`), `POPUP_CELLS` (20), `SYSTEM_POPUP` (620 × 330 px) |
-| `status-settings-rows.js` | `settingsModel(items, choices, t)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of items shown; per column its Sections, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px) |
+| `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of the listed items shown; per column its Sections among `drawn` (`DRAWN_SECTIONS` by default), a column with none left out, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px) |
 
 Each of these files' header says what it exports and why.
 
@@ -4827,7 +4830,7 @@ plain strings (`VIEWER_TABLES`).
   one long row at both ends, and `tab-rows`, rows scrolled right past thousands of matches
   behind tens of thousands of tabs, drawn without colors so the draw is the find's paint,
   `status-bar`, the Status bar with its System items, `system-popup`, the System popup
-  with its four cells, and `status-settings`, the Settings popup with all fourteen items.
+  with its four cells, and `status-settings`, the Settings popup with every Section listed, all fourteen items.
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
   alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
@@ -7877,10 +7880,10 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    Open it again and press the CPU item: it closes and doesn't open again; the next press opens
    it.
 5. Right-click the bar's empty middle: the Settings popup opens over the press, `Status bar`
-   and `14 of 14 shown` in its header, Agent at the left, Git and System at the right. Press the
+   and `4 of 4 shown` in its header, one column with System alone (no Agent or Git). Press the
    sliders icon while it is open: it closes and nothing opens. Press the sliders icon again: it
    opens.
-6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `13 of 14 shown`, and
+6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `3 of 4 shown`, and
    `statusItems` in `workbench/settings.json` holds `"disk": false` with the file's other
    settings still there. Run `node install.mjs`: the bar is still there, without disk. Check
    `Disk` again.
@@ -7891,5 +7894,5 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    leaves the bar and comes back at once, and a second note says `Couldn't save the choice:`. Put the kept file back
    and open the popup again: no note.
 9. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
-   Settings popup `Status bar`, `14개 중 14개 보임`, `에이전트`, `Git` and `시스템`.
+   Settings popup `Status bar`, `4개 중 4개 보임` and `시스템`.
 10. `herdr-app status` reports no mod error after steps 1–9.
