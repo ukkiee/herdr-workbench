@@ -1763,6 +1763,9 @@ export class FileView {
   // count again meanwhile (edited, this.replacing).
   put(editor, range, text, then, cx) {
     const follow = (cx) => {
+      // Herdr can cut this step right after replace() returns, before the line that clears
+      // the flag runs; this timer, set before, still comes.
+      this.replacing = false;
       if (this.findEditor() !== editor) return;
       const content = this.content;
       if (editor.value() !== shownText(this.edits, content.file, content.text)) this.edited(editor, cx);
