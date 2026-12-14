@@ -1184,10 +1184,86 @@ the window, 0.8 of its width and 0.8 of its height, over the dimmed window. It h
 header and body as a pane, with `옆에 두기` and `×` in the header, no status or `저장`, and
 no `>_` on the cards.
 
+### Status bar
+
+On every OS, a 26px block `status-bar` at the bottom of the `workbench` layout, under
+everything else and across the window's whole width, under the sidebar too. `chrome`
+background, text at 12px in `muted`, 8px side padding, 12px between its parts. From the
+left: the Agent and Git Sections (empty: no item of theirs has a value), a gap, the System
+Section, then the settings button. Only the System Section is read, and only on macOS:
+elsewhere the bar holds the settings button alone.
+
+- **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells
+  (3×8px, 1px corners, 2px apart) lit from the left for the item's share in the accent, or in
+  `ansi3` (warning) or `ansi1` (critical), unlit in `border`; 4px, then the value in
+  `foreground` in the font Herdr's settings name (`JetBrains Mono` when none). In order:
+  - CPU (`cpu.svg`): `<n>%`, the share of CPU time not idle; `ansi3` from 85%.
+  - Memory (`memory.svg`): `<n.n>G`, the memory in use in GiB with one decimal; the meter is
+    its share of the RAM.
+  - Memory pressure (`pulse.svg`): `<n.n>G`, the swap in use; the meter is its share of the
+    swap; `ansi3` at warning pressure, `ansi1` at critical.
+  - Disk (`database.svg`): `<n>%`, the share of the Data volume's container not available;
+    `ansi3` over 90%.
+- **Tooltips**: `CPU {percent}% in use`, `Memory {used} of {total} GB in use`,
+  `Memory pressure {level} · swap {used} of {total} GB in use` (`normal`, `warning` or
+  `critical`), `Disk {percent}% in use · {free} GB free`.
+- **Dim** (50% opacity): a value read more than 65 s ago, its tooltip ending
+  ` · Read {n} seconds ago` (minutes from 2 minutes on); an item whose last read failed, with the
+  value read before (or `—` and no meter) and the failure as its tooltip:
+  `{command} failed (exit {code}): {detail}`, `Couldn't read what {command} printed`,
+  `{command} gave no answer` or `Couldn't run the system commands: {detail}`.
+- An item turned off, or not read yet, takes no room; before the first answer the System
+  Section is empty.
+- **The settings button** at the right end: `sliders-horizontal.svg` at 12px in `muted`, tooltip
+  `Status bar settings`. A press on it, or a right press anywhere on the bar, opens the
+  Settings popup; a press on a System item opens the System popup.
+
+### System popup
+
+A popup (`openOverlay`, `kind: "popup"`) 620×330, its right edge on the pressed item's, 2px
+above it, kept inside the window's left and top edges. `popover` background, text 12.8px.
+
+- **Header**, 36px, 14px side padding, a line under it: `This Mac` semibold, then the RAM in
+  `muted` (`48 GB`) once memory has been read.
+- **Cells**, two a row, 10px padding and gaps: one per System item the bar draws, in its order.
+  A cell has 8px corners, a 1px `border` line and 10px padding. In it: the title at 12px in
+  `muted` (`CPU`, `Memory`, `Memory pressure`, `Disk`); the value at 22px in the bar's font
+  (`<n>%`, `<n.n> GB`, the level `normal`, `warning` or `critical`, `<n>%`), in the warning
+  color when the bar's item has one; beside it a detail at 12px in `muted` (`of {total} GB`,
+  `Swap {used} of {total} GB`, `{free} GB free of {total} GB`); at the right of CPU and memory a
+  chart, a bar 4px wide per good read, 1px apart, oldest at the left, as tall as its share of
+  28px (at least 1px), the last 24; under them a meter of 20 cells, 6px tall, across the cell;
+  last, for a dim cell, why at 11.5px in `muted` (the failure, or `Read {n} seconds ago`). A
+  cell is dim when the bar's item is; a failed one with no value shows `—` and no meter.
+- Before anything is read: `Nothing read yet` in the middle, in `muted`.
+- Esc, a press outside it, or a press on a System item while it is open closes it; the press
+  that closes it opens nothing.
+
+### Settings popup
+
+A popup 620×430, placed as the System popup is, over the element pressed (the settings button,
+or the bar where it was right-pressed). `popover` background, text 12.8px.
+
+- **Header**, 40px, 14px side padding, a line under it: the sliders icon at 14px in `muted`,
+  `Status bar` semibold, and at its right end `{shown} of {total} shown` in `muted`.
+- **Notes**, a line each under the header, 12px in `ansi3`: a `settings.json` that isn't one
+  JSON object (`{file} isn't one JSON object, so every item shows as it does by default. Fix or
+  remove it to save your choices again.`), and a save that failed
+  (`Couldn't save the choice: {err}`).
+- **Two columns**, 10px padding and gap, scrolling when taller: Agent at the left, Git then
+  System at the right. A Section is a card (8px corners, a 1px `border` line) with its name at
+  11.5px in `muted` (`Agent`, `Git`, `System`) and a row per item of the table: a 14px
+  checkbox drawn as the Commit panel's, 8px, the item's name (`Model`, `Context`, `Cache`,
+  `Tokens`, `Usage limits`, `Version`; `Branch`, `Ahead and behind`,
+  `Operation in progress`, `Pull request`; `CPU`, `Memory`, `Memory pressure`, `Disk`),
+  `hover` under the pointer. A press on the row or its checkbox turns the item on or off. A
+  row whose reader says why it hides an item that is on would show that reason at 11.5px under
+  the name; no reader gives one.
+
 ## How it behaves
 
-Agent statuses aren't shown anywhere. Nothing moves on its own except spinners and the
-Progress bar.
+Agent statuses aren't shown anywhere. Nothing moves on its own except spinners, the
+Progress bar, and the Status bar's values with the System popup that follows them.
 
 ### Where git runs
 
@@ -1958,6 +2034,39 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
   leads so it shows without scrolling the error box, the strip or a notification. Update
   Selected tries each remote once: a branch whose remote already failed fails the same
   way without another fetch, and the notification gives the hint once, on top.
+
+### Status bar
+
+The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
+
+- **When it reads.** On macOS only, on this computer (never a space's machine): one `exec`
+  of the four commands (Programs, under Built from). The first read starts from a 0 ms timer
+  after the bar starts; one still unanswered 6 s after the start, before any answer, is dropped
+  and made again once. Then a 5 s timer asks whether to read: 5 s after the last read asked
+  while the window is in front (`window().active`), 30 s while it is behind other windows,
+  each less 1 s for a timer that rings early; never while the window isn't visible (hidden or
+  minimized), while every System item is off, or while the read going is younger than 30 s. A
+  read that goes longer is dropped, and its late answer is not used. The `exec` itself gives
+  up after 10 s. A tick that doesn't read draws again while the window shows, so a value turns
+  dim at 65 s.
+- **What a read keeps**: per item the last value and when it was asked, and the last failure
+  (the value before stays, drawn dim; the next good read clears the failure); the CPU and
+  memory shares of the last 24 good reads, for the System popup's charts.
+- **The System popup** gets the bar's kept read in its props when it opens and, every 1 s
+  while open, takes the newest read any copy of the bar kept, as new as the one shown or
+  newer, and draws again. It reads nothing itself. Closing it answers the bar.
+- **Which items show** is app-wide: `statusItems` in `workbench/settings.json`, an object of
+  item ids and `true` or `false` (`{ "disk": false }`); an id not in the table and a value
+  that isn't `true` or `false` are ignored, and an item not named shows. A bar reads the file
+  from its first timer (again at 6 s if that read hasn't ended) and when another copy says it
+  saved (`status-choices`). The file read is one of four: missing (every item shows), ok, not
+  one JSON object (every item shows and the Settings popup's note says why; nothing is
+  saved), or failed (the choices from before stay).
+- **A press on a Settings popup row** turns the item on or off at once on every bar and System
+  popup, then saves only that item on what the file holds as the write is made (another copy's
+  choice saved meanwhile stays), then tells the other copies (`status-choices`), which read the
+  file again. A save that fails reads the file again, so the bars go back to it, and the note
+  says why.
 
 ### Errors and limits on screen
 
@@ -3082,8 +3191,8 @@ The files sit in folders by role, ports and adapters. Imports go `adapters/in` �
 out adapters (`makeGit`, the locks, the bus) directly; an out adapter never imports a
 screen. A file's name is unique across the folders, so the rest of this brief names files
 alone. Every `*.test.mjs` sits beside the module it tests; one that reads several
-files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start` in `adapters/in/panels/`;
-`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
+files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start`, `status-bar-scene` in `adapters/in/panels/`;
+`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
 `adapters/in/shared/`).
 
 ```text
@@ -3091,23 +3200,29 @@ mods/workbench/
   main.js, link.js          the view's entry and the link handler's; Herdr looks for them here,
                             and nothing imports them
   mod.json, extensions.json the mod's settings; the viewer's listed extensions
-  icons/                    theme/ (the Icon theme), ui/ (UI icons), the mod's own line icons
+  icons/                    theme/ (the Icon theme), ui/ (UI icons), phosphor/ (the Status bar's
+                            icons), the mod's own line icons
   jsconfig.json, gpui-kit.d.ts   types for an editor
   core/                     knows neither herdr nor the screens
     domain/                 rules as pure functions: git's (tree, merge-chunks, rebase-plan,
                             branch-order) and a shown file's (views, document, history, links,
-                            edit-state, markdown-blocks, checkbox)
+                            edit-state, markdown-blocks, checkbox); the Status bar's item
+                            table (status-items)
     app/                    the git modules that run git and read its answer: git-*.js
                             (all but git.js, git-console.js and git-port.js); what the viewer,
-                            the path picker and the link handler decide; system-open
+                            the path picker and the link handler decide; system-open; what
+                            the Status bar reads and shows (status-read, status-system,
+                            status-settings)
     ports/                  git-port.js: what core expects of a git runner; mod-name.js: the
-                            installed name; remote-results.js, write-refusal.js
+                            installed name; remote-results.js, write-refusal.js;
+                            status-port.js: the Status bar's port
     i18n/                   i18n.js and messages-<area>.js (core's git modules word errors and times)
   adapters/
     in/                     the Herdr screens
       panels/               view-commit, commit-form, commit-stash-tab, view-log, log-branches,
                             log-list, log-details, log-filters, log-pick, log-rewrite,
-                            view-files, view-vcs-widget, view-log-button, view-panel-tabs
+                            view-files, view-vcs-widget, view-log-button, view-panel-tabs,
+                            view-status-bar
       tabs/                 view-diff, view-console, view-compare-files, view-compare-branches,
                             view-file, view-revision-tree, view-history-tab, view-update-info,
                             view-icon-sheet
@@ -3120,7 +3235,8 @@ mods/workbench/
                             screens'); notice-view.js (the viewer's and the picker's)
       logic/                the screens' pure modules and data (graph, read-turns, later,
                             icon-theme, icon-theme-data, files-tree, file-edit, ui-size, recent,
-                            entry-screen, find, find-turns, rendered-find, markdown-chunks, ...)
+                            entry-screen, find, find-turns, rendered-find, markdown-chunks,
+                            status-face, system-cells, status-settings-rows, ...)
     out/                    git.js (the runner), git-console, clock, folder-watch,
                             app-files, bus, lock, files-data, host-failure,
                             system-lang; file-access, open-beside, markdown-image-loader,
@@ -3305,6 +3421,9 @@ copy's locks (`locks.releaseAll()`) before the screen's own `close`:
 | `vcs-widget` | `view-vcs-widget.js` | layout block `git-vcs-widget` (elsewhere drawn by the Log panel) |
 | `vcs-popup` | `view-vcs-popup.js` (`mode: "abort"`: the question before an abort) | popup 380×520, 2px below the widget part pressed and inside the block's right end (question: modal dialog 420×150) |
 | `vcs-ops` | `view-vcs-ops.js` | popup 300 wide, as tall as its rows |
+| `status-bar` | `view-status-bar.js` | layout block `status-bar` (26px, the bottom of the window) |
+| `system-popup` | `view-system-popup.js` | popup 620×330 over the System item pressed (`pressAbove` in `ui-size.js`) |
+| `status-settings` | `view-status-settings.js` | popup 620×430 over the settings button or the bar's right press |
 | `console` | `view-console.js` | layout block `git-console` in the stack `git-log` (`props.panel`); in a layout without it a space tab, one per space |
 | `compare-files`, `compare-branches` | `view-compare-files.js`, `view-compare-branches.js` | space tab, one per kind (`space-tabs.js`) |
 | `compare-diff` | `view-compare-files.js` | as `diff` |
@@ -4793,6 +4912,13 @@ plain strings (`VIEWER_TABLES`).
   timeout.
   Branch and remote names go after `--end-of-options` (or as full `refs/heads/…` names),
   so a branch called `-f` or a remote called `--force` stays a name.
+- **For the Status bar**, on macOS, always on this computer (no `on`): each read is one
+  `exec("/bin/sh", ["-c", SYSTEM_SCRIPT], { timeout: 10000 })` running `iostat -n 0 -c 2 -w 1`,
+  `vm_stat`, `sysctl -n hw.memsize kern.memorystatus_vm_pressure_level vm.swapusage` and
+  `df -k /System/Volumes/Data`, each between `printf '@@<name>\n'` and
+  `printf '\n@@exit %s\n' "$?"`, with its stderr in its stdout. A read takes about 1.1 s, as
+  iostat's second sample comes a second after the first. When it reads: "Status bar" under How
+  it behaves.
 - **git 2.37 or later** (`--since-as-filter` for the Date filter; `--end-of-options`
   needs 2.24). With an older git on a space's machine, the Date filter fails with git's
   error and branch and push actions fail too.
@@ -5552,6 +5678,28 @@ plain strings (`VIEWER_TABLES`).
   or `rgb()`) falls back to `settings().dark`.
 - An icon that draws wrong goes back to the plain icon by naming its rule in
   `DEFAULT_EXCLUDE` (`icon-theme.js`); the generated files are never edited by hand.
+
+**Status bar**
+
+- Start a bar's first read, and its first read of the settings file, from `cx.timer.after(0)`,
+  never from `init`: a read started from `init` as the layout is switched back to has had no
+  answer at all, and while it counts as going no other read starts. `FIRST_LOOK` makes it again
+  once.
+- The System popup and the Settings popup share one `popupPress`: a popup opened by the press
+  that closed another gets no answer to its first call. The Settings popup reads the file from
+  a timer for the same reason.
+- Keep the four commands in one `exec`: Herdr runs at most 16 at once for every screen, and
+  the Git screens need theirs.
+- Don't give the System popup a read of its own: it shows the bar's (`latestKept`), so the four
+  commands don't run twice. That holds because the copies share the module; where they don't,
+  the popup shows only the values it opened with, dim after 65 s.
+- iostat's first sample is the average since boot: the read uses the second. On APFS, df's
+  Used column is the Data volume's alone, so disk use is the container's size less what is
+  available. `top` is not used: one sample takes 2 to 3 s and its used memory counts the file
+  cache.
+- What a bar keeps stays the same size however long it runs (the last values and failures, 24
+  shares per chart): it runs as long as the layout shows, out of the one heap of 256 MB every
+  mod shares.
 
 ### Editor pane, path picker and link handler
 
@@ -7703,3 +7851,45 @@ not here.
     clipboard's text gives them (a known limit, `docs/design.md`).
 
 Clean up: `rm -rf ~/workbench-check ~/workbench-conflict.md`.
+
+### Status bar, System popup and Settings popup
+
+Each step is one check, done by hand in the app, on a Mac whose first preferred language is
+English (step 9 checks Korean), in the `workbench` layout after `node install.mjs`. Keep the
+app home's `workbench/settings.json` aside first (`cp` it), and put it back at the end.
+
+1. The window ends in a 26px bar across its whole width, under the sidebar too, and the
+   window's own buttons are where they were. At its right: CPU, memory, memory pressure and
+   disk, each an icon, 6 cells and a value, then the sliders icon. Switch to `main` and back
+   (`cmd-shift-l`): `main` has no bar, and back in `workbench` the values are there within
+   6 seconds.
+2. Point at each item: `CPU <n>% in use`, `Memory <used> of <total> GB in use`,
+   `Memory pressure normal · swap <used> of <total> GB in use` and
+   `Disk <n>% in use · <free> GB free`, with this Mac's numbers. In a terminal, `yes >
+   /dev/null &`: the CPU value goes up within 5 seconds; `kill %1`.
+3. In a terminal of a space on this computer, run
+   `while sleep 0.5; do pgrep -f 'iostat -n 0 -c 2 -w 1'; done`: with the Herdr window in front a
+   new pid about every 5 seconds; with another app in front, about every 30 seconds; with the
+   window minimized (cmd-M), none. Bring it back: a new pid within 5 seconds. Stop the loop.
+4. Press the CPU item: the System popup opens right above it, its right edge on the item's,
+   with `This Mac` and the memory size, four cells, and bars in the CPU and memory cells. Its
+   values change as the bar's do. Esc closes it. Open it again and click outside it: it closes.
+   Open it again and press the CPU item: it closes and doesn't open again; the next press opens
+   it.
+5. Right-click the bar's empty middle: the Settings popup opens over the press, `Status bar`
+   and `14 of 14 shown` in its header, Agent at the left, Git and System at the right. Press the
+   sliders icon while it is open: it closes and nothing opens. Press the sliders icon again: it
+   opens.
+6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `13 of 14 shown`, and
+   `statusItems` in `workbench/settings.json` holds `"disk": false` with the file's other
+   settings still there. Run `node install.mjs`: the bar is still there, without disk. Check
+   `Disk` again.
+7. Uncheck CPU, memory, memory pressure and disk: the bar shows only the sliders icon and step
+   3's loop prints nothing. Check them again: the values are back within 5 seconds.
+8. Write `x` into `workbench/settings.json` and open the Settings popup: every item is checked,
+   and the note under the header says the file `isn't one JSON object`. Press a row: its item
+   leaves the bar and comes back at once, and a second note says `Couldn't save the choice:`. Put the kept file back
+   and open the popup again: no note.
+9. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
+   Settings popup `Status bar`, `14개 중 14개 보임`, `에이전트`, `Git` and `시스템`.
+10. `herdr-app status` reports no mod error after steps 1–9.
