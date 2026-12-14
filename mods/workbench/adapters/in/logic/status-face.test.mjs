@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { faceOf, STATUS_ICONS, CELLS } from "./status-face.js";
+import { faceOf, STATUS_ICONS, SETTINGS_ICON, CELLS } from "./status-face.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
 const en = translator("en"), ko = translator("ko");
@@ -55,16 +55,17 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   assert.deepEqual([bare.text, bare.cells, bare.dim, bare.tip], ["—", null, true, "iostat의 답이 없습니다"]);
 }
 
-// The icons: Phosphor regular files under icons/phosphor/, each drawn by an item, every file
-// there in use, with the source's license and where they came from beside them.
+// The icons: Phosphor regular files under icons/phosphor/, each drawn by an item or the settings
+// button, every file there in use, with the source's license and where they came from beside them.
 {
   const here = dirname(fileURLToPath(import.meta.url));
   const home = join(here, "../../../../..");
   const folder = join(home, "mods/workbench/icons/phosphor");
   assert.deepEqual(Object.keys(STATUS_ICONS).sort(), ["cpu", "disk", "memory", "pressure"]);
-  for (const path of Object.values(STATUS_ICONS)) assert.ok(existsSync(join(home, path)), path);
+  const drawn = [...Object.values(STATUS_ICONS), SETTINGS_ICON];
+  for (const path of drawn) assert.ok(existsSync(join(home, path)), path);
   const files = readdirSync(join(folder, "regular")).map((name) => `mods/workbench/icons/phosphor/regular/${name}`).sort();
-  assert.deepEqual(files, Object.values(STATUS_ICONS).sort());
+  assert.deepEqual(files, drawn.sort());
   assert.match(readFileSync(join(folder, "LICENSE"), "utf8"), /^MIT License\s+Copyright \(c\) 2023 Phosphor Icons/);
   assert.match(readFileSync(join(folder, "NOTICE.md"), "utf8"), /@phosphor-icons\/core.*2\.1\.1/);
 }
