@@ -21,6 +21,8 @@
 //   this.code.showFound(matches, at)  the find bar's matches (UTF-16 offsets in source) and
 //                                the current one (-1: none): its line marked and scrolled to,
 //                                sideways too; null matches: none painted
+//   this.code.clearFound()       the find bar closes: no match painted, and its place and its
+//                                line's mark go; a line marked by scrollToLine stays
 //   this.code.place              the current match the find bar last landed on, or null
 //   this.code.topOffset()        where the line at the top of the view starts in source
 //   this.code.render(t, cx, find)  with find { shares, current, colors } (find.js markShares,
@@ -53,11 +55,9 @@ export const SCROLL_KEYS = { up: "up", down: "down", pageup: "page-up", pagedown
 export const SYNTAX = { plain: "foreground", keyword: "ansi5", string: "ansi2", comment: "dim", function: "ansi4", type: "ansi3", number: "ansi1", constant: "ansi6" };
 
 // The spaces a tab at `column` becomes: up to the next tab stop. expandTabs and the find
-// bar's columns (nextColumn) both count by it, so a match's columns are where its characters
+// bar's columns (tabStops) both count by it, so a match's columns are where its characters
 // are drawn.
 const tabWidth = (column) => TAB - (column % TAB);
-// The column after the UTF-16 unit `code` written at `column`.
-const nextColumn = (column, code) => column + (code === 9 ? tabWidth(column) : 1);
 
 // Tabs become spaces up to the next tab stop: a row is one text run and a raw tab
 // character has no width of its own there.
@@ -68,19 +68,47 @@ export function expandTabs(text) {
   return out;
 }
 
+// tabStops(line) → where the tabs of `line` sit, so a column costs a search over its tabs
+// rather than a walk over its characters: null for a line with no tab, else { at, column },
+// each tab's UTF-16 offset and the column it starts at once the tabs before it are expanded.
+export function tabStops(line) {
+  if (!line.includes("\t")) return null;
+  const at = [], column = [];
+  let col = 0, from = 0;
+  for (let i = line.indexOf("\t"); i >= 0; i = line.indexOf("\t", i + 1)) {
+    col += i - from;
+    at.push(i);
+    column.push(col);
+    col += tabWidth(col);
+    from = i + 1;
+  }
+  return { at, column };
+}
+
+// columnAt(stops, offset) → the column of UTF-16 offset `offset` of a line once its tabs are
+// expanded (expandTabs), `stops` that line's tabStops.
+export function columnAt(stops, offset) {
+  if (!stops) return offset;
+  let lo = 0, hi = stops.at.length - 1, k = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (stops.at[mid] < offset) { k = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (k < 0) return offset;
+  const column = stops.column[k];
+  return column + tabWidth(column) + offset - stops.at[k] - 1;
+}
+
 // tabColumns(line, offsets) → the column of each UTF-16 offset of `line` once its tabs are
 // expanded (expandTabs), for offsets in ascending order; an offset past the end is the end.
-export function tabColumns(line, offsets) {
-  if (!line.includes("\t")) return offsets.map((offset) => Math.min(Math.max(0, offset), line.length));
-  const out = [];
-  let at = 0, column = 0;
-  for (const offset of offsets) {
+export function tabColumns(line, offsets, stops = tabStops(line)) {
+  let last = 0;
+  return offsets.map((offset) => {
     const to = Math.min(Math.max(0, offset), line.length);
-    if (to < at) throw new RangeError(`tabColumns: offset ${offset} after ${at}`);
-    for (; at < to; at++) column = nextColumn(column, line.charCodeAt(at));
-    out.push(column);
-  }
-  return out;
+    if (to < last) throw new RangeError(`tabColumns: offset ${offset} after ${last}`);
+    last = to;
+    return columnAt(stops, to);
+  });
 }
 
 // shownSource(text, lines, cut) → { starts, source }: where each of codeLines' lines starts in
@@ -108,13 +136,14 @@ export function rowOf(starts, offset) {
   return row;
 }
 
-// rowFinds({ line, start, matches, at, from, to, most }) → the parts of the find bar's matches
+// rowFinds({ line, start, matches, at, from, to, most, stops }) → the parts of the find bar's matches
 // (in order, not overlapping) on the row of raw `line`, which starts at offset `start`, as
 // [{ from, to, current }] in expanded columns (tabColumns) cut to the columns from..to in
 // view; current: the part is match `at`'s. A match over several lines has a part on each, and
 // matches that touch (a pattern like "." finds every character) paint as one. At most `most`
-// parts: the current one, then the first others.
-export function rowFinds({ line, start, matches, at, from, to, most = Infinity }) {
+// parts: the current one, then the first others. `stops` is the line's tabStops, made once
+// per line by the caller that draws it often.
+export function rowFinds({ line, start, matches, at, from, to, most = Infinity, stops = tabStops(line) }) {
   const end = start + line.length;
   let lo = 0, hi = matches.length;
   while (lo < hi) {
@@ -124,13 +153,6 @@ export function rowFinds({ line, start, matches, at, from, to, most = Infinity }
   // The current match is on this row and still to come: room is kept for it.
   const ahead = (k) => at > k && at < matches.length && matches[at].start < end;
   const out = [];
-  const tabs = line.includes("\t");
-  let raw = 0, column = 0;
-  const columnOf = (offset) => {
-    if (!tabs) return offset;
-    for (; raw < offset; raw++) column = nextColumn(column, line.charCodeAt(raw));
-    return column;
-  };
   for (let k = lo; k < matches.length && matches[k].start < end; k++) {
     const rawStart = Math.max(matches[k].start, start) - start;
     // A column is never left of its offset, so a match from `to` on is out of view.
@@ -141,7 +163,7 @@ export function rowFinds({ line, start, matches, at, from, to, most = Infinity }
       k = at - 1;
       continue;
     }
-    const s = Math.max(columnOf(rawStart), from), e = Math.min(columnOf(Math.min(matches[k].end, end) - start), to);
+    const s = Math.max(columnAt(stops, rawStart), from), e = Math.min(columnAt(stops, Math.min(matches[k].end, end) - start), to);
     if (e <= s) continue;
     const last = out.at(-1);
     if (last && last.to === s && !last.current && !current) last.to = e;
@@ -217,14 +239,15 @@ export class CodeRows {
     this.path = null; // the file shown: another one starts at the top, unmarked
     // The 0-based row of the line the view was opened at, drawn marked, or null; and the
     // 1-based line still to be scrolled to once the list knows how many rows fit (render).
-    this.mark = null;
+    // markedByFind: the mark is the find bar's current match's line (showFound).
+    this.mark = null; this.markedByFind = false;
     this.aim = null;
     this.rows = []; this.digits = 1; this.widest = 0; this.cut = null;
     this.left = 0; // columns scrolled sideways
     this.width = 0; this.sideways = 0;
     this.paint = null; // the rows' colors, worked out a part at a time (diff-syntax.js paintJob)
     this.painter = oneTimer();
-    this.lines = []; this.starts = []; this.source = "";
+    this.lines = []; this.starts = []; this.source = ""; this.stops = [];
     // The find bar's matches in source and the current one's index (showFound), and the
     // current match last landed on, which the next step starts from as an editor's selection.
     this.found = null; this.at = -1; this.place = null;
@@ -242,6 +265,7 @@ export class CodeRows {
     const { lines, cut } = codeLines(text);
     Object.assign(this, shownSource(text, lines, cut));
     this.lines = lines;
+    this.stops = lines.map(tabStops);
     this.found = null; this.at = -1; this.place = null;
     let widest = 0;
     this.rows = lines.map((line) => {
@@ -259,7 +283,7 @@ export class CodeRows {
     this.paint = null;
     this.rows = [];
     this.text = null;
-    this.lines = []; this.starts = []; this.source = "";
+    this.lines = []; this.starts = []; this.source = ""; this.stops = [];
     this.found = null; this.at = -1; this.place = null;
   }
 
@@ -267,7 +291,7 @@ export class CodeRows {
 
   // The find bar's matches and its current one. The current match's line is marked and, when
   // it is out of view, scrolled to the middle (scrollToLine); the view slides sideways to show
-  // the match. -1 leaves the view and the place as they are.
+  // the match. -1 leaves the view, the place and the mark as they are.
   showFound(matches, at) {
     this.found = matches;
     this.at = matches && at >= 0 && at < matches.length ? at : -1;
@@ -279,13 +303,21 @@ export class CodeRows {
     const { top, fit } = this.list;
     if (row >= top && row < top + Math.max(1, fit) && this.list.height > 0) this.mark = row;
     else this.scrollToLine(row + 1);
+    this.markedByFind = true;
     const start = this.starts[row];
-    const [from, to] = tabColumns(this.lines[row], [match.start - start, Math.min(match.end, start + this.lines[row].length) - start]);
+    const [from, to] = tabColumns(this.lines[row], [match.start - start, Math.min(match.end, start + this.lines[row].length) - start], this.stops[row]);
     this.left = leftFor({ left: this.left, columns: this.columns(), most: this.maxLeft() }, from, Math.max(to, from + 1));
+  }
+
+  clearFound() {
+    this.found = null; this.at = -1; this.place = null;
+    if (this.markedByFind) this.mark = null;
+    this.markedByFind = false;
   }
 
   top() { return this.list.top + 1; }
   scrollToLine(line) {
+    this.markedByFind = false;
     this.aim = line;
     this.mark = aimedRows({ line, count: this.rows.length, fit: this.list.fit }).mark;
     this.aimNow();
@@ -348,7 +380,7 @@ export class CodeRows {
       : colors ? h_flex().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().children(painted(text, colors, this.left, to, look.palette))
       : div().flex_1().min_w(0).whitespace_nowrap().overflow_hidden().text_color(t.foreground).child(text.slice(this.left, to));
     const finds = look.find && this.found?.length
-      ? rowFinds({ line: this.lines[i], start: this.starts[i], matches: this.found, at: this.at, from: this.left, to: Math.min(to, text.length), most: look.paints })
+      ? rowFinds({ line: this.lines[i], start: this.starts[i], matches: this.found, at: this.at, from: this.left, to: Math.min(to, text.length), most: look.paints, stops: this.stops[i] })
       : [];
     return h_flex().h(LINE).w_full().flex_none().items_center().when(marked, (row) => row.bg(t.selected))
       .child(div().w(look.gutter).flex_none().pr(12).text_right().text_color(marked ? t.foreground : t.dim).child(String(i + 1)))
