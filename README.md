@@ -540,8 +540,10 @@ conversation printed and opens the one you pick, for the paths a cmd-click can't
   [Edit and save](#edit-and-save)).
 - **Drafts**: unsaved text is kept on disk as you type, so a closed pane or a restart doesn't
   lose it (see [Drafts](#drafts)).
-- **Find** (cmd+F): in the code view, the sources and the markdown rendering, a find bar
-  under the header; Enter and Shift-Enter go through the matches (see [Find](#find-cmdf)).
+- **Find and replace** (cmd+F, cmd+R): in the code view, the sources, the markdown rendering
+  and a large file's rows, a find bar under the header finds with Match Case, Words and Regex,
+  and in the code view and the sources replaces one match or all of them (see
+  [Find and replace](#find-and-replace-cmdf-cmdr)).
 - **One editor pane per tab**: the editor pane already in the tab takes the next file, so
   panes don't pile up, and `←` goes back to the file before. A file reloads when it changes
   on disk.
@@ -754,8 +756,8 @@ keep it: after a restart it is gone.
   copy button, links and `←` work inside the popup, and it reloads when the file changes on
   disk. To edit, keep it beside or open it in a new tab.
 - **At the clicked line.** A cmd-click on `app.ts:42` starts the code at line 42, marked.
-- **No find in code** (see [Known limits](#editor-pane-and-file-popup)): cmd+F finds in a
-  markdown rendering only.
+- **Find only.** cmd+F finds in the code, the sources and the rendering. There is no replace
+  row, so cmd+R opens the find row only (see [Find and replace](#find-and-replace-cmdf-cmdr)).
 - **No `>_`** on shell blocks: a popup has no pane to open a shell below. Keep it beside to
   use `>_`.
 - **Header buttons**, left to right: `Show Diff` (a Files panel file with changes),
@@ -901,34 +903,66 @@ supported.**
     `Changed on disk`.
   - **With edits, the click joins them** and stays `Edited`.
 
-### Find (cmd+F)
+### Find and replace (cmd+F, cmd+R)
 
-- **Where.** The code view, the markdown and svg sources, and the markdown rendering, in an
-  editor pane; in the file popup, the markdown rendering only.
-- **Opening.** cmd+F while the keyboard is in the file opens a find bar under the header.
-  In the code view and the sources, a selection of one line, up to 200 characters, fills it
-  in. The file popup has the keyboard as soon as it shows; in an editor pane, click in it
-  first.
-- **Matching.** Case is ignored and what you type is found as it is, not as a pattern. In
-  the code view and the sources, typing selects the first match from the cursor on and
-  scrolls to it.
-- **In the code view and the sources**, every match also gets a thin mark on the right edge,
-  over the scrollbar, and the current one a thicker mark in a color of its own. The text
-  itself isn't painted: Herdr gives a mod no way to paint the editor's text. In a source
-  whose long lines wrap, the marks sit a little off the scrollbar's thumb.
-- **In the rendering**, every match is painted and the current one has a color of its own;
-  it scrolls to the middle of the view. Typing finds from the block at the top of the view
-  on. It finds the words as they show:
-  - **Not searched**: code block cards, link addresses and pictures. Switch to `Source`
-    for those.
-  - **One block at a time**: a match doesn't run from one paragraph, list item or table cell
-    into the next.
-  - **Near the middle**: inside a long list item, or a list or table set inside another
-    block, the current match lands near the middle of the view, not exactly on it.
-- **Moving.** Enter or `↓` goes to the next match, Shift-Enter or `↑` to the one before,
-  wrapping at the ends. The bar shows where you are, such as `3/12`; `12 found` when none
-  of them is the current one (after an edit); or `No results`. Past 10,000 matches it
-  counts `10000+`.
+- **Where.** The code view, the markdown and svg sources and the markdown rendering in an editor
+  pane, the rows of a large file's preview, and the code, sources and rendering of the file popup.
+  Replacing works only in an editor pane's code view and sources.
+- **Keys.** On macOS, find is cmd+F, replace cmd+R, the next match cmd+G or F3, the one before
+  Shift+F3, and Esc closes. On Windows and Linux they are Ctrl+F, Ctrl+R, F3, Shift+F3 and Esc.
+  `cmd-shift-g` is the Git panel's key, so it doesn't go to the match before. The bar's `↑`, `↓`
+  and `×` tooltips show these keys. The keys work only while the keyboard is in the file: in an
+  editor pane, click in it first; the file popup has the keyboard as soon as it shows.
+- **Opening.** cmd+F opens the find row under the header. In the code view and the sources, a
+  selection of one line, up to 200 characters, fills it in; otherwise it holds the last query,
+  selected.
+- **Replace row.** In the code view and the sources, cmd+R opens a replace row under the find
+  row too (the replacement, `Replace` and `Replace All`). In the markdown rendering and the file
+  popup it opens the find row only. In a large file's preview rows it keeps the tab, turns the
+  rows into the editor, then opens the replace row, handing over the query, the options and the
+  current match.
+- **Options.** Three buttons right of the query turn them on and off: `Cc` Match Case, `W`
+  Words and `.*` Regex. All start off, so case is ignored and what you type is found as it is.
+  - **Words** skips a match when the character before or after it is a letter, a digit or an
+    underscore. Korean letters count as letters.
+  - **Regex** reads a JavaScript regular expression, and `^` and `$` match at every line. A
+    pattern that doesn't compile shows `Bad pattern`, and one that matches empty text (`a*`,
+    `^`) shows `Vague pattern`; neither finds anything.
+- **Showing the matches.**
+  - **Code view and sources**: the current match is selected and scrolled to. Every match gets a
+    thin mark on the right edge, over the scrollbar, and the current one a thicker mark in a
+    color of its own. The text itself isn't painted (see [Known limits](#find-and-replace)).
+  - **Rows** (a large file's preview, the file popup's code and sources): the matches are
+    painted and the current one in a color of its own; its line is marked and scrolled to the
+    middle of the view, sideways too when needed. The marks on the right edge are there too.
+  - **Rendering**: every match is painted and the current one has a color of its own; it
+    scrolls to the middle of the view. It finds the words as they show, and not in code block
+    cards, link addresses or pictures: switch to `Source` for those.
+- **Moving.** Enter, `↓`, cmd+G and F3 go to the next match, Shift-Enter, `↑` and Shift+F3 to
+  the one before, wrapping at the ends. Typing goes to the first match from the cursor on (from
+  the top of the view in the rendering and the rows). With the bar closed, cmd+G, F3 and
+  Shift+F3 open it on the last query and take one step, and the keyboard stays in the editor;
+  with no last query they do what cmd+F does.
+- **Count.** The bar shows where you are, such as `3/12`; `12 results` when none of them is the
+  current one (after an edit); or `0 results`. Past 10,000 matches it counts `10000+`. A large
+  file is searched a part at a time, so the count grows while it searches.
+- **Replacing.** `Replace`, or Enter in the replacement, replaces the current match when the
+  selection is exactly one match, then goes to the next one; with the selection on no match it
+  only goes to the next one. `Replace All` finds every match, past 10,000 too, then replaces
+  them at once, without asking; one cmd+Z brings them all back. A replace is typing: the header
+  reads `Edited`, a draft is kept and a preview tab stays open. Saving is still yours to do.
+- **The replacement.** With Regex off it goes in as typed. With Regex on it reads `$1` to `$99`
+  (a group), `$<name>` (a named group), `$&` (the whole match), `$$` (one `$`), `\n` (a line
+  break), `\t` (a tab), `\\` (one `\`), `\l` and `\u` (the next character in lower or upper
+  case) and `\L` and `\U` (lower or upper case up to `\E` or the end). A group the pattern
+  doesn't have, or any other character after `\`, shows `Malformed replacement string` and
+  replaces nothing.
+- **Slow patterns.** A regex that takes too long on one search is stopped with `Pattern takes too
+  long`, and isn't run again until the query or an option changes (see
+  [Known limits](#find-and-replace)).
+- **Memory.** The query, the replacement and the options stay when the bar closes: every tab
+  of an editor pane shares them while the pane is open, and the file popup keeps them while
+  it is open. A restart of Herdr starts them over.
 - **Switching** between `Rendered` and `Source` keeps the bar and its words, and finds
   again in what shows.
 - **Closing.** Esc or `×` closes the bar, takes the paint away and gives the keyboard back;
@@ -1410,10 +1444,7 @@ no file is open.
 
 ### Editor pane and file popup
 
-- **A popup has no find in code.** A popup shows code and a markdown or svg source as
-  read-only rows, with no editor, so cmd-F finds only in a markdown rendering there: keep the
-  file beside or open it in a new tab to find in its code. A popup's code block cuts a line
-  wider than the card at its edge.
+- **A popup's code block cuts a line wider than the card at its edge.**
 - **Remote spaces can be on Linux or macOS machines**; **Windows machines are not supported**
   (the editor pane says so).
 - **On this computer, the header's file buttons depend on the system.** `Open in Associated
@@ -1509,9 +1540,8 @@ no file is open.
   still found.
 - **An editor pane opened in a new tab doesn't take the keyboard until you click in it.** Right after
   `Open in New Tab`, cmd+S does nothing; click anywhere in the tab, then cmd+S saves.
-- **cmd+F finds only while the keyboard is in the file**: click in an editor pane first (the
-  file popup has it as soon as it shows). In the markdown rendering it
-  doesn't look in code block cards or link addresses: switch to `Source` for those.
+- **The find keys work only while the keyboard is in the file**: click in an editor pane first
+  (the file popup has it as soon as it shows).
 - **Web addresses go to the browser**, not the editor pane. A web or mail link inside a markdown
   document is handed to the system (`open` on macOS, `xdg-open` on Linux); on Windows only
   `http` and `https` links open, through the window, and a mail link gets
@@ -1526,6 +1556,35 @@ no file is open.
 - **English and Korean only**, picked from the system's first preferred language with no
   switch (see [Language](#language)). Editor panes already open follow a changed system language
   only once a new one or a Git screen that starts reads it.
+
+### Find and replace
+
+- **A slow regex freezes the window once.** A pattern such as `(a+)+$` holds every mod's screen
+  for about 0.5 s on one search before it stops with `Pattern takes too long`. After that the
+  same pattern isn't run again until the query or an option changes.
+- **Replacing in a large colored file freezes the window briefly.** One replace and Replace All
+  both color the whole editor again, however little they change: about 0.3 to 0.4 s for 50 KB
+  of colored code, about 0.6 to 0.8 s for 100 KB. An editor without colors takes a few ms, even
+  at 400 KB.
+- **The editor's matches aren't painted.** In the code view and the sources the current match is
+  selected, and the others show only as marks on the right edge: Herdr gives a mod no way to
+  paint the editor's text. In a source whose long lines wrap, the marks sit a little off the
+  scrollbar's thumb.
+- **The rendering finds one block at a time.** A match doesn't run from one paragraph, list item
+  or table cell into the next, and a regex's `^` and `$` and the Words option stop at its ends
+  too. Inside a long list item, or a list or table set inside another block, the current match
+  lands near the middle of the view, not exactly on it.
+- **Rows find only in what they show.** A file cut at 20,000 lines or 400,000 characters is
+  counted up to the cut, so cmd+R in a large file's preview, which hands it to the editor, counts
+  again over the whole file and may find more. One draw paints at most 600 places, so where
+  matches are dense some aren't painted (the count, the marks and the current match stay exact).
+  On a line with characters outside ASCII the paint may sit a few columns off. Reading the file
+  again after it changes closes the bar.
+- **Replace All replaces nothing if the text changes while it searches.** When the editor's text
+  changes before it has found every match, it only counts again, and says nothing about it.
+  Press it again.
+- **The regex is JavaScript's.** Syntax from other flavors, such as `\Q…\E` or `a*+`, shows
+  `Bad pattern`.
 
 ## Icons and size
 

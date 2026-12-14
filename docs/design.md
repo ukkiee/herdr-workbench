@@ -208,7 +208,7 @@ mods/workbench/
 | 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
-| `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기 |
+| `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/ports` | `git-port.js` | git 실행기의 꼴: `READ`, `ASK_IN_C`, `outsideRepo`, `missingFolder`, `chunks`, 결과 `{ ok, code, out, err }` |
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
@@ -222,8 +222,8 @@ mods/workbench/
 | `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-log-button.js`, `view-panel-tabs.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, Git button, Git panel의 탭 줄 |
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js`(35개) | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js` |
-| `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js` | 화면 쪽 순수 계산과 데이터: 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(편집기와 렌더링), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js` | 화면 쪽 순수 계산과 데이터: 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
 `.oxlintrc.json`이 있고, `tools/`에 아이콘 생성기 `gen-icon-theme.mjs`와 검사 스크립트가 있다. 각 모듈의 책임과 함정은 그 파일의 머리 주석에 있다.
@@ -2139,7 +2139,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   ([플랫폼](herdr-mod-platform.md)). 그래서 Diff 화면처럼 줄을 요소로 그린다(`code-rows.js`: 줄 번호,
   `diff-syntax.js`의 구문 색을 타이머 차례마다 조금씩, `WindowedList`로 보이는 줄만). 줄 하나가 객체
   하나라 20,000줄과 400,000자에서 자르고 띠로 알린다(1 MiB 안에도 빈 줄 백만 개가 들어간다).
-  글을 고를 수 없고 코드에서 찾기가 없는 것은 그 값이다. cmd-클릭이 준 줄이 있으면 그 줄에서 시작해 표시한다
+  글을 고를 수 없고 바꾸기가 없는 것은 그 값이다. 찾기는 줄이 보이는 글에서 찾고 결과를 줄 위에 칠한다(아래 "줄 보기의 찾기"). cmd-클릭이 준 줄이 있으면 그 줄에서 시작해 표시한다
   (`line-aim.js` `popupStart`).
 - **고치는 곳은 편집기 pane 하나다.** Revision file tab은 늘 읽기 전용이다. 커밋의 파일은 고칠 것이 아니고,
   Herdr가 예전부터 간직한 디스크 파일의 탭은 화면에서 사라지지 않게 열어 두되 편집기에서 열기로 편집기 pane에
@@ -2312,7 +2312,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   않는다. Herdr가 타이머를 거절하면 답은 다음 `render`의 펌프와 작업 자신의 notify에 맡긴다. 닫힐 때 타이머를
   취소한다.
 - **편집기 키는 코드의 `cx.bind_keys`로 편집기 문맥에만 묶는다**(`editor-keys.js` `editorKeys`). 파일 보기의 루트가
-  키 문맥 `WorkbenchEditor`를 두고, 찾기(cmd-F, Esc)와 창 플랫폼의 저장 키(macOS `cmd-s`, Windows·Linux
+  키 문맥 `WorkbenchEditor`를 두고, 찾기 키와 창 플랫폼의 저장 키(macOS `cmd-s`, Windows·Linux
   `ctrl-s`: `saveKey`)를 `WorkbenchEditor`와 `WorkbenchEditor > Input`에 묶어 루트의 `on_action`이 받는다.
   편집기의 `Input` 문맥이 키를 먼저 가져가므로 그보다 나중에 묶은 같은 문맥의 바인딩이어야 이긴다. 키맵은 앱의
   것이라 모듈을 불러올 때마다 한 번 묶는다. `keys.json` `mod:workbench`를 쓰지 않는 까닭은 그 구역이 Commit
@@ -2321,6 +2321,57 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   command" 알림을 띄우기 때문이다(`herdr-mod-platform.md`). 그래서 찾기 막대가 닫힌 Esc는 팝업이면 팝업을
   닫고(호스트의 `escape`) 편집기 pane이면 아무 일도 하지 않으며, 찾을 것이 없는 cmd-F와 저장할 것이 없거나
   편집하지 않는 보기의 저장 키도 아무 일도 하지 않는다.
+- **찾기 키는 저장 키의 수정키를 따른다**(`editor-keys.js` `FIND_KEYS`). macOS는 찾기 `cmd-f`, 바꾸기 `cmd-r`, 다음
+  `cmd-g`와 `f3`, 이전 `shift-f3`, 닫기 `escape`이고, Windows·Linux는 `ctrl-f`, `ctrl-r`, `f3`, `shift-f3`, `escape`다.
+  Windows·Linux의 `cmd`는 Windows 키라서다. 막대의 ↑ ↓ × 도움말은 같은 표의 첫 키를 이름으로 보인다(`findKeyLabels`).
+  `cmd-shift-g`(이전 결과)는 묶지 않는다: `workbench` 레이아웃의 Git panel 키이고, 편집기 문맥의 바인딩은 레이아웃
+  키를 이겨(`herdr-mod-platform.md`) 사람이 가장 오래 머무는 편집기 안에서 Git panel을 열 수 없게 된다. 이전 결과는
+  `shift-f3`, Shift+Enter, ↑로 간다. 막대가 닫힌 채 다음·이전 키를 누르면 마지막 찾기 글로 막대를 열고 한 걸음 가며,
+  키보드는 편집기에 남는다. 마지막 찾기 글이 없으면 찾기 키와 같다. 바꾸기 키는 편집하는 보기(`features.edit`)에서만
+  바꾸기 줄을 열고(`keyStep` `open-replace`), 렌더링과 파일 팝업에서는 찾기 줄만 연다.
+- **찾기 규칙은 core 하나다**(`core/domain/find-query.js`). 편집기, 렌더링, 줄 세 표면이 같은 `queryOf`와
+  `matchesFrom`으로 맞춤을 센다. 따로 두면 한 표면만 정규식이나 대소문자를 다르게 읽는 식으로 갈라진다. 플래그는 늘
+  `g`·`u`, 정규식이면 `m`(줄마다 `^`·`$`), 대/소문자 일치가 꺼지면 `i`다. 단어 선택지는 `\b` 대신 결과 앞뒤 글자를
+  `[\p{L}\p{N}_]`로 본다: JS의 `\b`와 `\w`는 `u` 플래그에서도 아스키 낱말만 알아 한글 낱말을 가르지 못한다.
+  빈 글에 맞는 정규식은 모든 자리에 맞으므로 찾지 않고 `vague`, 컴파일하지 못하는 식은 `SyntaxError` 종류로만 가려
+  `invalid`다. 길이 0인 맞춤은 건너뛴다. 정규식 문법은 JavaScript의 것이다. 바꿀 글은 정규식이 꺼지면 그대로 넣고,
+  켜지면 `$1`~`$99`, `$<name>`, `$&`, `$$`, `\n`, `\t`, `\\`, `\l`·`\u`·`\L`·`\U`·`\E`를 읽는다(`replacementOf`).
+  바꾸기 칸은 한 줄 입력이라 `\n` 없이는 줄바꿈을 넣을 길이 없다. 렌더링은 TextView마다의 보이는 글을 줄바꿈으로
+  이어 한 번 찾고, TextView를 넘는 결과를 버린다(`rendered-find.js` `renderedMatches`): highlight가 TextView 하나
+  안에서만 칠하기 때문이고, 그래서 `^`·`$`·단어도 TextView 끝에서 멈춘다.
+- **찾기는 타이머 차례로 나누고, 끊긴 차례를 감시한다**(`find-turns.js`). 한 차례는 `TURN_MS`(20 ms)다: `render`가
+  같은 스레드를 쓰고 50 ms에서 끊기므로 그 절반 아래다. 첫 차례는 입력의 처리기 안에서 돌고 나머지는 0 ms 타이머로
+  간다. 새 입력은 앞 찾기를 버린다. 결과는 `MATCH_LIMIT`(10,000)까지 센다. `exec` 한 번은 나눌 수 없어 되돌아가기가
+  터지는 식은 그 단계가 약 0.5초에서 끊기고 그 자리에서 멈춘다(`catch`·`finally`도 돌지 않는다). 그래서 차례마다
+  먼저 `WATCH_MS`(1,000 ms) 감시 타이머를 걸고 차례가 끝나면 취소한다. 끊긴 단계 앞에 건 타이머는 울리므로
+  (`herdr-mod-platform.md`), 감시가 울리면 그 찾기를 `slow`("패턴이 너무 오래 걸립니다")로 멈추고, 같은 식(플래그와
+  단어 선택지 포함)은 찾기 글이나 선택지가 바뀔 때까지 다시 돌리지 않는다. 고친 뒤의 다시 세기도 돌리지 않는다: 돌릴
+  때마다 모든 mod가 0.5초씩 멈춘다. 감시가 오지 않는 경우를 위해, 열린 차례가 남은 채로 온 다음 찾기도 같이 본다.
+  처음 한 번의 멈춤은 막지 못한다(7절).
+- **바꾸기는 치기와 같은 길로 간다**(`file-view.js` `put`). `set_selected_range` 뒤 `replace` 한 번이라 되돌리기도
+  한 번이고, 편집기의 change가 수정 표시, 초안, 미리보기 탭 고정, 마크다운 다시 그리기를 한다. 색 있는 편집기의
+  `replace`는 토막이 작아도 편집기 전체를 다시 칠해 100 KB에서 0.5초를 넘을 수 있고, 그 뒤의 JS는 같은 단계에서 끊길
+  수 있다(`herdr-mod-platform.md`). 그래서 `replace`를 단계의 맨 나중에 두고, change가 오지 않았을 때 편집으로
+  받아들이기와 다시 찾기는 그 앞에 걸어 둔 0 ms 타이머가 한다. 바꾸기 한 번은 선택이 결과 하나와 꼭 같을 때만
+  바꾸고 다음 결과로 가며, 아니면 바꾸지 않고 다음 결과로만 간다. 바꾸기 줄은 보기가 편집할 때(`features.edit`)만
+  보인다(`replaceShown`): `readonly` 편집기도 `replace`로 글이 바뀌므로 편집기의 readonly에 기대지 않는다.
+- **모두 바꾸기는 토막 하나다**(`find-query.js` `replaceAllSpan`). 상한 없이 끝까지 찾은 뒤 첫 결과의 시작부터
+  마지막 결과의 끝까지 한 토막을 한 번에 바꾼다. `replace` 한 번의 값이 토막 크기와 상관없이 편집기 전체 다시
+  칠하기라, 결과마다 부르면 결과 수만큼 멈춘다. cmd+Z 한 번에 모두 돌아오고, 묻지 않는다. 찾는 동안 글이 바뀌었으면
+  (찾기 시작 때의 글과 넣기 직전의 글이 다르면) 결과 자리가 옛 글의 것이라 아무것도 바꾸지 않고 다시 센다. 알림은
+  없다(7절).
+- **찾기 막대의 기억은 막대를 여는 사본이 쥔다**(`file-view.js` `newFindMemory`). 찾기 글, 바꿀 글, 선택지를 편집기
+  pane은 사본이 사는 동안 그 pane의 모든 파일 탭이 함께, 파일 팝업은 열린 동안(링크로 옮겨 간 파일 포함) 기억한다.
+  막대가 닫혀도 남아야 다음·이전 키가 마지막 찾기 글로 걸을 수 있다. 앱 홈에 쓰지 않아 다시 켜면 처음부터다.
+- **줄 보기의 찾기**(`code-rows.js`). 줄이 보이는 글(`source`: 20,000줄·400,000자에서 잘렸으면 그 앞까지)에서 찾는다.
+  결과는 줄 위에 같은 글을 투명한 글자색으로 깐 층 하나씩으로 칠해, 칠이 그 글자가 그려지는 자리에 온다. 칸은 탭을
+  펼친 열로 센다(`expandTabs`와 같은 규칙). 한 번 그릴 때의 칠은 `FIND_PAINTS`(600)까지이고 그리는 줄이 나눠 쓴다:
+  한 글자 찾기가 빽빽한 줄에서 칠을 수천 개 만들면 `render` 50 ms를 넘는다. 개수·눈금·지금 결과는 그 상한과 상관없다.
+  아스키 밖 글자가 있는 줄은 색 조각을 겹치지 못하고 나란히 그려(`painted`) 글자가 칸보다 조금씩 오른쪽에 있으므로 칠이
+  몇 칸 어긋날 수 있다. 지금 결과의 줄은 표시하고 가운데로, 옆으로도 굴린다(`leftFor`). 내용을 다시 읽어 줄이 새로
+  생기면 막대가 닫힌다(`setContent`). 큰 미리보기에서 바꾸기 키는 탭을 고정해 줄을 편집기로 바꾸고, 미리 건 0 ms
+  타이머에서 바꾸기 줄과 함께 막대를 연다(`replaceFromRows`): 편집기 만들기가 단계 한도를 넘으면 그 뒤의 JS가 끊기기
+  때문이다. 찾기 글과 선택지는 기억으로, 지금 결과는 편집기의 같은 자리 글이 같을 때만 선택으로 넘긴다.
 - **`cmd-w`는 묶지 않는다.** `keys.json` `global`의 `cmd-w`(Herdr의 탭 닫기)는 `cx.bind_keys`에도
   `mod:` 구역에도 오지 않는다(`herdr-mod-platform.md`). 그래서 `cmd-w`는 편집기를 포함해 어디서나 Herdr 탭을
   닫는다. `editor` 열쇠가 있는 편집기 pane(mod가 Files·파일 팝업·링크로 연 pane)에서 이미 초안으로 쓴 저장하지
@@ -2876,6 +2927,12 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   이 경계가 내려 본 깊이가 아니라 보이는 곳 아래의 묶음 끝(보통 1,000번째 행)에 온다.
 - Diff popup을 옆에 두거나 새 탭으로 옮기면 새 사본이라 diff를 다시 읽고 스크롤과 가로 위치가 처음으로
   돌아간다. 파일 팝업에서 옮긴 파일은 편집기 pane에서 맨 위부터 열린다.
+- 찾기: 되돌아가기가 터지는 정규식은 한 번의 `exec`가 약 0.5초 동안 모든 mod를 멈춘 뒤에야 `slow`로 멈춘다(4절
+  "찾기는 타이머 차례로 나누고"). 편집기 글자는 칠할 수 없어(`EditorState`에 장식 호출이 없다) 편집기에서는 지금
+  결과의 선택과 눈금뿐이다. 렌더링은 TextView를 넘는 결과를 찾지 않는다. 줄 보기는 잘린 글의 보이는 데까지만 세어,
+  바꾸기 키로 편집기에 넘어가면 전체를 다시 세어 개수가 늘 수 있다. 줄 보기의 칠은 한 번 그릴 때 600개까지이고, 아스키
+  밖 글자가 있는 줄에서는 몇 칸 어긋날 수 있다. 색 있는 편집기의 바꾸기 한 번과 모두 바꾸기는 100 KB에서 약 0.6~0.8초
+  창을 멈춘다. 모두 바꾸기는 찾는 동안 글이 바뀌면 알리지 않고 바꾸지 않는다.
 - 편집기 pane이나 그 Herdr 탭을 닫거나 Herdr를 끝낼 때는 묻지 않는다. Herdr에 닫기를 막는 API가 없다. 저장
   안 한 글은 초안을 쓰는 pane(`editor` 열쇠가 있는 pane)이면 초안에서 돌아오지만, 마지막 초안 쓰기 뒤 1~5초의
   입력은 잃을 수 있고 UTF-16 단위 400,000이나 초안 1 MiB를 넘는 글은 초안이 없어 잃는다(머리줄 상태가 미리
