@@ -73,13 +73,19 @@ test("a one-line selection seeds the query; a cursor, several lines or a long on
 
 test("the count reads nothing, no results, the place among them, or how many", () => {
   assert.equal(findLabel("", [], -1, en), "");
-  assert.equal(findLabel("x", [], -1, en), "No results");
-  assert.equal(findLabel("x", [], -1, ko), "결과 없음");
+  assert.equal(findLabel("x", [], -1, en), "0 results");
+  assert.equal(findLabel("x", [], -1, ko), "결과 0개");
   assert.equal(findLabel("x", M, 1, en), "2/3");
-  assert.equal(findLabel("x", M, -1, en), "3 found");
-  assert.equal(findLabel("x", M, -1, ko), "3개");
+  assert.equal(findLabel("x", M, -1, en), "3 results");
+  assert.equal(findLabel("x", M, -1, ko), "결과 3개");
+  // English says one result in the singular; Korean has one form.
+  assert.equal(findLabel("x", M.slice(0, 1), -1, en), "1 result");
+  assert.equal(findLabel("x", M.slice(0, 1), -1, ko), "결과 1개");
+  assert.equal(findLabel("x", M.slice(0, 1), 0, en), "1/1");
   const many = Array.from({ length: MATCH_LIMIT }, (_, i) => ({ start: i, end: i + 1 }));
   assert.equal(findLabel("x", many, 0, en), `1/${MATCH_LIMIT}+`);
+  assert.equal(findLabel("x", many, -1, en), `${MATCH_LIMIT}+ results`);
+  assert.equal(findLabel("x", many, -1, ko), `결과 ${MATCH_LIMIT}+개`);
   assert.throws(() => findLabel("x", M, 0), /translator/);
 });
 

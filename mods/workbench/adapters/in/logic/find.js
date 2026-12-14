@@ -87,12 +87,14 @@ export function matchAt(matches, selection) {
   return matches.findIndex((match) => match.start === selection.start && match.end === selection.end);
 }
 
-// What the bar's count reads for `query`: nothing before a query is typed, "no results",
-// "3/12" on an occurrence, or the count alone. A count at the limit reads "10000+".
+// What the bar's count reads for `query`: nothing before a query is typed, "0 results",
+// "3/12" on an occurrence, or the count alone ("1 result", "12 results"). A count at the limit
+// reads "10000+".
 export function findLabel(query, matches, at, tr) {
   const words = wordsOf(tr);
   if (!query) return "";
   if (!matches.length) return words("find.none");
   const count = matches.length >= MATCH_LIMIT ? `${MATCH_LIMIT}+` : String(matches.length);
-  return at >= 0 ? words("find.at", { at: at + 1, count }) : words("find.count", { count });
+  if (at >= 0) return words("find.at", { at: at + 1, count });
+  return matches.length === 1 ? words("find.one") : words("find.count", { count });
 }
