@@ -115,6 +115,8 @@ function openBar(lang = "en") {
   const bar = new StatusBar();
   Object.assign(bar, { t: translator(lang), lang, bus });
   bar.init({ view: "status-bar" }, h.cx);
+  // The bar's first read starts from a timer, as Herdr rings it right after init.
+  for (const one of h.timers) if (one.after === 0) one.fn(h.cx);
   return { bar, h };
 }
 // The popup copy Herdr makes for an overlay openOverlay asked for.

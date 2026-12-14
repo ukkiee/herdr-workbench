@@ -2704,7 +2704,7 @@ That `main` is Herdr's from 0.1.19 on: `work` = `[tabs, work-body, work-bottom]`
 `files` and `changes`.
 `toMainGit(main, { button, mod })` is pure and returns `{ ok: true, layout }` or
 `{ ok: false, error }`. `mod` is the name the blocks show, `workbench` unless the install
-runs under another name (`workbench-2`: then every `"mod"` below is that name). Five
+runs under another name (`workbench-2`: then every `"mod"` below is that name). Six
 changes, nothing else:
 
 - `panel-body` (stack) > `changes`: same id (the tab bar's Changes button opens it by
@@ -2750,13 +2750,25 @@ changes, nothing else:
 - The root's `preview` (the picture Settings shows) goes: it is a picture of `main`, which
   has no Git panel. The root's `options` stay as they are, with the nodes they patch by id
   (`sheet`, `main`, `panel`).
+- The Status bar: the layout's root becomes a column
+  `{ "id": "status-root", "type": "column", "resizable": false, ... }` of `main`'s root and
+  `{ "id": "status-bar", "type": "block", "size": { "px": 26 }, "content": { "mod": "workbench", "props": { "view": "status-bar" } } }`,
+  so the bar runs the window's whole width, under the sidebar too. On every OS, also with
+  `button: false`: it sits clear of the window's own buttons. `main`'s root keeps its id
+  (`root`) and the keys any node may have (`NODE_KEYS` in `layout.mjs`: `background`,
+  `divider`, `gap`, `movable` and the like); every other key of it, the ones Herdr reads only
+  on the root (`titlebar`, `traffic_lights`, `options`, `link_handlers`, `cloned_from`, the
+  look such as `theme` and `terminal_padding`), goes to the new root, a key a later Herdr
+  adds too. The new root also gets a copy of `background`. Every node id stays, so the sizes
+  and shown state Herdr saved by id (`layouts/.state/`) still find their nodes.
 
 It refuses, writing nothing and naming the node, unless `work` is a column holding the
 block `tabs` and `work-body`, which holds the row `sheet`, which holds the stack
 `panel-body`, which holds the blocks `changes` and `files`. Without the `sheet` (the `main`
 of Herdr 0.1.18 and before) the reason ends `update Herdr to 0.1.19 or later and run this
-again`. On its own output it finds `sheet` inside `git-work` and `tabs` inside `git-tabs`
-and rebuilds the same thing.
+again`. On its own output it finds `sheet` inside `git-work`, `tabs` inside `git-tabs` and
+`main`'s root inside `status-root` (the new root's keys put back on it), and rebuilds the same
+thing; a `workbench` layout made before the Status bar gets it.
 `node layout.mjs <main.json>` only checks; `node layout.mjs <main.json> <out.json>`
 writes, keeping `cloned_from` and `link_handlers` of an existing file
 (`carryOver(layout, old, { renamed, add })`, with each mod named in `renamed`, `{ old: new }`,
@@ -2769,7 +2781,8 @@ none). An existing file it can't read, or one that isn't JSON, stops it with not
 written: its `link_handlers` can't be carried over. Once written, it names on stderr what
 the old file had and the new one doesn't (`writeLayout` returns `dropped(layout, old)`,
 `droppedReport` words it): every node id anywhere in the tree (`children` and
-`floating`), with the block's `content.mod`, and every top-level key, leaving out what
+`floating`), with the block's `content.mod`, and every key of `main`'s root (with the
+`status-root` keys put back on it, so a key that only moved up isn't counted), leaving out what
 `toMainGit` drops itself (`preview`; the Git button's row and blocks when built without
 them) and fields of nodes that stay. Nothing of that is carried over: a block another
 mod's install added looks the same as one Herdr took out of `main` in an update, which
@@ -2783,7 +2796,7 @@ usual permissions; a link to nothing stops it. `path` (node:path by default, win
 Windows) splits the real path into folder and name.
 `node layout.mjs --portable <main.json> <out.json> [<version>]` writes the repository's
 `layouts/workbench.json`, the file the gallery copies: `toPortable(main, version)` is
-`toMainGit` with `button: false`, without `link_handlers` (Herdr fills that list in for
+`toMainGit` with `button: false` (the Status bar included), without `link_handlers` (Herdr fills that list in for
 each person) and with `cloned_from: { "name": "main", "version" }`. The version defaults to
 what `herdr-app --version` prints. It writes the whole file with `replaceFile` and carries
 nothing over. `layout.test.mjs` checks that file's shape, and where the app home has a

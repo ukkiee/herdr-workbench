@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { win32 } from "node:path";
-import { toMainGit, toPortable, herdrVersion, carryOver, renameHandlers, droppedReport, writeLayout, replaceFile, writeBeside, besideOf, readMain, LOG_ID, LOG_CHILD_ID, CONSOLE_CHILD_ID, TAB_LINE_HEIGHT, MOD, TABS_ROW_ID, BUTTON_ID, BUTTON_WIDTH, WIDGET_ID, WIDGET_WIDTH, WRAP_ID } from "./layout.mjs";
+import { toMainGit, toPortable, herdrVersion, carryOver, renameHandlers, droppedReport, dropped, writeLayout, replaceFile, writeBeside, besideOf, readMain, STATUS_BAR_ID, STATUS_ROOT_ID, LOG_ID, LOG_CHILD_ID, CONSOLE_CHILD_ID, TAB_LINE_HEIGHT, MOD, TABS_ROW_ID, BUTTON_ID, BUTTON_WIDTH, WIDGET_ID, WIDGET_WIDTH, WRAP_ID } from "./layout.mjs";
 import { gitButtonWidth } from "./mods/workbench/adapters/in/logic/ui-size.js";
 
 // The parts of Herdr's shipped `main` (0.1.19 and later) the transform touches, plus a
@@ -223,6 +223,88 @@ assert.ok(BUTTON_WIDTH >= gitButtonWidth(), `BUTTON_WIDTH ${BUTTON_WIDTH}px, the
   assert.equal(twice.ok, true);
   assert.deepEqual(twice.layout, once);
 }
+
+// Status bar: a 26 px block of its own along the window's bottom edge, under the sidebar too,
+// so the layout's root becomes a column of `main`'s root and the bar. `main`'s root keeps
+// its id and what any node may have; what Herdr reads only on the root (the window's title bar,
+// the options, the look, the clone's note) goes to the new root.
+const BAR = { id: "status-bar", type: "block", size: { px: 26 }, content: { mod: MOD, props: { view: "status-bar" } } };
+{
+  const { layout } = toMainGit(main());
+  assert.equal(layout.type, "column");
+  assert.equal(layout.resizable, false, "the bar's edge can't be dragged");
+  assert.deepEqual(layout.children.map((c) => c.id), ["root", "status-bar"]);
+  assert.deepEqual(layout.children.at(-1), BAR);
+  assert.deepEqual(layout.children[0].children.map((c) => c.id), ["sidebar", "work"]);
+  assert.deepEqual(Object.keys(layout).sort(), ["background", "children", "id", "options", "resizable", "titlebar", "type"]);
+  assert.deepEqual(Object.keys(layout.children[0]).sort(), ["background", "children", "id", "type"]);
+  assert.deepEqual(layout.options, main().options);
+  assert.equal(layout.titlebar, "none");
+  // With and without the Git button: the bar sits clear of the window's own buttons.
+  assert.deepEqual(toMainGit(main(), { button: false }).layout.children.at(-1), BAR);
+  // Under another install name, the block shows that mod.
+  assert.deepEqual(toMainGit(main(), { mod: "workbench-2" }).layout.children.at(-1).content, { mod: "workbench-2", props: { view: "status-bar" } });
+}
+
+// Every root-only key and the look go up; a node key stays on `main`'s root.
+{
+  const look = {
+    traffic_lights: [12, 16], terminal_padding: [6, 18], link_handlers: ["viewer"], cloned_from: { name: "main", version: "0.1.21" },
+    window_blur: true, title: "Herdr", terminal_menu: "my-menu", toast: "my-toast",
+    theme: { light: "paper", dark: "ink" }, colors: { accent: "#a7b4c6" }, font: "Geist Mono", font_size: 15, ui_font: "Geist",
+  };
+  const node = { divider: { width: 1, color: "border" }, gap: 4, padding: 2, movable: false };
+  const { layout } = toMainGit({ ...main(), ...look, ...node });
+  for (const [key, value] of Object.entries(look)) {
+    assert.deepEqual(layout[key], value, key);
+    assert.equal(key in layout.children[0], false, key);
+  }
+  for (const [key, value] of Object.entries(node)) {
+    assert.deepEqual(layout.children[0][key], value, key);
+    assert.equal(key in layout, false, key);
+  }
+  assert.equal(layout.background, "chrome");
+  assert.equal(layout.children[0].background, "chrome");
+}
+
+// Herdr's own list of root-only keys, where Herdr is installed: each goes up.
+{
+  const guide = `${process.env.HERDR_APP_HOME || `${homedir()}/.config/herdr-app`}/AGENTS.md`;
+  if (!fs.existsSync(guide)) console.log(`skip: no ${guide}, so the root-only keys were not compared with Herdr's guide`);
+  else {
+    const keys = [...fs.readFileSync(guide, "utf8").matchAll(/^- Root only: `"([a-z_]+)"/gm)].map((m) => m[1]);
+    assert.ok(keys.length >= 5, `found the root-only keys in ${guide}`);
+    const { layout } = toMainGit({ ...main(), ...Object.fromEntries(keys.map((key) => [key, `x-${key}`])) });
+    for (const key of keys.filter((key) => key !== "preview")) {
+      assert.equal(layout[key], `x-${key}`, key);
+      assert.equal(key in layout.children[0], false, key);
+    }
+  }
+}
+
+// Again on its own output, with or without the Git button: one bar, one new root. A layout an
+// older install made (no bar, the root keys on `main`'s root) gets the bar on the next install,
+// and keeps every node id: Herdr saves sizes and shown state by node id (layouts/.state/).
+{
+  const count = (node, id) => (node.id === id ? 1 : 0) + (node.children ?? []).reduce((n, c) => n + count(c, id), 0);
+  const once = toMainGit(main()).layout;
+  for (const again of [toMainGit(once).layout, toMainGit(toMainGit(once, { button: false }).layout).layout]) {
+    assert.deepEqual(again, once);
+    assert.equal(count(again, "status-bar"), 1);
+    assert.equal(count(again, STATUS_ROOT_ID), 1);
+  }
+  const { children: [inner], id: _id, type: _type, resizable: _resizable, ...rootKeys } = once;
+  const older = { ...inner, ...rootKeys };
+  assert.equal(find(older, "status-bar"), null);
+  assert.deepEqual(toMainGit(older).layout, once);
+  assert.deepEqual(dropped(once, older), { nodes: [], keys: [] }, "no node or key of the older layout is lost");
+  // A bar another hand moved or resized is put back.
+  const moved = structuredClone(once);
+  moved.children.reverse();
+  moved.children[0].size = { px: 40 };
+  assert.deepEqual(toMainGit(moved).layout, once);
+}
+assert.equal(STATUS_BAR_ID, "status-bar");
 
 // A `main` without an expected node fails and names the node.
 for (const id of ["work", "tabs", "work-body", "sheet", "panel-body", "changes", "files"]) {
@@ -596,6 +678,8 @@ const shipped = JSON.parse(shippedText);
   assert.equal(find(shipped, WIDGET_ID), null);
   assert.equal(find(shipped, BUTTON_ID), null);
   assert.equal(parentOf(shipped, "tabs")?.id, "work", "the tab bar as Herdr has it");
+  assert.equal(shipped.id, STATUS_ROOT_ID);
+  assert.deepEqual(shipped.children.at(-1), BAR, "the Status bar ships too");
   assert.equal("link_handlers" in shipped, false, "no link_handlers: Herdr fills them in for each person");
   assert.equal(shipped.cloned_from?.name, "main");
   const again = toMainGit(shipped, { button: false });

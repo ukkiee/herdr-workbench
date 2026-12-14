@@ -2,8 +2,9 @@
 // the Files button the Files panel, a Git panel (the Log panel and the Git console as tabs)
 // is a card of its own under `main`'s card (the `sheet`, which holds the work area and the
 // side panel), and a Git button beside the Changes button shows and hides it, with the VCS
-// widget left of it. It needs the `main` of Herdr 0.1.19 or later, the first with the
-// `sheet`. See docs/adr/0001-clone-main-layout.md.
+// widget left of it, and the Status bar runs along the window's bottom edge. It needs the
+// `main` of Herdr 0.1.19 or later, the first with the `sheet`. See
+// docs/adr/0001-clone-main-layout.md.
 //
 //   node layout.mjs <main.json>              check only: exit 1 and the reason if it can't be done
 //   node layout.mjs <main.json> <out.json>   write the transformed layout to out.json
@@ -49,6 +50,37 @@ export const BUTTON_WIDTH = 68;
 // widget gets one that holds a usual branch name and cuts longer ones short.
 export const WIDGET_ID = "git-vcs-widget";
 export const WIDGET_WIDTH = 240;
+// The Status bar is a block along the window's bottom edge, under the sidebar too: the
+// layout's root becomes a column (STATUS_ROOT_ID) of `main`'s root and the bar. Its height is
+// the bar's own (mods/workbench/adapters/in/panels/view-status-bar.js BAR_HEIGHT).
+export const STATUS_ROOT_ID = "status-root";
+export const STATUS_BAR_ID = "status-bar";
+export const STATUS_BAR_HEIGHT = 26;
+// The keys any node may have: they stay on `main`'s root when it moves under the new root.
+// Every other key of that root is one Herdr reads only on the root (the title bar, the
+// options, the look, the clone's note), so it goes up, a key a later Herdr adds too.
+const NODE_KEYS = ["id", "type", "children", "floating", "background", "corners", "padding", "gap", "divider", "resizable", "movable", "window_drag", "size", "min", "max", "hidden"];
+
+// unwrap(layout) → the layout as `main` has it: on our own output, `main`'s root with the
+// new root's keys back on it; any other layout as it is. Null when the new root holds no
+// other node than the bar.
+const unwrap = (layout) => {
+  if (layout?.id !== STATUS_ROOT_ID) return layout;
+  const { id: _id, type: _type, resizable: _resizable, children, ...rootKeys } = layout;
+  const inner = (Array.isArray(children) ? children : []).find((c) => c?.id !== STATUS_BAR_ID);
+  return inner ? { ...inner, ...rootKeys } : null;
+};
+
+// withStatusBar(root, mod) → the column of `root` and the Status bar, `root`'s root-only keys on it.
+const withStatusBar = (root, mod) => {
+  const top = { id: STATUS_ROOT_ID, type: "column", resizable: false }, kept = {};
+  for (const [key, value] of Object.entries(root)) (NODE_KEYS.includes(key) ? kept : top)[key] = value;
+  // The window's color under the bar too, as under `main`'s root.
+  if (root.background !== undefined) top.background = root.background;
+  const bar = { id: STATUS_BAR_ID, type: "block", size: { px: STATUS_BAR_HEIGHT }, content: { mod, props: { view: "status-bar" } } };
+  top.children = [kept, bar];
+  return top;
+};
 
 const find = (node, id) => {
   if (node?.id === id) return node;
@@ -68,8 +100,9 @@ const fail = (error) => ({ ok: false, error });
 // button: whether the Git button goes beside the tab bar. Without it the tab bar is left
 // (or put back) as Herdr has it. mod: the name the mod is installed under.
 export function toMainGit(main, { button = true, mod = MOD } = {}) {
-  if (!main || typeof main !== "object" || !Array.isArray(main.children)) return fail("the layout has no node tree");
-  const layout = structuredClone(main);
+  const root = unwrap(main);
+  if (!root || typeof root !== "object" || !Array.isArray(root.children)) return fail("the layout has no node tree");
+  const layout = structuredClone(root);
 
   const work = find(layout, "work");
   if (!work) return fail("node `work` (the column right of the sidebar) is missing");
@@ -137,14 +170,15 @@ export function toMainGit(main, { button = true, mod = MOD } = {}) {
   const gitButton = { id: BUTTON_ID, type: "block", size: { px: BUTTON_WIDTH }, ...drag, content: { mod, props: { view: "log-button" } } };
   const row = { id: TABS_ROW_ID, type: "row", ...(height ? { size: height } : {}), resizable: false, children: [bar, widget, gitButton] };
   work.children[work.children.indexOf(oldRow ?? tabs)] = button ? row : { ...bar, ...(height ? { size: height } : {}) };
-  return { ok: true, layout };
+  return { ok: true, layout: withStatusBar(layout, mod) };
 }
 
 // toPortable(main, version) → { ok: true, layout } or { ok: false, error }: the layout the
 // repository ships as layouts/workbench.json, which Herdr's gallery copies as it is to
 // every OS. So it has no Git button and no VCS widget block (`button: false`): the tab bar
 // ends with the window's own buttons on every OS but macOS, and a block right of it would
-// sit outside them. The Log panel's Commit list toolbar draws the widget instead. It has no
+// sit outside them. The Log panel's Commit list toolbar draws the widget instead. The Status
+// bar, along the bottom edge, is clear of those buttons and ships. It has no
 // `link_handlers`, which Herdr fills in for each person from the mods they have.
 // `cloned_from` is the note Herdr's own clone writes: the Herdr version whose `main` it
 // was built from. Herdr keeps that note and never updates a clone from it.
@@ -222,7 +256,10 @@ export function dropped(layout, old) {
   const gone = nodes(old)
     .filter((node) => typeof node.id === "string" && !kept.has(node.id) && !OWN_IDS.includes(node.id))
     .map(({ id, content }) => (typeof content?.mod === "string" ? { id, mod: content.mod } : { id }));
-  const keys = Object.keys(old).filter((key) => !(key in layout) && !OWN_KEYS.includes(key));
+  // Keys are compared on `main`'s root with the new root's keys back on it, so a key that
+  // only moved between the two isn't counted.
+  const now = unwrap(layout) ?? layout, before = unwrap(old) ?? old;
+  const keys = Object.keys(before).filter((key) => !(key in now) && !OWN_KEYS.includes(key));
   return { nodes: gone, keys };
 }
 

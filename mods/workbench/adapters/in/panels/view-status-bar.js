@@ -6,7 +6,7 @@
 // The copy reads only while the window shows (window().visible): a timer every FAST_MS asks
 // dueRead, which also stretches the reads to SLOW_MS while the window is behind others. One
 // read at a time; a read that never answers is given up after STUCK_MS, and its late answer
-// is dropped.
+// is dropped. The first read starts from a timer, not from init (firstLook).
 //
 // A press on a System item opens the System popup (view-system-popup.js) right over it. The
 // popup draws this copy's reads: what was kept goes with it as it opens, and each read after
@@ -27,9 +27,12 @@ import { tip } from "../shared/ui.js";
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
 export const BAR_HEIGHT = 26;
 const ICON = 12, TEXT = 12, CELL_W = 3, CELL_H = 8, CELL_GAP = 2;
-// A Section's icons in one light color of the theme.
-const SECTION_COLORS = { agent: "ansi5", git: "ansi2", system: "ansi4" };
+// A Section's icons in one color of the theme: the Agent Section's magenta and the System
+// Section's cyan; the Git Section's branch in the accent.
+const SECTION_COLORS = { agent: "ansi5", git: "accent", system: "ansi6" };
 export const DIM = 0.5;
+// ms after the bar starts: a first read still unanswered then is made again once.
+const FIRST_LOOK = 6000;
 
 // The person's choices of which items show: none are saved yet, so every item keeps its
 // default (status-items.js).
@@ -51,8 +54,20 @@ export default class StatusBar {
     this.kept = keepReading(null, null);
     this.busySince = null;
     this.asks = 0;
-    this.tick(cx);
+    this.answered = false;
+    cx.timer.after(0, (cx) => this.tick(cx));
+    cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     cx.timer.every(FAST_MS, (cx) => this.tick(cx));
+  }
+
+  // A read started straight from init, when the layout is switched back to, has been seen to
+  // get no answer at all (docs/herdr-mod-platform.md), and while it counts as going (STUCK_MS)
+  // no other read starts. So the first read starts from a timer, and one still unanswered at
+  // FIRST_LOOK, before any answer, is given up and made again once.
+  firstLook(cx) {
+    if (this.answered || this.busySince === null) return;
+    this.busySince = null;
+    this.tick(cx);
   }
 
   // Reads when due; else draws again, so a value read too long ago turns stale on screen.
@@ -69,6 +84,7 @@ export default class StatusBar {
       this.kept = kept;
       latest = kept;
       this.busySince = null;
+      this.answered = true;
       cx.notify();
     });
   }

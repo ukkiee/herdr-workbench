@@ -59,7 +59,7 @@ const kindsOf = (node, kind, out = []) => {
 let win = { platform: "macos", visible: true, active: true };
 let execs = [];
 let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
-const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0" };
+const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0", ansi6: "#0ff" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
@@ -108,16 +108,26 @@ function open(lang = "en") {
   return { bar, h };
 }
 const items = (bar, h) => find(bar.render(h.cx), "status-item-");
+// Rings the copy's timers of one kind ("after" or "every") and period.
+const ring = (h, kind, ms) => { for (const one of h.timers.filter((t) => t[kind] === ms)) one.fn(h.cx); };
+const FIRST_LOOK = 6000;
 
-// One read on opening, through one exec; the System Section's four items, each an icon, a
+// One read on opening, from a timer and not from init, through one exec; the System Section's four items, each an icon, a
 // six-cell meter and its value, with its tooltip. The Agent and Git zone isn't drawn.
 {
   execs = [];
   const { bar, h } = open();
+  assert.equal(h.tasks.length, 0, "nothing started from init");
+  assert.equal(execs.length, 0);
+  ring(h, "after", 0);
   await h.settle();
   assert.equal(execs.length, 1);
   assert.equal(execs[0][0], "/bin/sh");
-  assert.deepEqual(h.timers.map((one) => Object.keys(one)[0]), ["every"], "one timer");
+  assert.equal(h.timers.filter((one) => "every" in one).length, 1, "one repeating timer");
+  // The first read answered: the first look reads nothing more.
+  ring(h, "after", FIRST_LOOK);
+  await h.settle();
+  assert.equal(execs.length, 1);
   const drawn = bar.render(h.cx);
   assert.equal(view(drawn).calls.h[0], 26);
   assert.deepEqual(find(drawn, "status-left"), []);
@@ -131,8 +141,8 @@ const items = (bar, h) => find(bar.render(h.cx), "status-item-");
   for (const p of parts) assert.equal(p.lit.length, 6);
   assert.deepEqual(parts.map((p) => p.lit.filter((c) => c === COLORS.accent).length), [2, 5, 6, 5]);
   assert.equal(parts[3].tip, "Disk 76% in use · 222 GB free");
-  // Every icon is the item's Phosphor file in the System Section's color.
-  for (const n of shown) assert.equal(kindsOf(n, "svg")[0].calls.text_color[0], COLORS.ansi4);
+  // Every icon is the item's Phosphor file in the System Section's color, the theme's cyan.
+  for (const n of shown) assert.equal(kindsOf(n, "svg")[0].calls.text_color[0], COLORS.ansi6);
 }
 
 // A hidden window and `herdr-app check` (no window) read nothing; the timer reads once the
@@ -141,17 +151,18 @@ const items = (bar, h) => find(bar.render(h.cx), "status-item-");
   execs = [];
   win = { platform: "macos", visible: false, active: false };
   const { bar, h } = open();
+  ring(h, "after", 0);
   await h.settle();
   assert.equal(execs.length, 0);
   assert.deepEqual(items(bar, h), []);
   win = null;
-  open();
+  ring(open().h, "after", 0);
   assert.equal(execs.length, 0);
   win = { platform: "macos", visible: true, active: true };
-  h.timers[0].fn(h.cx);
+  ring(h, "every", 5000);
   await h.settle();
   assert.equal(execs.length, 1);
-  h.timers[0].fn(h.cx);
+  ring(h, "every", 5000);
   await h.settle();
   assert.equal(execs.length, 1, "read again only after the period");
 }
@@ -161,10 +172,34 @@ const items = (bar, h) => find(bar.render(h.cx), "status-item-");
   execs = [];
   win = { platform: "linux", visible: true, active: true };
   const { bar, h } = open();
+  ring(h, "after", 0);
   await h.settle();
   assert.equal(execs.length, 0);
   assert.deepEqual(items(bar, h), []);
   win = { platform: "macos", visible: true, active: true };
+}
+
+// A first read that never answers (a copy started when the layout is switched back to) is made
+// again once at the first look; its late answer is dropped.
+{
+  execs = [];
+  let release;
+  answer = () => new Promise((resolve) => { release = resolve; });
+  const { bar, h } = open();
+  ring(h, "after", 0);
+  assert.equal(execs.length, 1);
+  const stuck = h.tasks;
+  h.tasks = [];
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  ring(h, "every", 5000);
+  assert.equal(execs.length, 1, "the period doesn't read past a read going");
+  ring(h, "after", FIRST_LOOK);
+  await h.settle();
+  assert.equal(execs.length, 2);
+  assert.deepEqual(items(bar, h).map((n) => textOf(n)), ["29%", "41.4G", "14.8G", "76%"]);
+  release({ code: 1, stdout: "", stderr: "late" });
+  await Promise.all(stuck);
+  assert.deepEqual(items(bar, h).map((n) => [textOf(n), "opacity" in n.calls]), [["29%", false], ["41.4G", false], ["14.8G", false], ["76%", false]]);
 }
 
 // An exec that can't start: each item dim, a dash and no meter, the reason as its tooltip, in
@@ -172,6 +207,7 @@ const items = (bar, h) => find(bar.render(h.cx), "status-item-");
 {
   answer = async () => { throw new Error("cannot run /bin/sh"); };
   const { bar, h } = open("ko");
+  ring(h, "after", 0);
   await h.settle();
   const shown = items(bar, h);
   assert.equal(shown.length, 4);
