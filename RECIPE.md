@@ -3643,6 +3643,7 @@ repositories):
 | `trash.js` | `TRASH` (`/usr/bin/trash`), `trashArgs(path)` → `["-s", path]` (an absolute path only, so a name starting with `-` is never an option; anything else throws), `moveToTrash(exec, path)` → `{ ok: true }` or `{ ok: false, reason: "noTrash" \| "unstarted" \| "missing" \| "denied" \| "failed", detail? }` (no `trash` on this Mac, exec refused with its words, trash's `NSCocoaErrorDomain` `Code=4` or `Code=513`, or another nonzero exit with the words its error quotes, else the first line it wrote) |
 | `write-refusal.js` | `NO_PERMISSION`, `refusalOf`, `refusalFailureOf`, `herdrMessageOf` (a refused `writeTextFile` on this computer: changed, permission, large or other) |
 | `find.js` | `MATCH_LIMIT` (10,000), `MARK_SLICES` (500), `findMatches`, `matchIndex`, `matchAt`, `seedOf`, `findLabel`, `markShares` (the find bar's matches, steps, seed, count and the marks beside the editor) |
+| `find-turns.js` | `TURN_MS` (20 ms), `WATCH_MS` (1000 ms), `findTurns({ now })` → `{ find(cx, { source, query, limit }, report), drop() }` (find split into 0 ms timer turns of `TURN_MS`, a new find dropping the one going; reports `progress`, `done`, `empty`, `invalid`, `vague`, `slow` and `refused`. Each turn is watched by a `WATCH_MS` timer: a turn Herdr cuts ends the search as `slow`, and the same pattern is not run again until the find text or an option changes) |
 | `rendered-text.js` | `visibleOf` (a block's shown text and each character's source span), `labelOf` |
 | `html-entities.js` | `namedEntity` (the HTML named entities it decodes) |
 | `rendered-find.js` | `BLOCK_GAP`, `ITEM_GAP`, `ROW_HEIGHT`, `renderedTextOf`, `findRendered`, `highlightsOf`, `blockAt`, `anchorOf`, `matchY`, `changedTops`, `textStartOf`, `cellKey`, `cellSource`, `footnoteKey`, `headingSource`, `inlineSource`, `partKey` (the rendering's matches, paints, keys and the scroll anchor) |
@@ -5794,7 +5795,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (163 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (164 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
