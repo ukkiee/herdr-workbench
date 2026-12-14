@@ -22,13 +22,15 @@ export const CELLS = 6;
 const GiB = 2 ** 30;
 const LEVEL_WORDS = { normal: "status.normal", warning: "status.warning", critical: "status.critical" };
 const LEVEL_TONES = { warning: "warn", critical: "bad" };
+// The theme color each warning tone is drawn in, on the bar and in the System popup.
+export const TONE_COLORS = { warn: "ansi3", bad: "ansi1" };
 
 // One decimal, without a trailing ".0": 40.8, 48.
-const gb = (bytes) => {
+export const gb = (bytes) => {
   const tenths = Math.round((bytes / GiB) * 10);
   return tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1);
 };
-const percent = (share) => Math.round(share * 100);
+export const percent = (share) => Math.round(share * 100);
 const cellsOf = (share) => Math.max(0, Math.min(CELLS, Math.round((Number.isFinite(share) ? share : 0) * CELLS)));
 
 // Per item: the text, the share its meter shows, its warning color, and the tooltip.
@@ -43,7 +45,7 @@ const FACES = {
 };
 
 // How long ago a stale value was read: seconds under two minutes, else whole minutes.
-function ageWords(ms, t) {
+export function ageWords(ms, t) {
   const seconds = Math.floor(ms / 1000);
   return seconds < 120 ? t("status.seconds", { n: seconds }) : t("status.minutes", { n: Math.floor(seconds / 60) });
 }

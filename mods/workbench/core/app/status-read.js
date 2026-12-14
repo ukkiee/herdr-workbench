@@ -22,17 +22,24 @@ export const SLOW_MS = 30000;
 export const STALE_MS = 2 * SLOW_MS + FAST_MS;
 // A read with no answer this long is given up: Herdr's exec has been seen never to answer.
 export const STUCK_MS = 30000;
+// How many reads the System popup's charts go back: two minutes while the window is in front.
+export const SERIES = 24;
 // A tick a little early still reads: timers ring late or early by some hundreds of ms.
 const EARLY_MS = 1000;
 
 // The items the System read gives values for: the table's System Section, by the same ids.
 const SYSTEM_IDS = STATUS_ITEMS.filter((item) => item.section === "system").map((item) => item.id);
 
+// The share each chart follows, of a good reading's value.
+const CHARTS = { cpu: (value) => value.used, memory: (value) => value.used / value.total };
+
 // keepReading(kept, reading) → what the Status bar keeps after a System read: per item the last
-// value read and when, and the failure of the last read if it failed. kept: the one before, or
-// null. reading: readSystem's result, or null for nothing read yet.
+// value read and when, the failure of the last read if it failed, and per chart (CHARTS) the
+// shares of the last SERIES good readings, oldest first. kept: the one before, or null.
+// reading: readSystem's result, or null for nothing read yet.
 export function keepReading(kept, reading) {
-  const next = { asked: kept?.asked ?? null, last: { ...kept?.last }, fail: { ...kept?.fail } };
+  const next = { asked: kept?.asked ?? null, last: { ...kept?.last }, fail: { ...kept?.fail }, series: {} };
+  for (const id of Object.keys(CHARTS)) next.series[id] = kept?.series?.[id] ?? [];
   if (!reading) return next;
   next.asked = reading.at;
   for (const id of SYSTEM_IDS) {
@@ -40,6 +47,7 @@ export function keepReading(kept, reading) {
     if (one?.ok) {
       next.last[id] = { value: one.value, at: reading.at };
       delete next.fail[id];
+      if (CHARTS[id]) next.series[id] = [...next.series[id], CHARTS[id](one.value)].slice(-SERIES);
     } else next.fail[id] = one?.msg ?? { key: "status.noAnswer", args: { command: id } };
   }
   return next;

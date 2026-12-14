@@ -3,7 +3,7 @@
 // (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
-// times, and the Status bar with its items, and passes while every draw stays under LIMIT_MS.
+// times, the Status bar with its items and the System popup with its cells, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -198,8 +198,39 @@ export default class Budget extends View {
 }
 `;
 
+// The System popup with every cell it can show, the CPU and memory cells charting a full history,
+// one in its warning color and one stale.
+const systemPopupHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { systemPopupElement } from "./adapters/in/dialogs/view-system-popup.js";
+import { systemCells } from "./adapters/in/logic/system-cells.js";
+import { SERIES } from "./core/app/status-read.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const GiB = 2 ** 30;
+const ITEMS = [
+  { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
+  { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
+  { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
+  { id: "disk", section: "system", state: "stale", value: { used: 0.76, free: 222 * GiB, total: 926 * GiB }, age: 70000 },
+];
+const HISTORY = Array.from({ length: SERIES }, (_, i) => (i % 10) / 10);
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    const model = systemCells(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr);
+    systemPopupElement(t, model, "JetBrains Mono", tr);
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${model.cells.length} items\`);
+  }
+}
+`;
+
 const HARNESSES = {
   "status-bar": statusHarness,
+  "system-popup": systemPopupHarness,
   tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
   "tab-rows": () => rowsHarness("tab-rows"),
 };
@@ -237,7 +268,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar");
+      && measure(probe, "status-bar") && measure(probe, "system-popup");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

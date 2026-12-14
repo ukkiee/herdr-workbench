@@ -157,6 +157,19 @@ export function pressSpot(e, { width = 0, right } = {}) {
   return belowSpot({ position: e.position, local, height }, { width, right: right?.(origin) });
 }
 
+// pressAbove(e, { width, height }) → { x, y }: where a popup of that size opens right over the
+// element pressed (a mouse press e: its position, local_position and bounds), its right edge on
+// the element's, 2 px above it: the Status bar runs along the window's bottom and its System
+// Section ends at the right. Before the element is measured the popup's corner goes at the
+// pointer. Kept inside the window's left and top edges; undefined without a press.
+export function pressAbove(e, { width = 0, height = 0 } = {}) {
+  if (!e?.position) return undefined;
+  const local = e.local_position;
+  const right = e.position.x - (local?.x ?? 0) + (local ? e.bounds?.width ?? 0 : 0);
+  const top = e.position.y - (local?.y ?? 0);
+  return { x: Math.max(0, right - width), y: Math.max(0, top - height - 2) };
+}
+
 // Dialogs built around a list or panes: they need the room they were opened with, since
 // a list's height comes from its container. Every other dialog is a form.
 const FILLING = new Set([

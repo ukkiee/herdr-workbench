@@ -15,6 +15,15 @@ export const en = {
   "status.disk": "Disk {percent}% in use · {free} GB free",
   "status.seconds": { one: "Read 1 second ago", other: "Read {n} seconds ago" },
   "status.minutes": { one: "Read 1 minute ago", other: "Read {n} minutes ago" },
+  "status.popup.title": "This Mac",
+  "status.popup.cpu": "CPU",
+  "status.popup.memory": "Memory",
+  "status.popup.pressure": "Memory pressure",
+  "status.popup.disk": "Disk",
+  "status.popup.of": "of {total} GB",
+  "status.popup.swap": "Swap {used} of {total} GB",
+  "status.popup.free": "{free} GB free of {total} GB",
+  "status.popup.empty": "Nothing read yet",
 };
 
 export const ko = {
@@ -31,4 +40,13 @@ export const ko = {
   "status.disk": "디스크 {percent}% 사용 중 · 남은 공간 {free} GB",
   "status.seconds": "{n}초 전에 읽은 값",
   "status.minutes": "{n}분 전에 읽은 값",
+  "status.popup.title": "이 Mac",
+  "status.popup.cpu": "CPU",
+  "status.popup.memory": "메모리",
+  "status.popup.pressure": "메모리 압력",
+  "status.popup.disk": "디스크",
+  "status.popup.of": "{total} GB 중",
+  "status.popup.swap": "스왑 {total} GB 중 {used} GB",
+  "status.popup.free": "{total} GB 중 {free} GB 남음",
+  "status.popup.empty": "아직 읽은 값이 없습니다",
 };

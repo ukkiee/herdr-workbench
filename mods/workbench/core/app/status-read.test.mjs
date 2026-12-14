@@ -2,7 +2,7 @@
 // stale), when the Status bar reads, and what a read keeps. Readings are given as the System
 // read returns them (status-system.js); the clock, the window and the settings are stand-ins.
 import assert from "node:assert/strict";
-import { statusItems, keepReading, readStatus, dueRead, STALE_MS, FAST_MS, SLOW_MS, STUCK_MS } from "./status-read.js";
+import { statusItems, keepReading, readStatus, dueRead, STALE_MS, FAST_MS, SLOW_MS, STUCK_MS, SERIES } from "./status-read.js";
 import { STATUS_ITEMS } from "../domain/status-items.js";
 
 const MAC = { platform: "macos", visible: true, active: true };
@@ -106,3 +106,18 @@ const byId = (items) => Object.fromEntries(items.map((item) => [item.id, item]))
 }
 
 console.log("ok");
+
+// Each good read adds its CPU share and memory share to a short history, oldest first, for the
+// System popup's charts: two minutes of reads while the window is in front. A failed reading
+// adds nothing to its own history; only the last SERIES stay.
+{
+  assert.equal(SERIES * FAST_MS, 120000);
+  assert.deepEqual(keepReading(null, null).series, { cpu: [], memory: [] });
+  let kept = keepReading(null, reading(1000));
+  kept = keepReading(kept, reading(6000, { cpu: ok({ used: 0.2 }), memory: failed("vm_stat") }));
+  assert.deepEqual(kept.series, { cpu: [0.55, 0.2], memory: [40 / 48] });
+  for (let i = 0; i < SERIES + 5; i++) kept = keepReading(kept, reading(10000 + i * 5000, { cpu: ok({ used: i / 100 }) }));
+  assert.equal(kept.series.cpu.length, SERIES);
+  assert.equal(kept.series.cpu[0], 5 / 100);
+  assert.equal(kept.series.cpu.at(-1), (SERIES + 4) / 100);
+}
