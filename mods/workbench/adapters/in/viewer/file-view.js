@@ -26,7 +26,9 @@
 //   draftRead(view, cx)                     the tab's first look for its draft has ended
 //                                            (read, or failed): the pane's question may go on
 //   findMemory                              what the find bar remembers (newFindMemory), for
-//                                            all the host's views; without it, each its own
+//                                            all the host's views; without it, each its own.
+//                                            A bar starts from it and writes to it, and an
+//                                            open bar never reads it again
 // The editor calls come only from a host whose features have `editor` (viewer-popup.js
 // featuresOf). A popup's has not: its code and sources are code rows and its code cards lines,
 // and this module imports no EditorState, so the popup's modules make none.
@@ -137,11 +139,13 @@ function bindEditorKeys(cx) {
 }
 
 // What a host keeps for the find bar of all its views while it lives, so a bar opened again,
-// in this file or another, starts where the last one was: the query, the replacement, the
-// options (find-bar.js FIND_OPTIONS), each off at first, and the pattern a search was cut on
-// (find-turns.js), which is not run again until the query or an option changes.
+// in this file or another, starts where the last one changed it: the query, the replacement,
+// the options (find-bar.js FIND_OPTIONS), each off at first, and the patterns searches were
+// cut on (find-turns.js slow), which no bar of the host runs again. An open bar keeps its own
+// copy of the rest (openFind): what another tab's bar changes meanwhile reaches only the bars
+// opened after.
 export function newFindMemory() {
-  return { text: "", replacement: "", options: Object.fromEntries(FIND_OPTIONS.map((name) => [name, false])), slow: null };
+  return { text: "", replacement: "", options: Object.fromEntries(FIND_OPTIONS.map((name) => [name, false])), slow: [] };
 }
 
 // The steps a search under way keeps when an edit makes the bar count again (recount).
@@ -1552,13 +1556,13 @@ export class FileView {
     return this.host.findMemory ?? (this.ownFindMemory ??= newFindMemory());
   }
 
-  // The bar's query now, as find-query.js queryOf reads it: its text and the options.
+  // The bar's query now, as find-query.js queryOf reads it: its text and its options.
   findQuery() {
-    return { text: this.find.input.value(), ...this.findMemory().options };
+    return { text: this.find.input.value(), ...this.find.options };
   }
 
   // The bar's query and options as one value: the last search's matches are taken again only
-  // while it is the same, as another tab of the host can change the options meanwhile.
+  // while it is the same.
   queryKey() {
     return JSON.stringify(this.findQuery());
   }
@@ -1604,6 +1608,9 @@ export class FileView {
       this.findStep("type", cx);
     });
     input.on("submit", (event, cx) => this.findStep(event?.shift ? "previous" : "next", cx));
+    // options, replacement: the bar's own, copied from the memory now. Another tab's bar can
+    // change the memory while this one is open, and a search under way here must keep
+    // meaning what it meant when it started.
     // searching: the step a search under way lands with (findStep), null when none is.
     // found: { source, key, matches, capped } of the last search that ended, while they still
     // hold: the text searched, the query (queryKey), and every match there (up to MATCH_LIMIT;
@@ -1611,6 +1618,7 @@ export class FileView {
     // count: what the count says, the matches so far while a search goes on.
     this.find = {
       input, replaceInput: null, replacing: false, target, turns: findTurns({ memory }),
+      options: { ...memory.options }, replacement: memory.replacement,
       matches: [], at: -1, count: 0, error: null, searching: null, found: null, marks: null,
       doc: null, searchDoc: null, highlights: null, anchor: null,
     };
@@ -1632,11 +1640,11 @@ export class FileView {
   }
 
   // The replace row is asked for (the replace key) or not (the find key). Its input is made
-  // once, holding the last replacement; the row shows where replaceShown says.
+  // once, holding the replacement the bar opened with; the row shows where replaceShown says.
   showReplace(wanted) {
     const find = this.find;
     if (wanted && !find.replaceInput) {
-      const input = newReplaceInput(this.words(), (cx) => this.replaceOne(cx), this.findMemory().replacement);
+      const input = newReplaceInput(this.words(), (cx) => this.replaceOne(cx), find.replacement);
       input.on("change", (_event, cx) => {
         this.findMemory().replacement = input.value();
         if (this.find?.error === "malformed") {
@@ -1657,11 +1665,13 @@ export class FileView {
     return Boolean(find?.replacing && find.replaceInput && find.target === "editor" && this.features.edit === true);
   }
 
-  // An option button: the option flips, for every view of the host, and the bar finds again.
+  // An option button: the option flips in this bar, which finds again, and the memory takes
+  // the bar's options for the bars opened next.
   toggleOption(name, cx) {
     if (!FIND_OPTIONS.includes(name)) throw new Error(`find option ${JSON.stringify(name)}`);
-    const memory = this.findMemory();
-    memory.options = { ...memory.options, [name]: !memory.options[name] };
+    const options = { ...this.find.options, [name]: !this.find.options[name] };
+    this.find = { ...this.find, options };
+    this.findMemory().options = { ...options };
     this.findStep("type", cx);
     this.redraw(cx);
   }
@@ -1695,12 +1705,18 @@ export class FileView {
 
   // What a search in the editor reports (find-turns.js): the count so far, the matches, or why
   // there are none. Once it ends the step it was started for lands. A refused search leaves no
-  // matches to step over or replace: the next step searches again.
+  // matches to step over, replace or mark, the count it reached aside: the next step searches
+  // again.
   editorFound(editor, source, key, event, cx) {
     const find = this.find;
     if (!find || this.findEditor() !== editor) return;
-    if (event.kind === "progress" || event.kind === "refused") {
-      this.find = { ...find, at: -1, count: event.count, ...(event.kind === "refused" ? { searching: null, found: null } : {}) };
+    if (event.kind === "progress") {
+      this.find = { ...find, at: -1, count: event.count };
+      this.redraw(cx);
+      return;
+    }
+    if (event.kind === "refused") {
+      this.find = { ...find, matches: [], at: -1, count: event.count, marks: null, searching: null, found: null };
       this.redraw(cx);
       return;
     }
@@ -1727,9 +1743,10 @@ export class FileView {
     this.redraw(cx);
   }
 
-  // The replace row's replacement for the bar's query now (find-query.js replacementOf), or
-  // null when there is nothing to replace with: the row is not shown, the query finds nothing
-  // or does not compile (a search says why), or the replacement is malformed (the bar says so).
+  // The replace row's replacement for the bar's query now, { pieces, text }: find-query.js
+  // replacementOf's, and the text it was read from. Null when there is nothing to replace
+  // with: the row is not shown, the query finds nothing or does not compile (a search says
+  // why), or the replacement is malformed (the bar says so).
   replacementNow(cx) {
     if (!this.replaceShown()) return null;
     const query = queryOf(this.findQuery());
@@ -1737,8 +1754,9 @@ export class FileView {
       this.findStep("type", cx);
       return null;
     }
-    const replacement = replacementOf(query, this.find.replaceInput.value());
-    if (replacement.ok) return replacement.replacement;
+    const text = this.find.replaceInput.value();
+    const replacement = replacementOf(query, text);
+    if (replacement.ok) return { pieces: replacement.replacement, text };
     this.find = { ...this.find, error: "malformed" };
     this.redraw(cx);
     return null;
@@ -1753,38 +1771,16 @@ export class FileView {
 
   // The replace step over the last search's matches. A text that changed since that search
   // began (an edit whose change has not come yet) is not replaced in: the bar counts again.
-  // A selection past the matches counted (MATCH_LIMIT) is replaced when it is a match
-  // (replaceBeyond).
+  // Only a counted match is replaced: a selection past the last one counted (MATCH_LIMIT),
+  // a match or not, moves to the next one as any other selection does.
   replaceAt(editor, cx) {
     const replacement = this.replacementNow(cx);
     if (!replacement) return;
-    const { source, key, matches, capped } = this.find.found;
+    const { source, matches } = this.find.found;
     if (editor.value() !== source) return this.findStep("count", cx);
-    const selection = editor.selected_range();
-    const at = matchAt(matches, selection);
-    if (at >= 0) return this.put(editor, matches[at], replacedText(source, matches[at], replacement), "next", cx);
-    if (capped && matches.length && selection.start >= matches.at(-1).end) return this.replaceBeyond(editor, { source, key, selection, replacement }, cx);
+    const at = matchAt(matches, editor.selected_range());
+    if (at >= 0) return this.put(editor, matches[at], replacedText(source, matches[at], replacement.pieces), "next", cx);
     this.landEditor(editor, "next", cx);
-  }
-
-  // A selection past the counted matches: a search from its start for one match, in the bar's
-  // turns as every search, tells whether it is one; it is replaced only while the text, the
-  // query and the selection are still those. Else the step moves on as Replace does.
-  replaceBeyond(editor, { source, key, selection, replacement }, cx) {
-    const find = this.find;
-    this.find = { ...find, searching: "replace" };
-    find.turns.find(cx, { source, query: this.findQuery(), from: selection.start, limit: 1 }, (event, cx) => {
-      if (event.kind === "progress") return;
-      if (event.kind !== "done") return this.editorFound(editor, source, key, event, cx);
-      if (!this.find || this.findEditor() !== editor) return;
-      this.find = { ...this.find, searching: null };
-      const match = event.matches[0];
-      const now = editor.selected_range();
-      const same = match && match.start === selection.start && match.end === selection.end
-        && now.start === selection.start && now.end === selection.end && editor.value() === source && this.queryKey() === key;
-      if (!same) return this.findStep("next", cx);
-      this.put(editor, match, replacedText(source, match, replacement), "next", cx);
-    });
   }
 
   // Replace All: every match, with no limit, found and the span from the first to the last made
@@ -1799,7 +1795,7 @@ export class FileView {
     const source = editor.value();
     const key = this.queryKey();
     this.find = { ...find, searching: "replace-all" };
-    find.turns.find(cx, { source, query: this.findQuery(), replacement }, (event, cx) => {
+    find.turns.find(cx, { source, query: this.findQuery(), replacement: replacement.pieces, replacementText: replacement.text }, (event, cx) => {
       if (event.kind !== "done") return this.editorFound(editor, source, key, event, cx);
       if (!this.find || this.findEditor() !== editor) return;
       this.find = { ...this.find, searching: null };
@@ -1875,8 +1871,15 @@ export class FileView {
   rowsFound(source, key, event, cx) {
     const find = this.find;
     if (find?.target !== "rows" || !this.rowsShown() || this.rows.source !== source) return;
-    if (event.kind === "progress" || event.kind === "refused") {
-      this.find = { ...find, at: -1, count: event.count, ...(event.kind === "refused" ? { searching: null, found: null } : {}) };
+    if (event.kind === "progress") {
+      this.find = { ...find, at: -1, count: event.count };
+      this.redraw(cx);
+      return;
+    }
+    // As in the editor (editorFound): nothing left painted, marked or current.
+    if (event.kind === "refused") {
+      this.rows.clearFound();
+      this.find = { ...find, matches: [], at: -1, count: event.count, marks: null, searching: null, found: null };
       this.redraw(cx);
       return;
     }
@@ -1921,7 +1924,7 @@ export class FileView {
     const file = this.content.file;
     const source = this.rows.source;
     const find = this.find?.target === "rows" ? this.find : null;
-    const query = find ? { text: find.input.value(), options: { ...this.findMemory().options } } : null;
+    const query = find ? { text: find.input.value(), options: { ...find.options } } : null;
     const match = find && find.at >= 0 && find.found?.key === this.queryKey() ? find.matches[find.at] : null;
     cx.timer.after(0, (cx) => {
       if (this.content.file !== file) return;
@@ -2097,7 +2100,7 @@ export class FileView {
     return {
       input: find.input, label: findLabel(find.input.value(), find.count, find.at, tr),
       keys: findKeyLabels(hostWindow()?.platform ?? null),
-      options: this.findMemory().options, onOption: (name, cx) => this.toggleOption(name, cx),
+      options: find.options, onOption: (name, cx) => this.toggleOption(name, cx),
       // The replacement's error goes with its row: hidden, the row says nothing over the count.
       error: find.error === "malformed" && !replace ? null : find.error,
       onPrevious: (cx) => this.findStep("previous", cx),

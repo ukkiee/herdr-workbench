@@ -10,29 +10,35 @@
 // finally. So each turn sets a WATCH_MS timer before it starts and cancels it when it ends.
 // Herdr still rings a timer set before a cut step (late by up to about half a second,
 // measured on 0.1.21), so a watch that rings means its turn was cut. That search stops as
-// "slow", and its pattern is not run again until the find text or an option changes, a
-// recount after an edit of the document and a find bar opened again included: each run would
-// freeze every mod screen for another half second. A find or drop that comes while a turn is
-// still open counts the same, for a watch the host may not ring.
+// "slow", and the memory keeps its pattern with its options (keyOf): it is not run again
+// while the memory lives, by any find bar that shares it, whatever other patterns run
+// meanwhile, a recount after an edit of the document and a find bar opened again included:
+// each run would freeze every mod screen for another half second. Another find text or option
+// is another key and runs. A find or drop that comes while a turn is still open counts the
+// same, for a watch the host may not ring.
 // Replace All makes its text in the same watched turns once every match is found: a
 // replacement that makes a long text can hold a step too. A turn cut there stops it as "slow"
-// for that replacement only, and the pattern still counts.
+// for that replacement only, kept as typed (replacementText), and the pattern still counts.
 
 import { queryOf, matchesFrom, spanPieces, spanOf } from "../../../core/domain/find-query.js";
 
 export const TURN_MS = 20;
 export const WATCH_MS = 1000;
+// The cut keys a memory keeps, the oldest forgotten first: enough for every pattern one
+// session tries, and few enough that a long replacement kept with one stays small.
+export const SLOW_KEPT = 32;
 
 // findTurns({ now?, memory? }) → {
-//   find(cx, { source, query, limit?, from?, replacement? }, report)
+//   find(cx, { source, query, limit?, replacement?, replacementText? }, report)
 //       finds `query` (queryOf's input: { text, matchCase, words, regex }) in `source`, at
-//       most `limit` matches (Infinity unless given: replace all), from offset `from` (0
-//       unless given) on, and drops the search going before it, which reports nothing more.
+//       most `limit` matches (Infinity unless given: replace all), and drops the search going
+//       before it, which reports nothing more.
 //       `source` is a string, or an array of strings each searched on its own, as one text
 //       of them joined with a line break: no match runs from one into the next, and offsets
 //       are in that joined text.
 //       With `replacement` (replacementOf's, for a string source), the matches' replacement
-//       is made too (find-query.js spanPieces), in the same turns.
+//       is made too (find-query.js spanPieces), in the same turns; `replacementText` is the
+//       text it was read from, which a cut there is kept as.
 //       The first turn runs in this call; report(event, cx) gets the cx of the call it runs
 //       in, this one or a timer's:
 //         { kind: "progress", count }        a turn ended with more to do; count so far
@@ -45,15 +51,15 @@ export const WATCH_MS = 1000;
 //                                            pattern (or this replacement) ran
 //         { kind: "refused", count }         the host refused the next turn's timer (its
 //                                            task limit); count found before it
-//       A source, limit, from or replacement outside these, a report that is not a function,
+//       A source, limit or replacement outside these, a report that is not a function,
 //       or a query queryOf throws on throws here and leaves the search going.
 //   drop()  the find bar closes: the search going stops and reports nothing more
 // }
-// `memory` holds which pattern was cut ({ slow }), so a bar opened again remembers it: the
-// host's find memory, which outlives its bars. Make the turns one per find bar, never at
-// module level (copies may share modules).
-export function findTurns({ now = Date.now, memory = { slow: null } } = {}) {
-  if (!memory || typeof memory !== "object") throw new TypeError("findTurns needs a memory object");
+// `memory` holds the cut keys ({ slow: [{ key, build }] }, at most SLOW_KEPT), so a bar opened
+// again remembers them: the host's find memory, which outlives its bars and is shared by them.
+// Make the turns one per find bar, never at module level (copies may share modules).
+export function findTurns({ now = Date.now, memory = { slow: [] } } = {}) {
+  if (!memory || typeof memory !== "object" || !Array.isArray(memory.slow)) throw new TypeError("findTurns needs a memory object with a slow list");
   const state = { now, current: null, memory };
   return {
     find: (cx, request, report) => find(state, cx, request, report),
@@ -61,35 +67,28 @@ export function findTurns({ now = Date.now, memory = { slow: null } } = {}) {
   };
 }
 
-function find(state, cx, { source, query, limit = Infinity, from = 0, replacement = null }, report) {
+function find(state, cx, { source, query, limit = Infinity, replacement = null, replacementText = null }, report) {
   const parts = typeof source === "string" ? [source] : partsOf(source);
   if (!(limit === Infinity || (Number.isInteger(limit) && limit >= 1))) throw new RangeError(`find limit ${String(limit)} is not a count`);
-  const length = parts.reduce((sum, part) => sum + part.length + 1, -1);
-  if (!Number.isInteger(from) || from < 0 || from > length) throw new RangeError(`find from ${String(from)} is outside the text`);
   if (replacement !== null && (!Array.isArray(replacement) || typeof source !== "string")) throw new TypeError("a replacement is replacementOf's, for a string source");
+  if ((replacement === null) !== (replacementText === null) || (replacementText !== null && typeof replacementText !== "string")) {
+    throw new TypeError("a replacement comes with the text it was read from");
+  }
   if (typeof report !== "function") throw new TypeError("find needs a report function");
   const found = queryOf(query);
   discard(state);
   if (!found.ok || !found.pattern) {
-    state.memory.slow = null;
     report({ kind: found.ok ? "empty" : found.error }, cx);
     return;
   }
   const key = keyOf(found);
-  const build = replacement ? JSON.stringify(replacement) : null;
-  const slow = state.memory.slow;
-  if (slow?.key === key && (slow.build === null || slow.build === build)) {
+  const build = replacementText;
+  if (state.memory.slow.some((cut) => cut.key === key && (cut.build === null || cut.build === build))) {
     report({ kind: "slow" }, cx);
     return;
   }
-  if (slow?.key !== key) state.memory.slow = null;
-  let part = 0, base = 0;
-  while (from > base + parts[part].length) {
-    base += parts[part].length + 1;
-    part++;
-  }
   const search = {
-    parts, query: found, limit, replacement, report, key, build, phase: "find", part, base, next: from - base,
+    parts, query: found, limit, replacement, report, key, build, phase: "find", part: 0, base: 0, next: 0,
     matches: [], capped: false, pieces: null, built: 0, span: undefined, open: false, watch: null, later: null,
   };
   state.current = search;
@@ -107,14 +106,19 @@ function keyOf(found) {
 }
 
 // What a cut turn of `search` leaves in the memory: the pattern, and the replacement when the
-// cut came while making it.
-const slowOf = (search) => ({ key: search.key, build: search.phase === "build" ? search.build : null });
+// cut came while making it. The latest cut goes last, and the oldest past SLOW_KEPT goes.
+function keepCut(memory, search) {
+  const cut = { key: search.key, build: search.phase === "build" ? search.build : null };
+  const kept = memory.slow.filter((old) => old.key !== cut.key || old.build !== cut.build);
+  kept.push(cut);
+  memory.slow = kept.slice(-SLOW_KEPT);
+}
 
 function discard(state) {
   const search = state.current;
   if (!search) return;
   state.current = null;
-  if (search.open) state.memory.slow = slowOf(search);
+  if (search.open) keepCut(state.memory, search);
   search.watch?.cancel();
   search.later?.cancel();
 }
@@ -193,6 +197,6 @@ function buildSome(search, stop) {
 function watchRang(state, search, cx) {
   if (state.current !== search || !search.open) return;
   state.current = null;
-  state.memory.slow = slowOf(search);
+  keepCut(state.memory, search);
   search.report({ kind: "slow" }, cx);
 }

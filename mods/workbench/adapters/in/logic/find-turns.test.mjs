@@ -2,7 +2,7 @@
 // search reports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findTurns, TURN_MS, WATCH_MS } from "./find-turns.js";
+import { findTurns, TURN_MS, WATCH_MS, SLOW_KEPT } from "./find-turns.js";
 import { queryOf, matchesFrom, replacementOf, replaceAllSpan } from "../../../core/domain/find-query.js";
 
 // What Herdr throws when a mod has too many host tasks outstanding.
@@ -169,6 +169,8 @@ test("a caller's mistake throws and leaves the search going", () => {
     { source: "a", query: plain("a"), limit: 1.5 },
     { source: null, query: plain("a") },
     { source: "a", query: { text: "a", regex: false } },
+    { source: "a", query: plain("a"), replacement: ["b"] },
+    { source: "a", query: plain("a"), replacementText: "b" },
   ];
   for (const request of mistakes) assert.throws(() => turns.find(h.cx, request, () => {}), /./, JSON.stringify(request));
   assert.throws(() => turns.find(h.cx, { source: "a", query: plain("a") }, null), TypeError);
@@ -203,7 +205,7 @@ test("the watch rings over a cut turn: the search stops as slow", () => {
   assert.equal(h.waiting(0).length, 0, "nothing goes on");
 });
 
-test("a slow pattern is not run again, on an edited document too, until its text or an option changes", () => {
+test("a slow pattern is not run again, on an edited document too, after other patterns ran", () => {
   const h = host(), turns = findTurns({ now: h.now });
   cutSearch(h, turns, SLOW, TEXT);
   h.ring(WATCH_MS);
@@ -219,10 +221,28 @@ test("a slow pattern is not run again, on an edited document too, until its text
   turns.find(h.cx, { source: TEXT, query: { ...SLOW, matchCase: true } }, option.report);
   h.drain();
   assert.equal(option.last().kind, "done", "another option runs");
+  const other = events();
+  turns.find(h.cx, { source: TEXT, query: regex("b") }, other.report);
+  h.drain();
+  assert.equal(other.last().kind, "done", "another text runs");
 
   const back = events();
   turns.find(h.cx, { source: TEXT, query: SLOW }, back.report);
-  assert.notEqual(back.seen[0].kind, "slow", "back to the slow text after a change runs again");
+  assert.deepEqual(back.seen, [{ kind: "slow", cx: "caller" }], "back to the slow text, it is still not run");
+});
+
+test("the memory keeps the last SLOW_KEPT cut patterns", () => {
+  const h = host(), memory = { slow: [] }, turns = findTurns({ now: h.now, memory });
+  for (let i = 0; i <= SLOW_KEPT; i++) {
+    cutSearch(h, turns, regex(`a+b|x${i}`), TEXT);
+    h.ring(WATCH_MS);
+  }
+  assert.equal(memory.slow.length, SLOW_KEPT);
+  const first = events(), last = events();
+  turns.find(h.cx, { source: TEXT, query: regex(`a+b|x${SLOW_KEPT}`) }, last.report);
+  assert.deepEqual(last.kinds(), ["slow"], "the latest is kept");
+  turns.find(h.cx, { source: TEXT, query: regex("a+b|x0") }, first.report);
+  assert.notEqual(first.seen[0].kind, "slow", "the oldest is forgotten");
 });
 
 test("a find while a turn is still open after a cut takes it as slow, for a watch the host may not ring", () => {
@@ -242,10 +262,14 @@ test("a find while a turn is still open after a cut takes it as slow, for a watc
   assert.deepEqual(after.kinds(), ["slow"], "a drop over an open turn counts the same");
 });
 
-test("the memory keeps a cut pattern for the turns of a find bar opened again", () => {
-  const h = host(), memory = { slow: null };
+test("the memory keeps a cut pattern for the turns of a find bar opened again, whatever another bar runs", () => {
+  const h = host(), memory = { slow: [] };
   cutSearch(h, findTurns({ now: h.now, memory }), SLOW, TEXT);
   h.ring(WATCH_MS);
+  const elsewhere = events();
+  findTurns({ now: h.now, memory }).find(h.cx, { source: TEXT, query: plain("other") }, elsewhere.report);
+  h.drain();
+  assert.equal(elsewhere.last().kind, "done");
   const e = events();
   findTurns({ now: h.now, memory }).find(h.cx, { source: TEXT, query: SLOW }, e.report);
   assert.deepEqual(e.kinds(), ["slow"]);
@@ -257,10 +281,11 @@ test("the memory keeps a cut pattern for the turns of a find bar opened again", 
 
 test("with a replacement, the span is made in the turns too, and a turn cut there is slow for that replacement only", () => {
   const source = "ab ".repeat(15), query = plain("a");
-  const replacement = replacementOf(queryOf(query), "\\Uxy").replacement;
+  const replacementText = "\\Uxy";
+  const replacement = replacementOf(queryOf(query), replacementText).replacement;
   const whole = replaceAllSpan(source, matchesFrom(source, queryOf(query)).matches, replacement);
-  const h = host(), memory = { slow: null }, turns = findTurns({ now: h.now, memory }), e = events();
-  turns.find(h.cx, { source, query, replacement }, e.report);
+  const h = host(), memory = { slow: [] }, turns = findTurns({ now: h.now, memory }), e = events();
+  turns.find(h.cx, { source, query, replacement, replacementText }, e.report);
   h.drain();
   assert.equal(e.last().kind, "done");
   assert.deepEqual(e.last().span, whole);
@@ -268,23 +293,39 @@ test("with a replacement, the span is made in the turns too, and a turn cut ther
 
   // Every match is found in the first turn; the turn after it is cut while making the span.
   const cut = events();
-  turns.find(h.cx, { source, query, replacement }, cut.report);
+  turns.find(h.cx, { source, query, replacement, replacementText }, cut.report);
   assert.deepEqual(cut.seen.map((event) => [event.kind, event.count]), [["progress", 15]]);
   h.cut();
   assert.throws(() => h.ring(0), Cut);
   h.ring(WATCH_MS);
   assert.deepEqual(cut.kinds(), ["progress", "slow"]);
   const again = events();
-  turns.find(h.cx, { source, query, replacement }, again.report);
+  turns.find(h.cx, { source, query, replacement, replacementText }, again.report);
   assert.deepEqual(again.kinds(), ["slow"], "the same replacement is not made again");
   const count = events();
   turns.find(h.cx, { source, query }, count.report);
   h.drain();
   assert.equal(count.last().kind, "done", "the pattern still counts");
   const other = events();
-  turns.find(h.cx, { source, query, replacement: replacementOf(queryOf(query), "z").replacement }, other.report);
+  turns.find(h.cx, { source, query, replacement: replacementOf(queryOf(query), "z").replacement, replacementText: "z" }, other.report);
   h.drain();
   assert.equal(other.last().kind, "done", "another replacement is made");
+});
+
+test("a cut replacement is kept as typed: another text that reads the same still runs", () => {
+  const source = "ab ".repeat(15), query = regex("a");
+  const typed = "x\\ny", same = "x\ny";
+  assert.deepEqual(replacementOf(queryOf(query), typed).replacement, replacementOf(queryOf(query), same).replacement);
+  const h = host(), turns = findTurns({ now: h.now, memory: { slow: [] } }), cut = events();
+  turns.find(h.cx, { source, query, replacement: replacementOf(queryOf(query), typed).replacement, replacementText: typed }, cut.report);
+  h.cut();
+  assert.throws(() => h.ring(0), Cut);
+  h.ring(WATCH_MS);
+  assert.deepEqual(cut.kinds(), ["progress", "slow"]);
+  const other = events();
+  turns.find(h.cx, { source, query, replacement: replacementOf(queryOf(query), same).replacement, replacementText: same }, other.report);
+  h.drain();
+  assert.equal(other.last().kind, "done");
 });
 
 test("an array source is searched part by part, at offsets in the parts joined with a line break", () => {
@@ -296,13 +337,6 @@ test("an array source is searched part by part, at offsets in the parts joined w
   findTurns({ now: h.now }).find(h.cx, { source: ["ab", "", "b"], query: regex("[\\s\\S]+") }, f.report);
   h.drain();
   assert.deepEqual(f.last().matches.map(({ start, end }) => [start, end]), [[0, 2], [4, 5]]);
-});
-
-test("from starts the search at an offset, and a limit of one finds the first match there", () => {
-  const h = host(), e = events();
-  findTurns({ now: h.now }).find(h.cx, { source: "x x x", query: plain("x"), from: 3, limit: 1 }, e.report);
-  assert.deepEqual(e.last().matches.map(({ start, end }) => [start, end]), [[4, 5]]);
-  assert.throws(() => findTurns({ now: h.now }).find(h.cx, { source: "x", query: plain("x"), from: 2 }, () => {}), RangeError);
 });
 
 test("a refused timer: the next turn's stops the search as refused, the watch's leaves the turn unwatched", () => {

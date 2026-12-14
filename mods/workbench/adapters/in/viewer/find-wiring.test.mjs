@@ -2,8 +2,9 @@
 // replacement in with set_selected_range and replace, Replace All the span from the first match
 // to the last with one replace, and neither puts anything in when the text changed under its
 // search or the replacement is malformed; the replace row is only in a view that edits; an
-// option finds again; the query and the options outlive the bar, for every view of the host;
-// the keys reach the bar through the root's actions. Herdr's modules are stood in by ones that
+// option finds again; the query and the options outlive the bar, for the bars a view of the
+// host opens next, while a bar already open keeps its own; a pattern cut once is not run
+// again by the host's bars; the keys reach the bar through the root's actions. Herdr's modules are stood in by ones that
 // keep the tree and the action handlers, the editor by one that keeps the calls made on it, and
 // the host's timers by a queue the test runs.
 import assert from "node:assert/strict";
@@ -89,6 +90,7 @@ const { EDITOR_ACTIONS } = await import("../logic/editor-keys.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { WATCH_MS, TURN_MS } = await import("../logic/find-turns.js");
 const { parseMarkdown } = await import("../../../core/domain/markdown-blocks.js");
+const { renderedTextOf } = await import("../logic/rendered-find.js");
 
 // The host's timers: after(ms, fn) queues fn, which the test runs with ring(); cancel() drops it.
 // refuse(ms) true makes after throw, as Herdr does past its outstanding task limit.
@@ -368,27 +370,83 @@ function fakeClock(step) {
   return { cut() { cutting = true; }, restore() { Date.now = realNow; }, add(ms) { time += ms; }, time: () => time };
 }
 
-// Another tab of the host changes an option: back in this tab, Replace finds again with the
-// options now, and moves to the match they find rather than replacing the last search's.
+// Another tab's bar changes an option while this tab's search for a replace goes on (the
+// clock passes a turn's time at each read, so it takes later turns): this bar keeps its own
+// options, shows them, and replaces with what they mean.
+for (const all of [false, true]) {
+  const clock = fakeClock(25);
+  try {
+    const memory = newFindMemory();
+    const a = codeView("ALPHA alpha", { memory });
+    const b = codeView("alpha", { memory });
+    press(a.view, EDITOR_ACTIONS.replace);
+    a.view.find.input.type("alpha");
+    a.view.find.replaceInput.type("beta");
+    ring();
+    assert.equal(selected(a.editor), "ALPHA");
+    if (all) bar(a.view).replace.onReplaceAll(cx);
+    else {
+      a.view.find.input.type("alpha");
+      bar(a.view).replace.onReplace(cx);
+    }
+    assert.ok(timers.some((t) => t.ms === 0 && !t.cancelled), `all ${all}: the search goes on in a later turn`);
+    press(b.view, EDITOR_ACTIONS.find);
+    bar(b.view).onOption("matchCase", cx);
+    ring();
+    assert.equal(memory.options.matchCase, true, "the memory takes the other bar's option");
+    assert.equal(bar(a.view).options.matchCase, false, `all ${all}: this bar keeps its own`);
+    assert.equal(a.editor.text, all ? "beta beta" : "beta alpha", `all ${all}: replaced as this bar's options find`);
+  } finally {
+    clock.restore();
+  }
+}
+
+// The same with regex: turned on in another tab while this bar, regex off, replaces (a) with
+// $1. The replacement is read as this bar's options read it, as written.
+{
+  const clock = fakeClock(25);
+  try {
+    const memory = newFindMemory();
+    const a = codeView("(a) (a)", { memory });
+    const b = codeView("(a)", { memory });
+    press(a.view, EDITOR_ACTIONS.replace);
+    a.view.find.input.type("(a)");
+    a.view.find.replaceInput.type("$1");
+    ring();
+    a.view.find.input.type("(a)");
+    bar(a.view).replace.onReplace(cx);
+    press(b.view, EDITOR_ACTIONS.find);
+    bar(b.view).onOption("regex", cx);
+    ring();
+    assert.equal(a.editor.text, "$1 (a)");
+  } finally {
+    clock.restore();
+  }
+}
+
+// Back in a tab whose bar counted with match case on, after another tab turned it off: the
+// count is still this bar's, and Replace All replaces what it counted.
 {
   const memory = newFindMemory();
   const a = codeView("ALPHA alpha", { memory });
+  const b = codeView("alpha", { memory });
   press(a.view, EDITOR_ACTIONS.replace);
+  bar(a.view).onOption("matchCase", cx);
   a.view.find.input.type("alpha");
   a.view.find.replaceInput.type("beta");
   ring();
-  assert.equal(selected(a.editor), "ALPHA");
-  const b = codeView("alpha", { memory });
+  assert.equal(bar(a.view).label, "1/1");
   press(b.view, EDITOR_ACTIONS.find);
   bar(b.view).onOption("matchCase", cx);
   ring();
-  bar(a.view).replace.onReplace(cx);
+  assert.equal(bar(a.view).label, "1/1");
+  bar(a.view).replace.onReplaceAll(cx);
   ring();
-  assert.equal(a.editor.text, "ALPHA alpha", "nothing the options now leave out is replaced");
-  assert.equal(selected(a.editor), "alpha", "the match with match case on is selected");
+  assert.equal(a.editor.text, "ALPHA beta");
 }
 
-// A search the host refused leaves no matches to replace: the last query's are not used.
+// A search the host refused leaves no matches to replace or mark: the last query's are not
+// used. With the timers back, Replace finds again and only moves to the new query's match.
 {
   const clock = fakeClock(25);
   try {
@@ -398,10 +456,18 @@ function fakeClock(step) {
     view.find.replaceInput.type("Y");
     ring();
     assert.equal(selected(editor), "a");
+    assert.notEqual(view.find.marks, null);
     refuse = (ms) => ms === 0;
     view.find.input.type("b");
+    assert.equal(view.find.marks, null, "no mark of the last query is left");
+    assert.deepEqual(view.find.matches, []);
+    refuse = () => false;
     bar(view).replace.onReplace(cx);
-    assert.equal(editor.text, "a b b", "nothing is replaced while the search is refused");
+    ring();
+    assert.equal(editor.text, "a b b", "the selection is no match of the query now: nothing is replaced");
+    assert.equal(selected(editor), "b");
+    assert.deepEqual(editor.range, { start: 2, end: 3 });
+    assert.equal(bar(view).label, "1/2");
   } finally {
     refuse = () => false;
     clock.restore();
@@ -509,7 +575,41 @@ for (const all of [false, true]) {
   }
 }
 
-// Replace on a match past the ones counted (MATCH_LIMIT) replaces it when the selection is one.
+// A pattern cut in one tab is not run again there after another tab's bar counted again with
+// its own pattern (an edit there): the host keeps every pattern cut.
+{
+  const clock = fakeClock(25);
+  try {
+    const memory = newFindMemory();
+    const a = codeView("aab ".repeat(50), { memory });
+    const b = codeView("other", { memory });
+    press(b.view, EDITOR_ACTIONS.find);
+    b.view.find.input.type("other");
+    ring();
+    press(a.view, EDITOR_ACTIONS.find);
+    bar(a.view).onOption("regex", cx);
+    a.view.find.input.type("a+b");
+    clock.cut();
+    assert.throws(() => ring(), Cut);
+    timers.find((t) => t.ms === WATCH_MS && !t.cancelled).fn(cx);
+    assert.equal(bar(a.view).error, "slow");
+    press(a.view, EDITOR_ACTIONS.closeFind);
+    b.editor.text = "other other";
+    b.view.edited(b.editor, cx);
+    ring();
+    assert.equal(b.view.find.count, 2, "the other tab counted again");
+    timers = [];
+    press(a.view, EDITOR_ACTIONS.findNext);
+    ring();
+    assert.equal(bar(a.view).error, "slow");
+    assert.equal(timers.filter((t) => t.ms === WATCH_MS).length, 0, "and runs no turn");
+  } finally {
+    clock.restore();
+  }
+}
+
+// Replace on a selection past the matches counted (MATCH_LIMIT) replaces nothing, a match
+// there too: it moves to the next match counted, as a selection that is no match does.
 {
   const text = "x ".repeat(10001);
   const { view, editor } = codeView(text);
@@ -521,7 +621,27 @@ for (const all of [false, true]) {
   editor.range = { start: 20000, end: 20001 };
   bar(view).replace.onReplace(cx);
   ring();
-  assert.equal(editor.text, `${"x ".repeat(10000)}y `);
+  assert.equal(editor.text, text);
+  assert.deepEqual(editor.range, { start: 0, end: 1 }, "the step wraps to the first match");
+}
+
+// The rendering's text views are searched each on its own: a pattern does not run from one
+// paragraph into the next, nor look past its paragraph's end.
+for (const [pattern, found] of [["a\\s+b|b", ["b"]], ["a(?=\\sb)", []], ["[\\s\\S]+", ["a", "b"]], ["^\\w+$", ["a", "b"]]]) {
+  const memory = newFindMemory();
+  memory.text = pattern;
+  memory.options.regex = true;
+  const { view } = codeView("", { memory });
+  const doc = parseMarkdown("a\n\nb");
+  view.document = { shown: () => ({ doc }), sync() {}, notifyTops() {} };
+  view.documentWanted = () => undefined;
+  view.content = { state: "markdown", file: "/demo/a.md", text: "a\n\nb" };
+  assert.equal(view.openFind(cx), true);
+  ring();
+  assert.equal(view.find.target, "rendering");
+  const { text } = renderedTextOf(doc);
+  assert.deepEqual(view.find.matches.map((match) => text.slice(match.start, match.end)), found, pattern);
+  assert.equal(view.find.count, found.length, pattern);
 }
 
 // The rendering's text changes under the bar and the host refuses the next turn of its search:
