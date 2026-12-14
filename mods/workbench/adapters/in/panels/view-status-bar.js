@@ -30,7 +30,7 @@ import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { popupPress } from "../logic/popup-press.js";
-import { pressAbove } from "../logic/ui-size.js";
+import { pressAbove, zoomOf } from "../logic/ui-size.js";
 import { tip } from "../shared/ui.js";
 
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
@@ -140,12 +140,12 @@ export default class StatusBar {
     if (e?.type === CHOICES_EVENT) this.readChoices(cx);
   }
 
-  // e: the press that opens the popup. size: SYSTEM_POPUP or SETTINGS_POPUP. The popup answers
-  // its key when it closes (view-system-popup.js, view-status-settings.js).
-  openPopup(e, size, props) {
+  // e: the press that opens the popup. size: SYSTEM_POPUP or SETTINGS_POPUP. edge: pressAbove's.
+  // The popup answers its key when it closes (view-system-popup.js, view-status-settings.js).
+  openPopup(e, size, props, edge) {
     if (!this.presses.opens()) return;
     const key = popupKey(props.view), answer = this.bus.wait(key), shown = this.presses.opened();
-    const at = pressAbove(e, size);
+    const at = pressAbove(e, { ...size, edge, zoom: zoomOf(settings()) });
     openOverlay({ mod: MOD, kind: "popup", ...size, ...(at ? { at } : {}), props: { ...props, key, lang: this.lang } });
     answer.finally(() => this.presses.closed(shown));
   }
@@ -155,7 +155,7 @@ export default class StatusBar {
     const faces = statusItems(this.kept, this.port).map((item) => ({ section: item.section, face: faceOf(item, this.t) }))
       .filter((one) => one.face);
     return statusBarElement(t, faces, settings()?.font_family, (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: this.kept }), {
-      press: (e) => this.openPopup(e, SETTINGS_POPUP, { view: "status-settings" }),
+      press: (e, edge) => this.openPopup(e, SETTINGS_POPUP, { view: "status-settings" }, edge),
       tip: this.t("status.settings.open"),
     });
   }
@@ -163,15 +163,16 @@ export default class StatusBar {
 
 // The bar for the faces to draw ({ section, face }, in the table's order), the settings button
 // at its right end. A zone with no face takes no room: the System Section keeps the right end.
-// openSystem(e): what a press on a System item does. settings: { press(e), tip }, what a press on
-// the settings button or a right press on the bar does and the button's tooltip; without it the
-// button is drawn but does nothing.
+// openSystem(e): what a press on a System item does. settings: { press(e, edge), tip }, what a press
+// on the settings button or a right press on the bar does (edge "press" for the right press: the
+// bar is the element pressed, so the popup goes at the press) and the button's tooltip; without it
+// the button is drawn but does nothing.
 export function statusBarElement(t, faces, font, openSystem, settings) {
   const left = faces.filter((one) => one.section !== "system");
   const right = faces.filter((one) => one.section === "system");
   return h_flex().id("status-bar").w_full().h(BAR_HEIGHT).min_w(0).px(8).gap(12).items_center().overflow_hidden()
     .bg(t.chrome).text_color(t.muted).text_size(TEXT)
-    .when(Boolean(settings?.press), (el) => el.on_mouse_down("right", (e, cx) => { cx.stop_propagation(); settings.press(e); }))
+    .when(Boolean(settings?.press), (el) => el.on_mouse_down("right", (e, cx) => { cx.stop_propagation(); settings.press(e, "press"); }))
     .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font)))
     .child(div().flex_1())
     .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, openSystem)))

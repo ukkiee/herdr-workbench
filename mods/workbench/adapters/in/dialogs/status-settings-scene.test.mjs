@@ -65,13 +65,15 @@ const files = new Map();
 let readFails = false;
 const shared = new Map();
 let overlays = [];
+// What Herdr's settings() answers: its zoom, when set.
+let appSettings = {};
 const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", ansi3: "#ff0", ansi6: "#0ff" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
     exec: async () => ({ code: 0, stdout: BUNDLE, stderr: "" }),
-    window: () => ({ platform: "macos", visible: true, active: true }), theme: () => COLORS, settings: () => ({}),
+    window: () => ({ platform: "macos", visible: true, active: true }), theme: () => COLORS, settings: () => appSettings,
     appHome: () => HOME,
     readTextFile: async (path) => { if (readFails) throw new Error("EACCES: permission denied"); return files.get(path) ?? null; },
     writeTextFile: async (path, text, expected) => {
@@ -186,6 +188,26 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   assert.deepEqual(notes(p2, ph), []);
   p2.close();
   await h.settle();
+}
+
+// A right press on the bar's empty middle: the bar is the element pressed, so the popup's right
+// edge goes at the press, 2 px above the bar; at Herdr's zoom 0.9 too, the popup drawn 558×387
+// window px.
+{
+  const { bar, h } = await openBar();
+  const middle = { position: { x: 900, y: 880 }, local_position: { x: 900, y: 6 }, bounds: { width: 1900, height: 26 } };
+  for (const [zoom, w, hgt] of [[1, 620, 430], [0.9, 558, 387]]) {
+    clock += 1000;
+    appSettings = { zoom };
+    overlays = [];
+    view(bar.render(h.cx)).calls.on_mouse_down[1](middle, h.cx);
+    appSettings = {};
+    assert.equal(overlays.length, 1);
+    assert.deepEqual([overlays[0].width, overlays[0].height, overlays[0].at], [620, 430, { x: 900 - w, y: 874 - hgt - 2 }]);
+    const { popup } = await openPopup(StatusSettings, overlays[0]);
+    popup.close();
+    await h.settle();
+  }
 }
 
 // A row turned off: gone from the bar at once, saved in the app's settings file, the other copies

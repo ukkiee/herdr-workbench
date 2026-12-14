@@ -61,12 +61,14 @@ Date.now = () => clock;
 let win = { platform: "macos", visible: true, active: true };
 let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
 let overlays = [], closed = [];
+// What Herdr's settings() answers: its zoom, when set.
+let appSettings = {};
 const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
-    exec: (...args) => answer(...args), window: () => win, theme: () => COLORS, settings: () => ({}),
+    exec: (...args) => answer(...args), window: () => win, theme: () => COLORS, settings: () => appSettings,
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
     openOverlay: (spec) => { overlays.push(spec); return `overlay-${overlays.length}`; }, closeOverlay: (id) => { closed.push(id); },
   },
@@ -153,6 +155,25 @@ const cells = (popup, h) => find(popup.render(h.cx), "system-cell-");
   clock += 1000;
   press(items[3], h);
   assert.equal(overlays.length, 2);
+}
+
+// At Herdr's zoom 0.9 the popup is drawn 558×297 window px from a spot in window px: it still
+// ends at the item's right edge, 2 px above it. The card is as tall as the popup it opened, so
+// its bottom is that 2 px above the bar (a popup overlay is as tall as what its mod draws).
+{
+  const { bar, h } = openBar();
+  await h.settle();
+  clock += 1000;
+  appSettings = { zoom: 0.9 };
+  overlays = [];
+  press(find(bar.render(h.cx), "status-item-")[0], h);
+  appSettings = {};
+  const spec = overlays[0];
+  assert.deepEqual([spec.width, spec.height, spec.at], [620, 330, { x: 1460 - 558, y: 874 - 297 - 2 }]);
+  const { popup, h: ph } = openPopup(spec);
+  assert.deepEqual(view(popup.render(ph.cx)).calls.h, [spec.height]);
+  popup.close();
+  await h.settle();
 }
 
 // Another Section's item has no press that opens the popup; a System item has.

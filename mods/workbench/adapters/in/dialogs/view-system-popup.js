@@ -14,7 +14,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, settings, closeOverlay } from "herdr";
 import { statusHere, latestKept, DIM } from "../panels/view-status-bar.js";
 import { statusItems, keepReading } from "../../../core/app/status-read.js";
-import { systemCells, POPUP_CELLS } from "../logic/system-cells.js";
+import { systemCells, POPUP_CELLS, SYSTEM_POPUP } from "../logic/system-cells.js";
 import { TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu } from "../shared/ui.js";
 
@@ -60,7 +60,8 @@ export default class SystemPopup {
 }
 
 // The popup for a model (system-cells.js systemCells): the header, then the cells two a row, or
-// a line saying nothing has been read.
+// a line saying nothing has been read. Its height is given in px: a popup overlay is as tall as
+// what its mod draws, so size_full() there would end the card under its content.
 export function systemPopupElement(t, model, font, words) {
   const rows = [];
   for (let i = 0; i < model.cells.length; i += 2) rows.push(model.cells.slice(i, i + 2));
@@ -68,7 +69,7 @@ export function systemPopupElement(t, model, font, words) {
     ? v_flex().id("system-popup-cells").flex_1().min_h(0).p(10).gap(10)
       .children(rows.map((row, i) => h_flex().id(`system-popup-row-${i}`).flex_1().min_h(0).gap(10).children(row.map((cell) => cellElement(t, cell, font)))))
     : v_flex().id("system-popup-empty").flex_1().items_center().justify_center().text_color(t.muted).child(words("status.popup.empty"));
-  return v_flex().id("system-popup").size_full().min_h(0).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
+  return v_flex().id("system-popup").w_full().h(SYSTEM_POPUP.height).min_h(0).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
     .child(h_flex().id("system-popup-head").h(36).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().flex_none().font_semibold().child(model.head.title))
       .when(Boolean(model.head.detail), (el) => el.child(div().flex_none().text_color(t.muted).child(model.head.detail))))
@@ -83,16 +84,17 @@ function cellElement(t, cell, font) {
     .child(h_flex().flex_none().gap(8).items_end().min_w(0)
       .child(div().id("system-big").flex_none().text_size(22).font_family(font ?? "JetBrains Mono").text_color(cell.tone ? tone : t.foreground).child(cell.big))
       .when(Boolean(cell.detail), (el) => el.child(div().id("system-detail").flex_none().text_size(12).text_color(t.muted).whitespace_nowrap().child(cell.detail)))
-      .child(div().flex_1())
       .when(Boolean(cell.chart?.length), (el) => el.child(chart(cell.chart, tone))))
     .when(cell.lit !== null, (el) => el.child(meter(t, cell.lit, tone)))
     .when(Boolean(cell.note), (el) => el.child(div().id("system-note").flex_none().text_size(11.5).text_color(t.muted).truncate().child(cell.note)));
 }
 
-// One bar per reading, oldest at the left, as tall as its share of CHART_H (at least 1 px).
+// One bar per reading, oldest at the left, as tall as its share of CHART_H (at least 1 px). It
+// takes the room the value and its detail leave, from the right: with less room than its bars
+// need, the oldest are cut at its left instead of the bars running over the cell's edge.
 function chart(shares, color) {
-  return h_flex().id("system-chart").flex_none().h(CHART_H).gap(1).items_end()
-    .children(shares.map((share) => div().w(BAR_W).h(Math.max(1, Math.round(share * CHART_H))).rounded(1).bg(color)));
+  return h_flex().id("system-chart").flex_1().min_w(0).overflow_hidden().justify_end().h(CHART_H).gap(1).items_end()
+    .children(shares.map((share) => div().flex_none().w(BAR_W).h(Math.max(1, Math.round(share * CHART_H))).rounded(1).bg(color)));
 }
 
 // POPUP_CELLS cells across the cell, the first `lit` of them in the tone's color.
