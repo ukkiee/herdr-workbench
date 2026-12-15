@@ -60,19 +60,33 @@ import { readFileSync, appendFileSync } from "node:fs";
 const scenario = JSON.parse(readFileSync(process.env.FAKE_GH, "utf8"));
 const args = process.argv.slice(2);
 const token = process.env.GH_TOKEN ?? null;
-appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, token }) + "\\n");
+// The server gh asks: --hostname, else GH_HOST, else github.com (gh help environment).
+const flag = args.indexOf("--hostname");
+const host = flag >= 0 ? args[flag + 1] : process.env.GH_HOST || "github.com";
+appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, token, host }) + "\\n");
 const answer = ({ code = 0, stdout = "", stderr = "" }) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exitCode = code; };
 const tokens = scenario.tokens ?? {};
 if (args[0] === "auth" && args[1] === "token") {
   const user = args[args.indexOf("--user") + 1], given = tokens[user];
   answer(given ? { stdout: given + "\\n" } : { code: 1, stderr: "no oauth token found for github.com account " + user + "\\n" });
 } else if (args[0] === "auth" && args[1] === "status") {
-  answer(scenario.status);
+  // --hostname keeps that host's accounts only.
+  const given = scenario.status;
+  if (flag >= 0 && given?.code === 0) {
+    const hosts = JSON.parse(given.stdout).hosts ?? {};
+    answer({ ...given, stdout: JSON.stringify({ hosts: host in hosts ? { [host]: hosts[host] } : {} }) + "\\n" });
+  } else answer(given);
+} else if (args[0] === "api" && host !== "github.com") {
+  answer({ code: 1, stderr: 'Get "https://' + host + '/api/v3/": dial tcp: lookup ' + host + ": no such host\\n" });
 } else if (args[0] === "api") {
   const who = token ? Object.keys(tokens).find((login) => tokens[login] === token) ?? "?" : "active";
   const paths = scenario.api?.[who] ?? {};
-  const path = Object.keys(paths).find((p) => args[2].startsWith(p));
-  answer(path ? paths[path] : { code: 1, stderr: "stand-in: no answer for " + who + " " + args[2] + "\\n" });
+  // The request path: the one argument that is neither a flag nor a flag's value.
+  const valued = ["--hostname", "--jq", "--method", "-X"];
+  const asked = args.slice(1).find((a, i, rest) => !a.startsWith("-") && !valued.includes(rest[i - 1]));
+  // The longest recorded path the request starts with: a page's own answer before its first page's.
+  const path = Object.keys(paths).filter((p) => asked.startsWith(p)).sort((a, b) => b.length - a.length)[0];
+  answer(path ? paths[path] : { code: 1, stderr: "stand-in: no answer for " + who + " " + asked + "\\n" });
 } else answer({ code: 1, stderr: "stand-in: unknown command\\n" });
 `);
 writeFileSync(join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
@@ -92,10 +106,11 @@ const pull = (number, state, more = {}) => ({ number, state, draft: false, merge
 const passing = { "repos/octo-home/demo/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/check-runs": ok({ total: 2, runs: [["completed", "success"], ["completed", "skipped"]] }), "repos/octo-home/demo/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/status": ok({ state: "pending", total: 0 }) };
 
 let calls = [], ghLog = "";
-// Herdr's exec on this computer, with `path` as PATH; every call written down.
-const execWith = (path) => (cmd, args = [], options = {}) => new Promise((resolve, reject) => {
+// Herdr's exec on this computer, with `path` as PATH and `more` added to its environment;
+// every call written down.
+const execWith = (path, more = {}) => (cmd, args = [], options = {}) => new Promise((resolve, reject) => {
   calls.push([cmd, args, options]);
-  execFile(cmd, args, { env: { ...process.env, PATH: path, FAKE_GH: join(tmp, "scenario.json"), FAKE_GH_LOG: ghLog } }, (err, stdout, stderr) => {
+  execFile(cmd, args, { env: { ...process.env, PATH: path, FAKE_GH: join(tmp, "scenario.json"), FAKE_GH_LOG: ghLog, ...more } }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);
     resolve({ code: err ? err.code : 0, stdout, stderr });
   });
@@ -111,6 +126,8 @@ function scenario(given) {
 }
 const ghCalls = () => readFileSync(ghLog, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
 const apiCalls = () => ghCalls().filter((one) => one.args[0] === "api");
+// The path a gh api call asked for: what follows --include.
+const pathOf = (one) => one.args[one.args.indexOf("--include") + 1];
 
 // ---- repositories
 
@@ -186,7 +203,7 @@ const noToken = () => {
 {
   scenario({ api: { active: { "repos/": ok([]) } } });
   assert.deepEqual(await read(tracked), { kind: "none", reason: "noPr", args: { branch: "feat/bar-remote" } });
-  assert.deepEqual(apiCalls().map((one) => one.args.slice(0, 3)), [["api", "--include", PULLS]], "asked under the name on the remote, for the owner's branch");
+  assert.deepEqual(apiCalls().map(pathOf), [PULLS], "asked under the name on the remote, for the owner's branch");
 }
 // A detached HEAD has no branch to ask for.
 {
@@ -253,6 +270,60 @@ const noToken = () => {
   const got = await read(tracked);
   assert.deepEqual([got.kind, got.pr.ci], ["shown", null]);
 }
+// GitHub's names ignore case: a remote written in other case than the repository's own name
+// still shows its pull request, at the address GitHub gave. Another repository's never.
+{
+  const own = "https://github.com/Octo-Home/Demo/pull/12";
+  scenario({ api: { active: { "repos/octo-home/demo/pulls": ok([pull(12, "open", { url: own })]), ...passing } } });
+  const got = await read(tracked);
+  assert.deepEqual([got.kind, got.pr?.url], ["shown", own]);
+  scenario({ api: { active: { "repos/octo-home/demo/pulls": ok([pull(12, "open", { url: "https://github.com/Octo-Home/Demo-fork/pull/12" })]) } } });
+  assert.deepEqual(await read(tracked), { kind: "none", reason: "noPr", args: { branch: "feat/bar-remote" } });
+}
+// More check runs than one page holds: the later pages are read too, and a failure there fails
+// the checks. Runs that couldn't all be read never pass: unknown, unless one read failed.
+{
+  const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", base = `repos/octo-home/demo/commits/${sha}/check-runs?per_page=100`;
+  const done = (n, end = "success") => Array.from({ length: n }, () => ["completed", end]);
+  const pages = (total, ...list) => Object.fromEntries([
+    [base, ok({ total, runs: list[0] })],
+    ...list.slice(1).map((runs, i) => [`${base}&page=${i + 2}`, ok({ total, runs })]),
+    [`repos/octo-home/demo/commits/${sha}/status`, ok({ state: "pending", total: 0 })],
+  ]);
+  const ciWith = async (answers) => {
+    scenario({ api: { active: { "repos/octo-home/demo/pulls": ok([pull(12, "open")]), ...answers } } });
+    return (await read(tracked)).pr.ci;
+  };
+  assert.equal(await ciWith(pages(150, done(100), [...done(49), ["completed", "failure"]])), "fail", "a failure on the second page");
+  assert.deepEqual(apiCalls().map(pathOf).filter((p) => p.includes("check-runs")).sort(), [base, `${base}&page=2`]);
+  assert.equal(await ciWith(pages(150, done(100), done(50))), "pass", "every run read and passed");
+  assert.equal(await ciWith(pages(150, done(100), [...done(49), ["in_progress", null]])), "pending");
+  // The second page not read: unknown, not passed.
+  assert.equal(await ciWith({ ...pages(150, done(100)), [`${base}&page=2`]: OFFLINE }), null);
+  // More runs than the pages read: unknown, unless one read failed.
+  const many = Array.from({ length: 4 }, () => done(100));
+  assert.equal(await ciWith(pages(900, done(100), ...many)), null, "runs past the last page read");
+  assert.equal(apiCalls().map(pathOf).filter((p) => p.includes("check-runs")).length, 5, "five pages at most");
+  assert.equal(await ciWith(pages(900, done(100, "failure"), ...many)), "fail");
+  // One page whose count is more than it holds, as a page cut short: never passed.
+  assert.equal(ciOf({ total: 150, runs: done(100) }, { state: "pending", total: 0 }), null);
+  assert.equal(ciOf({ total: 150, runs: [...done(99), ["queued", null]] }, { state: "pending", total: 0 }), null);
+}
+// GH_HOST in Herdr's environment (another GitHub server) changes nothing: every gh call names
+// github.com, the host the repository was found on.
+{
+  const elsewhere = execWith(`${bin}:/usr/bin:/bin`, { GH_HOST: "ghe.example.com" });
+  scenario({ api: { active: { "repos/octo-home/demo/pulls": ok([pull(12, "open")]), ...passing } } });
+  const got = await read(tracked, elsewhere);
+  assert.deepEqual([got.kind, got.pr?.ci], ["shown", "pass"]);
+  scenario({ api: { active: { "repos/": NOT_FOUND }, "octo-home": { "repos/octo-home/demo/pulls": ok([pull(12, "open")]), ...passing } }, status: TWO });
+  assert.equal((await read(tracked, elsewhere)).login, "octo-home");
+  const asked = ghCalls().filter((one) => !(one.args[0] === "auth" && one.args[1] === "token"));
+  assert.ok(asked.length >= 4);
+  for (const one of asked) assert.equal(one.args[one.args.indexOf("--hostname") + 1], "github.com", one.args.join(" "));
+  assert.deepEqual([...new Set(ghCalls().map((one) => one.host))], ["github.com"]);
+}
+
 // Failures that are no reason to hide: GitHub not reached, the rate limit (not another account's
 // turn), a repository git can't read.
 {

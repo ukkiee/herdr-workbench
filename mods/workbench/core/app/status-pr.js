@@ -4,7 +4,9 @@
 //
 // gh runs on this computer and names the repository in the request (`gh api repos/<owner>/<name>/…`),
 // also for a repository on another machine: the address of its remote, read by git there, names
-// it, so the other machine needs no gh and no sign-in. Only github.com counts as GitHub.
+// it, so the other machine needs no gh and no sign-in. Only github.com counts as GitHub, and
+// every gh call names it (--hostname): a GH_HOST in Herdr's environment would send gh to
+// another server.
 //
 // The account: the one that answered last for the repository's owner, else gh's active one. An
 // account GitHub turns away (401, 404: a private repository answers 404 to whoever can't see it,
@@ -70,6 +72,10 @@ const RUNS_JQ = "{total: .total_count, runs: [.check_runs[] | [.status, .conclus
 const STATUS_JQ = "{state, total: .total_count}";
 // A check run that ended in one of these fails the checks.
 const FAILED_RUNS = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"];
+// GitHub hands at most 100 check runs a page. A commit with more has its later pages read too,
+// RUN_PAGES pages in all at most: one more call per page each PR_MS, for the rare commit with
+// that many. Runs past them leave the checks unknown (ciOf).
+const RUNS_PER_PAGE = 100, RUN_PAGES = 5;
 
 const firstLine = (text) => String(text ?? "").trim().split("\n")[0].trim();
 const none = (reason, args = {}) => ({ kind: "none", reason, args });
@@ -137,7 +143,7 @@ async function gh(exec, login, args) {
 // One GET of the REST API as `login` → { ok, data } | { denied } (this account may not read it)
 // | { gone: "noGh" | "signedOut" } | { failed: detail }.
 async function api(exec, login, path, jq) {
-  const r = await gh(exec, login, ["api", "--include", path, "--jq", jq]);
+  const r = await gh(exec, login, ["api", "--hostname", HOST, "--include", path, "--jq", jq]);
   if (r.unstarted !== undefined) return { failed: r.unstarted };
   if (r.code === NO_GH) return { gone: "noGh" };
   if (r.code === SIGNED_OUT) return { gone: "signedOut" };
@@ -158,7 +164,7 @@ async function api(exec, login, path, jq) {
 // The accounts gh is signed in with on github.com, its active one first → { logins, active }
 // | { gone } | { failed }.
 async function accountsOf(exec) {
-  const r = await gh(exec, null, ["auth", "status", "--json", "hosts"]);
+  const r = await gh(exec, null, ["auth", "status", "--hostname", HOST, "--json", "hosts"]);
   if (r.unstarted !== undefined) return { failed: r.unstarted };
   if (r.code === NO_GH) return { gone: "noGh" };
   if (r.code !== 0) return { failed: firstLine(r.stderr) || `gh exited ${r.code}` };
@@ -175,10 +181,12 @@ async function accountsOf(exec) {
 }
 
 // The pull request to show of the branch's ones, newest first: an open one, else the newest.
+// Only one at the repository's own address: GitHub's names ignore case, so a remote may write
+// them in other case than the address GitHub answers with.
 function pick(list, name) {
   if (!Array.isArray(list)) return null;
-  const prefix = `https://github.com/${name}/pull/`;
-  const good = list.filter((one) => Number.isInteger(one?.number) && typeof one.url === "string" && one.url.startsWith(prefix));
+  const prefix = `https://github.com/${name}/pull/`.toLowerCase();
+  const good = list.filter((one) => Number.isInteger(one?.number) && typeof one.url === "string" && one.url.toLowerCase().startsWith(prefix));
   const one = good.find((pr) => pr.state === "open") ?? good[0];
   if (!one) return null;
   const state = one.merged ? "merged" : one.state === "closed" ? "closed" : one.draft ? "draft" : "open";
@@ -186,14 +194,35 @@ function pick(list, name) {
 }
 
 // ciOf(runs, status) → "fail" | "pending" | "pass" | "none" from the commit's check runs
-// ({ total, runs: [[status, conclusion]] }) and its commit statuses ({ state, total }). GitHub
-// answers "pending" for a commit with no statuses at all, so the state counts only with some.
+// ({ total, runs: [[status, conclusion]] }) and its commit statuses ({ state, total }), or null
+// (unknown) when fewer runs were read than GitHub counts and none of them failed: a run not
+// read may have failed. GitHub answers "pending" for a commit with no statuses at all, so the
+// state counts only with some.
 export function ciOf(runs, status) {
   const list = Array.isArray(runs?.runs) ? runs.runs : [];
   const statuses = Number(status?.total) > 0;
   if (list.some((one) => FAILED_RUNS.includes(one?.[1])) || (statuses && (status.state === "failure" || status.state === "error"))) return "fail";
+  if (Number(runs?.total) > list.length) return null;
   if (list.some((one) => one?.[0] !== "completed") || (statuses && status.state === "pending")) return "pending";
   return list.length || statuses ? "pass" : "none";
+}
+
+// The commit's check runs, page after page → { ok, data: { total, runs } } with what was read, or
+// the first page's failure. A later page that fails ends the reading: ciOf sees the runs short.
+// Past a page with a failed run nothing changes the answer, so nothing more is read.
+async function runsOf(exec, login, path) {
+  const page = (n) => api(exec, login, `${path}?per_page=${RUNS_PER_PAGE}${n > 1 ? `&page=${n}` : ""}`, RUNS_JQ);
+  const first = await page(1);
+  if (!first.ok) return first;
+  const total = Number(first.data?.total);
+  const runs = Array.isArray(first.data?.runs) ? [...first.data.runs] : [];
+  const pages = runs.some((one) => FAILED_RUNS.includes(one?.[1])) ? 1 : Math.min(RUN_PAGES, Math.ceil((Number.isFinite(total) ? total : 0) / RUNS_PER_PAGE));
+  const later = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page(i + 2)));
+  for (const more of later) {
+    if (!more.ok || !Array.isArray(more.data?.runs)) break;
+    runs.push(...more.data.runs);
+  }
+  return { ok: true, data: { total, runs } };
 }
 
 export async function readPr({ exec, git, root }, accounts = null) {
@@ -242,7 +271,7 @@ export async function readPr({ exec, git, root }, accounts = null) {
   let ci = null;
   if (pr.sha) {
     const [runs, status] = await Promise.all([
-      api(exec, login, `repos/${name}/commits/${pr.sha}/check-runs?per_page=100`, RUNS_JQ),
+      runsOf(exec, login, `repos/${name}/commits/${pr.sha}/check-runs`),
       api(exec, login, `repos/${name}/commits/${pr.sha}/status`, STATUS_JQ),
     ]);
     if (runs.ok && status.ok) ci = ciOf(runs.data, status.data);
