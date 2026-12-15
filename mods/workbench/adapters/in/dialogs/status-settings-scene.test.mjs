@@ -59,13 +59,15 @@ let clock = 1_000_000;
 Date.now = () => clock;
 
 // The app home and the files in it, by path. readFails: the next reads throw. holdReads: the
-// next reads never answer, as a host call of a copy that closed. holdWrites: the next writes
+// next reads wait in heldReads until let go; one never let go is a host call of a copy that
+// closed, which never answers. holdWrites: the next writes
 // wait in heldWrites until let go; each compares and writes as it is let go.
 const HOME = tempDir("status-settings-");
 const SETTINGS = join(HOME, "workbench/settings.json");
 const files = new Map();
 let readFails = false;
 let holdReads = false;
+const heldReads = [];
 let holdWrites = false;
 const heldWrites = [];
 // The system commands run, and the window Herdr reports.
@@ -84,7 +86,7 @@ const FAKES = {
     window: () => win, theme: () => COLORS, settings: () => appSettings,
     appHome: () => HOME,
     readTextFile: async (path) => {
-      if (holdReads) await new Promise(() => {});
+      if (holdReads) await new Promise((go) => heldReads.push(go));
       if (readFails) throw new Error("EACCES: permission denied");
       return files.get(path) ?? null;
     },
@@ -471,6 +473,38 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   popup.close();
   await h.settle();
   win = { platform: "macos", visible: true, active: true };
+}
+
+// The choices never answer: neither the read from the first timer nor the one made again at the
+// first look. The bar then reads the System Section by the choices it has (here every item on),
+// once, and still takes the choices when they come late.
+{
+  files.set(SETTINGS, JSON.stringify({ statusItems: { disk: false } }));
+  heldReads.splice(0);
+  holdReads = true;
+  execs = 0;
+  const h = host();
+  const bar = new StatusBar();
+  Object.assign(bar, { t: translator("en"), lang: "en", bus });
+  bar.init({ view: "status-bar" }, h.cx);
+  const ringAfter = async (when) => { for (const one of h.timers.filter(when)) { one.fn(h.cx); await flush(); } };
+  const tick = async () => { for (const one of h.timers) if (one.every) one.fn(h.cx); await flush(); };
+  await ringAfter((one) => one.after === 0);
+  await tick();
+  await ringAfter((one) => one.after === 6000);
+  await tick();
+  assert.equal(execs, 0, "no read before the choices while they may still come");
+  assert.equal(heldReads.length, 2, "the choices read twice");
+  h.tasks = [];
+  await ringAfter((one) => one.after > 6000);
+  await tick();
+  await h.settle();
+  assert.equal(execs, 1, "read once by the choices the bar has");
+  assert.deepEqual(shownItems(bar, h), ALL);
+  holdReads = false;
+  for (const go of heldReads.splice(0)) go();
+  await flush();
+  assert.deepEqual(shownItems(bar, h), ALL.slice(0, 3), "the late choices taken");
 }
 
 console.log("ok");

@@ -16,7 +16,8 @@
 //
 // Which items show is the person's choice, app-wide (status-settings.js): every copy, in any
 // layout, and the popups go by the same module state, read from the settings file when a copy
-// starts (from its first timer, before its first read) and again whenever a copy saved a choice
+// starts (from its first timer, before its first read; LAST_LOOK when that read never answers)
+// and again whenever a copy saved a choice
 // (CHOICES_EVENT). A row pressed in the Settings popup shows at once and is saved by the copy
 // that opened the popup (SAVE_EVENT): the popup may close before the save is done, and a closed
 // copy runs nothing after its next await.
@@ -46,6 +47,9 @@ const SECTION_COLORS = { agent: "ansi5", git: "accent", system: "ansi6" };
 export const DIM = 0.5;
 // ms after the bar starts: a first read still unanswered then is made again once.
 const FIRST_LOOK = 6000;
+// ms after the bar starts: choices still unread then (neither read answered) are waited for no
+// longer, and the bar reads by the choices the module holds; an answer after that is still taken.
+const LAST_LOOK = 2 * FIRST_LOOK;
 
 // The bus event that tells every copy the choices were saved: they read them again.
 export const CHOICES_EVENT = "status-choices";
@@ -142,6 +146,7 @@ export default class StatusBar {
     this.answered = false;
     cx.timer.after(0, (cx) => this.readChoices(cx));
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
+    cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx));
     cx.timer.every(FAST_MS, (cx) => this.tick(cx));
   }
 
@@ -155,6 +160,15 @@ export default class StatusBar {
     if (this.answered || this.busySince === null) return;
     this.busySince = null;
     this.tick(cx);
+  }
+
+  // The choices answered neither read: read the System Section by the choices the module holds (the
+  // defaults, or what another copy read) rather than never.
+  lastLook(cx) {
+    if (this.choicesRead) return;
+    this.choicesRead = true;
+    this.tick(cx);
+    cx.notify();
   }
 
   // Reads when due; else draws again while a value is on screen, so one read too long ago turns

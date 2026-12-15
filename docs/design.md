@@ -388,7 +388,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 낡을 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지, 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, 항목·설정 단추·우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지를(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지, 팝업이 곧바로 닫혀도 연 막대가 저장하는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 객체가 아닌 `statusItems`에 쓰지 않는지, macOS가 아니면 줄을 세지 않는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 낡을 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지, 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, 항목·설정 단추·우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지를(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지, 팝업이 곧바로 닫혀도 연 막대가 저장하는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 객체가 아닌 `statusItems`에 쓰지 않는지, macOS가 아니면 줄을 세지 않는지를).
 
 ### 사본과 상태
 
@@ -1848,7 +1848,10 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   거절도 없이 멈춘 적이 있고([플랫폼](herdr-mod-platform.md)), 그 읽기가 도는 것으로 세는 동안(`STUCK_MS`) 다른 읽기가
   시작하지 않는다. 그래서 `init`이 `cx.timer.after(0)`에서 설정 파일 읽기를 시작하고, 첫 System 읽기는 그 읽기가 답한 뒤에
   시작한다: 저장된 선택을 알기 전에 읽으면 System 항목을 모두 꺼 두었어도 명령을 한 번 돌린다. `FIRST_LOOK`(6초)까지
-  한 번도 답이 없는 System 읽기는 버리고 한 번 다시 하고, 그때까지 끝나지 않은 설정 파일 읽기도 다시 한다.
+  한 번도 답이 없는 System 읽기는 버리고 한 번 다시 하고, 그때까지 끝나지 않은 설정 파일 읽기도 다시 한다. 그 다시 한
+  읽기마저 `LAST_LOOK`(12초)까지 답하지 않으면 더 기다리지 않고 모듈이 가진 선택(다른 사본이 읽지 않았으면 기본값)으로
+  System 읽기를 시작한다: 설정 읽기가 답을 잃은 사본이 System을 영영 읽지 않는 것보다, 꺼 둔 항목에 명령을 한 번 돌리는 편이
+  낫다. 늦게 온 설정 답은 그대로 받는다.
 - **System popup은 스스로 읽지 않고 Status bar의 읽기를 그린다**(`view-system-popup.js`). 열 때 Status bar 사본이 지닌
   읽기(`kept`)를 props로 받고, 열린 동안 1초마다 사본들이 남긴 가장 새 읽기(`latestKept`, 모듈 상태)를 가져와 다시
   그린다. 그래서 값은 Status bar의 주기로 바뀌고, 같은 값을 얻으려 `exec`를 두 번 돌리지 않는다. 1초 틱은 stale로
@@ -1893,7 +1896,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **지킨 힙 규칙.** 모든 mod가 힙 하나(256 MB)를 함께 쓰고 순환 쓰레기와 다시 불러오기의 비용은 앱을 다시 시작할
   때까지 남으므로([플랫폼](herdr-mod-platform.md), 5절), 늘 도는 Status bar는 쥐는 것을 고정된 크기로 둔다. 사본이
   지니는 것은 항목마다 마지막 값과 실패, 차트마다 숫자 24개뿐이다(`keepReading`). 읽기는 사본마다 하나이고 버린 읽기의
-  늦은 답은 쓰지 않는다. 타이머는 사본마다 늘 도는 `FAST_MS` 하나와 시작 때 한 번 도는 둘(0 ms, `FIRST_LOOK`), System
+  늦은 답은 쓰지 않는다. 타이머는 사본마다 늘 도는 `FAST_MS` 하나와 시작 때 한 번 도는 셋(0 ms, `FIRST_LOOK`, `LAST_LOOK`), System
   popup은 열린 동안 1초 하나, Settings popup은 시작 때 한 번 도는 하나다. 팝업은 `exec`를 돌리지 않고 Status bar의
   읽기를 가리키며, System popup은 닫힐 때 그 참조를 놓는다. `render()`의 일은 표의 항목 수만큼이다.
 

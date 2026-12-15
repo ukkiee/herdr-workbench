@@ -2064,7 +2064,9 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   of the four commands (Programs, under Built from). A 0 ms timer after the bar starts reads
   the settings file, and the first read starts once that file read answers, so with every System
   item off no command runs; one still unanswered 6 s after the start, before any answer, is
-  dropped and made again once. Then a 5 s timer asks whether to read: 5 s after the last read asked
+  dropped and made again once. When the settings file has answered neither its read nor the one
+  made again at 6 s, the bar stops waiting 12 s after the start and reads by the choices it has
+  (every item on, unless another copy read the file); the late answer is still taken. Then a 5 s timer asks whether to read: 5 s after the last read asked
   while the window is in front (`window().active`), 30 s while it is behind other windows,
   each less 1 s for a timer that rings early; never while the window isn't visible (hidden or
   minimized), while every System item is off, or while the read going is younger than 30 s. A
@@ -2082,7 +2084,7 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
 - **Which items show** is app-wide: `statusItems` in `workbench/settings.json`, an object of
   item ids and `true` or `false` (`{ "disk": false }`); an id not in the table and a value
   that isn't `true` or `false` are ignored, and an item not named shows. A bar reads the file
-  from its first timer (again at 6 s if that read hasn't ended) and when another copy says it
+  from its first timer (again at 6 s if that read hasn't ended; no longer waited for at 12 s) and when another copy says it
   saved (`status-choices`). The file read is one of four: missing (every item shows), ok, not
   one JSON object (every item shows and the Settings popup's note says why; nothing is
   saved), or failed (the choices from before stay). A `statusItems` that isn't an object
@@ -5718,7 +5720,8 @@ plain strings (`VIEWER_TABLES`).
 - Start a bar's first read, and its first read of the settings file, from `cx.timer.after(0)`,
   never from `init`: a read started from `init` as the layout is switched back to has had no
   answer at all, and while it counts as going no other read starts. `FIRST_LOOK` makes it again
-  once.
+  once, and `LAST_LOOK` stops waiting for the settings file, so a bar whose two reads of it never
+  answer still reads the System Section.
 - The System popup and the Settings popup share one `popupPress`: a popup opened by the press
   that closed another gets no answer to its first call. The Settings popup reads the file from
   a timer for the same reason.
