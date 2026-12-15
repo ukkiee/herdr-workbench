@@ -4,7 +4,7 @@
 //
 // The app's JS engine frees no cycles (docs/herdr-mod-platform.md), and a view's parts hold it
 // through the closures it gave them: its shared parse (markdown-chunks.js parsedOf), the
-// chunks' drawing, the image copies' callbacks. A view whose tab closed would stay in memory
+// chunks' drawing, the image copies' callbacks, the change marks' count. A view whose tab closed would stay in memory
 // for good with everything those reach: the parse of each text it showed, the pane. So a view
 // that goes cuts them and empties what it held, and stops what would still run for it: the
 // folder watch it keeps (folder-watch.js) and the paint of its code rows (code-rows.js).
@@ -33,6 +33,7 @@ export function letGoView(view) {
   images.found.clear();
   images.pending.clear();
   images.rooms.clear();
+  if (view.changes) view.changes.recount = nothing;
   view.written = null;
   view.diskMark = null;
   view.marked = null;

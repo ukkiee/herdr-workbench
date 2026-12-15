@@ -350,6 +350,21 @@ try {
       assert.deepEqual(log, ["view"], "a dismissed tab menu gives the keyboard to the shown view");
     }
   }
+  // The change marks' git: one runner per machine for all the pane's tabs, so their reads of
+  // HEAD's files wait in one queue (git.js PARALLEL). A "changed" naming a repository reads that
+  // repository's HEAD watches; one without a root stands for missed events and reads them all.
+  {
+    const { pane } = paneOn(host());
+    assert.equal(pane.gitOf(null), pane.gitOf(null), "this computer's runner is shared");
+    assert.equal(pane.gitOf("m"), pane.gitOf("m"), "another machine's too");
+    assert.notEqual(pane.gitOf("m"), pane.gitOf(null), "one per machine");
+    const pokes = [];
+    pane.heads = { poke: (repo) => pokes.push(["all", repo]), pokeRoot: (root) => pokes.push(["root", root]), close() {} };
+    pane.event({ type: "changed", root: "/r" });
+    pane.event({ type: "changed" });
+    pane.event({ type: "menu" });
+    assert.deepEqual(pokes, [["root", "/r"], ["all", undefined]]);
+  }
 } finally {
   rmSync(home, { recursive: true, force: true });
 }

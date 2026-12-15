@@ -253,3 +253,31 @@ test("a listener's tell that throws costs only itself", async () => {
   await watches.poke(repo);
   assert.deepEqual(told, ["bbb"]);
 });
+
+test("a listener asked to retry is told by the next read that works, though it names the same commit", async () => {
+  const { g, watches } = setup();
+  g.set(null, "/r", "aaa");
+  const told = [];
+  const a = watches.listen(repo, { head: "aaa", tell: (h) => told.push(h) });
+  a.retry();
+  g.set(null, "/r", new Error("fatal: unable to read"));
+  await watches.poke(repo);
+  assert.deepEqual(told, [], "a read that fails tells nothing");
+  g.set(null, "/r", "aaa");
+  await watches.poke(repo);
+  assert.deepEqual(told, ["aaa"]);
+  await watches.poke(repo);
+  assert.deepEqual(told, ["aaa"], "once");
+});
+
+test("pokeRoot reads every machine's watch of that root, and no other", async () => {
+  const { g, watches } = setup();
+  for (const [on, root] of [[null, "/r"], ["m", "/r"], [null, "/s"]]) {
+    g.set(on, root, "aaa");
+    watches.listen({ on, root }, { head: "aaa", tell: () => {}, shown: false });
+  }
+  await watches.pokeRoot("/r");
+  assert.deepEqual(g.calls.map((c) => [c.on, c.cwd]).sort(), [["m", "/r"], [null, "/r"]].sort());
+  await watches.pokeRoot("/elsewhere");
+  assert.equal(g.calls.length, 2, "a root no watch has reads nothing");
+});

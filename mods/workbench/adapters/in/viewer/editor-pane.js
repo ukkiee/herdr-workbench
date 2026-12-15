@@ -154,12 +154,19 @@ export default class EditorPane {
     if (shown) this.visits = open(this.visits, shown.file);
     // The clock of the git reads of its tabs' menus and change marks, closed with the copy.
     this.clock = makeClock((ms, fire) => cx.timer.after(ms, fire));
-    // The file views' change marks (file-view.js, change-track.js): the git runner of a
-    // machine, one HEAD watch per repository for all the tabs (head-watch.js), poked by a
-    // "changed" on the bus (event), and the pane's next step for what the watch tells.
-    this.gitOf = (on) => makeGit(exec, on, { wait: this.clock.wait });
+    // The file views' change marks (file-view.js, change-track.js): one git runner per machine
+    // for all the tabs, so the reads of their HEAD files, which a commit starts together, wait
+    // in one runner's queue (git.js PARALLEL) rather than each past Herdr's limit of running
+    // execs; one HEAD watch per repository (head-watch.js), poked by a "changed" on the bus
+    // (event); and a later step of the pane's for what the watch tells.
+    const runners = new Map();
+    this.gitOf = (on) => {
+      const key = on ?? null;
+      if (!runners.has(key)) runners.set(key, makeGit(exec, key, { wait: this.clock.wait }));
+      return runners.get(key);
+    };
     this.heads = makeHeadWatches({ gitOf: this.gitOf, arm: (ms, fire) => cx.timer.after(ms, fire) });
-    this.later = (fn) => cx.timer.after(0, fn);
+    this.later = (fn, ms = 0) => cx.timer.after(ms, fn);
     this.sync(cx, noTabs());
     if (begin.handoff) this.receive(begin.handoff, cx);
     this.listen(cx);
@@ -866,10 +873,13 @@ export default class EditorPane {
   }
 
   // An event of the bus (main.js withBus): a git write of Workbench's may have moved HEAD, so
-  // the HEAD watches read it now (head-watch.js poke). Every repository's: a "changed" without
-  // a root stands for events that went unseen.
+  // the HEAD watches read it now (head-watch.js): those of the repository the "changed" names,
+  // on any machine, as it names no machine; every one for a "changed" without a root, which
+  // stands for events that went unseen.
   event(e) {
-    if (e?.type === "changed") this.heads?.poke();
+    if (e?.type !== "changed") return;
+    if (typeof e.root === "string" && e.root !== "") this.heads?.pokeRoot(e.root);
+    else this.heads?.poke();
   }
 
   // What the tab row draws and where its presses go (tab-strip.js).

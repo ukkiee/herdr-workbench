@@ -1,11 +1,13 @@
 // bun file-git.test.mjs: an editor tab's file's repository and git mark (file-git.js
-// readFileGit), against throwaway repositories.
+// readFileGit), and whether the file on disk is a symbolic link (workTreeLink), against
+// throwaway repositories.
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, realpathSync, symlinkSync, rmSync } from "node:fs";
 import assert from "node:assert/strict";
-import { readFileGit } from "./file-git.js";
+import { readFileGit, workTreeLink } from "./file-git.js";
+import { makeGit } from "./git.js";
 
 const base = realpathSync(tempDir("git-tools-file-git-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
@@ -50,5 +52,32 @@ assert.deepEqual(await readFileGit(exec, `${repo}/back\\slash.txt`), { ok: true,
 const refused = await readFileGit(async () => { throw new Error("spawn git ENOENT"); }, `${repo}/src/changed.js`);
 assert.equal(refused.ok, false);
 assert.equal(typeof refused.err, "string");
+
+// A file committed as a file: a link on disk is told, staged or not; a changed file, a clean one
+// and one gone from disk are no link. HEAD's own link is HEAD's business (head-file.js).
+{
+  const git = makeGit(exec, null);
+  writeFileSync(`${repo}/src/linked.js`, "l\n");
+  writeFileSync(`${repo}/src/staged.js`, "s\n");
+  writeFileSync(`${repo}/src/gone.js`, "g\n");
+  sh(repo, "git add -A && git commit -qm two");
+  const head = sh(repo, "git rev-parse HEAD").trim();
+  rmSync(`${repo}/src/linked.js`);
+  symlinkSync("clean.js", `${repo}/src/linked.js`);
+  rmSync(`${repo}/src/staged.js`);
+  symlinkSync("clean.js", `${repo}/src/staged.js`);
+  sh(repo, "git add src/staged.js");
+  rmSync(`${repo}/src/gone.js`);
+  writeFileSync(`${repo}/src/changed.js`, "c\n");
+  const link = (path) => workTreeLink(git, repo, path, head);
+  assert.deepEqual(await link("src/linked.js"), { ok: true, link: true });
+  assert.deepEqual(await link("src/staged.js"), { ok: true, link: true });
+  assert.deepEqual(await link("src/changed.js"), { ok: true, link: false });
+  assert.deepEqual(await link("src/clean.js"), { ok: true, link: false });
+  assert.deepEqual(await link("src/gone.js"), { ok: true, link: false });
+  const failed = await workTreeLink(makeGit(async () => { throw new Error("spawn git ENOENT"); }, null), repo, "src/linked.js", head);
+  assert.equal(failed.ok, false, "git that can't be started is a failure, not \"no link\"");
+  assert.equal(typeof failed.err, "string");
+}
 
 console.log("ok");

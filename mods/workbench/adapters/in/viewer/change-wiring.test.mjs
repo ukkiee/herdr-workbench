@@ -2,8 +2,12 @@
 // asks its repository and its text in HEAD once, and the marks are counted from the editor's
 // text against it: again 300 ms after typing stops (not before), at once when the editor gives
 // up the keyboard, and after HEAD names another commit, when the file is read from HEAD again.
-// A file HEAD lacks, one outside a repository and one too large get none. A closed tab stops
-// listening, two tabs in one repository share one HEAD watch, and drawing counts nothing.
+// A file HEAD lacks, one outside a repository, one too large (in HEAD or in the editor) and a
+// symbolic link on disk get none. A closed tab stops listening, two tabs in one repository
+// share one HEAD watch, and drawing counts nothing. A lookup git failed at is made again while
+// the tab shows, and a read of HEAD's file that failed is made again at the next read of HEAD.
+// Rollback first reads HEAD again: a commit since the count, a link on disk, or the text or
+// selection changing meanwhile puts nothing in, and neither does a follow-up timer Herdr refuses.
 // Herdr's modules are stood in by ones that keep the tree, git by a runner that answers from a
 // made-up repository, and the host's timers by a queue the test runs.
 import assert from "node:assert/strict";
@@ -70,12 +74,15 @@ const { translator } = await import("../../../core/i18n/i18n.js");
 const { makeHeadWatches, POLL } = await import("../../out/head-watch.js");
 const { EDITOR_ACTIONS } = await import("../logic/editor-keys.js");
 const { unsaved } = await import("../../../core/domain/edit-state.js");
+const { EDIT_CHARS } = await import("../logic/file-edit.js");
 
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((go) => setImmediate(go)); };
 
 // The host's timers: after(ms, fn) queues fn; ring(ms) runs the ones queued for ms, and those
 // they queue for it, then lets the reads they start answer.
 let timers = [];
+// Whether the host refuses timers, as Herdr does past its limit of outstanding tasks.
+let refusing = false;
 const cx = new Proxy({}, {
   get: (_t, k) => {
     if (k === "then") return undefined;
@@ -83,6 +90,7 @@ const cx = new Proxy({}, {
     if (k === "timer") {
       return {
         after(ms, fn) {
+          if (refusing) throw new Error("cx.timer.after(ms, fn) exceeded the per-runtime outstanding host task limit of 1024");
           const timer = { ms, fn, cancelled: false };
           timers.push(timer);
           return { cancel() { timer.cancelled = true; } };
@@ -107,12 +115,22 @@ async function ring(ms) {
   } while (ms === 0 && queued(0) > 0);
 }
 
-// A repository at /repo as git answers about it: HEAD's commit, and each commit's files.
-// Every read is kept in `calls` as git's words.
+// A repository at /repo as git answers about it: HEAD's commit, each commit's files, the paths
+// that are symbolic links on disk (links), and how many of the next reads of a kind fail as a
+// machine out of reach does (fail). While `gate` is a promise, reads wait for it. Every read is
+// kept in `calls` as git's words.
 function fakeRepo() {
-  const repo = { head: "c1", commits: { c1: {} }, calls: [] };
-  const answer = (cwd, args) => {
+  const repo = { head: "c1", commits: { c1: {} }, calls: [], links: new Set(), fail: {}, gate: null };
+  const answer = (cwd, args, word) => {
     const ok = (out) => ({ ok: true, code: 0, out, err: "" });
+    if (repo.fail[word] > 0) {
+      repo.fail[word]--;
+      return { ok: false, code: 255, out: "", err: "ssh: connect to host m: Connection refused" };
+    }
+    if (args.includes("diff-index")) {
+      const path = args[args.length - 1];
+      return ok(repo.links.has(path) ? `:100644 120000 ${"a".repeat(40)} ${"0".repeat(40)} T\0${path}\0` : "");
+    }
     if (args.includes("--show-toplevel")) {
       const folder = args[args.indexOf("-C") + 1];
       return folder === "/repo" || folder.startsWith("/repo/") ? ok("/repo\n") : { ok: false, code: 128, out: "", err: "fatal: not a git repository (or any of the parent directories): .git" };
@@ -135,9 +153,11 @@ function fakeRepo() {
   };
   repo.gitOf = (on) => ({
     read: async (cwd, args) => {
-      repo.calls.push(args.includes("--show-toplevel") ? "toplevel" : args.includes("HEAD^{commit}") ? "head" : args.find((a) => a === "ls-tree" || a === "cat-file") ?? args.join(" "));
+      const word = args.includes("--show-toplevel") ? "toplevel" : args.includes("HEAD^{commit}") ? "head" : args.find((a) => a === "ls-tree" || a === "cat-file" || a === "diff-index") ?? args.join(" ");
+      repo.calls.push(word);
       assert.equal(on, null, "this computer's runner");
-      return answer(cwd, args);
+      if (repo.gate) await repo.gate;
+      return answer(cwd, args, word);
     },
   });
   return repo;
@@ -173,7 +193,7 @@ function paneHost(repo) {
     typed() {}, previewing: () => false, freeEditor() {}, active: () => null,
     makeEditor: (_view, options) => newEditor(options.value),
     gitOf: repo.gitOf,
-    later: (fn) => cx.timer.after(0, fn),
+    later: (fn, ms = 0) => cx.timer.after(ms, fn),
   };
   host.heads = makeHeadWatches({ gitOf: repo.gitOf, arm: (ms, fire) => cx.timer.after(ms, () => fire()) });
   return host;
@@ -187,10 +207,11 @@ async function open(host, file, text) {
   view.file = file;
   view.showFilled({ state: "code", file, text, language: "js" }, "editor", cx);
   await settle();
+  await ring(0);
   return view;
 }
 const marksOf = (view) => view.changes?.marks ?? null;
-const reset = () => { timers = []; };
+const reset = () => { timers = []; refusing = false; };
 
 // Opening: the repository, HEAD and the file in it are read once, and the marks are counted
 // from the editor's text: line 2 (of the 4 lines the editor draws) changed, a quarter of the
@@ -201,7 +222,7 @@ const reset = () => { timers = []; };
   repo.commits.c1["a.js"] = "a\nb\nc\n";
   const host = paneHost(repo);
   const view = await open(host, "/repo/a.js", "a\nB\nc\n");
-  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "cat-file"], "one read of each");
+  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "cat-file", "diff-index"], "one read of each");
   assert.deepEqual(marksOf(view), [{ top: 0.25, height: 0.25, kind: "modified" }]);
 
   // The editor's body draws them beside the editor, and drawing reads no text.
@@ -306,6 +327,8 @@ for (const [file, put, watched] of [["/repo/new.js", null, true], ["/elsewhere/a
 const press = (view, name) => view.render(cx).node.actions[EDITOR_ACTIONS[name]](null, cx);
 const caret = (view) => view.content.editor.selection;
 const putCaret = (view, start, end = start) => { view.content.editor.selection = { start, end }; };
+// The rollback key, once the reads it makes first have answered.
+const rollback = async (view) => { press(view, "rollbackLines"); await settle(); };
 
 // Next and previous change: the caret goes before the first line of the next or previous range,
 // and stays where it is past the last one and before the first.
@@ -360,7 +383,7 @@ const putCaret = (view, start, end = start) => { view.content.editor.selection =
   const view = await open(host, "/repo/a.js", "a\r\nB\r\nc\r\nD\r\n");
   const editor = view.content.editor;
   putCaret(view, 4);
-  press(view, "rollbackLines");
+  await rollback(view);
   assert.equal(editor.text, "a\r\nb\r\nc\r\nD\r\n", "line 2 back, CRLF kept");
   assert.equal(editor.replaced, 1, "one replace: one undo");
   assert.deepEqual(marksOf(view), [{ top: 0.6, height: 0.2, kind: "modified" }], "counted again at once");
@@ -369,10 +392,10 @@ const putCaret = (view, start, end = start) => { view.content.editor.selection =
 
   // Lines 1 to 3 selected up to line 4's start: line 4 is not in it, and nothing changes.
   putCaret(view, 0, 9);
-  press(view, "rollbackLines");
+  await rollback(view);
   assert.equal(editor.replaced, 1, "no change on the lines selected: nothing");
   putCaret(view, 0, 10);
-  press(view, "rollbackLines");
+  await rollback(view);
   assert.equal(editor.text, "a\r\nb\r\nc\r\nd\r\n");
   assert.equal(editor.replaced, 2);
   assert.deepEqual(marksOf(view), []);
@@ -388,7 +411,7 @@ const putCaret = (view, start, end = start) => { view.content.editor.selection =
   host.features = { ...host.features, edit: false };
   const view = await open(host, "/repo/a.js", "a\nB\n");
   putCaret(view, 2);
-  press(view, "rollbackLines");
+  await rollback(view);
   assert.equal(view.content.editor.text, "a\nB\n");
   assert.equal(view.content.editor.replaced, 0);
   putCaret(view, 0);
@@ -470,6 +493,180 @@ const putCaret = (view, start, end = start) => { view.content.editor.selection =
   assert.equal(repo.calls.filter((c) => c === "toplevel").length, 1, "the file is followed once");
   assert.ok(repo.calls.length > calls, "HEAD read again");
   assert.equal(marksOf(view).length, 2, "the editor's whole text: both changes");
+  view.dispose(cx, false);
+}
+
+// Rollback reads HEAD first. A commit made since the marks were counted (here in a terminal,
+// before the next read of HEAD): the key puts nothing in, and the file is read from the new
+// commit, against which the line is no change. The next press rolls back against that commit.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  const editor = view.content.editor;
+  repo.commits.c2 = { "a.js": "a\nB\n" };
+  repo.head = "c2";
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(editor.text, "a\nB\n", "a line the new commit holds stays");
+  assert.equal(editor.replaced, 0);
+  assert.deepEqual(marksOf(view), [], "counted against the new commit");
+  editor.text = "a\nX\n";
+  view.blurred(editor, cx);
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(editor.text, "a\nB\n", "rolled back to the new commit's line");
+  assert.equal(editor.replaced, 1);
+  view.dispose(cx, false);
+}
+
+// The text or the selection changing while HEAD is read: the key puts nothing in.
+for (const meanwhile of ["typed", "moved"]) {
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  const editor = view.content.editor;
+  putCaret(view, 2);
+  let go;
+  repo.gate = new Promise((resolve) => { go = resolve; });
+  press(view, "rollbackLines");
+  await settle();
+  if (meanwhile === "typed") editor.text = "a\nBB\n";
+  else putCaret(view, 0);
+  repo.gate = null;
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(editor.replaced, 0, `${meanwhile}: nothing put in`);
+  assert.equal(editor.text, meanwhile === "typed" ? "a\nBB\n" : "a\nB\n");
+  view.dispose(cx, false);
+}
+
+// A file that is a symbolic link on disk (HEAD's is a file): no marks, and the keys do nothing.
+// One that turns into a link after it was counted is not rolled back either, and its marks go.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  repo.links.add("a.js");
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(view), null, "a link on disk: no marks");
+  putCaret(view, 2);
+  await rollback(view);
+  assert.equal(view.content.editor.replaced, 0);
+  view.dispose(cx, false);
+
+  reset();
+  const later = fakeRepo();
+  later.commits.c1["a.js"] = "a\nb\n";
+  const other = await open(paneHost(later), "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(other).length, 1);
+  later.links.add("a.js");
+  putCaret(other, 2);
+  await rollback(other);
+  await ring(0);
+  assert.equal(other.content.editor.replaced, 0, "turned into a link: nothing put in");
+  assert.equal(marksOf(other), null, "and no marks");
+  other.dispose(cx, false);
+}
+
+// The follow-up timer refused: the rollback changes neither the selection nor the text, as the
+// edit would not reach the tab's unsaved edits.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  const editor = view.content.editor;
+  putCaret(view, 2);
+  refusing = true;
+  await rollback(view);
+  refusing = false;
+  assert.equal(editor.replaced, 0);
+  assert.equal(editor.text, "a\nB\n");
+  assert.deepEqual(editor.selection, { start: 2, end: 2 }, "the selection stays");
+  view.dispose(cx, false);
+}
+
+// The repository lookup failing (git out of reach), unlike a file outside any repository, is
+// made again every 10 s while the tab shows, not at each key typed, and not while it is hidden.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  repo.fail.toplevel = 2;
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(view), null);
+  const editor = view.content.editor;
+  editor.text = "a\nBB\n";
+  view.edited(editor, cx);
+  view.blurred(editor, cx);
+  assert.equal(reads(repo, "toplevel"), 1, "typing asks git nothing");
+  assert.equal(queued(POLL), 0, "hidden: not asked again");
+  view.showChanges(true);
+  assert.equal(queued(POLL), 1, "shown: asked again in 10 s");
+  await ring(POLL);
+  assert.equal(reads(repo, "toplevel"), 2);
+  assert.equal(marksOf(view), null, "failed again");
+  await ring(POLL);
+  assert.equal(reads(repo, "toplevel"), 3);
+  // Line 2 of the 3 the editor draws, on the 500 slices: 166 to 334.
+  assert.deepEqual(marksOf(view), [{ top: 166 / 500, height: 168 / 500, kind: "modified" }], "found: counted");
+  view.dispose(cx, false);
+
+  // A file outside any repository is not asked about again.
+  reset();
+  const plain = fakeRepo();
+  const outside = await open(paneHost(plain), "/elsewhere/a.js", "a\n");
+  outside.showChanges(true);
+  assert.equal(queued(POLL), 0, "outside a repository: no second lookup");
+  outside.dispose(cx, false);
+}
+
+// HEAD moved and its file failed to read: the next read of HEAD that works, though it names the
+// same commit, reads the file again.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  repo.commits.c2 = { "a.js": "a\nB\n" };
+  repo.head = "c2";
+  repo.fail["cat-file"] = 1;
+  await host.heads.poke();
+  await ring(0);
+  assert.equal(marksOf(view), null, "the read failed: no marks");
+  await host.heads.poke();
+  await ring(0);
+  assert.equal(reads(repo, "cat-file"), 3, "read again");
+  assert.deepEqual(marksOf(view), [], "counted against the new commit");
+  view.dispose(cx, false);
+}
+
+// The editor's text past the editor's limit (EDIT_CHARS), its HEAD file small: no marks, and
+// the keys do nothing.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\n" + "x".repeat(EDIT_CHARS));
+  assert.equal(marksOf(view), null, "past the limit: no marks");
+  putCaret(view, 2);
+  await rollback(view);
+  press(view, "nextChange");
+  assert.equal(view.content.editor.replaced, 0);
+  assert.deepEqual(caret(view), { start: 2, end: 2 });
   view.dispose(cx, false);
 }
 

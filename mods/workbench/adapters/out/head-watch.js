@@ -14,15 +14,19 @@ import { readHead, headMoved } from "../../core/app/head-file.js";
 export const POLL = 10000;
 
 // makeHeadWatches({ gitOf, arm, every? }) → {
-//   listen({ on, root }, { head?, tell, shown? }) → { show(shown), stop() }
+//   listen({ on, root }, { head?, tell, shown? }) → { show(shown), stop(), retry() }
 //       tell(hash) is called when a read names another commit than the listener's `head`
 //       (readHeadFile's; null for none yet), which then becomes its head. Without `head` the
 //       first read that works sets it, telling nothing. shown (default true): the listener is
-//       on screen, so its repository is read every `every` ms.
+//       on screen, so its repository is read every `every` ms. retry(): the listener's read of
+//       what it was told for failed, so the next read that works tells it again, whatever
+//       commit it names.
 //   poke(repo?) → Promise   read HEAD now, the repository's or (none named) every watched one;
 //                           resolves once the listeners have heard. A read already going is
 //                           waited for and made once more after it: it may have started
 //                           before what the poke tells of.
+//   pokeRoot(root) → Promise  poke every watch of `root`, on whatever machine: a "changed" on
+//                           the bus names the root alone.
 //   close()                 the copy closes: every timer and listener goes
 // }
 // gitOf(on) → the git runner (git.js makeGit) for machine `on` (null: this computer).
@@ -33,11 +37,15 @@ export function makeHeadWatches({ gitOf, arm, every = POLL }) {
   return {
     listen: (repo, listener) => listen(state, repo, listener),
     poke: (repo) => poke(state, repo),
+    pokeRoot: (root) => pokeRoot(state, root),
     close: () => close(state),
   };
 }
 
 const keyOf = ({ on = null, root }) => JSON.stringify([on, root]);
+
+// A listener's head after retry(): no read names it, so the next one that works tells.
+const UNHEARD = Symbol("unheard");
 
 function listen(state, repo, { head, tell, shown = true } = {}) {
   if (typeof repo?.root !== "string" || repo.root === "") throw new TypeError(`headWatch: a repository root, got ${JSON.stringify(repo?.root)}`);
@@ -58,6 +66,7 @@ function listen(state, repo, { head, tell, shown = true } = {}) {
       if (watch.listeners.size === 0 && state.watches.get(watch.key) === watch) state.watches.delete(watch.key);
       aim(state, watch);
     },
+    retry: () => { listener.head = UNHEARD; },
   };
 }
 
@@ -115,6 +124,11 @@ function poke(state, repo) {
     return watch ? read(state, watch, true) : Promise.resolve();
   }
   return Promise.all([...state.watches.values()].map((watch) => read(state, watch, true))).then(() => {});
+}
+
+function pokeRoot(state, root) {
+  const watches = [...state.watches.values()].filter((watch) => watch.root === root);
+  return Promise.all(watches.map((watch) => read(state, watch, true))).then(() => {});
 }
 
 function close(state) {

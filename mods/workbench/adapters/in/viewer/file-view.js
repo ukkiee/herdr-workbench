@@ -516,9 +516,12 @@ export class FileView {
 
   // The rollback key: the changed ranges on the selection's lines, or the caret's, take back the
   // last commit's lines, with one replace() so one undo takes it back (line-changes.js
-  // rollbackEdit). A selection that ends at a line's start leaves that line out. As the find
-  // bar's replace does (replaceAt), the edit is followed in the next step if the editor tells no
-  // change for it, and the marks are counted at once.
+  // rollbackEdit). A selection that ends at a line's start leaves that line out. The marks may
+  // be of a commit HEAD has left, or of a file turned into a link, so HEAD is read first
+  // (change-track.js current): then, or when the text, the selection or the editor changed
+  // meanwhile, nothing is put in, and the marks follow the new commit for the next press. As
+  // the find bar's replace does (put), the edit is followed in the next step if the editor tells
+  // no change for it, so a refused timer puts nothing in; the marks are counted at once.
   rollbackLines(cx) {
     if (this.features.edit !== true) return;
     const now = this.changesNow(cx);
@@ -532,19 +535,36 @@ export class FileView {
     if (end > start && to > from && lineStart(text, to + 1) === end) to -= 1;
     const edit = rollbackEdit(base, text, ranges, from, to);
     if (!edit) return;
+    const track = this.changes;
+    const still = () => {
+      if (this.gone || this.findEditor() !== editor || this.changes !== track || track.base !== base) return false;
+      try {
+        const range = editor.selected_range();
+        return range.start === selection.start && range.end === selection.end && editor.value() === text;
+      } catch {
+        return false;
+      }
+    };
     const follow = (cx) => {
       if (this.findEditor() !== editor) return;
       const content = this.content;
       if (editor.value() !== shownText(this.edits, content.file, content.text)) this.edited(editor, cx);
     };
-    try { cx.timer.after(0, follow); } catch {}
     try {
-      editor.set_selected_range({ start: edit.from, end: edit.to });
-      editor.replace(edit.text);
-    } catch {
-      return;
-    }
-    this.countChanges(cx);
+      cx.spawn(async (cx) => {
+        if (!(await track.current(cx)) || !still()) return;
+        let later;
+        try { later = cx.timer.after(0, follow); } catch { return; }
+        try {
+          editor.set_selected_range({ start: edit.from, end: edit.to });
+          editor.replace(edit.text);
+        } catch {
+          later.cancel();
+          return;
+        }
+        this.countChanges(cx);
+      });
+    } catch { /* refused: the key does nothing */ }
   }
 
   // Whether this view is on screen, for the change marks' HEAD reads (change-track.js show).
@@ -1029,17 +1049,30 @@ export class FileView {
     this.showFilled(next, body, cx);
   }
 
-  // Shows `next` with its body (fill) and puts the cursor where it was asked for (aimNow). The
-  // editor is made last, and its cursor goes in at the next step: making a large colored editor
+  // Shows `next` with its body (fill) and puts the cursor where it was asked for (aimNow); the
+  // change marks count the text shown. The editor is made last, and its cursor and its count
+  // come at the next step, in a timer set before it is made: making a large colored editor
   // (EditorState.new) can take longer than Herdr lets one step run, and Herdr then stops the
-  // step at the JS it runs after that call (docs/herdr-mod-platform.md). Rows make no editor
-  // and scroll at once.
+  // step at the JS it runs after that call, a timer it would set included
+  // (docs/herdr-mod-platform.md). A refused timer leaves them to this step. Rows make no editor
+  // and scroll and count at once.
   showFilled(next, body, cx) {
     this.setContent(next, cx);
+    let later = null;
+    if (body !== "rows" && editorOf(next.state)) {
+      try {
+        later = cx.timer.after(0, (cx) => {
+          this.aimNow(cx);
+          this.countChanges(cx);
+        });
+      } catch {
+        later = null;
+      }
+    }
     this.fill(next, body);
+    if (later && next.editor) return;
     if (next.editor || next.rows) this.countChanges(cx);
-    if (next.editor) cx.timer.after(0, (cx) => this.aimNow(cx));
-    else this.aimNow(cx);
+    this.aimNow(cx);
   }
 
   // The 1-based line the code rows show: the line the file was opened at (code-rows.js mark)

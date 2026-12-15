@@ -991,7 +991,8 @@ the left half of the strip the find marks use.
 - **When it counts again.** When typing stops for 300 ms, when the keyboard leaves the editor,
   and when the file is read again from disk. A commit or checkout made in Workbench shows at
   once; one made elsewhere, such as in a terminal, within 10 seconds while the file shows.
-- **Remote spaces.** The file is compared with the last commit by that machine's git.
+- **Remote spaces.** The file is compared with the last commit by that machine's git. When git
+  can't be asked (the machine is out of reach), it asks again every 10 seconds while the file shows.
 - **The marks.** The height is split into 500 slices, and a long run of changed lines is one long
   mark. A find mark is drawn over the change mark it meets. A mark can't be clicked: the scrollbar
   under it takes the press and the drag as before.
@@ -1003,6 +1004,9 @@ the left half of the strip the find marks use.
     last commit has them, every change the selection touches, or with no selection the change on
     the cursor's line. A selection that ends at the start of a line leaves that line out. One
     undo (cmd+Z, ctrl+Z) brings your lines back. In a view that doesn't edit, it does nothing.
+    It reads the last commit again first: when a commit came in since the marks were counted
+    (one made in a terminal shows only within 10 seconds), or the text or the selection changed
+    meanwhile, it puts nothing back and the marks catch up. Press it again then.
   - Both count your typing at once, without waiting for it to stop.
   - The rows of a large file's preview have no keys.
 
@@ -1916,8 +1920,9 @@ no file is open.
 - **A change of line ends alone doesn't show.** CRLF turned into LF, or the other way, and a last
   line break added or taken away count as no change. `git diff` still shows them.
 - **Some files get no marks:** a file the last commit doesn't have (a new file, the new name of a
-  renamed file), a symbolic link, a submodule, a binary file, a file past the editor's 400,000
-  characters, a repository with no commit yet and a file outside any repository.
+  renamed file), a symbolic link (in the last commit or on disk), a submodule, a binary file, a
+  file past the editor's 400,000 characters (in the last commit or as it is now), a repository
+  with no commit yet and a file outside any repository.
 - **Too many changed lines show no marks.** When comparing would take too long, nothing is drawn;
   in a file of 10,000 lines, 5,000 changed lines are past it.
 - **Korean being composed shows late.** A syllable still being composed, with the keyboard in the

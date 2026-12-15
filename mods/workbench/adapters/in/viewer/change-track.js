@@ -5,9 +5,11 @@
 // stopped for SETTLE_MS, and when the editor gives up the keyboard: a letter still being
 // composed (an input method) reaches the editor's value with no change event. The pane's HEAD
 // watch (head-watch.js) tells when HEAD names another commit, and the file is read from HEAD
-// again. Drawing reads `marks` and counts nothing.
-import { fileRepo } from "../../out/file-git.js";
-import { readHeadFile } from "../../../core/app/head-file.js";
+// again. A file that is a symbolic link on disk gets no marks: the editor shows its target, which
+// HEAD's text of the path says nothing about. Drawing reads `marks` and counts nothing.
+import { fileRepo, workTreeLink } from "../../out/file-git.js";
+import { POLL } from "../../out/head-watch.js";
+import { readHead, readHeadFile } from "../../../core/app/head-file.js";
 import { lineChanges } from "../../../core/domain/line-changes.js";
 import { changeMarks, rangesWithin } from "../logic/change-marks.js";
 import { lineCount } from "../logic/find.js";
@@ -15,15 +17,19 @@ import { EDIT_CHARS } from "../logic/file-edit.js";
 
 // ms typing must stop for before the marks are counted again.
 export const SETTLE_MS = 300;
+// ms after which a repository lookup git failed at is made again, while the view shows: as
+// often as the HEAD watch reads HEAD.
+export const FIND_AGAIN_MS = POLL;
 
 // new ChangeTrack(host, recount)
-//   host: the editor pane's { gitOf(on), heads, later(fn) }: the git runner of machine `on`
+//   host: the editor pane's { gitOf(on), heads, later(fn, ms?) }: the git runner of machine `on`
 //   (null: this computer), its HEAD watches (head-watch.js makeHeadWatches), and fn(cx) at the
-//   pane's next step, for what the HEAD watch tells outside of one.
+//   pane's step `ms` (default 0) from now, for what the HEAD watch tells outside of one and for
+//   a lookup made again; it may throw.
 //   recount(cx): the view counts again with its editor's text (count) and draws.
 // Fields the view reads: file (the file followed, null for none), marks (changeMarks' list,
-// null for no marks: no base, an editor of another file, or a diff past its limit), ranges
-// (lineChanges' ranges of that count, or null).
+// null for no marks: no base, an editor of another file, a text past EDIT_CHARS, or a diff past
+// its limit), ranges (lineChanges' ranges of that count, or null), base (the text they are of).
 export class ChangeTrack {
   constructor(host, recount) {
     this.host = host;
@@ -33,8 +39,13 @@ export class ChangeTrack {
     // { on, root } and the file's path from the root, once the repository is known.
     this.repo = null;
     this.path = null;
-    // The file's text in HEAD; null when there is none to count against (state other than "text").
+    // The file's text in HEAD, and the commit it was read at; null when there is none to count
+    // against (state other than "text", or a link on disk).
     this.base = null;
+    this.head = null;
+    // Whether git could not be asked for the file's repository, and the timer that asks again.
+    this.lost = false;
+    this.lookup = null;
     this.listener = null;
     this.ranges = null;
     this.marks = null;
@@ -51,23 +62,54 @@ export class ChangeTrack {
     this.drop();
     this.file = file;
     this.on = on;
-    const turn = ++this.reads;
+    this.find(++this.reads, cx);
+  }
+
+  // The file's repository. A lookup git could not answer (unlike a file in no repository) is
+  // made again FIND_AGAIN_MS later while the view shows (lookAgain), never at each key typed.
+  find(turn, cx) {
     cx.spawn(async (cx) => {
-      const where = await fileRepo(this.host.gitOf(on), file);
-      if (turn !== this.reads || !where.ok || !where.root) return;
-      this.repo = { on, root: where.root };
+      const where = await fileRepo(this.host.gitOf(this.on), this.file);
+      if (turn !== this.reads) return;
+      this.lost = !where.ok;
+      if (this.lost) this.lookAgain();
+      if (!where.ok || !where.root) return;
+      this.repo = { on: this.on, root: where.root };
       this.path = where.path;
       await this.readBase(turn, cx);
     });
   }
 
-  // The file read from HEAD. Every state but "outside" is listened for, as a commit may bring
-  // the file in: with the commit it was read at, or null for none (no commit yet, or a read
-  // that failed, which the next read of HEAD that works then tries again).
+  // A refused timer is asked for again when the view shows next.
+  lookAgain() {
+    if (!this.lost || !this.shown || this.lookup) return;
+    try {
+      this.lookup = this.host.later((cx) => {
+        this.lookup = null;
+        if (this.lost && this.file !== null) this.find(++this.reads, cx);
+      }, FIND_AGAIN_MS);
+    } catch {
+      this.lookup = null;
+    }
+  }
+
+  // The file read from HEAD, and whether it is a link on disk. Every state but "outside" is
+  // listened for, as a commit may bring the file in: with the commit it was read at, or null
+  // for none yet. A read that failed asks the HEAD watch to tell again at the next read of HEAD
+  // that works, so it is made again even when HEAD stays on that commit.
   async readBase(turn, cx) {
-    const read = await readHeadFile(this.host.gitOf(this.on), this.repo.root, this.path, { limit: EDIT_CHARS });
+    const git = this.host.gitOf(this.on);
+    const read = await readHeadFile(git, this.repo.root, this.path, { limit: EDIT_CHARS });
     if (turn !== this.reads) return;
-    this.base = read.state === "text" ? read.text : null;
+    let failed = read.state === "failed", text = read.state === "text" ? read.text : null;
+    if (text !== null) {
+      const link = await workTreeLink(git, this.repo.root, this.path, read.head);
+      if (turn !== this.reads) return;
+      failed = !link.ok;
+      if (!link.ok || link.link) text = null;
+    }
+    this.base = text;
+    this.head = text !== null ? read.head : null;
     if (!this.listener && read.state !== "outside") {
       this.listener = this.host.heads.listen(this.repo, {
         head: read.head ?? null,
@@ -75,7 +117,26 @@ export class ChangeTrack {
         shown: this.shown,
       });
     }
+    if (failed) this.listener?.retry();
     this.recount(cx);
+  }
+
+  // Whether the base is still what to roll back to: HEAD still on the commit it was read at, and
+  // the file no link on disk. A commit since, or a link, reads the base again (the marks follow)
+  // and answers false, as does a read that fails or a base read again meanwhile.
+  async current(cx) {
+    if (!this.repo || this.base === null) return false;
+    const turn = this.reads, git = this.host.gitOf(this.on);
+    const at = await readHead(git, this.repo.root);
+    if (turn !== this.reads || !at.ok) return false;
+    let moved = at.hash !== this.head;
+    if (!moved) {
+      const link = await workTreeLink(git, this.repo.root, this.path, at.hash);
+      if (turn !== this.reads || !link.ok) return false;
+      moved = link.link;
+    }
+    if (moved) await this.readBase(++this.reads, cx);
+    return !moved;
   }
 
   // HEAD names another commit. Told outside of a step, so the read goes in the pane's next one;
@@ -97,7 +158,7 @@ export class ChangeTrack {
   count(text, drawn = null) {
     this.settle?.cancel();
     this.settle = null;
-    const r = this.base !== null && typeof text === "string" ? lineChanges(this.base, text) : null;
+    const r = this.base !== null && typeof text === "string" && text.length <= EDIT_CHARS ? lineChanges(this.base, text) : null;
     this.ranges = r ? r.ranges : null;
     this.marks = r ? (drawn === null ? changeMarks(r.ranges, lineCount(text)) : changeMarks(rangesWithin(r.ranges, drawn), drawn)) : null;
   }
@@ -118,10 +179,16 @@ export class ChangeTrack {
     }
   }
 
-  // Whether the view is on screen: its repository's HEAD is read every few seconds only then.
+  // Whether the view is on screen: its repository's HEAD is read every few seconds only then,
+  // and a failed lookup of the repository made again.
   show(shown) {
     this.shown = Boolean(shown);
     this.listener?.show(this.shown);
+    if (this.shown) this.lookAgain();
+    else {
+      this.lookup?.cancel();
+      this.lookup = null;
+    }
   }
 
   // The file is let go of: the listener stops, and its texts go.
@@ -131,11 +198,15 @@ export class ChangeTrack {
     this.listener = null;
     this.settle?.cancel();
     this.settle = null;
+    this.lookup?.cancel();
+    this.lookup = null;
+    this.lost = false;
     this.file = null;
     this.on = null;
     this.repo = null;
     this.path = null;
     this.base = null;
+    this.head = null;
     this.ranges = null;
     this.marks = null;
   }
