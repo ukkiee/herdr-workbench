@@ -6,9 +6,11 @@
 // symbolic link on disk get none. A closed tab stops listening, two tabs in one repository
 // share one HEAD watch, and drawing counts nothing. A lookup git failed at is made again while
 // the tab shows, and a read of HEAD's file that failed is made again at the next read of HEAD.
-// Rollback first reads HEAD again: a commit since the count, a link on disk, or the text or
-// selection changing meanwhile puts nothing in, and neither does a follow-up timer Herdr refuses
-// nor a space that shows another machine than the marks were read on. A file git can't tell is a
+// Rollback first looks at the file on disk and its attributes, then reads HEAD last: a commit
+// since the count or during those reads, a link on disk, an attribute that makes checkout
+// convert the file, or the text or selection changing meanwhile puts nothing in, and neither
+// does a follow-up timer Herdr refuses nor a space that shows another machine than the marks
+// were read on. A file git can't tell is a
 // regular file on disk, and a text with a NUL, get no marks; a read from disk checks the file's
 // kind again; a lookup the host refused is made again; a rendering reads HEAD for nobody.
 // Herdr's modules are stood in by ones that keep the tree, git by a runner that answers from a
@@ -130,11 +132,12 @@ async function ring(ms) {
 // commit, each commit's files, the paths that are symbolic links on disk (links), the mode
 // `diff-index` gives other paths on disk when it lists them (modes; "000000" for a path out of
 // the index or gone), each path's `ls-files -v` tag (flags, "H" by default; "S" skip-worktree,
-// "h" assume-unchanged), and how many of the next reads of a kind fail as a machine out of
+// "h" assume-unchanged), the paths with the ident attribute (idents), and how many of the next
+// reads of a kind fail as a machine out of
 // reach does (fail). While `gate` is a promise, reads wait for it. Every read is kept in
 // `calls` as git's words.
 function fakeRepo(on = null) {
-  const repo = { on, head: "c1", commits: { c1: {} }, calls: [], links: new Set(), modes: {}, flags: {}, fail: {}, gate: null };
+  const repo = { on, head: "c1", commits: { c1: {} }, calls: [], links: new Set(), idents: new Set(), modes: {}, flags: {}, fail: {}, gate: null };
   const answer = (cwd, args, word) => {
     const ok = (out) => ({ ok: true, code: 0, out, err: "" });
     if (repo.fail[word] > 0) {
@@ -165,7 +168,7 @@ function fakeRepo(on = null) {
     }
     if (args.includes("check-attr")) {
       const path = args[args.length - 1];
-      return ok(["ident", "filter", "working-tree-encoding"].map((a) => `${path}\0${a}\0unspecified\0`).join(""));
+      return ok(["ident", "filter", "working-tree-encoding"].map((a) => `${path}\0${a}\0${a === "ident" && repo.idents.has(path) ? "set" : "unspecified"}\0`).join(""));
     }
     const cat = args.indexOf("cat-file");
     if (cat >= 0) {
@@ -819,6 +822,55 @@ for (const [what, put] of [["out of the index", (r) => { r.modes["a.js"] = "0000
   await host.heads.poke();
   await ring(0);
   assert.equal(marksOf(view)?.length, 1, "back on c1: counted against it");
+  view.dispose(cx, false);
+}
+
+// The file gets the ident attribute after it was opened, HEAD and the file on disk as they were:
+// the rollback key puts nothing in, and the marks go, as checkout converts the file.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(view)?.length, 1);
+  repo.idents.add("a.js");
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nB\n", "converted: the text stays");
+  assert.equal(marksOf(view), null, "converted: no marks");
+  view.dispose(cx, false);
+}
+
+// A commit lands while the rollback key looks at the file on disk or its attributes: HEAD is
+// read after them, so the line just committed stays as it is and the marks follow the commit.
+for (const word of ["ls-files", "diff-index", "check-attr"]) {
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  let commitAt = null;
+  const gitOf = (on) => {
+    const git = repo.gitOf(on);
+    return {
+      read: async (cwd, args) => {
+        if (commitAt && args.includes(commitAt)) {
+          commitAt = null;
+          repo.commits.c2 = { "a.js": "a\nB\n" };
+          repo.head = "c2";
+        }
+        return git.read(cwd, args);
+      },
+    };
+  };
+  const view = await open(paneHost(repo, gitOf), "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(view)?.length, 1);
+  commitAt = word;
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nB\n", `committed during ${word}: the text stays`);
+  assert.equal(view.content.editor.replaced, 0, word);
+  assert.deepEqual(marksOf(view), [], `committed during ${word}: counted against the new commit`);
   view.dispose(cx, false);
 }
 

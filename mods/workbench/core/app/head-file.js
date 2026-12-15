@@ -61,9 +61,9 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   if (!listed.ok) return { state: "failed", err: listed.err };
   const entry = entryOf(listed.out, path);
   if (!entry || entry.type !== "blob" || entry.mode === "120000") return { state: "none", head };
-  const attrs = await git.read(root, ["check-attr", "-z", ...CONVERTING, "--", path]);
+  const attrs = await checkoutConverts(git, root, path);
   if (!attrs.ok) return { state: "failed", err: attrs.err };
-  if (converts(attrs.out)) return { state: "converted", head };
+  if (attrs.converts) return { state: "converted", head };
   if (entry.size > limit * BYTES_PER_UNIT) return { state: "large", head };
   const r = await git.read(root, ["cat-file", "blob", entry.object]);
   if (!r.ok) return { state: "failed", err: r.err };
@@ -78,6 +78,15 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
 // driver this machine hasn't configured may still run where the file was checked out, and
 // running a smudge filter here to see could fetch over the network or run another program.
 const CONVERTING = ["ident", "filter", "working-tree-encoding"];
+
+// checkoutConverts(git, root, path) → { ok: true, converts } | { ok: false, err }
+//   converts: the attributes as they are now give `path` (from `root`, with "/") one of
+//   CONVERTING, so checkout writes the file other than its blob ("converted" above).
+//   Not ok: git could not be asked.
+export async function checkoutConverts(git, root, path) {
+  const r = await git.read(root, ["check-attr", "-z", ...CONVERTING, "--", path]);
+  return r.ok ? { ok: true, converts: converts(r.out) } : { ok: false, err: r.err };
+}
 
 // Whether `check-attr -z` output, "<path>\0<attribute>\0<value>\0" each, sets any of them.
 function converts(out) {

@@ -12,7 +12,7 @@
 // nothing.
 import { fileRepo, workTreeFile } from "../../out/file-git.js";
 import { POLL } from "../../out/head-watch.js";
-import { readHead, readHeadFile } from "../../../core/app/head-file.js";
+import { checkoutConverts, readHead, readHeadFile } from "../../../core/app/head-file.js";
 import { lineChanges } from "../../../core/domain/line-changes.js";
 import { changeMarks, rangesWithin } from "../logic/change-marks.js";
 import { lineCount } from "../logic/find.js";
@@ -134,22 +134,23 @@ export class ChangeTrack {
     this.recount(cx);
   }
 
-  // Whether the base is still what to roll back to: HEAD still on the commit it was read at, and
-  // the file a regular one on disk. A commit since, or no regular file, reads the base again (the
-  // marks follow) and answers false, as does a read that fails or a base read again meanwhile.
+  // Whether the base is still what to roll back to: the file a regular one on disk, checkout not
+  // converting it (its attributes may have changed since the base was read), and HEAD still on
+  // the commit the base was read at. HEAD is read last, after every other read, so a commit made
+  // while those answer tells. Anything else reads the base again (the marks follow) and answers
+  // false, as does a read that fails or a base read again meanwhile.
   async current(cx) {
     if (!this.repo || this.base === null) return false;
-    const turn = this.reads, git = this.host.gitOf(this.on);
-    const at = await readHead(git, this.repo.root);
+    const turn = this.reads, git = this.host.gitOf(this.on), root = this.repo.root;
+    const kind = await workTreeFile(git, root, this.path, this.head);
+    if (turn !== this.reads || !kind.ok) return false;
+    const attrs = await checkoutConverts(git, root, this.path);
+    if (turn !== this.reads || !attrs.ok) return false;
+    const at = await readHead(git, root);
     if (turn !== this.reads || !at.ok) return false;
-    let moved = at.hash !== this.head;
-    if (!moved) {
-      const kind = await workTreeFile(git, this.repo.root, this.path, at.hash);
-      if (turn !== this.reads || !kind.ok) return false;
-      moved = !kind.plain;
-    }
-    if (moved) await this.readBase(++this.reads, cx);
-    return !moved;
+    const still = at.hash === this.head && kind.plain && !attrs.converts;
+    if (!still) await this.readBase(++this.reads, cx);
+    return still;
   }
 
   // The followed file was read from disk and found changed: what is at its path may have turned

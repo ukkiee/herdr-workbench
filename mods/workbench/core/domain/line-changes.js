@@ -118,8 +118,10 @@ export function prevChange(ranges, line) {
 // offsets in `text`) that puts back the base lines of every range of lineChanges(base, text)
 // on the lines [from, to], or null when none is. Lines between two such ranges stay as they
 // are. The base lines go in with the text's own line end, its first one ("\n" when it has
-// none): a CRLF text stays CRLF though its base is LF. A deletion after a last line without a
-// newline has no line of its own, so that last line holds it too.
+// none): a CRLF text stays CRLF though its base is LF. A base line that ends in "\r" of its own
+// goes in with "\r\n" after it, as that "\r" would be read as part of the line end. A deletion
+// after a last line without a newline has no line of its own, so that last line holds it too.
+// An empty text has no last newline to keep, so it takes the base's.
 export function rollbackEdit(base, text, ranges, from, to = from) {
   const lines = linesOf(text);
   const last = lines.raw.length - 1;
@@ -129,7 +131,11 @@ export function rollbackEdit(base, text, ranges, from, to = from) {
   const end = /\r?\n/.exec(text)?.[0] ?? /\r?\n/.exec(base)?.[0] ?? "\n";
   // The edit is worked out on the text with a newline after every line, its last one too, so
   // every piece it puts together ends in one; a missing last newline is dealt with after.
-  const whole = lines.closed ? text : text + end;
+  // A last line without a newline that ends in "\r" loses it as a line end would: "\n" after it
+  // keeps it that, where "\r\n" would make it a letter of the line.
+  const tail = !lines.closed && text.endsWith("\r") ? "\n" : end;
+  const whole = lines.closed ? text : text + tail;
+  const endOf = (line) => (end === "\n" && line.endsWith("\r") ? "\r\n" : end);
   const raw = linesOf(whole).raw;
   const offsets = [0];
   for (const line of raw) offsets.push(offsets[offsets.length - 1] + line.length + 1);
@@ -138,19 +144,22 @@ export function rollbackEdit(base, text, ranges, from, to = from) {
   for (let i = 0; i < picked.length; i++) {
     const range = picked[i];
     if (i > 0) put += whole.slice(offsets[picked[i - 1].end], offsets[range.start]);
-    for (const line of baseLines.slice(range.baseStart, range.baseEnd)) put += line + end;
+    for (const line of baseLines.slice(range.baseStart, range.baseEnd)) put += line + endOf(line);
   }
   let start = offsets[first.start], stop = offsets[final.end];
-  if (!lines.closed && final.end === lines.count) {
+  if ((!lines.closed || (text === "" && !linesOf(base).closed)) && final.end === lines.count) {
     // The edit reaches a last line without a newline, so the text it leaves has none after its
     // last line either. That line is the last base line put in, or else the text's line before
     // the edit. An empty last line keeps its newline: without one it would be no line at all.
     stop = text.length;
-    if (start > text.length) { start = text.length; put = end + put; }
+    if (start > text.length) { start = text.length; put = tail + put; }
     const fromBase = final.baseEnd > final.baseStart;
     const lastLine = fromBase ? baseLines[final.baseEnd - 1] : final.start > 0 ? raw[final.start - 1] : "";
     if (bare(lastLine) !== "") {
-      const cut = fromBase ? end.length : lastLine.endsWith("\r") ? 2 : 1;
+      // A last line without a newline loses one "\r" at its end too, so a line whose own last
+      // letter is "\r" keeps the "\r" of its line end; else a CRLF line end goes whole.
+      const own = (fromBase ? lastLine : bare(lastLine)).endsWith("\r");
+      const cut = own ? 1 : fromBase ? end.length : lastLine.endsWith("\r") ? 2 : 1;
       if (put === "") start -= cut;
       else put = put.slice(0, -cut);
     }

@@ -95,6 +95,13 @@ test("rollback puts the base lines back in place of the change on the caret line
   assert.equal(rollback("a\n", "a\n", 0), null);
 });
 
+test("rollback keeps a carriage return that is part of a base line", () => {
+  assert.equal(apply("z\n", rollback("x\r\r\n", "z\n", 0)), "x\r\r\n");
+  assert.equal(apply("z\r\n", rollback("x\r\r\n", "z\r\n", 0)), "x\r\r\n");
+  assert.equal(apply("z", rollback("x\r\r", "z", 0)), "x\r\r", "a last line without a newline");
+  assert.equal(apply("z\n", rollback("a\rb\n", "z\n", 0)), "a\rb\n", "one inside a line");
+});
+
 test("rollback writes the base lines with the text's own line end", () => {
   assert.deepEqual(rollback("a\nb\nc\n", "a\r\nB\r\nc\r\n", 1), { from: 3, to: 6, text: "b\r\n" });
   assert.deepEqual(rollback("a\nb\nc\n", "a\r\nc\r\n", 1), { from: 3, to: 3, text: "b\r\n" });
@@ -139,7 +146,7 @@ function seeded(seed) {
 test("rollback across texts of short, empty, CRLF and unterminated lines leaves what lineChanges defines", () => {
   const random = seeded(20261215);
   const pick = (list) => list[Math.floor(random() * list.length)];
-  const words = ["a", "b", "c", "", " a", "ab"];
+  const words = ["a", "b", "c", "", " a", "ab", "x\r", "a\rb"];
   const textOf = (lines) => {
     const crlf = random() < 0.3, mixed = random() < 0.1;
     const lineEnd = () => (mixed ? pick(["\n", "\r\n"]) : crlf ? "\r\n" : "\n");
@@ -154,7 +161,7 @@ test("rollback across texts of short, empty, CRLF and unterminated lines leaves 
     return raw.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   };
   const closed = (text) => text === "" || text.endsWith("\n");
-  let pairs = 0;
+  let pairs = 0, emptyText = 0, ownReturn = 0;
   while (pairs < 2000) {
     const baseLines = Array.from({ length: Math.floor(random() * 7) }, () => pick(words));
     const lines = baseLines.slice();
@@ -172,6 +179,8 @@ test("rollback across texts of short, empty, CRLF and unterminated lines leaves 
     if (!before.length) { assert.equal(all, null, label); continue; }
     const back = apply(text, all);
     assert.deepEqual(ranges(base, back), [], `every change rolled back: ${label} → ${JSON.stringify(back)}`);
+    if (text === "" && !closed(base)) emptyText += 1;
+    if (linesOf(base).some((line) => line.endsWith("\r"))) ownReturn += 1;
     const was = linesOf(text), count = was.length;
     for (const [k, range] of before.entries()) {
       // The ranges on the line: a deletion sits on the line after it, and one after a last line
@@ -195,13 +204,17 @@ test("rollback across texts of short, empty, CRLF and unterminated lines leaves 
       // A text keeps having, or not having, its last newline, unless it ends up empty or its
       // last line is then an empty one, which needs the newline to be a line.
       const last = linesOf(after).at(-1);
-      if (after !== "" && last !== "") assert.equal(closed(after), closed(text), where);
+      if (after !== "" && last !== "") assert.equal(closed(after), text === "" ? closed(base) : closed(text), where);
     }
   }
   assert.equal(pairs, 2000);
+  assert.ok(emptyText > 0 && ownReturn > 0, `empty texts against a base without a last newline: ${emptyText}, bases with a line ending in its own "\\r": ${ownReturn}`);
 });
 
 test("rollback with an empty text or an empty base", () => {
   assert.deepEqual(rollback("a\nb\n", "", 0), { from: 0, to: 0, text: "a\nb\n" });
+  assert.deepEqual(rollback("abc", "", 0), { from: 0, to: 0, text: "abc" }, "an empty text takes the base's missing last newline");
+  assert.deepEqual(rollback("a\r\nb", "", 0), { from: 0, to: 0, text: "a\r\nb" });
+  assert.equal(apply("", rollback("a\n\r", "", 0)), "a\n\n", "but an empty last line keeps its newline");
   assert.deepEqual(rollback("", "x\ny\n", 1), { from: 0, to: 4, text: "" });
 });
