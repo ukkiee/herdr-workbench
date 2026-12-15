@@ -123,7 +123,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar, CHOICES_EVENT, loadChoices } = await import("./view-status-bar.js");
+const { default: StatusBar, CHOICES_EVENT, loadChoices, statusBarElement } = await import("./view-status-bar.js");
 const { FAST_MS } = await import("../../../core/app/status-read.js");
 const { default: StatusSettings } = await import("../dialogs/view-status-settings.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -989,6 +989,35 @@ const ghAnswer = async (cmd, args) => {
   }
   appSettings = {};
   assert.deepEqual(wrong, []);
+}
+
+// A long branch name and an operation named after it: each text is cut at a cap no common name
+// reaches, ending in an ellipsis, and the tooltip keeps the whole name. The Agent and Git zone
+// gives way when the bar is narrow, so the System Section and the settings button stay in it.
+{
+  const { faceOf } = await import("../logic/status-face.js");
+  const { textWidth } = await import("../logic/ui-size.js");
+  const en = translator("en");
+  const long = `feat/${"long-branch-name-".repeat(12)}end`;
+  const git = (id, value) => ({ section: "git", face: faceOf({ id, section: "git", state: "shown", value }, en) });
+  const faces = [
+    git("branch", { name: long, detached: false }),
+    git("operation", { name: { key: "ops.merging", args: { name: long } } }),
+    { section: "system", face: faceOf({ id: "cpu", section: "system", state: "shown", value: { used: 0.5 } }, en) },
+  ];
+  const drawn = statusBarElement(COLORS, faces, null, {}, { press: () => {}, tip: "Settings" });
+  for (const id of ["status-item-branch", "status-item-operation"]) {
+    const item = find(drawn, id)[0];
+    const text = kindsOf(item, "div").find((d) => d.children.some((c) => typeof c === "string"));
+    const cap = text.calls.max_w?.[0];
+    assert.ok(cap >= textWidth("feature/ABC-1234-short-summary", 12) && cap < textWidth(long, 12), `${id}: text capped at ${cap}`);
+    assert.ok("truncate" in text.calls, `${id}: cut with an ellipsis`);
+    assert.ok(item.calls.tooltip[0].includes(long), `${id}: the tooltip keeps the whole name`);
+  }
+  const zoneOf = (id) => find(drawn, id).find((n) => idOf(n) === id);
+  const left = zoneOf("status-left");
+  assert.ok(!("flex_none" in left.calls) && left.calls.min_w?.[0] === 0 && "overflow_hidden" in left.calls, "the left zone may shrink");
+  assert.ok("flex_none" in zoneOf("status-right").calls && "flex_none" in zoneOf("status-settings").calls, "the System Section and the button keep their width");
 }
 
 console.log("ok");

@@ -78,6 +78,10 @@ import { STATUS_ITEMS, itemShown } from "../../../core/domain/status-items.js";
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
 export const BAR_HEIGHT = 26;
 const ICON = 12, TEXT = 12, CELL_W = 3, CELL_H = 8, CELL_GAP = 2;
+// The widest an item's text gets, in px, past which its end is cut with an ellipsis (the
+// tooltip keeps it whole): about 33 characters of the bar's monospaced 12 px type, more than a
+// common branch name takes and about twice the widest other item's text ("5h 82% · 7d 41%").
+const TEXT_MAX = 240;
 // A Section's icons in one color of the theme: the Agent Section's magenta and the System
 // Section's cyan; the Git Section's branch in the accent.
 const SECTION_COLORS = { agent: "ansi5", git: "accent", system: "ansi6" };
@@ -523,7 +527,7 @@ export function statusBarElement(t, faces, font, open, settings) {
   return h_flex().id("status-bar").w_full().h(BAR_HEIGHT).min_w(0).px(8).gap(12).items_center().overflow_hidden()
     .bg(t.chrome).text_color(t.muted).text_size(TEXT)
     .when(Boolean(settings?.press), (el) => el.on_mouse_down("right", (e, cx) => { cx.stop_propagation(); settings.press(e, "press"); }))
-    .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font, open)))
+    .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font, open, true)))
     .child(div().flex_1())
     .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, open)))
     .child(settingsButton(t, settings));
@@ -538,8 +542,12 @@ function settingsButton(t, settings) {
   return tip(el, settings?.tip, "status-settings");
 }
 
-function zone(t, id, faces, font, open) {
-  return h_flex().id(id).flex_none().h_full().gap(10).items_center().children(faces.map((one) => itemElement(t, one.section, one.face, font, open?.[one.face.id] ?? open?.[one.section])));
+// shrink: the zone gives way when the bar is too narrow for every item, its items cut at its
+// right edge, so the zones and the button after it keep their width.
+function zone(t, id, faces, font, open, shrink = false) {
+  const el = h_flex().id(id);
+  return (shrink ? el.flex_shrink(1).min_w(0).overflow_hidden() : el.flex_none()).h_full().gap(10).items_center()
+    .children(faces.map((one) => itemElement(t, one.section, one.face, font, open?.[one.face.id] ?? open?.[one.section])));
 }
 
 function itemElement(t, section, face, font, press) {
@@ -547,7 +555,7 @@ function itemElement(t, section, face, font, press) {
   // A warning with no cell lit (memory pressure with no swap used) shows in the value's color:
   // lit cells would draw swap that isn't used.
   const value = face.tone && face.cells === 0 ? t[TONE_COLORS[face.tone]] ?? t.foreground : t.foreground;
-  const text = (words) => div().flex_none().whitespace_nowrap().text_color(value).font_family(font ?? "JetBrains Mono").child(words);
+  const text = (words) => div().flex_none().max_w(TEXT_MAX).truncate().text_color(value).font_family(font ?? "JetBrains Mono").child(words);
   const icon = (path) => svg(path).size(ICON).flex_none().text_color(tint);
   let el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
     .when(face.dim, (el) => el.opacity(DIM))
