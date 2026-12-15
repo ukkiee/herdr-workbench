@@ -5,20 +5,22 @@
 // (view-status-bar.js openPopup); Esc or a press outside closes it, as Herdr closes a popup.
 // status-settings-rows.js decides what each row shows.
 //
+// The rows are the items of the Sections the bar draws on this platform (status-read.js
+// sectionsOn), so on a computer it reads nothing on the popup lists none and says so.
+//
 // A row pressed turns its item on or off at once on every copy of the bar (view-status-bar.js
-// useChoices), then saves the choice app-wide (app-files.js settings.json) and tells the other
-// copies (CHOICES_EVENT), which read the file again. A save that fails reads the file again, so
-// the bars go back to what it holds, and says why in a line under the header; so does a file
-// that isn't one JSON object (status-settings.js).
-// props: { key, lang, overlay }. The popup answers key with null when it closes.
+// pickChoice) and asks the bar that opened the popup (props.owner, SAVE_EVENT) to save it
+// app-wide (app-files.js settings.json): the popup may close before a save is done. That bar
+// tells the other copies (CHOICES_EVENT), which read the file again. A save that fails reads
+// the file again, so the bars go back to what it holds, and says why in a line under the header;
+// so does a file that isn't one JSON object, or whose statusItems isn't one (status-settings.js).
+// props: { key, lang, overlay, owner }. The popup answers key with null when it closes.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, closeOverlay } from "herdr";
-import { statusHere, latestKept, statusChoices, loadChoices, useChoices, CHOICES_EVENT } from "../panels/view-status-bar.js";
-import { statusItems, keepReading } from "../../../core/app/status-read.js";
-import { STATUS_KEY, choose, choicesOf } from "../../../core/app/status-settings.js";
-import { changeAppSetting } from "../../out/app-files.js";
+import { statusHere, latestKept, statusChoices, loadChoices, pickChoice, saveFailure, forgetFailure, CHOICES_EVENT, SAVE_EVENT } from "../panels/view-status-bar.js";
+import { statusItems, keepReading, sectionsOn } from "../../../core/app/status-read.js";
 import { settingsModel, SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { SETTINGS_ICON } from "../logic/status-face.js";
 import { sentence } from "../../../core/i18n/i18n.js";
@@ -31,8 +33,9 @@ export default class StatusSettings {
   init(p, cx) {
     this.key = p.key;
     this.overlay = p.overlay;
+    this.owner = p.owner ?? null;
     this.port = statusHere();
-    this.failed = null;
+    forgetFailure();
     this.handle = cx.focus_handle();
     this.handle.focus();
     // From a timer, not from init: the press that opened the popup may be the one that closed
@@ -54,18 +57,9 @@ export default class StatusSettings {
 
   // The item `id` turned on or off.
   pick(id, on, cx) {
-    useChoices(choose(statusChoices().choices, id, on));
-    this.failed = null;
+    pickChoice(id, on);
+    broadcast({ type: SAVE_EVENT, owner: this.owner });
     cx.notify();
-    cx.spawn(async (cx) => {
-      const r = await changeAppSetting(STATUS_KEY, (saved) => choose(choicesOf(saved), id, on));
-      if (!r.ok) {
-        this.failed = this.t("status.settings.saveFailed", { err: sentence(this.t, r.msg, r.err) });
-        await loadChoices();
-      }
-      broadcast({ type: CHOICES_EVENT });
-      cx.notify();
-    });
   }
 
   close() {
@@ -73,9 +67,14 @@ export default class StatusSettings {
   }
 
   render() {
-    const chosen = statusChoices();
-    const model = settingsModel(statusItems(latestKept() ?? keepReading(null, null), this.port), chosen.choices, this.t);
-    const notes = [chosen.reason ? this.t(chosen.reason.key, chosen.reason.args ?? {}) : null, this.failed].filter(Boolean);
+    const chosen = statusChoices(), failed = saveFailure();
+    const drawn = sectionsOn(this.port.snapshot());
+    const model = settingsModel(statusItems(latestKept() ?? keepReading(null, null), this.port), chosen.choices, this.t, drawn);
+    const notes = [
+      drawn.length ? null : this.t("status.settings.nothing"),
+      chosen.reason ? this.t(chosen.reason.key, chosen.reason.args ?? {}) : null,
+      failed ? this.t("status.settings.saveFailed", { err: sentence(this.t, failed.msg, failed.err) }) : null,
+    ].filter(Boolean);
     return statusSettingsElement(theme(), model, notes, (id, on, cx) => this.pick(id, on, cx))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {

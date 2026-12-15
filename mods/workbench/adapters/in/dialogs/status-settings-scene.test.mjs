@@ -58,11 +58,19 @@ const idOf = (node) => String(node.calls.id[0]).split("~")[0];
 let clock = 1_000_000;
 Date.now = () => clock;
 
-// The app home and the files in it, by path. readFails: the next reads throw.
+// The app home and the files in it, by path. readFails: the next reads throw. holdReads: the
+// next reads never answer, as a host call of a copy that closed. holdWrites: the next writes
+// wait in heldWrites until let go; each compares and writes as it is let go.
 const HOME = tempDir("status-settings-");
 const SETTINGS = join(HOME, "workbench/settings.json");
 const files = new Map();
 let readFails = false;
+let holdReads = false;
+let holdWrites = false;
+const heldWrites = [];
+// The system commands run, and the window Herdr reports.
+let execs = 0;
+let win = { platform: "macos", visible: true, active: true };
 const shared = new Map();
 let overlays = [];
 // What Herdr's settings() answers: its zoom, when set.
@@ -72,11 +80,16 @@ const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
-    exec: async () => ({ code: 0, stdout: BUNDLE, stderr: "" }),
-    window: () => ({ platform: "macos", visible: true, active: true }), theme: () => COLORS, settings: () => appSettings,
+    exec: async () => { execs++; return { code: 0, stdout: BUNDLE, stderr: "" }; },
+    window: () => win, theme: () => COLORS, settings: () => appSettings,
     appHome: () => HOME,
-    readTextFile: async (path) => { if (readFails) throw new Error("EACCES: permission denied"); return files.get(path) ?? null; },
+    readTextFile: async (path) => {
+      if (holdReads) await new Promise(() => {});
+      if (readFails) throw new Error("EACCES: permission denied");
+      return files.get(path) ?? null;
+    },
     writeTextFile: async (path, text, expected) => {
+      if (holdWrites) await new Promise((go) => heldWrites.push(go));
       if ((files.get(path) ?? null) !== expected) throw new Error("the file changed");
       files.set(path, text);
       return null;
@@ -159,6 +172,28 @@ const notes = (popup, h) => find(popup.render(h.cx), "status-settings-note-").ma
 const ALL = ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk"];
 // What a broadcast put on the bus: the types of the events the shared value holds.
 const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.events) ? v.events.map((e) => e.type) : []));
+// The events posted after number seen, and the newest number.
+const postedAfter = (seen) => [...shared.values()].flatMap((v) => (Array.isArray(v?.events) ? v.events : [])).filter((e) => e.seq > seen);
+const lastSeq = () => Math.max(0, ...[...shared.values()].map((v) => (Number.isFinite(v?.seq) ? v.seq : 0)));
+// Hands a copy what was posted after number seen, as its event loop does (main.js), and
+// returns the newest number handed.
+function handOver(copy, h, seen) {
+  for (const { seq, ...e } of postedAfter(seen)) { copy.event(e, h.cx); seen = seq; }
+  return seen;
+}
+// Lets the copies' tasks finish, handing the bar what is posted, until nothing more comes.
+async function settleAll(bar, h, others, seen) {
+  for (;;) {
+    for (const one of others) await one.settle();
+    await h.settle();
+    const next = handOver(bar, h, seen);
+    if (next === seen) return;
+    seen = next;
+  }
+}
+// Lets the tasks that can go on run, without waiting for a held read or write.
+const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((go) => setTimeout(go, 0)); };
+const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-settings-row-${id}`);
 
 // No settings file: every item shows. The settings button, pressed: one popup, 620×430, its right
 // edge on the button's and its bottom 2 px above it. Pressed again while it is open: that press
@@ -220,9 +255,10 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
   const cpu = rows(popup, ph).find((n) => idOf(n) === "status-settings-row-cpu");
+  const seen = lastSeq();
   cpu.calls.on_mouse_down[1](PRESS, ph.cx);
   assert.deepEqual(shownItems(bar, h), ALL.slice(1), "gone at once");
-  await ph.settle();
+  await settleAll(bar, h, [ph], seen);
   assert.deepEqual(JSON.parse(files.get(SETTINGS)), { statusItems: { cpu: false } });
   assert.ok(posted().includes("status-choices"));
   assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "3 of 4 shown");
@@ -259,8 +295,9 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0], "ko");
   assert.deepEqual(notes(popup, ph), [`${SETTINGS} 파일이 JSON 객체 하나가 아니어서 모든 항목을 기본값대로 보입니다. 고치거나 지워야 고른 것을 다시 저장합니다.`]);
+  const seen = lastSeq();
   rows(popup, ph).find((n) => idOf(n) === "status-settings-row-memory").calls.on_mouse_down[1](PRESS, ph.cx);
-  await ph.settle();
+  await settleAll(bar, h, [ph], seen);
   assert.equal(files.get(SETTINGS), "{ oops", "left as it is");
   assert.deepEqual(shownItems(bar, h), ALL);
   const said = notes(popup, ph);
@@ -280,8 +317,9 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
   assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "3 of 4 shown");
+  const seen = lastSeq();
   rows(popup, ph).find((n) => idOf(n) === "status-settings-row-cpu").calls.on_mouse_down[1](PRESS, ph.cx);
-  await ph.settle();
+  await settleAll(bar, h, [ph], seen);
   assert.deepEqual(JSON.parse(files.get(SETTINGS)), { theme: "x", statusItems: { model: false, pr: true, disk: false, cpu: false } });
   popup.close();
   await h.settle();
@@ -304,6 +342,135 @@ const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.event
   popup.close();
   await h.settle();
   readFails = false;
+}
+
+
+// A row pressed and the popup closed at once (Esc, a press outside) while the save would still
+// read the file: Herdr runs nothing of a closed copy after its next await, and that copy's host
+// calls never answer. The bar that opened the popup saves the choice and tells the others.
+{
+  files.delete(SETTINGS);
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  const seen = lastSeq();
+  holdReads = true;
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  popup.close();
+  ph.tasks = [];
+  holdReads = false;
+  await settleAll(bar, h, [], seen);
+  assert.deepEqual(JSON.parse(files.get(SETTINGS) ?? "null"), { statusItems: { cpu: false } });
+  assert.ok(postedAfter(seen).some((e) => e.type === "status-choices"), "the other copies told");
+  assert.deepEqual(shownItems(bar, h), ALL.slice(1));
+}
+
+// One row pressed off, then on again while the first save still writes: the file ends with the
+// last press, and so does the bar.
+{
+  // As the app writes it: a save that changes nothing writes nothing.
+  files.set(SETTINGS, `${JSON.stringify({ statusItems: { cpu: true } }, null, 2)}\n`);
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  let seen = lastSeq();
+  const from = seen;
+  holdWrites = true;
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  seen = handOver(bar, h, seen);
+  await flush();
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  seen = handOver(bar, h, seen);
+  await flush();
+  holdWrites = false;
+  while (heldWrites.length) { heldWrites.shift()(); await flush(); }
+  await settleAll(bar, h, [ph], from);
+  assert.deepEqual(JSON.parse(files.get(SETTINGS)), { statusItems: { cpu: true } });
+  assert.deepEqual(shownItems(bar, h), ALL);
+  popup.close();
+  await h.settle();
+}
+
+// The file turns unreadable: the save fails and so does the read after it. The bar goes back to
+// the choices last read from the file, and the popup says why.
+{
+  files.set(SETTINGS, JSON.stringify({ statusItems: { disk: true } }));
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  const seen = lastSeq();
+  readFails = true;
+  rowOf(popup, ph, "disk").calls.on_mouse_down[1](PRESS, ph.cx);
+  assert.deepEqual(shownItems(bar, h), ALL.slice(0, 3), "gone at once");
+  await settleAll(bar, h, [ph], seen);
+  readFails = false;
+  assert.deepEqual(shownItems(bar, h), ALL, "back to what the file holds");
+  assert.ok(notes(popup, ph).some((note) => note.startsWith("Couldn't save the choice: ") && note.includes("EACCES")), notes(popup, ph).join(" | "));
+  popup.close();
+  await h.settle();
+}
+
+// Every System item off in the file: a copy that starts reads the choices first, and runs no
+// system command before or after.
+{
+  files.set(SETTINGS, JSON.stringify({ statusItems: { cpu: false, memory: false, pressure: false, disk: false } }));
+  execs = 0;
+  const { bar, h } = await openBar();
+  assert.equal(execs, 0);
+  assert.deepEqual(shownItems(bar, h), []);
+  for (const one of h.timers) if (one.every) one.fn(h.cx);
+  await h.settle();
+  assert.equal(execs, 0);
+}
+
+// The file is one JSON object but its statusItems isn't an object of item names: the popup names
+// the key, and a row pressed leaves the file as it is and says why; the bar goes by the file.
+{
+  const text = JSON.stringify({ theme: "x", statusItems: [false] });
+  files.set(SETTINGS, text);
+  const { bar, h } = await openBar();
+  assert.deepEqual(shownItems(bar, h), ALL);
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  const before = notes(popup, ph);
+  assert.equal(before.length, 1);
+  assert.ok(before[0].includes("statusItems") && before[0].includes(SETTINGS), before[0]);
+  const seen = lastSeq();
+  rowOf(popup, ph, "memory").calls.on_mouse_down[1](PRESS, ph.cx);
+  await settleAll(bar, h, [ph], seen);
+  assert.equal(files.get(SETTINGS), text, "left as it is");
+  assert.deepEqual(shownItems(bar, h), ALL);
+  const said = notes(popup, ph);
+  assert.equal(said.length, 2);
+  assert.ok(said[1].startsWith("Couldn't save the choice: ") && said[1].includes("statusItems"), said[1]);
+  popup.close();
+  await h.settle();
+}
+
+// On a computer the bar reads nothing on (not a Mac): the popup lists no item and counts none,
+// and says so.
+{
+  files.delete(SETTINGS);
+  win = { platform: "linux", visible: true, active: true };
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  assert.deepEqual(rows(popup, ph), []);
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "0 of 0 shown");
+  assert.deepEqual(notes(popup, ph), ["Nothing the Status bar shows can be read on this computer."]);
+  popup.close();
+  await h.settle();
+  win = { platform: "macos", visible: true, active: true };
 }
 
 console.log("ok");

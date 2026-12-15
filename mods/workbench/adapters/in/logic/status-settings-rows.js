@@ -18,7 +18,8 @@ export const SETTINGS_COLUMNS = [["agent"], ["git", "system"]];
 // Section, a row { id, title, on, why } per item of the table in its order; the count is of those
 // rows. items: statusItems' (only their why is read: a message, or none). choices: the saved
 // choices (status-settings.js), or null; those of other Sections are left as they are.
-// drawn: the Sections listed, DRAWN_SECTIONS by default.
+// drawn: the Sections listed, DRAWN_SECTIONS by default; the popup gives those the bar draws on
+// this platform (status-read.js sectionsOn).
 export function settingsModel(items, choices, t, drawn = DRAWN_SECTIONS) {
   const whys = new Map(items.filter((item) => item.why).map((item) => [item.id, item.why]));
   const rowOf = (item) => {

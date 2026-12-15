@@ -9,7 +9,8 @@
 //            value read before, drawn dim, or null
 //   stale    { value, age }: read longer ago than STALE_MS, drawn dim with its age
 // Only the System Section's items have a reader so far (status-system.js); the others are none.
-// DRAWN_SECTIONS names the Sections with a reader, for statusItems and the Settings popup alike.
+// DRAWN_SECTIONS names the Sections with a reader, and sectionsOn those whose reader runs on this
+// platform, for statusItems and the Settings popup alike.
 
 import { STATUS_ITEMS, itemShown } from "../domain/status-items.js";
 import { readSystem } from "./status-system.js";
@@ -32,6 +33,12 @@ const EARLY_MS = 1000;
 // lists only these Sections' items (status-settings-rows.js), so a Section given a reader is added
 // here and both follow.
 export const DRAWN_SECTIONS = ["system"];
+
+const isMac = (snapshot) => snapshot?.platform === "macos";
+
+// sectionsOn(snapshot) → the Sections of DRAWN_SECTIONS the bar draws on the platform Herdr's
+// window() snapshot reports: the System Section's reader runs only on macOS. None with no window.
+export const sectionsOn = (snapshot) => DRAWN_SECTIONS.filter((id) => id !== "system" || isMac(snapshot));
 
 // The items the System read gives values for: the table's System Section, by the same ids.
 const SYSTEM_IDS = STATUS_ITEMS.filter((item) => item.section === "system").map((item) => item.id);
@@ -64,16 +71,13 @@ export async function readStatus(port, kept) {
   return keepReading(kept, await readSystem(port));
 }
 
-const isMac = (snapshot) => snapshot?.platform === "macos";
-
 // statusItems(kept, port) → every item of the table, in its order:
 // { id, section, state, value?, msg?, last?, age? }.
 export function statusItems(kept, port) {
-  const saved = port.settings(), mac = isMac(port.snapshot()), now = port.now();
+  const saved = port.settings(), drawn = sectionsOn(port.snapshot()), now = port.now();
   return STATUS_ITEMS.map((item) => {
     const base = { id: item.id, section: item.section };
-    if (!itemShown(item, saved) || !DRAWN_SECTIONS.includes(item.section)) return { ...base, state: "none" };
-    if (item.section !== "system" || !mac) return { ...base, state: "none" };
+    if (!itemShown(item, saved) || !drawn.includes(item.section)) return { ...base, state: "none" };
     const last = kept?.last?.[item.id] ?? null, fail = kept?.fail?.[item.id];
     if (fail) return { ...base, state: "failed", msg: fail, last: last?.value ?? null };
     if (!last) return { ...base, state: "none" };

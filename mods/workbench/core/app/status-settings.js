@@ -6,8 +6,9 @@
 // A read of the file comes as one of four outcomes, and each leaves the choices differently:
 //   missing   no file yet: every item at its default
 //   ok        the file's settings object: the choices under STATUS_KEY
-//   broken    the file isn't one JSON object: every item at its default, and the reason in a
-//             line of the Settings popup (saving is refused until the file is fixed or removed)
+//   broken    the file isn't one JSON object, or its STATUS_KEY isn't an object of choices:
+//             every item at its default, and the reason in a line of the Settings popup naming
+//             the file (and the key); saving is refused until it is fixed or removed
 //   error     the file couldn't be read: the choices kept from before stay
 
 import { STATUS_ITEMS } from "../domain/status-items.js";
@@ -38,12 +39,31 @@ export function takeSettings(read, before) {
   if (!READS.has(read?.state)) throw new TypeError(`unknown settings read: ${read?.state}`);
   if (read.state === "error") return before ?? NO_CHOICES;
   if (read.state === "missing") return NO_CHOICES;
-  const broken = { choices: null, reason: { key: "status.settings.broken", args: { file: read.file } } };
-  if (read.state === "broken") return broken;
+  if (read.state === "broken") return { choices: null, reason: { key: "status.settings.broken", args: { file: read.file } } };
   const saved = read.value?.[STATUS_KEY];
   if (saved === undefined) return NO_CHOICES;
   const choices = choicesOf(saved);
-  return choices ? { choices, reason: null } : broken;
+  return choices ? { choices, reason: null } : { choices: null, reason: { key: "status.settings.keyBroken", args: { file: read.file, key: STATUS_KEY } } };
+}
+
+// savedWith(saved, presses) → the choices to write: those the file holds under STATUS_KEY
+// (saved, undefined when it holds none) with the presses ({ [id]: boolean }) over them. Null
+// when saved is there but isn't an object of choices: the file is left as it is.
+export function savedWith(saved, presses) {
+  const before = saved === undefined ? {} : choicesOf(saved);
+  return before ? { ...before, ...choicesOf(presses) } : null;
+}
+
+// withPending(choices, presses) → what the Status bar shows: the choices with the presses not
+// saved yet over them; choices itself when there are none.
+export function withPending(choices, presses) {
+  return Object.keys(presses ?? {}).length ? { ...choicesOf(choices), ...choicesOf(presses) } : choices;
+}
+
+// unsent(presses, sent) → the presses a save of sent leaves to save: each item pressed again
+// since to another choice than the one sent.
+export function unsent(presses, sent) {
+  return Object.fromEntries(Object.entries(presses).filter(([id, on]) => sent[id] !== on));
 }
 
 // choose(choices, id, on) → the choices with the item `id` shown (on) or not; the others as

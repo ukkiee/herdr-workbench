@@ -99,17 +99,24 @@ export function saveAppSetting(key, value) {
   return changeAppSetting(key, () => value);
 }
 
+// What a change given to changeAppSetting returns to leave the file as it is.
+export const LEAVE = Symbol("leave the settings file");
+
 // changeAppSetting(key, change) → saveAppSetting's answer, saving change(value) where value is
 // what the file holds under `key` as the write is made (undefined when nothing is), so a part
-// of the key another copy saved in the meantime is kept too.
+// of the key another copy saved in the meantime is kept too. A change that returns LEAVE
+// writes nothing, and the answer is { ok: false, left: true }.
 export async function changeAppSetting(key, change) {
-  let unreadable = false;
+  let unreadable = false, left = false;
   const r = await updateText(fileIo(SETTINGS), (text) => {
     const now = parseSettings(text);
     unreadable = now === null;
+    left = false;
     if (unreadable) return text;
     const next = { ...now };
     const value = change(now[key]);
+    left = value === LEAVE;
+    if (left) return text;
     if (value === undefined) delete next[key];
     else next[key] = value;
     const out = `${JSON.stringify(next, null, 2)}\n`;
@@ -119,5 +126,6 @@ export async function changeAppSetting(key, change) {
     const file = pathOf(SETTINGS);
     return { ok: false, err: `${file} isn't one JSON object, so it was left as it is: fix or remove it to save settings again.`, msg: { key: "ui.settingsUnreadable", args: { file } } };
   }
+  if (left) return { ok: false, left: true };
   return r.ok ? { ok: true } : { ok: false, err: r.err };
 }
