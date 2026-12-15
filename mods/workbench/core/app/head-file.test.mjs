@@ -4,7 +4,7 @@
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readHeadFile, readHead, headMoved } from "./head-file.js";
@@ -144,6 +144,41 @@ const commit = (repo) => { sh(repo, "git add -A && git commit -q -m c"); return 
   put(repo, "w.txt", "a\r\nb\r\n");
   const head = commit(repo);
   assert.deepEqual(await readHeadFile(git, repo, "w.txt"), { state: "text", text: "a\nb\n", head });
+}
+
+// converted: checkout writes something other than the blob, so the blob is no base for the
+// working file's lines and rolling a line back to it would put the stored form in: the ident
+// attribute (`$Id$` grows the blob's id), a filter (a smudge command; also one naming a driver
+// this repository hasn't configured, as Git LFS's where git-lfs isn't set up here, since it may
+// be set up where the file was checked out) and working-tree-encoding. text and eol change only
+// line ends, which the caller leaves out, so those read as text; so does an attribute turned off.
+{
+  const repo = init("converted");
+  sh(repo, "git config filter.upper.smudge 'tr a-z A-Z' && git config filter.upper.clean cat");
+  put(repo, ".gitattributes", [
+    "id.txt ident", "up.txt filter=upper", "lfs.bin filter=lfs diff=lfs merge=lfs -text",
+    "u16.txt working-tree-encoding=UTF-16", "eol.txt text eol=crlf",
+    "off.txt -ident -filter -working-tree-encoding", "",
+  ].join("\n"));
+  put(repo, "id.txt", "$Id$\n");
+  put(repo, "up.txt", "abc\n");
+  put(repo, "lfs.bin", "version https://git-lfs.github.com/spec/v1\noid sha256:0000000000000000000000000000000000000000000000000000000000000000\nsize 3\n");
+  put(repo, "u16.txt", Buffer.from("\uFEFFhi\n", "utf16le"));
+  put(repo, "eol.txt", "a\r\nb\r\n");
+  put(repo, "off.txt", "$Id$\n");
+  put(repo, "plain.txt", "$Id$\n");
+  const head = commit(repo);
+  // What git itself checks out differs from the blob for these, beyond line ends.
+  for (const path of ["id.txt", "up.txt", "u16.txt"]) {
+    sh(repo, `rm ${path} && git checkout -- ${path}`);
+    const blob = execFileSync("git", ["cat-file", "blob", `HEAD:${path}`], { cwd: repo, env });
+    assert.ok(!readFileSync(`${repo}/${path}`).equals(blob), path);
+    assert.deepEqual(await readHeadFile(git, repo, path), { state: "converted", head }, path);
+  }
+  assert.deepEqual(await readHeadFile(git, repo, "lfs.bin"), { state: "converted", head });
+  assert.deepEqual(await readHeadFile(git, repo, "eol.txt"), { state: "text", text: "a\nb\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "off.txt"), { state: "text", text: "$Id$\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "plain.txt"), { state: "text", text: "$Id$\n", head });
 }
 
 // A path that isn't one under the root is the caller's mistake, refused before git runs.

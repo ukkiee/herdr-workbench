@@ -32,6 +32,10 @@ export function headMoved(known, read) {
 //   { state: "none", head }         HEAD has no file at `path`: a new file, the new name of a
 //                                   git mv, a folder; also a symbolic link or a submodule,
 //                                   whose blob is no text the file's lines can be measured against
+//   { state: "converted", head }    checkout writes the file other than the blob holds: the
+//                                   path has the ident, filter (Git LFS's among them) or
+//                                   working-tree-encoding attribute, so the blob's lines aren't
+//                                   the working file's to measure against or roll back to
 //   { state: "binary", head }       a NUL byte in it
 //   { state: "notUtf8", head }      U+FFFD in it: bytes that aren't UTF-8 come back as that mark,
 //                                   which a blob holding the mark itself can't be told from, so
@@ -57,6 +61,9 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   if (!listed.ok) return { state: "failed", err: listed.err };
   const entry = entryOf(listed.out, path);
   if (!entry || entry.type !== "blob" || entry.mode === "120000") return { state: "none", head };
+  const attrs = await git.read(root, ["check-attr", "-z", ...CONVERTING, "--", path]);
+  if (!attrs.ok) return { state: "failed", err: attrs.err };
+  if (converts(attrs.out)) return { state: "converted", head };
   if (entry.size > limit * BYTES_PER_UNIT) return { state: "large", head };
   const r = await git.read(root, ["cat-file", "blob", entry.object]);
   if (!r.ok) return { state: "failed", err: r.err };
@@ -64,6 +71,21 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   if (r.out.includes("\uFFFD")) return { state: "notUtf8", head };
   if (r.out.length > limit) return { state: "large", head };
   return { state: "text", text: r.out, head };
+}
+
+// The attributes that make checkout write other than the blob beyond line ends (text and eol,
+// which the caller leaves out). Any value but unspecified or unset counts: a filter naming a
+// driver this machine hasn't configured may still run where the file was checked out, and
+// running a smudge filter here to see could fetch over the network or run another program.
+const CONVERTING = ["ident", "filter", "working-tree-encoding"];
+
+// Whether `check-attr -z` output, "<path>\0<attribute>\0<value>\0" each, sets any of them.
+function converts(out) {
+  const fields = out.split("\0");
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    if (fields[i + 2] !== "unspecified" && fields[i + 2] !== "unset") return true;
+  }
+  return false;
 }
 
 // The entry of `ls-tree -z -l` output named `path` exactly: "<mode> <type> <object> <size>\t<path>\0"
