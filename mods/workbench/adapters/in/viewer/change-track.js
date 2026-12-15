@@ -5,9 +5,12 @@
 // stopped for SETTLE_MS, and when the editor gives up the keyboard: a letter still being
 // composed (an input method) reaches the editor's value with no change event. The pane's HEAD
 // watch (head-watch.js) tells when HEAD names another commit, and the file is read from HEAD
-// again. A file that is a symbolic link on disk gets no marks: the editor shows its target, which
-// HEAD's text of the path says nothing about. Drawing reads `marks` and counts nothing.
-import { fileRepo, workTreeLink } from "../../out/file-git.js";
+// again, and so it is when the file is read from disk changed, as its path may have turned into a
+// link or back. A file git doesn't know to be a regular file on disk (file-git.js workTreeFile:
+// a symbolic link, whose target the editor shows, a path out of the index or one git skips
+// looking at) gets no marks, nor does a text with a NUL in it. Drawing reads `marks` and counts
+// nothing.
+import { fileRepo, workTreeFile } from "../../out/file-git.js";
 import { POLL } from "../../out/head-watch.js";
 import { readHead, readHeadFile } from "../../../core/app/head-file.js";
 import { lineChanges } from "../../../core/domain/line-changes.js";
@@ -28,8 +31,9 @@ export const FIND_AGAIN_MS = POLL;
 //   a lookup made again; it may throw.
 //   recount(cx): the view counts again with its editor's text (count) and draws.
 // Fields the view reads: file (the file followed, null for none), marks (changeMarks' list,
-// null for no marks: no base, an editor of another file, a text past EDIT_CHARS, or a diff past
-// its limit), ranges (lineChanges' ranges of that count, or null), base (the text they are of).
+// null for no marks: no base, an editor of another file, a text past EDIT_CHARS or with a NUL in
+// it, or a diff past its limit), ranges (lineChanges' ranges of that count, or null), base (the
+// text they are of).
 export class ChangeTrack {
   constructor(host, recount) {
     this.host = host;
@@ -40,7 +44,7 @@ export class ChangeTrack {
     this.repo = null;
     this.path = null;
     // The file's text in HEAD, and the commit it was read at; null when there is none to count
-    // against (state other than "text", or a link on disk).
+    // against (state other than "text", or no regular file on disk).
     this.base = null;
     this.head = null;
     // Whether git could not be asked for the file's repository, and the timer that asks again.
@@ -65,10 +69,11 @@ export class ChangeTrack {
     this.find(++this.reads, cx);
   }
 
-  // The file's repository. A lookup git could not answer (unlike a file in no repository) is
-  // made again FIND_AGAIN_MS later while the view shows (lookAgain), never at each key typed.
+  // The file's repository. A lookup git could not answer (unlike a file in no repository), or one
+  // the host refused to start (its task limit), is made again FIND_AGAIN_MS later while the view
+  // shows (lookAgain), never at each key typed.
   find(turn, cx) {
-    cx.spawn(async (cx) => {
+    const ask = async (cx) => {
       const where = await fileRepo(this.host.gitOf(this.on), this.file);
       if (turn !== this.reads) return;
       this.lost = !where.ok;
@@ -77,7 +82,13 @@ export class ChangeTrack {
       this.repo = { on: this.on, root: where.root };
       this.path = where.path;
       await this.readBase(turn, cx);
-    });
+    };
+    try {
+      cx.spawn(ask);
+    } catch {
+      this.lost = true;
+      this.lookAgain();
+    }
   }
 
   // A refused timer is asked for again when the view shows next.
@@ -93,20 +104,21 @@ export class ChangeTrack {
     }
   }
 
-  // The file read from HEAD, and whether it is a link on disk. Every state but "outside" is
-  // listened for, as a commit may bring the file in: with the commit it was read at, or null
-  // for none yet. A read that failed asks the HEAD watch to tell again at the next read of HEAD
-  // that works, so it is made again even when HEAD stays on that commit.
+  // The file read from HEAD, and whether it is a regular file on disk. Every state but "outside"
+  // is listened for, as a commit may bring the file in, and the listener learns the commit each
+  // read was at (null for none yet): a read made outside the watch (current, reread) moves it
+  // too, so HEAD going back tells. A read that failed asks the HEAD watch to tell again at the
+  // next read of HEAD that works, so it is made again even when HEAD stays on that commit.
   async readBase(turn, cx) {
     const git = this.host.gitOf(this.on);
     const read = await readHeadFile(git, this.repo.root, this.path, { limit: EDIT_CHARS });
     if (turn !== this.reads) return;
     let failed = read.state === "failed", text = read.state === "text" ? read.text : null;
     if (text !== null) {
-      const link = await workTreeLink(git, this.repo.root, this.path, read.head);
+      const kind = await workTreeFile(git, this.repo.root, this.path, read.head);
       if (turn !== this.reads) return;
-      failed = !link.ok;
-      if (!link.ok || link.link) text = null;
+      failed = !kind.ok;
+      if (!kind.ok || !kind.plain) text = null;
     }
     this.base = text;
     this.head = text !== null ? read.head : null;
@@ -118,12 +130,13 @@ export class ChangeTrack {
       });
     }
     if (failed) this.listener?.retry();
+    else this.listener?.know(read.head ?? null);
     this.recount(cx);
   }
 
   // Whether the base is still what to roll back to: HEAD still on the commit it was read at, and
-  // the file no link on disk. A commit since, or a link, reads the base again (the marks follow)
-  // and answers false, as does a read that fails or a base read again meanwhile.
+  // the file a regular one on disk. A commit since, or no regular file, reads the base again (the
+  // marks follow) and answers false, as does a read that fails or a base read again meanwhile.
   async current(cx) {
     if (!this.repo || this.base === null) return false;
     const turn = this.reads, git = this.host.gitOf(this.on);
@@ -131,12 +144,23 @@ export class ChangeTrack {
     if (turn !== this.reads || !at.ok) return false;
     let moved = at.hash !== this.head;
     if (!moved) {
-      const link = await workTreeLink(git, this.repo.root, this.path, at.hash);
-      if (turn !== this.reads || !link.ok) return false;
-      moved = link.link;
+      const kind = await workTreeFile(git, this.repo.root, this.path, at.hash);
+      if (turn !== this.reads || !kind.ok) return false;
+      moved = !kind.plain;
     }
     if (moved) await this.readBase(++this.reads, cx);
     return !moved;
+  }
+
+  // The followed file was read from disk and found changed: what is at its path may have turned
+  // into a link, or back into a file, with HEAD on the same commit, so the base is read again. A
+  // task the host refuses leaves the marks as they were; the rollback key reads again anyway.
+  reread(file, cx) {
+    if (file !== this.file || !this.repo) return;
+    const turn = ++this.reads;
+    try {
+      cx.spawn((cx) => this.readBase(turn, cx));
+    } catch { /* refused: see above */ }
   }
 
   // HEAD names another commit. Told outside of a step, so the read goes in the pane's next one;
@@ -158,7 +182,8 @@ export class ChangeTrack {
   count(text, drawn = null) {
     this.settle?.cancel();
     this.settle = null;
-    const r = this.base !== null && typeof text === "string" && text.length <= EDIT_CHARS ? lineChanges(this.base, text) : null;
+    // A NUL is a binary file's, as head-file.js tells HEAD's: its lines are no text to roll back.
+    const r = this.base !== null && typeof text === "string" && text.length <= EDIT_CHARS && !text.includes("\0") ? lineChanges(this.base, text) : null;
     this.ranges = r ? r.ranges : null;
     this.marks = r ? (drawn === null ? changeMarks(r.ranges, lineCount(text)) : changeMarks(rangesWithin(r.ranges, drawn), drawn)) : null;
   }

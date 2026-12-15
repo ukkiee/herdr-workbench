@@ -7,7 +7,10 @@
 // share one HEAD watch, and drawing counts nothing. A lookup git failed at is made again while
 // the tab shows, and a read of HEAD's file that failed is made again at the next read of HEAD.
 // Rollback first reads HEAD again: a commit since the count, a link on disk, or the text or
-// selection changing meanwhile puts nothing in, and neither does a follow-up timer Herdr refuses.
+// selection changing meanwhile puts nothing in, and neither does a follow-up timer Herdr refuses
+// nor a space that shows another machine than the marks were read on. A file git can't tell is a
+// regular file on disk, and a text with a NUL, get no marks; a read from disk checks the file's
+// kind again; a lookup the host refused is made again; a rendering reads HEAD for nobody.
 // Herdr's modules are stood in by ones that keep the tree, git by a runner that answers from a
 // made-up repository, and the host's timers by a queue the test runs.
 import assert from "node:assert/strict";
@@ -81,16 +84,24 @@ const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((go)
 // The host's timers: after(ms, fn) queues fn; ring(ms) runs the ones queued for ms, and those
 // they queue for it, then lets the reads they start answer.
 let timers = [];
-// Whether the host refuses timers, as Herdr does past its limit of outstanding tasks.
+// Whether the host refuses timers, or tasks (spawn), as Herdr does past its limit of
+// outstanding tasks.
 let refusing = false;
+let refusingTasks = false;
+const LIMIT = "exceeded the per-runtime outstanding host task limit of 1024";
 const cx = new Proxy({}, {
   get: (_t, k) => {
     if (k === "then") return undefined;
-    if (k === "spawn") return (fn) => { fn(cx); };
+    if (k === "spawn") {
+      return (fn) => {
+        if (refusingTasks) throw new Error(`cx.spawn(fn) ${LIMIT}`);
+        fn(cx);
+      };
+    }
     if (k === "timer") {
       return {
         after(ms, fn) {
-          if (refusing) throw new Error("cx.timer.after(ms, fn) exceeded the per-runtime outstanding host task limit of 1024");
+          if (refusing) throw new Error(`cx.timer.after(ms, fn) ${LIMIT}`);
           const timer = { ms, fn, cancelled: false };
           timers.push(timer);
           return { cancel() { timer.cancelled = true; } };
@@ -115,12 +126,15 @@ async function ring(ms) {
   } while (ms === 0 && queued(0) > 0);
 }
 
-// A repository at /repo as git answers about it: HEAD's commit, each commit's files, the paths
-// that are symbolic links on disk (links), and how many of the next reads of a kind fail as a
-// machine out of reach does (fail). While `gate` is a promise, reads wait for it. Every read is
-// kept in `calls` as git's words.
-function fakeRepo() {
-  const repo = { head: "c1", commits: { c1: {} }, calls: [], links: new Set(), fail: {}, gate: null };
+// A repository at /repo as git answers about it on machine `on` (null: this computer): HEAD's
+// commit, each commit's files, the paths that are symbolic links on disk (links), the mode
+// `diff-index` gives other paths on disk when it lists them (modes; "000000" for a path out of
+// the index or gone), each path's `ls-files -v` tag (flags, "H" by default; "S" skip-worktree,
+// "h" assume-unchanged), and how many of the next reads of a kind fail as a machine out of
+// reach does (fail). While `gate` is a promise, reads wait for it. Every read is kept in
+// `calls` as git's words.
+function fakeRepo(on = null) {
+  const repo = { on, head: "c1", commits: { c1: {} }, calls: [], links: new Set(), modes: {}, flags: {}, fail: {}, gate: null };
   const answer = (cwd, args, word) => {
     const ok = (out) => ({ ok: true, code: 0, out, err: "" });
     if (repo.fail[word] > 0) {
@@ -129,7 +143,12 @@ function fakeRepo() {
     }
     if (args.includes("diff-index")) {
       const path = args[args.length - 1];
-      return ok(repo.links.has(path) ? `:100644 120000 ${"a".repeat(40)} ${"0".repeat(40)} T\0${path}\0` : "");
+      const mode = repo.links.has(path) ? "120000" : repo.modes[path];
+      return ok(mode ? `:100644 ${mode} ${"a".repeat(40)} ${"0".repeat(40)} ${mode === "000000" ? "D" : "T"}\0${path}\0` : "");
+    }
+    if (args.includes("ls-files")) {
+      const path = args[args.length - 1];
+      return ok(`${repo.flags[path] ?? "H"} ${path}\0`);
     }
     if (args.includes("--show-toplevel")) {
       const folder = args[args.indexOf("-C") + 1];
@@ -153,9 +172,9 @@ function fakeRepo() {
   };
   repo.gitOf = (on) => ({
     read: async (cwd, args) => {
-      const word = args.includes("--show-toplevel") ? "toplevel" : args.includes("HEAD^{commit}") ? "head" : args.find((a) => a === "ls-tree" || a === "cat-file" || a === "diff-index") ?? args.join(" ");
+      const word = args.includes("--show-toplevel") ? "toplevel" : args.includes("HEAD^{commit}") ? "head" : args.find((a) => a === "ls-tree" || a === "cat-file" || a === "diff-index" || a === "ls-files") ?? args.join(" ");
       repo.calls.push(word);
-      assert.equal(on, null, "this computer's runner");
+      assert.equal(on, repo.on, "the runner of the repository's machine");
       if (repo.gate) await repo.gate;
       return answer(cwd, args, word);
     },
@@ -186,32 +205,43 @@ function newEditor(text) {
   };
 }
 
-// An editor pane's host: one HEAD watch for its views, as the pane holds.
-function paneHost(repo) {
+// An editor pane's host: one HEAD watch for its views, as the pane holds. gitOf: the runner of
+// each machine, the repository's by default.
+function paneHost(repo, gitOf = repo.gitOf) {
   const host = {
     words: () => translator("en"), features: featuresOf({}), escape: () => false,
     typed() {}, previewing: () => false, freeEditor() {}, active: () => null,
     makeEditor: (_view, options) => newEditor(options.value),
-    gitOf: repo.gitOf,
+    gitOf,
     later: (fn, ms = 0) => cx.timer.after(ms, fn),
   };
-  host.heads = makeHeadWatches({ gitOf: repo.gitOf, arm: (ms, fire) => cx.timer.after(ms, () => fire()) });
+  host.heads = makeHeadWatches({ gitOf, arm: (ms, fire) => cx.timer.after(ms, () => fire()) });
   return host;
 }
 
-// A tab of `host` that opens `file` showing `text` in a code editor, as a finished read does.
-async function open(host, file, text) {
+// A tab of `host` that opens `file` showing `text` in a code editor (or as `state` has it), as a
+// finished read does.
+async function open(host, file, text, state = "code") {
   const view = new FileView(host, { id: null, file: null }, cx);
   view.header = () => ({ file: null, tr: translator("en") });
   view.orphanShown = () => false;
   view.file = file;
-  view.showFilled({ state: "code", file, text, language: "js" }, "editor", cx);
+  view.showFilled({ state, file, text, language: "js" }, "editor", cx);
   await settle();
   await ring(0);
   return view;
 }
 const marksOf = (view) => view.changes?.marks ?? null;
-const reset = () => { timers = []; refusing = false; };
+const reset = () => { timers = []; refusing = false; refusingTasks = false; };
+// The file read from disk again, with `text` on disk now, as the folder watch's read does.
+async function readDisk(view, text) {
+  view.draftState = "read";
+  view.loadedFile = view.file;
+  view.read = async () => ({ content: { state: "code", text, language: "js", bytes: text.length }, probe: null, text });
+  view.load(cx);
+  await settle();
+  await ring(0);
+}
 
 // Opening: the repository, HEAD and the file in it are read once, and the marks are counted
 // from the editor's text: line 2 (of the 4 lines the editor draws) changed, a quarter of the
@@ -222,7 +252,7 @@ const reset = () => { timers = []; refusing = false; };
   repo.commits.c1["a.js"] = "a\nb\nc\n";
   const host = paneHost(repo);
   const view = await open(host, "/repo/a.js", "a\nB\nc\n");
-  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "cat-file", "diff-index"], "one read of each");
+  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "cat-file", "ls-files", "diff-index"], "one read of each");
   assert.deepEqual(marksOf(view), [{ top: 0.25, height: 0.25, kind: "modified" }]);
 
   // The editor's body draws them beside the editor, and drawing reads no text.
@@ -667,6 +697,178 @@ for (const meanwhile of ["typed", "moved"]) {
   press(view, "nextChange");
   assert.equal(view.content.editor.replaced, 0);
   assert.deepEqual(caret(view), { start: 2, end: 2 });
+  view.dispose(cx, false);
+}
+
+// A file out of the index (git rm --cached, whatever is on disk now) or one git skips
+// looking at on disk (skip-worktree, assume-unchanged): git can't tell what the path is on disk,
+// so no marks, and the keys do nothing.
+for (const [what, put] of [["out of the index", (r) => { r.modes["a.js"] = "000000"; }], ["skip-worktree", (r) => { r.flags["a.js"] = "S"; }], ["assume-unchanged", (r) => { r.flags["a.js"] = "h"; }]]) {
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  put(repo);
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(view), null, `${what}: no marks`);
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(view.content.editor.replaced, 0, `${what}: nothing put in`);
+  view.dispose(cx, false);
+}
+
+// The space now shows another machine (or one not listed yet) than the marks were read on: the
+// keys do nothing, and the marks follow the machine shown, whose own commit the next press rolls
+// back to. The machine changing while HEAD is read puts nothing in either.
+{
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = "a\nb\n";
+  there.commits.c1["a.js"] = "a\nY\n";
+  const host = paneHost(here, (on) => (on === "m" ? there : here).gitOf(on));
+  const view = await open(host, "/repo/a.js", "a\nX\n");
+  const editor = view.content.editor;
+  let place = { machine: "m", remote: true };
+  view.place = () => place;
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(editor.replaced, 0, "another machine: nothing put in");
+  assert.equal(editor.text, "a\nX\n");
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(editor.text, "a\nY\n", "rolled back to the shown machine's commit");
+
+  editor.text = "a\nZ\n";
+  view.blurred(editor, cx);
+  place = { machine: null, remote: false, unlisted: true };
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(editor.text, "a\nZ\n", "a space not listed: nothing put in");
+
+  place = { machine: "m", remote: true };
+  view.blurred(editor, cx);
+  putCaret(view, 2);
+  let go;
+  there.gate = new Promise((resolve) => { go = resolve; });
+  press(view, "rollbackLines");
+  await settle();
+  place = { machine: null, remote: false };
+  there.gate = null;
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(editor.text, "a\nZ\n", "the machine changed while HEAD was read: nothing put in");
+  view.dispose(cx, false);
+}
+
+// A text with a NUL in it, its HEAD file text: no marks, and the keys do nothing.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\0\n");
+  assert.equal(marksOf(view), null, "a NUL in the text: no marks");
+  putCaret(view, 2);
+  await rollback(view);
+  press(view, "nextChange");
+  assert.equal(view.content.editor.replaced, 0);
+  assert.deepEqual(caret(view), { start: 2, end: 2 });
+  view.dispose(cx, false);
+}
+
+// The file read from disk again after it turned into a link (its marks go), or from a link back
+// into a file (its marks come), with HEAD on the same commit.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  assert.equal(marksOf(view).length, 1);
+  repo.links.add("a.js");
+  await readDisk(view, "t\nu\n");
+  assert.equal(view.content.editor.text, "t\nu\n", "the link's target shows");
+  assert.equal(marksOf(view), null, "turned into a link: no marks");
+  repo.links.delete("a.js");
+  await readDisk(view, "a\nB\n");
+  assert.equal(marksOf(view)?.length, 1, "a file again: marks");
+  view.dispose(cx, false);
+}
+
+// HEAD moved, and the rollback key read the file from the new commit before the HEAD watch
+// did; HEAD then moved back: the next read of HEAD tells, and the marks follow.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  repo.commits.c2 = { "a.js": "a\nB\n" };
+  repo.head = "c2";
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.deepEqual(marksOf(view), [], "counted against c2");
+  repo.head = "c1";
+  await host.heads.poke();
+  await ring(0);
+  assert.equal(marksOf(view)?.length, 1, "back on c1: counted against it");
+  view.dispose(cx, false);
+}
+
+// A deletion before the last line and one after it, the last line without a newline: Next Change
+// goes to the last line's start, then to the text's end; Previous Change goes back the same way.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\nc\nd";
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nc");
+  putCaret(view, 0);
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 }, "line 2's start");
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 3, end: 3 }, "the text's end");
+  press(view, "prevChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 }, "back to line 2's start");
+  press(view, "prevChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 }, "before the first change: the caret stays");
+  view.dispose(cx, false);
+}
+
+// The repository lookup refused by the host (its task limit): asked again 10 s later while the
+// tab shows, as a lookup git failed at is.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  refusingTasks = true;
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  refusingTasks = false;
+  assert.equal(marksOf(view), null);
+  assert.equal(reads(repo, "toplevel"), 0, "never asked");
+  view.showChanges(true);
+  assert.equal(queued(POLL), 1, "shown: asked again in 10 s");
+  await ring(POLL);
+  assert.equal(marksOf(view)?.length, 1, "found: counted");
+  view.dispose(cx, false);
+}
+
+// A markdown tab showing its rendering draws no marks, so HEAD is not read every 10 s for it;
+// switched to its source, it is, and back to the rendering, not.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.md"] = "a\nb\n";
+  const view = await open(paneHost(repo), "/repo/a.md", "a\nB\n", "markdown");
+  assert.ok(view.content.editor, "the source's editor is kept");
+  view.showChanges(true);
+  assert.equal(queued(POLL), 0, "the rendering: no HEAD reads");
+  view.toggleRaw(cx);
+  assert.equal(queued(POLL), 1, "the source: HEAD read every 10 s");
+  view.toggleRaw(cx);
+  assert.equal(queued(POLL), 0, "the rendering again: none");
   view.dispose(cx, false);
 }
 

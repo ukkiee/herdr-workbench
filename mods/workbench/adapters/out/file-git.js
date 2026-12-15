@@ -1,6 +1,6 @@
 // The git facts of one file an editor tab shows, for its menu's Show Diff and Show History: the
-// repository it is in and its git mark; for its change marks, whether the file on disk is a
-// symbolic link. It takes `exec` or a git runner, so bun tests it against real repositories
+// repository it is in and its git mark; for its change marks, whether git knows the file on disk
+// to be a regular file. It takes `exec` or a git runner, so bun tests it against real repositories
 // (file-git.test.mjs).
 
 import { makeGit } from "./git.js";
@@ -42,15 +42,27 @@ export async function fileRepo(git, file) {
   return path ? { ok: true, root: where.root, path } : none;
 }
 
-// workTreeLink(git, root, path, head) → { ok: true, link } | { ok: false, err }
-//   link: the file at `path` (from `root`, with "/") is a symbolic link on disk, by the mode
-//   `git diff-index` gives the working tree's side against commit `head`: what the editor shows
-//   is then the link's target, which HEAD's text of the path says nothing about. A file the same
-//   as in `head`, or gone from disk, is no link. Not ok: git could not be asked.
-export async function workTreeLink(git, root, path, head) {
+// Modes of a regular file, as git writes them: plain and executable.
+const REGULAR = new Set(["100644", "100755"]);
+
+// workTreeFile(git, root, path, head) → { ok: true, plain } | { ok: false, err }
+//   plain: git knows the file at `path` (from `root`, with "/") to be a regular file on disk, so
+//   what the editor shows is that file, not a link's target: the index has the path, git looks at
+//   it on disk (no skip-worktree or assume-unchanged), and `git diff-index` against commit
+//   `head` lists it with a regular file's mode on disk, or not at all (the same as in `head`).
+//   Anything else is not plain: a symbolic link, a path out of the index (`git rm --cached`,
+//   whose mode git gives as 000000 whatever is on disk) or gone from disk, a folder.
+//   Not ok: git could not be asked.
+export async function workTreeFile(git, root, path, head) {
+  // "<tag> <path>\0": "H" for a path git looks at on disk; "S" skip-worktree, a lowercase letter
+  // assume-unchanged; nothing for a path out of the index.
+  const listed = await git.read(root, ["--literal-pathspecs", "ls-files", "-v", "-z", "--", path]);
+  if (!listed.ok) return { ok: false, err: listed.err };
+  if (!listed.out.startsWith("H ")) return { ok: true, plain: false };
   const r = await git.read(root, ["--literal-pathspecs", "diff-index", "-z", head, "--", path]);
   if (!r.ok) return { ok: false, err: r.err };
   // ":<mode in head> <mode on disk> <object> <object> <status>\0<path>\0", or nothing.
+  if (r.out === "") return { ok: true, plain: true };
   const fields = r.out.split("\0")[0].split(" ");
-  return { ok: true, link: fields[1] === "120000" };
+  return { ok: true, plain: REGULAR.has(fields[1]) };
 }

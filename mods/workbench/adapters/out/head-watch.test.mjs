@@ -94,6 +94,19 @@ test("another commit is told to every listener once", async () => {
   assert.deepEqual(told.slice(2), [["one", null], ["two", null]]);
 });
 
+test("know() moves a listener's head: a read naming the commit it knows tells nothing, one naming another tells", async () => {
+  const { g, watches } = setup();
+  g.set(null, "/r", "aaa");
+  const told = [];
+  const l = watches.listen(repo, { head: "aaa", tell: (h) => told.push(h) });
+  l.know("bbb");
+  await watches.poke(repo);
+  assert.deepEqual(told, ["aaa"]);
+  l.know("aaa");
+  await watches.poke(repo);
+  assert.deepEqual(told, ["aaa"]);
+});
+
 test("a listener that knew no commit hears from the second read on", async () => {
   const { g, watches } = setup();
   g.set(null, "/r", "aaa");

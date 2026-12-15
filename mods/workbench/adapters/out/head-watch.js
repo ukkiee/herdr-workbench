@@ -14,13 +14,14 @@ import { readHead, headMoved } from "../../core/app/head-file.js";
 export const POLL = 10000;
 
 // makeHeadWatches({ gitOf, arm, every? }) → {
-//   listen({ on, root }, { head?, tell, shown? }) → { show(shown), stop(), retry() }
+//   listen({ on, root }, { head?, tell, shown? }) → { show(shown), stop(), retry(), know(hash) }
 //       tell(hash) is called when a read names another commit than the listener's `head`
 //       (readHeadFile's; null for none yet), which then becomes its head. Without `head` the
 //       first read that works sets it, telling nothing. shown (default true): the listener is
 //       on screen, so its repository is read every `every` ms. retry(): the listener's read of
 //       what it was told for failed, so the next read that works tells it again, whatever
-//       commit it names.
+//       commit it names. know(hash): the listener read its file at commit `hash` (null for none
+//       yet) on its own, so that becomes its head: a read naming another commit tells.
 //   poke(repo?) → Promise   read HEAD now, the repository's or (none named) every watched one;
 //                           resolves once the listeners have heard. A read already going is
 //                           waited for and made once more after it: it may have started
@@ -67,6 +68,7 @@ function listen(state, repo, { head, tell, shown = true } = {}) {
       aim(state, watch);
     },
     retry: () => { listener.head = UNHEARD; },
+    know: (hash) => { listener.head = hash; },
   };
 }
 

@@ -362,6 +362,8 @@ export class FileView {
     this.document = new MarkdownDocument({ parse, draw: (part) => this.drawChunk(part), ring: () => run(`${MOD}.click`) });
     // The change marks beside the editor (change-track.js), in a host that watches HEAD.
     this.changes = this.features.editor && host.heads ? new ChangeTrack(host, (cx) => this.countChanges(cx)) : null;
+    // Whether the view's tab is the one shown (showChanges).
+    this.tabShown = false;
     // The view's own keyboard target: the editor's key actions (save, find) reach the root
     // that tracks it, whether it or the editor inside it holds the keyboard.
     this.focus = cx.focus_handle();
@@ -470,8 +472,9 @@ export class FileView {
   }
 
   // The change marks follow the text shown now (change-track.js), the editor's or the code
-  // rows': the file it shows is followed once an editor or rows are up, and counted at once.
-  // The rows' marks are of the lines they draw.
+  // rows': the file it shows is followed once an editor or rows are up, on the machine the space
+  // shows, and counted at once. The rows' marks are of the lines they draw. A space not listed
+  // shows none, as the marks are of a machine.
   countChanges(cx) {
     const track = this.changes;
     if (!track || this.gone) return;
@@ -479,7 +482,8 @@ export class FileView {
     const rows = content.rows && this.rows ? this.rows : null;
     const place = this.place();
     if ((content.editor || rows) && content.file && !place.unlisted) track.follow(content.file, place.machine ?? null, cx);
-    const followed = content.file === track.file;
+    const followed = content.file === track.file && this.onTrack(track);
+    this.aimChanges();
     if (content.editor && followed) track.count(content.editor.value());
     else if (rows && followed && typeof rows.text === "string") track.count(rows.text, rows.lines.length);
     else track.count(null);
@@ -489,24 +493,40 @@ export class FileView {
   // The editor the change keys act on, its text counted now (the marks may wait for typing to
   // settle), and the changed ranges of that count; null with no marks, or with no editor
   // showing the followed file (rows, a rendering).
+  // Marks read on another machine than the space shows now say nothing of its commit: they
+  // follow that machine (countChanges), and the keys do nothing until they have.
   changesNow(cx) {
     const track = this.changes;
     const editor = this.findEditor();
     if (!track || this.gone || !editor || this.content.file !== track.file) return null;
+    if (!this.onTrack(track)) {
+      this.countChanges(cx);
+      return null;
+    }
     const text = editor.value();
     track.count(text);
     this.redraw(cx);
     return track.ranges ? { editor, text, ranges: track.ranges, base: track.base } : null;
   }
 
+  // Whether the space shows, listed, the machine `track`'s marks were read on.
+  onTrack(track) {
+    const place = this.place();
+    return !place.unlisted && (place.machine ?? null) === track.on;
+  }
+
   // The next or the previous change key: the caret goes before the first line of the changed
   // range after or before the caret's line, or to the text's end for a deletion after its last
-  // line. Past the last range, or before the first, it stays.
+  // line. Past the last range, or before the first, it stays. With a last line without a newline,
+  // its end is also that deletion's place: a caret there goes back from it, so a deletion at the
+  // last line's start is reached both ways.
   moveToChange(forward, cx) {
     const now = this.changesNow(cx);
     if (!now) return;
     const { editor, text, ranges } = now;
-    const line = lineOf(text, cursorOf(editor)) - 1;
+    const caret = cursorOf(editor), count = lineCount(text);
+    const atEnd = caret === text.length && !text.endsWith("\n") && ranges.some((range) => range.start >= count);
+    const line = !forward && atEnd ? count : lineOf(text, caret) - 1;
     const range = forward ? nextChange(ranges, line) : prevChange(ranges, line);
     if (!range) return;
     const at = range.start < lineCount(text) ? lineStart(text, range.start + 1) : text.length;
@@ -535,9 +555,10 @@ export class FileView {
     if (end > start && to > from && lineStart(text, to + 1) === end) to -= 1;
     const edit = rollbackEdit(base, text, ranges, from, to);
     if (!edit) return;
-    const track = this.changes;
+    const track = this.changes, on = track.on;
     const still = () => {
       if (this.gone || this.findEditor() !== editor || this.changes !== track || track.base !== base) return false;
+      if (track.on !== on || !this.onTrack(track)) return false;
       try {
         const range = editor.selected_range();
         return range.start === selection.start && range.end === selection.end && editor.value() === text;
@@ -567,9 +588,19 @@ export class FileView {
     } catch { /* refused: the key does nothing */ }
   }
 
-  // Whether this view is on screen, for the change marks' HEAD reads (change-track.js show).
+  // Whether this view's tab is the one shown, for the change marks' HEAD reads (aimChanges).
   showChanges(shown) {
-    this.changes?.show(shown);
+    this.tabShown = Boolean(shown);
+    this.aimChanges();
+  }
+
+  // HEAD is read every few seconds (change-track.js show) only while the marks can be seen: the
+  // tab shown, with a body that draws them (the code view, a source, the code rows). A markdown
+  // or svg rendering keeps its source's editor but draws none.
+  aimChanges() {
+    const content = this.content;
+    if (!this.changes || !content) return;
+    this.changes.show(this.tabShown && (this.findEditor() !== null || Boolean(content.rows && this.rows)));
   }
 
   // The markdown rendering's code cards and pictures follow the text now shown, and the find
@@ -654,11 +685,15 @@ export class FileView {
       const read = diskRead(this.edits, file, result.text);
       this.edits = read.edits;
       const shown = this.content.file === file && this.content.editor;
+      const before = this.content.file === file ? this.content.text : undefined;
       const content = read.step === "keep"
         ? editedContentOf(file, result.content, editedViewOf(file, this.groups), this.edits[file]?.disk)
         : result.content;
       if (result.content === null || read.step === "show" || !shown) this.apply(file, content, cx);
       else this.redraw(cx);
+      // A file whose text on disk changed may have turned into a link, or back (change-track.js
+      // reread). The same text counts the same, and the rollback key checks the file's kind anyway.
+      if (typeof result.text === "string" && result.text !== before) this.changes?.reread(file, cx);
       // The disk may have caught up with the edits (another pane saved the same text).
       this.draftFollows(cx);
       if (this.again) this.load(cx);
@@ -2263,6 +2298,7 @@ export class FileView {
     if (!this.raw && !this.find) this.focus.focus();
     // An svg edited in the source is drawn from its edited text.
     this.ensurePreview(cx);
+    this.aimChanges();
     this.redraw(cx);
   }
 
@@ -2381,6 +2417,8 @@ export class FileView {
     this.probed = null;
     this.watch(cx);
     this.load(cx);
+    // The change marks follow the machine now shown, though the read may find the same text.
+    this.countChanges(cx);
   }
 
   // The remote check: another machine's shown file is read again only when its mark changes
