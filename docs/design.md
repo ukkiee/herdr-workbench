@@ -227,6 +227,7 @@ mods/workbench/
 | `core/domain` | `status-items.js`, `active-session.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
+| `core/domain` | `line-changes.js` | 줄 변경: HEAD 글과 지금 글의 바뀐 줄 범위와 그 종류, 다음·이전 변경, 줄 롤백의 편집, 줄 diff(`sameRuns`) |
 | `core/ports` | `git-port.js` | git 실행기의 꼴: `READ`, `ASK_IN_C`, `outsideRepo`, `missingFolder`, `chunks`, 결과 `{ ok, code, out, err }` |
 | `core/ports` | `status-port.js` | Status bar 읽기의 포트: 창 상태(`window()`), `exec`, 파일 읽기, 시계, 고른 설정과 계정 폴더, Herdr의 포커스·에이전트·터미널(`workspace`), 홈 폴더, 사본의 시계(`wait`) |
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
@@ -234,9 +235,11 @@ mods/workbench/
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치, 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
 | `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
+| `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
 | `adapters/out` | `system-lang.js`, `file-access.js`, `local-write.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
+| `adapters/out` | `head-watch.js` | 저장소마다 하나인 HEAD 감시: 열 때·bus "changed"·보이는 동안 10초마다 HEAD를 읽어 듣는 쪽에 알림 |
 | `adapters/in/viewer` | `editor-pane.js`, `file-view.js`, `file-popup.js`, `editors.js`, `tab-strip.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 편집기 pane 사본(`EditorPane`: 파일 탭, 탭 줄과 메뉴, 닫기와 묻는 띠, 초안과 되살리기, 요청), 파일 하나의 보기(`FileView`: 읽기, 감시, 편집과 저장, 찾기, 탭·셸 명령의 배선), 파일 팝업과 경로 고르기 창의 사본, 편집기를 만드는 곳(`editors.js`), 머리줄, 찾기 막대, 세 보기 |
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
 | `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-log-button.js`, `view-panel-tabs.js`, `view-status-bar.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, Git button, Git panel의 탭 줄, Status bar |
@@ -244,6 +247,7 @@ mods/workbench/
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js` |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
 | `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선)와 종류마다의 테마 색 |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
 `.oxlintrc.json`이 있고, `tools/`에 아이콘 생성기 `gen-icon-theme.mjs`와 검사 스크립트가 있다. 각 모듈의 책임과 함정은 그 파일의 머리 주석에 있다.
@@ -2447,7 +2451,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **커서는 줄 단위 diff로 제 줄을 따라간다**(`file-edit.js` `carried`). 포매터나 checkout은 커서 위아래를 한 번에
   바꾼다. 커서 줄의 글이 남아 있으면 그 글의 같은 칸에, 그 줄이 바뀌었으면 바뀐 줄의 같은 칸에, 없어졌으면 다음 줄
   처음에 둔다. 앞뒤로 같은 글자만 보면 줄을 가르지 못한다: 커서 줄 아래에 더한 줄이 커서 줄과 같은 글자로 끝나면 같은
-  곳이 그 줄까지 이어져 보인다. diff는 Myers로, 바뀐 첫 줄과 끝 줄 사이만 읽고 그 안에서도 위아래로 같은 줄은 뺀다.
+  곳이 그 줄까지 이어져 보인다. diff는 Myers(`line-changes.js` `sameRuns`, 변경 눈금과 같은 것)로, 바뀐 첫 줄과 끝 줄 사이만 읽고 그 안에서도 위아래로 같은 줄은 뺀다.
   읽고 비교한 줄이 80,000을 넘으면 멈추고 글자 규칙(바뀐 토막 안의 같은 줄 번호와 칸)으로 간다. 앱 엔진에서 한
   번에 약 0.5 µs라 멈추기까지 약 40 ms다. 흔한 변경(맨 위 한 줄과 아래 한 줄)은 368,000자 글에서 약 5 ms였다.
 - **토막은 하나로 바꾼다.** `replace`는 부를 때마다 되돌리기 한 번이고 묶는 API가 없다. 맨 위에서 바뀌어 토막이
@@ -2688,6 +2692,48 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   때문이다. 찾기 글과 선택지는 줄 보기 막대의 것을 누를 때 적어 넘기고(막대가 닫혔으면 기억의 것), 지금 결과는 그
   찾기 글·선택지로 찾은 것이고 편집기의 같은 자리 글이 같을 때만 선택으로 넘긴다. 공유 기억을 그대로 쓰면 다른 탭이
   그사이 친 글이 들어온다.
+- **줄 변경 계산은 core 하나다**(`core/domain/line-changes.js`). 변경 눈금, 다음·이전 변경, 줄 롤백, 그리고 디스크
+  변경 뒤 커서를 옮기는 `file-edit.js` `carried`가 같은 `sameRuns`(Myers, 단계 상한 `DIFF_STEPS` 80,000)를 쓴다.
+  따로 두면 표면마다 다른 줄을 바뀐 줄로 본다. `lineChanges(base, text)`는 범위 `{ kind, start, end, baseStart,
+  baseEnd }`를 준다: `added`, `deleted`(`start === end`, 그 뒤 줄이 품는다), `modified`, `whitespace`(양쪽 줄을
+  공백 없이 이으면 같다). 견주기 전 양쪽 줄 끝의 `\r` 하나를 뗀다: `core.autocrlf` 저장소에서 HEAD의 blob은 LF,
+  작업 파일은 CRLF라 그대로 견주면 모든 줄이 바뀐다. 마지막 줄바꿈은 줄을 만들지 않는다. 그래서 줄 끝만, 또는
+  마지막 줄바꿈만 바꾼 변경은 보이지 않는다(7절). 위아래의 같은 줄은 먼저 빼고 가운데만 diff하므로 긴 파일의 흔한
+  변경은 상한에서 멀다. 상한을 넘으면 `null`이고 눈금을 그리지 않는다: 거친 표시는 틀린 줄을 가리킨다.
+  `nextChange`·`prevChange`는 끝에서 `null`이라 넘어가지 않는다. `rollbackEdit`는 `[from, to]` 줄에 닿는 범위
+  모두를 편집 하나 `{ from, to, text }`로 만들고, 넣는 base 줄의 줄 끝은 지금 글의 첫 줄 끝을 따른다: CRLF 글에
+  LF base를 그대로 넣으면 줄 끝이 섞이고, 편집기는 `\r\n`을 바꾸지 않는다(`herdr-mod-platform.md`).
+- **HEAD의 글은 상태로 가른다**(`core/app/head-file.js` `readHeadFile`). `text`, `none`(HEAD에 그 경로가 없음:
+  새 파일, `git mv`의 새 이름, 폴더, 심볼릭 링크, submodule), `binary`, `large`, `nocommit`, `outside`,
+  `failed`는 호출자의 다음 동작이 다르므로 서로 다른 값이다. 먼저 `rev-parse HEAD`로 커밋을 읽고, 그 커밋의
+  `ls-tree -z -l`로 항목의 종류와 크기를 본 뒤 blob만 `cat-file`로 읽는다: `HEAD:path`만 물으면 없는 경로를
+  git의 말로만 가를 수 있고, 그 말은 사람의 언어로 번역돼 나온다. 저장소 밖도 같은 까닭으로 `ASK_IN_C`로 가른다.
+  상한보다 훨씬 큰 blob은 읽지 않고 크기로 `large`다.
+- **HEAD 감시는 저장소마다 하나이고 폴더 감시를 더하지 않는다**(`adapters/out/head-watch.js`). 편집기 pane에는
+  HEAD가 바뀌었다는 신호가 없다: bus "changed"는 Workbench 자신의 쓰기 뒤에만 오고, 파일이 있는 폴더의 감시는
+  `.git`을 보지 않는다. 모든 mod를 합쳐 기다릴 수 있는 폴더는 64개라 감시를 하나 더 걸지 않고, `rev-parse HEAD`를
+  그 저장소의 파일을 열 때, bus "changed" 때, 그 저장소의 눈금이 보이는 동안 10초(`POLL`, VCS widget과 같은 주기)마다
+  읽는다. 커밋 id가 바뀌면 듣는 쪽마다 알리고, 그 파일의 HEAD 글을 다시 읽는다. 대가로 터미널의 커밋은 최대 10초
+  늦게 보인다. 감시는 사본 하나가 쥔다(`makeHeadWatches`): 사본끼리 모듈 변수로 아무것도 넘기지 않는다(3절
+  "사본과 상태"). 다른 기계의 space는 `makeGit(exec, on)`으로 같은 길을 가고, 10초 읽기는 `exec` 하나다.
+- **변경 눈금은 찾기 눈금 띠의 왼쪽 반에, 찾기 눈금보다 먼저 그린다**(`change-marks.js` `changeMarks`,
+  `code-rows.js` `changeMark`, `change-colors.js`). 편집기에 줄 장식·gutter·보이는 줄 범위가 없어 그릴 곳은
+  스크롤바 위의 절대 위치 상자뿐이다. 높이를 찾기와 같은 500 구간(`MARK_SLICES`)으로 나누고, 범위는 그 줄이 닿는
+  구간을 모두 덮으며, 같은 종류로 그릴 이웃 구간은 눈금 하나로 잇는다. 그래서 눈금은 구간 수를 넘지 않고, 긴 범위는
+  구간마다 하나가 아니라 긴 눈금 하나다. 한 구간에 여러 종류가 있으면 modified, added, whitespace, deleted 순서의
+  첫 것으로 그린다. 삭제는 높이 0이고 그릴 때 최소 높이(2 px)를 받는다. 색은 `CHANGE_COLORS` 한 표(added `ansi2`,
+  modified `ansi4`, deleted `muted`는 Git 화면의 파일 상태 색, whitespace `ansi3`)에서만 읽는다. 찾기 눈금이 뒤에
+  그려져 만나는 곳에서 위에 온다. 마우스 처리를 달지 않아 스크롤바의 누르기와 끌기가 그대로다.
+- **세는 때는 입력이 멈춘 뒤다.** 편집기의 `change`는 바뀐 범위를 주지 않고, 조합 중인 한글은 `value()`에
+  들어가도 `change`도 blur의 `change`도 오지 않는다(`herdr-mod-platform.md`). 그래서 입력이 300 ms 멈춘 뒤,
+  편집기 blur, 디스크에서 다시 읽은 뒤, HEAD 글을 새로 받은 뒤에 글 전체로 다시 센다. `value()`는 400 KB에서도
+  0~2 ms다. 큰 Preview tab의 줄 보기는 고칠 수 없어 디스크 글로 열 때와 HEAD가 바뀔 때만 센다. 키(다음·이전
+  변경, 줄 롤백)는 편집기 문맥에 묶고, 줄 롤백은 `set_selected_range` 뒤 `replace` 한 번이라 cmd+Z 한 번으로
+  돌아온다. 편집하지 않는 보기에서는 아무것도 하지 않는다.
+- **비용.** 줄 diff는 앱 엔진(`herdr-app check`)에서 1만 줄(약 448,000자) 글의 바뀐 줄 1·100개에 7·35 ms, 5,000개는
+  상한에 걸려 46 ms 뒤 `null`이었다(부하 loadavg 12~14). 눈금은 구간 수까지라 변경 500개와 찾기 501개를 함께 그려도
+  실제 창의 `render`가 5~9 ms였고, 렌더 예산 `change-rows` 장면이 같은 수를 잰다. 파일 하나가 HEAD 글을 쥐는 동안
+  1 MiB 파일이면 힙 약 2 MB를 쓴다. 모든 mod가 힙 하나를 함께 쓰므로 탭을 닫거나 다른 파일로 바뀌면 놓는다.
 - **`cmd-w`는 묶지 않는다.** `keys.json` `global`의 `cmd-w`(Herdr의 탭 닫기)는 `cx.bind_keys`에도
   `mod:` 구역에도 오지 않는다(`herdr-mod-platform.md`). 그래서 `cmd-w`는 편집기를 포함해 어디서나 Herdr 탭을
   닫는다. `editor` 열쇠가 있는 편집기 pane(mod가 Files·파일 팝업·링크로 연 pane)에서 이미 초안으로 쓴 저장하지
@@ -3129,6 +3175,11 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   그린다. 그린 글 어디에도 비밀이 없고 각 URL이 콘솔처럼 가린 꼴(ssh는 로그인 이름이 남음)로 한 번씩 보이는지,
   원격마다 연 원격 정의 창의 URL 칸이 원문인지 본다. 잡는 실패: 표가 원문을 그림, URL 안의 작은따옴표를 git 인용의
   끝으로 읽어 그 뒤 토큰을 남김, 가리려고 칸의 값까지 바꿔 편집이 가린 URL을 다시 씀.
+- **변경 눈금.** `line-changes.test.mjs`(node:test)는 손으로 쓴 작은 글에서 종류 넷, CRLF와 LF가 같음, 공백만
+  바뀐 줄, 상한의 `null`, 끝에서 멈추는 다음·이전, CRLF 글의 롤백이 CRLF로 남음을 본다. `head-file.test.mjs`는
+  `tempDir`의 실제 저장소로 상태 일곱과 autocrlf를, `head-watch.test.mjs`는 가짜 타이머와 git으로 저장소마다 하나인
+  감시, 보이는 동안만 도는 주기, 겹친 읽기를 본다. `change-marks.test.mjs`는 구간 묶기·우선 순서·삭제의 자리를 본다.
+  눈금이 스크롤바 위에 보이는지, 끌기가 되는지, 키가 편집기에 오는지는 실제 창에서만 본다(RECIPE Done when).
 - **앱에서 눈으로만 볼 수 있는 것.** 그려진 모양과 색, 클릭·키·창의 동작, 창과 패널 사이의 요청,
   원격 space, 큰 저장소의 체감 속도, 한국어 문장이 자연스러운지. 이것들에는 자동 테스트가 없어서
   바꿀 때마다 사람이 다시 본다. 확인 절차는 RECIPE의 "Done when"에 있다.
@@ -3514,3 +3565,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 원격 space는 폴더 감시가 안 되어 10초 타이머로만 새로 읽는다. 저장소는 한 번에 하나다.
 - 다른 worktree의 git 폴더는 저장소 루트 밖에 있어 감시되지 않는다. 그런 worktree에서 터미널로
   커밋하면 작업 파일의 Diff tab은 다음 10초 읽기에 따라온다.
+- 변경 눈금은 줄 끝(CRLF/LF)만, 또는 마지막 줄바꿈만 바뀐 것을 보이지 않는다(줄 끝을 맞춰 견준다). HEAD에 없는 파일(새
+  파일, 이름을 바꾼 파일의 새 이름, 심볼릭 링크, submodule), 바이너리, 편집 상한을 넘는 파일, 커밋 없는 저장소, 저장소
+  밖 파일, 줄 diff가 상한을 넘는 변경에는 눈금이 없다. 줄이 접히는 원문에서는 눈금이 실제 줄과 어긋나고(찾기 눈금과
+  같다), 찾기 눈금이 있는 구간에서는 변경 눈금이 밑에 가린다. Workbench 밖의 커밋은 최대 10초 늦게 보이고, 포커스를
+  둔 채 조합 중인 한글은 다음 입력이나 blur 때 센다.

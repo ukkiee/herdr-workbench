@@ -977,6 +977,33 @@ supported.**
   in a popup the first Esc closes only the bar. Opening another file closes it too.
 - **While you edit**, in an editor pane, the count follows your typing in the editor.
 
+### Changed lines
+
+The lines changed since the last commit (HEAD) are marked on the right edge of the editor, on
+the left half of the strip the find marks use.
+
+- **Colors.** An added line is `ansi2` (green in most themes), a changed line `ansi4` (blue), a
+  line whose change is only spaces, tabs or line breaks inside it `ansi3` (yellow), and deleted
+  lines a short `muted` mark at the line after them.
+- **Where.** In an editor pane: the code view, with or without colors, and the markdown and svg
+  sources, counting your unsaved typing; and the rows of a large file's preview, counting the
+  file on disk. Not in the file popup, the markdown rendering, a Revision file tab or the Diff tab.
+- **When it counts again.** When typing stops for 300 ms, when the keyboard leaves the editor,
+  and when the file is read again from disk. A commit or checkout made in Workbench shows at
+  once; one made elsewhere, such as in a terminal, within 10 seconds while the file shows.
+- **Remote spaces.** The file is compared with the last commit by that machine's git.
+- **The marks.** The height is split into 500 slices, and a long run of changed lines is one long
+  mark. A find mark is drawn over the change mark it meets. A mark can't be clicked: the scrollbar
+  under it takes the press and the drag as before.
+- **Keys**, with the keyboard in the file of an editor pane (macOS):
+  - **Next Change** (ctrl+alt+shift+↓) and **Previous Change** (ctrl+alt+shift+↑) put the cursor
+    on the next or previous change. At the last or the first change they do nothing; they don't
+    wrap around.
+  - **Rollback Lines** (cmd+alt+Z) puts back, as the last commit has them, every change the
+    selection touches, or with no selection the change on the cursor's line. One cmd+Z brings
+    your lines back. In a view that doesn't edit, it does nothing.
+  - The rows of a large file's preview have no keys.
+
 ### Open in a new tab
 
 The header's `Open in New Tab` button opens a Herdr tab right after the current one, in the
@@ -1877,6 +1904,24 @@ no file is open.
   Press it again.
 - **The regex is JavaScript's.** Syntax from other flavors, such as `\Q…\E` or `a*+`, shows
   `Bad pattern`.
+
+### Changed lines
+
+- **No marks beside the line numbers.** Herdr's editor has no way for a mod to decorate a line, so
+  the changes show only on the right edge.
+- **In a source whose long lines wrap, the marks sit off the lines they stand for**, as the find
+  marks do.
+- **A change of line ends alone doesn't show.** CRLF turned into LF, or the other way, and a last
+  line break added or taken away count as no change. `git diff` still shows them.
+- **Some files get no marks:** a file the last commit doesn't have (a new file, the new name of a
+  renamed file), a symbolic link, a submodule, a binary file, a file past the editor's 400,000
+  characters, a repository with no commit yet and a file outside any repository.
+- **Too many changed lines show no marks.** When comparing would take too long, nothing is drawn;
+  in a file of 10,000 lines, 5,000 changed lines are past it.
+- **Korean being composed shows late.** A syllable still being composed, with the keyboard in the
+  editor, is counted at the next key or when the keyboard leaves the editor.
+- **A commit made outside Workbench shows within 10 seconds**, and the old marks stay until then.
+- **A find mark hides the change mark under it**, while the find bar is open.
 
 ## Icons and size
 

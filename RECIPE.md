@@ -1095,6 +1095,15 @@ Top to bottom:
   code view, a source and code rows, a mark per match on the right edge
   (code-view.js, code-rows.js `findMark`): 6px wide, 2px tall, `ansi3` at alpha `cc`, its top at the match line's
   share of the height; the current match's 3px tall in `accent`, over the others.
+- **Change marks**, over the code view, a source and a large preview's code rows of a file in a
+  repository (code-view.js, code-rows.js `changeMark`, change-marks.js, change-colors.js): the
+  lines changed since HEAD, on the left half of the find marks' strip, 3px wide, its right edge
+  3px in from the body's. The height is 500 slices (find.js `MARK_SLICES`); a range covers every
+  slice its lines touch, and slices side by side drawn as the same kind make one mark, at least
+  2px tall. A slice holding several kinds is drawn as the first of modified `ansi4`, added
+  `ansi2`, whitespace only `ansi3` and deleted `muted`; a deletion is a 2px mark at the slice
+  of the line after it. Drawn before the find marks, so a find mark covers the change mark it
+  meets. No mouse handlers: the scrollbar under the strip takes presses and drags.
 - **Body**, one of:
   - **Markdown view**: a scrolling column as wide as the pane, 28px side and 24px vertical
     padding, 13px text, 12px between blocks, selectable. At the top the folder in `muted`,
@@ -5108,7 +5117,8 @@ plain strings (`VIEWER_TABLES`).
   exits 2 before measuring. The copy follows links, `mod-dir` itself included, so a linked
   `mod-dir` or `main.js` is never written to. It needs `herdr-app` on `PATH`. Both run under `bun` or `node`.
   Its parts: the column, the largest chunk, 50 tabs, dense code rows under a one-letter query,
-  one long row at both ends, and `tab-rows`, rows scrolled right past thousands of matches
+  one long row at both ends, `change-rows`, the same dense rows under `const` with 500 change
+  marks under 501 find marks, and `tab-rows`, rows scrolled right past thousands of matches
   behind tens of thousands of tabs, drawn without colors so the draw is the find's paint,
   `status-bar`, `status-bar-codex` and `status-bar-remote`, the Status bar with its Agent items for a
   Claude Code session, for a Codex session and for a Claude Code session on another machine (no
@@ -6372,6 +6382,29 @@ Remote machines and the path picker:
 - `focused()` is read once as the popup opens, before it could take the focus.
 - A remote viewer's header writes the folder with that machine's home as `~` once the
   machine has told its home; until then the folder shows whole.
+
+Change marks:
+
+- The editor gives a mod no line decorations, gutter or visible line range, so the marks are
+  absolute boxes over the scrollbar, as the find marks are; nothing goes beside the line
+  numbers.
+- The editor's `change` event carries no range, and none comes while a Korean syllable is
+  being composed (`value()` already holds it) nor on blur; the syllable arrives with the next
+  key's `change`. So the marks are counted again from the whole text 300 ms after typing
+  stops and on blur, never per event. `set_value` sends no `change`, so a read from disk
+  counts again itself.
+- HEAD's text is the blob as git stores it (core/app/head-file.js `readHeadFile`): LF in a
+  repository with `core.autocrlf` whose working file is CRLF. line-changes.js drops one `\r`
+  at each line's end on both sides before comparing, and a rollback puts the base lines back
+  with the text's own line end.
+- No folder watch is added for HEAD: every mod together may wait on 64 folders. HEAD is read
+  (adapters/out/head-watch.js) when a file of the repository opens, on the bus's "changed"
+  after Workbench's own writes, and every 10 seconds (`POLL`) while a mark of the repository
+  shows; a new commit id reads each open file's HEAD text again. A remote space reads it with
+  that machine's git, one `exec` per poll.
+- The line diff stops past 80,000 steps (`DIFF_STEPS`, about 40 ms in the app's engine) and
+  then no marks are drawn, rather than rough ones.
+- Each open file holds its HEAD text while it has marks; the heap is shared by every mod.
 
 Limits and assumptions:
 
@@ -8190,6 +8223,31 @@ not here.
     selected: `잘라내기` and `복사` are off. Close the menu with Esc: the cursor shows and
     shift-→ selects. With only files copied in Finder, `붙여넣기` puts their paths in as the
     clipboard's text gives them (a known limit, `docs/design.md`).
+
+### Editor pane: change marks
+
+93. In `~/workbench-check`, open a committed code file in an editor pane, change a word on one
+    line, add a line below another and delete a third: within about a second of the last key an
+    `ansi4`, an `ansi2` and a short `muted` mark show on the right edge, at those lines' shares
+    of the height. Indent a fourth line by two spaces: an `ansi3` mark. Save and commit from
+    the Commit panel: the marks go at once. Change a line again and commit from a terminal:
+    the mark goes within 10 seconds.
+94. With changes in three places and the cursor on line 1, press ctrl+alt+shift+↓ three times:
+    the cursor goes to each change in turn, and a fourth press does nothing. ctrl+alt+shift+↑
+    walks back and stops at the first. On the changed word's line press cmd+alt+Z: the line is
+    as the commit has it and its mark goes; cmd+Z brings the change and the mark back. Select
+    across two changes and press cmd+alt+Z: both go back in one step. In a large file's preview
+    rows the three keys do nothing.
+95. In a repository with `core.autocrlf=true` whose file has CRLF line ends, open the file with
+    no edits: no marks. Change one line and roll it back with cmd+alt+Z: the file is CRLF
+    throughout (`git diff` shows nothing).
+96. Open `RECIPE.md`'s source with a few changed lines and find `popup`: the find marks are drawn
+    over the change marks where they meet, and the change marks show between them. Drag the
+    scrollbar over the marks: it scrolls as usual. Close the bar: every change mark shows.
+97. In a space on another machine, open a changed file of a repository there: its marks show,
+    and they go within 10 seconds of a commit made in that machine's terminal.
+98. A new file, a file outside any repository and a repository with no commit show no marks;
+    `herdr-app status` reports no mod error after steps 93–97.
 
 Clean up: `rm -rf ~/workbench-check ~/workbench-conflict.md`.
 
