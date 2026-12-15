@@ -507,4 +507,152 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   assert.deepEqual(shownItems(bar, h), ALL.slice(0, 3), "the late choices taken");
 }
 
+
+// The Memory item off: the System popup has no memory cell, and its header still names the
+// Mac's memory, which the System read still gives.
+{
+  files.set(SETTINGS, JSON.stringify({ statusItems: { memory: false } }));
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(find(bar.render(h.cx), "status-item-")[0], "left", h);
+  const { popup: sys, h: sh } = await openPopup(SystemPopup, overlays[0]);
+  assert.deepEqual(find(sys.render(sh.cx), "system-cell-").map(idOf), ["system-cell-cpu", "system-cell-pressure", "system-cell-disk"]);
+  assert.equal(textOf(find(sys.render(sh.cx), "system-popup-head")[0]), "This Mac48 GB");
+  sys.close();
+  await h.settle();
+}
+
+// The first read of the choices answers only after the read made again at the first look was
+// asked, and that one never answers: the first answer is taken. With every System item off in
+// it, no system command runs, then or at the last look.
+{
+  files.set(SETTINGS, JSON.stringify({ statusItems: { cpu: false, memory: false, pressure: false, disk: false } }));
+  heldReads.splice(0);
+  holdReads = true;
+  execs = 0;
+  const h = host();
+  const bar = new StatusBar();
+  Object.assign(bar, { t: translator("en"), lang: "en", bus });
+  bar.init({ view: "status-bar" }, h.cx);
+  const ringAfter = async (when) => { for (const one of h.timers.filter(when)) { one.fn(h.cx); await flush(); } };
+  const tick = async () => { for (const one of h.timers) if (one.every) one.fn(h.cx); await flush(); };
+  await ringAfter((one) => one.after === 0);
+  await ringAfter((one) => one.after === 6000);
+  assert.equal(heldReads.length, 2, "the choices read twice");
+  holdReads = false;
+  heldReads.shift()();
+  await flush();
+  await tick();
+  assert.equal(execs, 0, "the first answer taken");
+  assert.deepEqual(shownItems(bar, h), []);
+  h.tasks = [];
+  await ringAfter((one) => one.after > 6000);
+  await tick();
+  assert.equal(execs, 0, "nor at the last look");
+  heldReads.splice(0);
+}
+
+// A save that hangs past STUCK_MS and then goes on: one row pressed off, then on again. The save
+// of the presses starts again from a tick and writes; the first save, let go after it, finds the
+// file changed and writes nothing. The file and the bar end with the last press.
+{
+  files.set(SETTINGS, `${JSON.stringify({ theme: "x" }, null, 2)}\n`);
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  let seen = lastSeq();
+  const from = seen;
+  heldWrites.splice(0);
+  holdWrites = true;
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  seen = handOver(bar, h, seen);
+  await flush();
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  seen = handOver(bar, h, seen);
+  await flush();
+  assert.equal(heldWrites.length, 1, "one save at a time");
+  clock += 30001;
+  for (const one of h.timers) if (one.every) one.fn(h.cx);
+  await flush();
+  assert.equal(heldWrites.length, 2, "the next save starts past STUCK_MS");
+  holdWrites = false;
+  heldWrites.pop()();
+  await flush();
+  heldWrites.shift()();
+  await flush();
+  await settleAll(bar, h, [ph], from);
+  assert.deepEqual(JSON.parse(files.get(SETTINGS)), { theme: "x", statusItems: { cpu: true } });
+  assert.deepEqual(shownItems(bar, h), ALL);
+  popup.close();
+  await h.settle();
+}
+
+// The same, but the newer save has nothing to write (the file holds the last press already), and
+// the first save's write lands after it: the last press is written again.
+{
+  files.set(SETTINGS, `${JSON.stringify({ statusItems: { cpu: true } }, null, 2)}\n`);
+  const { bar, h } = await openBar();
+  clock += 1000;
+  overlays = [];
+  press(settingsButton(bar, h), "left", h);
+  const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
+  let seen = lastSeq();
+  const from = seen;
+  heldWrites.splice(0);
+  holdWrites = true;
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  seen = handOver(bar, h, seen);
+  await flush();
+  rowOf(popup, ph, "cpu").calls.on_mouse_down[1](PRESS, ph.cx);
+  seen = handOver(bar, h, seen);
+  await flush();
+  assert.equal(heldWrites.length, 1, "one save at a time");
+  clock += 30001;
+  for (const one of h.timers) if (one.every) one.fn(h.cx);
+  await flush();
+  assert.equal(heldWrites.length, 1, "the newer save had nothing to write");
+  holdWrites = false;
+  heldWrites.shift()();
+  await flush();
+  await settleAll(bar, h, [ph], from);
+  assert.deepEqual(JSON.parse(files.get(SETTINGS)), { statusItems: { cpu: true } });
+  assert.deepEqual(shownItems(bar, h), ALL);
+  popup.close();
+  await h.settle();
+}
+
+// A row pressed and the popup closed at once; the save then fails. The popup opened again says
+// why; opened after that one has shown it, it no longer does.
+{
+  files.set(SETTINGS, JSON.stringify({ statusItems: { disk: true } }));
+  const { bar, h } = await openBar();
+  const reopen = async () => {
+    clock += 1000;
+    overlays = [];
+    press(settingsButton(bar, h), "left", h);
+    return openPopup(StatusSettings, overlays[0]);
+  };
+  const { popup, h: ph } = await reopen();
+  const seen = lastSeq();
+  readFails = true;
+  rowOf(popup, ph, "disk").calls.on_mouse_down[1](PRESS, ph.cx);
+  popup.close();
+  ph.tasks = [];
+  await settleAll(bar, h, [], seen);
+  readFails = false;
+  assert.deepEqual(shownItems(bar, h), ALL, "back to what the file holds");
+  const again = await reopen();
+  const said = notes(again.popup, again.h);
+  assert.ok(said.some((note) => note.startsWith("Couldn't save the choice: ") && note.includes("EACCES")), said.join(" | "));
+  again.popup.close();
+  await h.settle();
+  const third = await reopen();
+  assert.deepEqual(notes(third.popup, third.h), []);
+  third.popup.close();
+  await h.settle();
+}
+
 console.log("ok");

@@ -28,14 +28,14 @@ import { exec, theme, window, settings, openOverlay } from "herdr";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
 import { statusItems, keepReading, readStatus, dueRead, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
-import { NO_CHOICES, STATUS_KEY, takeSettings, choose, savedWith, withPending, unsent } from "../../../core/app/status-settings.js";
+import { NO_CHOICES, STATUS_KEY, takeSettings, choose, savedWith, withPending, unsent, shownOf } from "../../../core/app/status-settings.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.js";
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressAbove, zoomOf } from "../logic/ui-size.js";
-import { spawnOrUndo } from "../logic/later.js";
+import { spawnOrUndo, each } from "../logic/later.js";
 import { tip, broadcast } from "../shared/ui.js";
 
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
@@ -66,24 +66,36 @@ let pending = {};
 // When the save going started, or null: one save at a time; one going longer than STUCK_MS (its
 // copy closed while it waited) no longer holds the next.
 let savingSince = null;
-// Why the last save failed ({ msg, err }, for sentence), or null.
+// Why the last save failed ({ msg, err }, for sentence), or null: kept until a Settings popup has
+// shown it and closed, or a save succeeds, so a save that fails after its popup closed is told
+// the next time one opens.
 let failure = null;
-// Counts the reads and the saves: a read that answers after a newer one was asked or a save
-// wrote is dropped.
-let turns = 0;
+// Counts the reads of the settings file as they are asked (asked), and the newest one taken
+// (taken): an answer is dropped only when a newer one was taken before it, never because a newer
+// read was only asked. A save that wrote counts as a read asked and taken when it is done. A read
+// that failed takes nothing, so it drops nothing either.
+let asked = 0, taken = 0;
 
 // statusChoices() → { choices, reason }, what every copy goes by now.
 export const statusChoices = () => ({ choices: withPending(chosen.choices, pending), reason: chosen.reason });
 // saveFailure() → why the last save failed, or null.
 export const saveFailure = () => failure;
-export function forgetFailure() { failure = null; }
+// forgetFailure(shown): a Settings popup that showed `shown` (saveFailure's) closed: it is
+// forgotten, unless a newer failure came since.
+export function forgetFailure(shown) { if (shown && failure === shown) failure = null; }
 
-// loadChoices() → reads the settings file and takes what it holds (a failed read keeps the
-// choices from before).
+// takeRead(read, turn): takes what the read numbered `turn` found (a failed read keeps the
+// choices from before), unless a newer one was taken.
+function takeRead(read, turn) {
+  if (turn < taken) return;
+  if (read.state !== "error") taken = turn;
+  chosen = takeSettings(read, chosen);
+}
+
+// loadChoices() → reads the settings file and takes what it holds.
 export async function loadChoices() {
-  const turn = ++turns;
-  const read = await readAppSettings();
-  if (turn === turns) chosen = takeSettings(read, chosen);
+  const turn = ++asked;
+  takeRead(await readAppSettings(), turn);
 }
 
 // pickChoice(id, on): a press of the Settings popup, shown at once; a copy of the bar saves it
@@ -97,30 +109,45 @@ export function pickChoice(id, on) {
 // press over what the file holds then; then tells every copy (CHOICES_EVENT). A save that fails
 // drops the presses it sent and reads the file again; when that read fails too, the choices
 // last read or written stay. The host refusing the task leaves no save marked as going.
+//
+// A save going longer than STUCK_MS may still answer after the next one started. It is no longer
+// the one going (mine), so it writes nothing more (each try of changeAppSetting asks again) and
+// takes nothing of its answer. A write of it already on its way can still land after the newer
+// save's; then the items it sent are saved again as they show now (restate), so the last press
+// is what the file keeps.
 function saveChoices(cx) {
   if (!Object.keys(pending).length) return;
   const since = Date.now();
   if (savingSince !== null && since - savingSince < STUCK_MS) return;
   savingSince = since;
+  const mine = () => savingSince === since;
   spawnOrUndo(cx, () => { savingSince = null; }, async (cx) => {
-    while (savingSince === since && Object.keys(pending).length) {
+    while (mine() && Object.keys(pending).length) {
       const sent = pending;
       let written = null;
-      const r = await changeAppSetting(STATUS_KEY, (saved) => { written = savedWith(saved, sent); return written ?? LEAVE; });
-      turns++;
+      const r = await changeAppSetting(STATUS_KEY, (saved) => { written = mine() ? savedWith(saved, sent) : null; return written ?? LEAVE; });
+      if (!mine()) { if (r.ok) restate(cx, sent); return; }
       pending = unsent(pending, sent);
-      if (r.ok) { chosen = { choices: written, reason: null }; continue; }
+      if (r.ok) { taken = ++asked; chosen = { choices: written, reason: null }; failure = null; continue; }
+      const turn = ++asked;
       const read = await readAppSettings();
-      turns++;
-      chosen = takeSettings(read, chosen);
+      takeRead(read, turn);
+      if (!mine()) return;
       failure = r.left
         ? { msg: { key: "status.settings.keyLeft", args: { file: read.file, key: STATUS_KEY } }, err: `${STATUS_KEY} in ${read.file} isn't an object of item names, so the file was left as it is.` }
         : { msg: r.msg ?? null, err: r.err };
     }
-    if (savingSince === since) savingSince = null;
+    if (mine()) savingSince = null;
     broadcast({ type: CHOICES_EVENT });
     cx.notify();
   });
+}
+
+// restate(cx, sent): the items of the presses `sent` are saved again as they show now. A
+// refused task leaves them to the next tick's save.
+function restate(cx, sent) {
+  pending = { ...shownOf(statusChoices().choices, Object.keys(sent)), ...pending };
+  each(() => saveChoices(cx));
 }
 
 // statusHere() → the Status bar's port on this Herdr; the System popup reads its items with it too.

@@ -12,8 +12,9 @@
 // pickChoice) and asks the bar that opened the popup (props.owner, SAVE_EVENT) to save it
 // app-wide (app-files.js settings.json): the popup may close before a save is done. That bar
 // tells the other copies (CHOICES_EVENT), which read the file again. A save that fails reads
-// the file again, so the bars go back to what it holds, and says why in a line under the header;
-// so does a file that isn't one JSON object, or whose statusItems isn't one (status-settings.js).
+// the file again, so the bars go back to what it holds, and says why in a line under the header,
+// also in the next popup opened when the save failed after this one closed; so does a file that
+// isn't one JSON object, or whose statusItems isn't one (status-settings.js).
 // props: { key, lang, overlay, owner }. The popup answers key with null when it closes.
 
 import { div, svg } from "gpui-kit";
@@ -35,7 +36,8 @@ export default class StatusSettings {
     this.overlay = p.overlay;
     this.owner = p.owner ?? null;
     this.port = statusHere();
-    forgetFailure();
+    // The save failure this popup last drew (saveFailure's), forgotten when it closes.
+    this.shown = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     // From a timer, not from init: the press that opened the popup may be the one that closed
@@ -64,10 +66,12 @@ export default class StatusSettings {
 
   close() {
     answerMenu(this.bus, this.key, null);
+    forgetFailure(this.shown);
   }
 
   render() {
     const chosen = statusChoices(), failed = saveFailure();
+    this.shown = failed;
     const drawn = sectionsOn(this.port.snapshot());
     const model = settingsModel(statusItems(latestKept() ?? keepReading(null, null), this.port), chosen.choices, this.t, drawn);
     const notes = [

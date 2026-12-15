@@ -6,7 +6,8 @@
 // The popup reads nothing itself: it draws the bar's reads. The read the bar kept comes in its
 // props (props.kept), and each tick it takes the bar's newer read, if any (latestKept), so its
 // values change as often as the bar reads (status-read.js FAST_MS while the window is in front).
-// The tick also redraws a value turning stale and its age.
+// The tick draws again only when what the popup shows changed (a new read, a value turning stale,
+// the age it shows), and never while the window is hidden.
 // props: { key, lang, kept, overlay }. The popup answers key with null when it closes.
 
 import { div } from "gpui-kit";
@@ -14,11 +15,11 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme, settings, closeOverlay } from "herdr";
 import { statusHere, latestKept, DIM } from "../panels/view-status-bar.js";
 import { statusItems, keepReading } from "../../../core/app/status-read.js";
-import { systemCells, POPUP_CELLS, SYSTEM_POPUP } from "../logic/system-cells.js";
+import { systemCells, memoryTotal, POPUP_CELLS, SYSTEM_POPUP } from "../logic/system-cells.js";
 import { TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu } from "../shared/ui.js";
 
-// How often the popup takes the bar's newer read and redraws, ms.
+// How often the popup takes the bar's newer read and looks whether to draw again, ms.
 const TICK_MS = 1000;
 // The chart's height and one reading's bar width, the meter's height, px.
 const CHART_H = 28, BAR_W = 4, METER_H = 6;
@@ -32,7 +33,21 @@ export default class SystemPopup {
     this.take();
     this.handle = cx.focus_handle();
     this.handle.focus();
-    cx.timer.every(TICK_MS, (cx) => { this.take(); cx.notify(); });
+    // What the last render drew (the model as JSON): the tick draws again only when it differs.
+    this.drawn = null;
+    cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+  }
+
+  // Every redraw repaints the whole window, so one is asked for only when the model changed.
+  tick(cx) {
+    if (!this.port.snapshot()?.visible) return;
+    this.take();
+    if (JSON.stringify(this.model()) !== this.drawn) cx.notify();
+  }
+
+  model() {
+    const kept = this.kept ?? keepReading(null, null);
+    return systemCells(statusItems(kept, this.port), kept.series, this.t, memoryTotal(kept));
   }
 
   // The bar's read, when it is as new as the one shown or newer.
@@ -47,8 +62,8 @@ export default class SystemPopup {
   }
 
   render() {
-    const kept = this.kept ?? keepReading(null, null);
-    const model = systemCells(statusItems(kept, this.port), kept.series, this.t);
+    const model = this.model();
+    this.drawn = JSON.stringify(model);
     return systemPopupElement(theme(), model, settings()?.font_family, this.t)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {

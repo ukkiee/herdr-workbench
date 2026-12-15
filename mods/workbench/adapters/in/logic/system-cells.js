@@ -48,11 +48,13 @@ function cellOf(item, series, t) {
   return { ...base, big, detail, lit: litOf(share), tone: face.tone, chart, dim: face.dim, note };
 }
 
-// systemCells(items, series, t) → { head: { title, detail }, cells }. items: statusItems'.
-// series: keepReading's. head.detail: the Mac's memory, once read.
-export function systemCells(items, series, t) {
+// memoryTotal(kept) → the Mac's memory in bytes the last good System read found (keepReading's
+// kept), or null. Kept whether the Memory item shows or not: the header names it either way.
+export const memoryTotal = (kept) => kept?.last?.memory?.value?.total ?? null;
+
+// systemCells(items, series, t, total) → { head: { title, detail }, cells }. items: statusItems'.
+// series: keepReading's. total: memoryTotal's. head.detail: the Mac's memory, once read.
+export function systemCells(items, series, t, total = null) {
   const cells = items.map((item) => cellOf(item, series, t)).filter(Boolean);
-  const memory = items.find((item) => item.id === "memory");
-  const total = (memory?.state === "failed" ? memory.last : memory?.value)?.total;
   return { head: { title: t("status.popup.title"), detail: Number.isFinite(total) ? `${gb(total)} GB` : null }, cells };
 }

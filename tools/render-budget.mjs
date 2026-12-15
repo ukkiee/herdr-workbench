@@ -222,7 +222,7 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const model = systemCells(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr);
+    const model = systemCells(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr, 48 * GiB);
     systemPopupElement(t, model, "JetBrains Mono", tr);
     throw new Error(\`[budget] \${Date.now() - start} ms, \${model.cells.length} items\`);
   }

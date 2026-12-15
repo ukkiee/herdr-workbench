@@ -21,7 +21,7 @@ const byId = (popup) => Object.fromEntries(popup.cells.map((cell) => [cell.id, c
 // Every System item read: one cell each, in the table's order, none for another Section's item.
 // The header names the Mac with its memory.
 {
-  const popup = systemCells(SHOWN, SERIES, en);
+  const popup = systemCells(SHOWN, SERIES, en, 48 * GiB);
   assert.equal(POPUP_CELLS, 20);
   assert.deepEqual(popup.head, { title: "This Mac", detail: "48 GB" });
   assert.deepEqual(popup.cells.map((cell) => cell.id), ["cpu", "memory", "pressure", "disk"]);
@@ -59,6 +59,13 @@ const byId = (popup) => Object.fromEntries(popup.cells.map((cell) => [cell.id, c
   assert.deepEqual(cells.memory, { id: "memory", title: "Memory", big: "—", detail: null, lit: null, tone: null, chart: null, dim: true, note: "vm_stat gave no answer" });
   assert.deepEqual([cells.pressure.big, cells.pressure.lit, cells.pressure.dim, cells.pressure.note], ["normal", 0, true, "Read 70 seconds ago"]);
   assert.deepEqual([cells.disk.big, cells.disk.dim, cells.disk.note], ["50%", true, "df failed (exit 1): df: broke"]);
+}
+
+// The Memory item hidden: no memory cell, the header still names the memory read.
+{
+  const popup = systemCells(SHOWN.map((one) => (one.id === "memory" ? item("memory", "none") : one)), SERIES, en, 48 * GiB);
+  assert.deepEqual(popup.head, { title: "This Mac", detail: "48 GB" });
+  assert.equal(byId(popup).memory, undefined);
 }
 
 // Nothing read: no cells.

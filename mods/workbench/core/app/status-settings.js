@@ -11,7 +11,7 @@
 //             the file (and the key); saving is refused until it is fixed or removed
 //   error     the file couldn't be read: the choices kept from before stay
 
-import { STATUS_ITEMS } from "../domain/status-items.js";
+import { STATUS_ITEMS, itemShown } from "../domain/status-items.js";
 
 // The key of the settings file the choices are saved under.
 export const STATUS_KEY = "statusItems";
@@ -64,6 +64,12 @@ export function withPending(choices, presses) {
 // since to another choice than the one sent.
 export function unsent(presses, sent) {
   return Object.fromEntries(Object.entries(presses).filter(([id, on]) => sent[id] !== on));
+}
+
+// shownOf(choices, ids) → { [id]: boolean } for those of ids the table has: whether each shows
+// by the choices, an item with none at its default (status-items.js itemShown).
+export function shownOf(choices, ids) {
+  return Object.fromEntries(STATUS_ITEMS.filter((item) => ids.includes(item.id)).map((item) => [item.id, itemShown(item, choices)]));
 }
 
 // choose(choices, id, on) → the choices with the item `id` shown (on) or not; the others as

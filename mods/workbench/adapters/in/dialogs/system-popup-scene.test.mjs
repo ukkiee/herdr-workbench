@@ -214,6 +214,41 @@ const cells = (popup, h) => find(popup.render(h.cx), "system-cell-");
   answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
 }
 
+// While open the popup draws again only when what it shows changes: a new read, a value turning
+// stale, the age it shows. Not while the window is hidden.
+{
+  overlays = [];
+  const { bar, h } = openBar();
+  await h.settle();
+  clock += 1000;
+  press(find(bar.render(h.cx), "status-item-")[0], h);
+  const { popup, h: ph } = openPopup(overlays[0]);
+  // As Herdr draws a copy after init and again after each notify.
+  popup.render(ph.cx);
+  const look = async () => { const before = ph.notified; await ph.ring(); if (ph.notified > before) popup.render(ph.cx); };
+  await look();
+  await look();
+  assert.equal(ph.notified, 0, "nothing new");
+  clock += 5000;
+  await h.ring();
+  await look();
+  assert.equal(ph.notified, 1, "a new read");
+  await look();
+  assert.equal(ph.notified, 1);
+  win = { ...win, visible: false };
+  clock += 70000;
+  await h.ring();
+  await look();
+  assert.equal(ph.notified, 1, "nothing drawn while hidden");
+  win = { ...win, visible: true };
+  await look();
+  assert.equal(ph.notified, 2, "turned stale");
+  clock += 1000;
+  await look();
+  assert.equal(ph.notified, 3, "its age");
+  popup.close();
+}
+
 // A read that failed: each cell dim, a dash and no meter, the reason under it, in the copy's
 // language.
 {
