@@ -2,7 +2,7 @@
 // Status bar draws once, under its Section, in two columns; on or off as chosen; an item's reason
 // line.
 import assert from "node:assert/strict";
-import { settingsModel, SETTINGS_COLUMNS, SETTINGS_POPUP } from "./status-settings-rows.js";
+import { settingsModel, foldersModel, SETTINGS_COLUMNS, SETTINGS_POPUP, FOLDERS_COLUMN } from "./status-settings-rows.js";
 import { SECTIONS, STATUS_ITEMS } from "../../../core/domain/status-items.js";
 import { DRAWN_SECTIONS } from "../../../core/app/status-read.js";
 import { translator } from "../../../core/i18n/i18n.js";
@@ -49,6 +49,39 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   assert.deepEqual(rows.filter((r) => r.why).map((r) => [r.id, r.why]), [["pr", "Couldn't save the choice: gh"]]);
 }
 
+// The account folders: under the Agent Section, a row per folder with its path from the home as
+// ~, what it is and whether it was found, added or removed; a folder the person added can be
+// taken off the list. While they are looked for, and when that failed, a line instead of rows.
+{
+  assert.deepEqual(SETTINGS_COLUMNS[FOLDERS_COLUMN], ["agent"]);
+  const HOME = "/Users/me";
+  const list = { ok: true, rows: [
+    { path: "/Users/me/.claude", real: "/Users/me/.claude", kind: "claude", how: "found", on: true },
+    { path: "/Users/me/.codex", real: "/Users/me/.codex", kind: "codex", how: "found", on: false },
+    { path: "/Volumes/work/agent", real: "/Volumes/work/agent", kind: "claude", how: "added", on: true },
+    { path: "/Users/me/old", real: null, kind: null, how: "added", on: true },
+    { path: "/Users/me/.claude-gone", real: null, kind: null, how: "removed", on: false },
+  ] };
+  const model = foldersModel(list, HOME, ko);
+  assert.equal(model.title, "계정 폴더");
+  assert.equal(model.local, "이 컴퓨터에만 적용됩니다. 다른 기계의 space는 그 기계에서 폴더를 찾습니다.");
+  assert.equal(model.add, "폴더 더하기…");
+  assert.equal(model.empty, null);
+  assert.deepEqual(model.rows.map((r) => [r.shown, r.tag, r.on, r.forget]), [
+    ["~/.claude", "Claude Code · 찾음", true, false],
+    ["~/.codex", "Codex · 뺌", false, false],
+    ["/Volumes/work/agent", "Claude Code · 더함", true, true],
+    ["~/old", "기록 없음 · 더함", true, true],
+    ["~/.claude-gone", "뺌", false, false],
+  ]);
+  assert.deepEqual(model.rows.map((r) => r.row), list.rows, "each row carries the folder it stands for");
+  assert.equal(new Set(model.rows.map((r) => r.id)).size, 5);
+  assert.equal(foldersModel(null, HOME, en).empty, "Looking for account folders…");
+  assert.equal(foldersModel({ ok: true, rows: [] }, HOME, en).empty, "No account folders found");
+  assert.equal(foldersModel({ ok: false, msg: { key: "status.accountsFailed", args: { detail: "sh: bad" } } }, HOME, en).empty, "Couldn't list the agent account folders: sh: bad");
+  assert.equal(foldersModel({ ok: true, rows: [{ path: HOME, real: HOME, kind: "claude", how: "added", on: true }] }, HOME, en).rows[0].shown, "~");
+}
+
 // Only the Sections the bar draws are listed, and the count is theirs: a choice saved for an item
 // of another Section counts for nothing. A column left with no Section is left out.
 {
@@ -67,6 +100,8 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   const listed = settingsModel(none, null, en).columns.flat().map((s) => s.id);
   assert.deepEqual(listed, SETTINGS_COLUMNS.flat().filter((id) => DRAWN_SECTIONS.includes(id)));
   assert.ok(listed.length > 0);
+  // The view puts the account folders under the column at FOLDERS_COLUMN of these columns.
+  assert.deepEqual(settingsModel(none, null, en).columns[FOLDERS_COLUMN]?.map((s) => s.id), ["agent"]);
 }
 
 console.log("ok");
