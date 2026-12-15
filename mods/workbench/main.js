@@ -376,14 +376,16 @@ function sweepEnd(owner) {
 
 // An editor pane's side of the bus and its menu (ui.js openMenu on that bus), set before its
 // init: the answer of a menu it opens settles in its own pump. The file screens' modules do not
-// import ui.js, so the menu is handed over here. The events meant for git screens are taken and
-// dropped, so none pile up in its queue; the loop ends when the copy's close stops the bus.
+// import ui.js, so the menu is handed over here. Every event is taken, so none pile up in its
+// queue, and handed to the pane's event with the cx of this task, which lives as long as the
+// copy: the pane's HEAD watches start their reads with it. The pane looks only at "changed"; the
+// loop ends when the copy's close stops the bus.
 function withBus(pane, cx) {
   const bus = subscribe();
   pane.bus = bus;
   pane.menu = (items, options) => openMenu(bus, items, options);
-  cx.spawn(async () => {
-    while (await bus.next()) { /* not this copy's */ }
+  cx.spawn(async (cx) => {
+    for (let e = await bus.next(); e; e = await bus.next()) pane.event(e, cx);
   });
   return pane;
 }

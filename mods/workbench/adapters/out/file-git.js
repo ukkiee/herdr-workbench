@@ -1,6 +1,7 @@
 // The git facts of one file an editor tab shows, for its menu's Show Diff and Show History: the
-// repository it is in and its git mark. It takes `exec`, so bun tests it against real
-// repositories (file-git.test.mjs).
+// repository it is in and its git mark; for its change marks, whether git knows the file on disk
+// to be a regular file. It takes `exec` or a git runner, so bun tests it against real repositories
+// (file-git.test.mjs).
 
 import { makeGit } from "./git.js";
 import { readMark } from "./files-data.js";
@@ -24,11 +25,44 @@ const parentOf = (path) => {
 //   ignored, has no root, or its mark could not be read.
 //   Not ok: git could not be asked where the repository is.
 export async function readFileGit(exec, file, { on = null, wait: clock } = {}) {
-  const where = await repoRoot(makeGit(exec, on, { wait: clock }), parentOf(file));
-  const none = { ok: true, root: null, path: null, mark: null };
+  const where = await fileRepo(makeGit(exec, on, { wait: clock }), file);
+  if (!where.ok || !where.root) return where.ok ? { ...where, mark: null } : where;
+  const m = await readMark(exec, where.root, where.path, { on });
+  return { ...where, mark: m.ok ? m.mark : null };
+}
+
+// fileRepo(git, file) → { ok: true, root, path } | { ok: false, err }
+//   readFileGit's root and path, asked through the git runner `git` (git.js makeGit) of the
+//   file's machine: root and path null when the file is in no repository.
+export async function fileRepo(git, file) {
+  const where = await repoRoot(git, parentOf(file));
+  const none = { ok: true, root: null, path: null };
   if (!where.ok) return where.notRepo ? none : { ok: false, err: where.err };
   const path = underRoot(where.root, file);
-  if (!path) return none;
-  const m = await readMark(exec, where.root, path, { on });
-  return { ok: true, root: where.root, path, mark: m.ok ? m.mark : null };
+  return path ? { ok: true, root: where.root, path } : none;
+}
+
+// Modes of a regular file, as git writes them: plain and executable.
+const REGULAR = new Set(["100644", "100755"]);
+
+// workTreeFile(git, root, path, head) → { ok: true, plain } | { ok: false, err }
+//   plain: git knows the file at `path` (from `root`, with "/") to be a regular file on disk, so
+//   what the editor shows is that file, not a link's target: the index has the path, git looks at
+//   it on disk (no skip-worktree or assume-unchanged), and `git diff-index` against commit
+//   `head` lists it with a regular file's mode on disk, or not at all (the same as in `head`).
+//   Anything else is not plain: a symbolic link, a path out of the index (`git rm --cached`,
+//   whose mode git gives as 000000 whatever is on disk) or gone from disk, a folder.
+//   Not ok: git could not be asked.
+export async function workTreeFile(git, root, path, head) {
+  // "<tag> <path>\0": "H" for a path git looks at on disk; "S" skip-worktree, a lowercase letter
+  // assume-unchanged; nothing for a path out of the index.
+  const listed = await git.read(root, ["--literal-pathspecs", "ls-files", "-v", "-z", "--", path]);
+  if (!listed.ok) return { ok: false, err: listed.err };
+  if (!listed.out.startsWith("H ")) return { ok: true, plain: false };
+  const r = await git.read(root, ["--literal-pathspecs", "diff-index", "-z", head, "--", path]);
+  if (!r.ok) return { ok: false, err: r.err };
+  // ":<mode in head> <mode on disk> <object> <object> <status>\0<path>\0", or nothing.
+  if (r.out === "") return { ok: true, plain: true };
+  const fields = r.out.split("\0")[0].split(" ");
+  return { ok: true, plain: REGULAR.has(fields[1]) };
 }

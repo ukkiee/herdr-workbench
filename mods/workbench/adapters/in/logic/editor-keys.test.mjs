@@ -42,9 +42,26 @@ test("each platform's find keys reach their actions in both contexts", () => {
   assert.deepEqual(editorKeys(null), editorKeys("macos"), "a platform not known has macOS's keys, as its save key");
 });
 
-test("every binding is a find key or the save key: nothing else is taken", () => {
+// The change keys by platform: next and previous change, and the rollback of the lines.
+const CHANGE_KEYS = {
+  macos: [["ctrl-alt-shift-down", "next_change"], ["ctrl-alt-shift-up", "previous_change"], ["cmd-alt-z", "rollback_lines"]],
+  windows: [["ctrl-alt-shift-down", "next_change"], ["ctrl-alt-shift-up", "previous_change"], ["ctrl-alt-z", "rollback_lines"]],
+  linux: [["ctrl-alt-shift-down", "next_change"], ["ctrl-alt-shift-up", "previous_change"], ["ctrl-alt-z", "rollback_lines"]],
+};
+
+test("each platform's change keys reach their actions in both contexts", () => {
+  for (const [platform, keys] of Object.entries(CHANGE_KEYS)) {
+    for (const [key, action] of keys) {
+      assert.deepEqual(bound(platform, key), CONTEXTS.map((context) => ({ keystroke: key, action: `workbench_editor_${action}`, context })), `${platform} ${key}`);
+    }
+  }
+  assert.deepEqual(bound("windows", "cmd-alt-z"), [], "cmd is the Windows key there");
+  assert.deepEqual(bound("macos", "ctrl-alt-z"), []);
+});
+
+test("every binding is a find key, a change key or the save key: nothing else is taken", () => {
   for (const [platform, keys] of Object.entries(FIND_KEYS)) {
-    const want = [...keys.map(([key]) => key), saveKey(platform).keystroke].sort();
+    const want = [...keys.map(([key]) => key), ...CHANGE_KEYS[platform].map(([key]) => key), saveKey(platform).keystroke].sort();
     for (const context of CONTEXTS) {
       assert.deepEqual(editorKeys(platform).filter((b) => b.context === context).map((b) => b.keystroke).sort(), want, `${platform} ${context}`);
     }
@@ -106,6 +123,15 @@ test("the next and previous keys step whether the bar is open or not", () => {
   for (const flags of FLAGS) {
     assert.equal(keyStep("workbench_editor_find_next", flags), "find-next", JSON.stringify(flags));
     assert.equal(keyStep("workbench_editor_find_previous", flags), "find-previous", JSON.stringify(flags));
+  }
+});
+
+test("the change keys move only outside a popup, and the rollback only in a view that edits", () => {
+  for (const flags of FLAGS) {
+    const label = JSON.stringify(flags);
+    assert.equal(keyStep("workbench_editor_next_change", flags), flags.popup ? "none" : "next-change", label);
+    assert.equal(keyStep("workbench_editor_previous_change", flags), flags.popup ? "none" : "prev-change", label);
+    assert.equal(keyStep("workbench_editor_rollback_lines", flags), flags.edits && !flags.popup ? "rollback-lines" : "none", label);
   }
 });
 

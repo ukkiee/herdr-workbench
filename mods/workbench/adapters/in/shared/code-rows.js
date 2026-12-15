@@ -30,6 +30,8 @@
 //   this.code.topOffset()        where the line at the top of the view starts in source
 //   this.code.render(t, cx, find)  with find { shares, current, colors } (find.js markShares,
 //                                the view's find colors): the matches painted, the marks beside
+//   this.code.render(t, cx, find, changes)  with changes (change-marks.js changeMarks): the
+//                                change marks beside the rows, under the find bar's
 //   this.code.stop()             the screen goes: the paint stops, a part already waiting for
 //                                its timer does nothing, and the lines go
 
@@ -39,6 +41,7 @@ import { settings } from "herdr";
 import { WindowedList } from "./windowed-list.js";
 import { oneTimer } from "../logic/later.js";
 import { codeLines } from "../logic/file-edit.js";
+import { changeColor } from "../logic/change-colors.js";
 import { aimedRows } from "../logic/line-aim.js";
 import { diffSyntax, paintJob, paintSome, KINDS, pieceStart, pieceKind, layers } from "../logic/diff-syntax.js";
 
@@ -229,6 +232,22 @@ const MARK_HEIGHT = 2;
 const CURRENT_HEIGHT = 3;
 export function findMark(share, current, color) {
   return div().absolute().right(0).w(MARK_WIDTH).h(current ? CURRENT_HEIGHT : MARK_HEIGHT).top(`${(share * 100).toFixed(3)}%`).bg(color);
+}
+
+// One of the change marks (change-marks.js changeMarks) on the left half of the find marks'
+// strip, from `top` for `height` (shares of the height), never shorter than a find mark. The
+// find marks are drawn after the change marks, so they are on top where they meet. No mouse
+// handlers, so a press goes to what is under the strip: the editor's scrollbar while it shows
+// (just after a wheel scroll), else the editor's text.
+const CHANGE_WIDTH = MARK_WIDTH / 2;
+export function changeMark(top, height, color) {
+  return div().absolute().right(MARK_WIDTH - CHANGE_WIDTH).w(CHANGE_WIDTH)
+    .top(`${(top * 100).toFixed(3)}%`).h(`${(height * 100).toFixed(3)}%`).min_h(MARK_HEIGHT).bg(color);
+}
+
+// The change marks of `changes` (changeMarks' list, or null for none) in theme `t`'s colors.
+export function changeMarksOf(t, changes) {
+  return (changes ?? []).map((mark) => changeMark(mark.top, mark.height, changeColor(t, mark.kind)));
 }
 
 // A colored line as one text per color (diff-syntax.js layers), drawn over each other from
@@ -427,7 +446,7 @@ export class CodeRows {
         : line);
   }
 
-  render(t, cx, find = null) {
+  render(t, cx, find = null, changes = null) {
     // Nothing may start inside render but a timer: the next part of the paint is one.
     if (this.paint && !this.paint.done && !this.painter.busy()) this.painter.after(cx, 0, (cx) => this.paintMore(cx));
     // The list's size report redraws, and this draw scrolls to a line asked for before it.
@@ -456,6 +475,7 @@ export class CodeRows {
         if (this.slide(steps)) cx.notify();
       })
       .child(this.list.render(this.rows.length, (i) => this.renderRow(i, t, look), t))
+      .children(changeMarksOf(t, changes))
       .when(Boolean(find), (el) => el.children(find.shares.map((share) => findMark(share, false, find.colors.tick)))
         .when(find.current !== null, (el) => el.child(findMark(find.current, true, find.colors.currentTick))));
   }

@@ -36,6 +36,7 @@ function viewOf(file) {
   view.written = { text: "typed ".repeat(500), disk: "disk ".repeat(500) };
   view.diskMark = { disk: "disk ".repeat(500), mark: "m" };
   view.rows = { painting: true, stop() { this.painting = false; } };
+  view.changes = { recount: () => { view.loads++; } };
   return view;
 }
 
@@ -58,6 +59,7 @@ test("a view that goes empties its parse memo and leaves its parts no way back t
   assert.equal(view.images.access(), null);
   assert.equal(view.codeCards.editors, null);
   view.images.changed("/w/a.png", cx);
+  view.changes.recount(cx);
   assert.equal(view.loads, 0);
   assert.deepEqual([view.images.found.size, view.images.pending.size, view.images.rooms.size, view.images.text], [0, 0, 0, null]);
 });

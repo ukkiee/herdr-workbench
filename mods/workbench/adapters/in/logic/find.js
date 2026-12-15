@@ -44,6 +44,14 @@ export function matchIndex(matches, selection, step) {
   return at < 0 ? 0 : at;
 }
 
+// How many lines the editor draws for `text`: one more than its line breaks, so a last line
+// break starts an empty line. The marks beside the editor are placed among these.
+export function lineCount(text) {
+  let lines = 1;
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) lines++;
+  return lines;
+}
+
 // Where the marks beside the editor sit, as shares (0 to 1) of the editor's height: `shares`,
 // one per slice (MARK_SLICES) holding an occurrence, in order, at the slice's start; `current`,
 // the middle of occurrence `at`'s line, or null. The share of a line is its place among the
@@ -53,10 +61,7 @@ export function matchIndex(matches, selection, step) {
 // empty text, which has no match to mark either.
 export function markShares(text, matches, at, slices = MARK_SLICES, lines = null) {
   const source = String(text ?? "");
-  if (lines === null) {
-    lines = 1;
-    for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) lines++;
-  }
+  if (lines === null) lines = lineCount(source);
   if (!Number.isInteger(lines) || lines < 0 || (lines === 0 && matches.length)) throw new RangeError(`markShares: lines ${String(lines)} for ${matches.length} matches`);
   if (lines === 0) return { shares: [], current: null };
   const shares = [];

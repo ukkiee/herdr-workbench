@@ -124,6 +124,9 @@ export default class Budget extends View {
 // the lines in view is a match, the most paints a draw can be asked for, and the bar's
 // 10,000 matches are found as the find bar finds them. The colors of the rows in view are
 // worked out first, as they are once the paint has gone past them.
+// "change-rows" is those rows under the query const, a match on every line, with 500 change
+// marks beside them, one per slice of the height (find.js MARK_SLICES), under the 501 find
+// marks (500 slices and the current match's).
 // "long-row" is one line of a tab and 399,999 letters under the regex .+, one match as long as
 // the line, drawn at the left edge and scrolled to the right end: a match's paint may only cost
 // the columns in view, wherever the view is.
@@ -138,7 +141,10 @@ import { theme } from "herdr";
 import { CodeRows } from "./adapters/in/shared/code-rows.js";
 import { paintSome } from "./adapters/in/logic/diff-syntax.js";
 import { markShares, MATCH_LIMIT } from "./adapters/in/logic/find.js";
+import { changeMarks } from "./adapters/in/logic/change-marks.js";
 import { queryOf, matchesFrom } from "./core/domain/find-query.js";
+
+const KINDS = ["modified", "added", "whitespace", "deleted"];
 
 export default class Budget extends View {
   init() {
@@ -151,7 +157,7 @@ export default class Budget extends View {
     this.rows.show(text, "/tmp/budget/dense.js");
     for (let k = 0; !tabRows && k < 6 && !this.rows.paint.done; k++) paintSome(this.rows.paint);
     const query = long ? queryOf({ text: ".+", matchCase: false, words: false, regex: true })
-      : queryOf({ text: tabRows ? "a" : "b", matchCase: false, words: false, regex: tabRows });
+      : queryOf({ text: tabRows ? "a" : "${part}" === "change-rows" ? "const" : "b", matchCase: false, words: false, regex: tabRows });
     this.matches = matchesFrom(this.rows.source, query, { limit: MATCH_LIMIT }).matches;
     Object.assign(this.rows.list, tabRows ? { height: 1720, fit: 86 } : { height: 1200, fit: 60 });
     this.rows.width = 1600;
@@ -160,14 +166,27 @@ export default class Budget extends View {
     if ("${part}" === "long-row-right") this.rows.left = this.rows.maxLeft();
     if (tabRows) this.rows.left = 1200;
     this.marks = markShares(this.rows.source, this.matches, at);
+    // A changed line at the start of every slice of the rows shown, the kinds in turn, so no
+    // two marks join.
+    const lines = this.rows.rows.length;
+    this.changes = "${part}" === "change-rows"
+      ? changeMarks(Array.from({ length: 500 }, (_, i) => {
+        const kind = KINDS[i % 4], start = Math.ceil((i * lines) / 500);
+        return { kind, start, end: kind === "deleted" ? start : start + 1, baseStart: 0, baseEnd: 0 };
+      }), lines)
+      : null;
   }
 
   render(cx) {
     const t = theme();
     const colors = { match: "#ffff0059", current: "#0000ff99", tick: "#ffff00cc", currentTick: "#0000ffff" };
     const start = Date.now();
-    this.rows.render(t, cx, { ...this.marks, colors });
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${this.matches.length} matches\`);
+    this.rows.render(t, cx, { ...this.marks, colors }, this.changes);
+    const took = Date.now() - start;
+    if (!this.changes) throw new Error(\`[budget] \${took} ms, \${this.matches.length} matches\`);
+    const finds = this.marks.shares.length + (this.marks.current === null ? 0 : 1);
+    if (this.changes.length !== 500 || finds !== 501) throw new Error(\`change-rows draws \${this.changes.length} change marks and \${finds} find marks, not 500 and 501\`);
+    throw new Error(\`[budget] \${took} ms, \${this.changes.length + finds} marks\`);
   }
 }
 `;
@@ -385,7 +404,7 @@ const HARNESSES = {
   "agent-popup-accounts": usagePopupHarness("accounts"),
   "status-settings": statusSettingsHarness,
   tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
-  "tab-rows": () => rowsHarness("tab-rows"),
+  "tab-rows": () => rowsHarness("tab-rows"), "change-rows": () => rowsHarness("change-rows"),
 };
 
 // Returns true when every draw of the part stays within the limit; stops at the first
@@ -398,7 +417,7 @@ function measure(probe, part) {
     const r = spawnSync("herdr-app", ["check", probe], { encoding: "utf8", timeout: 120000 });
     if (r.error) throw r.error;
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
-    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs|matches|items))/);
+    const found = out.match(/\[budget\] (\d+) ms, (\d+ (?:chunks|tabs|matches|marks|items))/);
     if (!found) {
       if (out.includes("interrupted")) console.error(`${part}: render() was stopped (interrupted)`);
       else console.error(`${part}: unexpected check output:\n${out.trimEnd()}`);
@@ -420,7 +439,7 @@ function run() {
     cpSync(realpathSync(mod), probe, { recursive: true, dereference: true });
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
-      && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
+      && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
       && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");

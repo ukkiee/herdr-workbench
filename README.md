@@ -977,6 +977,48 @@ supported.**
   in a popup the first Esc closes only the bar. Opening another file closes it too.
 - **While you edit**, in an editor pane, the count follows your typing in the editor.
 
+### Changed lines
+
+The lines changed since the last commit (HEAD) are marked on the right edge of the editor, on
+the left half of the strip the find marks use.
+
+- **Colors.** An added line is `ansi2` (green in most themes), a changed line `ansi4` (blue), a
+  line whose change is only spaces, tabs or line breaks inside it `ansi3` (yellow), and deleted
+  lines a short `muted` mark at the line after them.
+- **Where.** In an editor pane: the code view, with or without colors, and the markdown and svg
+  sources, counting your unsaved typing; and the rows of a large file's preview, counting the
+  file on disk. Not in the file popup, the markdown rendering, a Revision file tab or the Diff tab.
+- **When it counts again.** When typing stops for 300 ms, when the keyboard leaves the editor,
+  and when the file is read again from disk. A commit or checkout made in Workbench shows at
+  once; one made elsewhere, such as in a terminal, within 10 seconds while the file shows with
+  its marks (a markdown or svg tab showing its rendering reads nothing until you switch to the
+  source). A pane behind another Herdr tab reads nothing either, and catches up as soon as it
+  shows again.
+- **Remote spaces.** The file is compared with the last commit by that machine's git. When git
+  can't be asked (the machine is out of reach), it asks again every 10 seconds while the file shows
+  and its pane isn't behind another Herdr tab.
+- **The marks.** The height is split into 500 slices, and a long run of changed lines is one long
+  mark. A find mark is drawn over the change mark it meets. A mark doesn't take the mouse: while
+  the editor's scrollbar shows (just after you scroll with the wheel), pressing and dragging there
+  scrolls, on a mark or beside one. Once the scrollbar has faded, a press there selects text, as
+  anywhere else in the editor.
+- **Keys**, with the keyboard in the file of an editor pane:
+  - **Next Change** (ctrl+alt+shift+↓) and **Previous Change** (ctrl+alt+shift+↑), the same on
+    every platform, put the cursor at the start of the next or previous change. At the last or
+    the first change they do nothing; they don't wrap around.
+  - **Rollback Lines** (cmd+alt+Z on macOS, ctrl+alt+Z on Windows and Linux) puts back, as the
+    last commit has them, every change the selection touches, or with no selection the change on
+    the cursor's line. A selection that ends at the start of a line leaves that line out. One
+    undo (cmd+Z, ctrl+Z) brings your lines back. In a view that doesn't edit, it does nothing.
+    It reads the file and the last commit again first, the last commit last: when a commit came in
+    since the marks were counted or while it reads (one made in a terminal shows only within 10
+    seconds), the file got an attribute that makes Git convert it on checkout (`ident`, `filter`,
+    `working-tree-encoding`; its marks then go), the text or the selection changed meanwhile, or
+    the space now shows another machine than the marks were counted on, it puts nothing back and
+    the marks catch up. Press it again then.
+  - Both count your typing at once, without waiting for it to stop.
+  - The rows of a large file's preview have no keys.
+
 ### Open in a new tab
 
 The header's `Open in New Tab` button opens a Herdr tab right after the current one, in the
@@ -1877,6 +1919,57 @@ no file is open.
   Press it again.
 - **The regex is JavaScript's.** Syntax from other flavors, such as `\Q…\E` or `a*+`, shows
   `Bad pattern`.
+
+### Changed lines
+
+- **No marks beside the line numbers.** Herdr's editor has no way for a mod to decorate a line, so
+  the changes show only on the right edge.
+- **In a source whose long lines wrap, the marks sit off the lines they stand for**, as the find
+  marks do.
+- **A change of line ends alone doesn't show.** CRLF turned into LF, or the other way, and a last
+  line break added or taken away count as no change. `git diff` still shows them.
+- **Some files get no marks:** a file the last commit doesn't have (a new file, the new name of a
+  renamed file), a symbolic link (in the last commit or on disk), a submodule, a binary file (in
+  the last commit or as it is now), a file Git changes on checkout (one with the `ident`, `filter` or
+  `working-tree-encoding` attribute, Git LFS files among them), a file past the editor's 400,000 characters (in the last
+  commit or as it is now), a repository with no commit yet and a file outside any repository.
+  So does a file git can't vouch for on disk, whatever is there: one deleted from disk, one taken
+  out of the index (`git rm --cached`), and one marked `skip-worktree` or `assume-unchanged`.
+- **Too many changed lines show no marks.** When comparing would take too long, nothing is drawn;
+  in a file of 10,000 lines, 5,000 changed lines are past it.
+- **Korean being composed shows late.** A syllable still being composed, with the keyboard in the
+  editor, is counted at the next key or when the keyboard leaves the editor.
+- **A commit made outside Workbench shows within 10 seconds**, and the old marks stay until then.
+- **An attribute only the last commit has is not seen.** A file Git changes on checkout gets no
+  marks only while the `.gitattributes` in your working folder gives it `ident`, `filter` or
+  `working-tree-encoding`. Take the rule out there without committing, and the file is compared
+  with the text the last commit stores: the lines Git changed on checkout show as changed, and
+  Rollback Lines puts back the stored text (for a Git LFS file, its pointer). The other way round,
+  a file opened while such a rule was there stays without marks after you take the rule out, until
+  a commit or checkout moves HEAD or you open the file again.
+- **A file that turns into a symbolic link, or back, with the same text isn't followed.** A file
+  replaced by a link to the same text keeps its marks until you open it again or a commit or
+  checkout moves HEAD; Rollback Lines checks first, puts nothing back and clears them. A link
+  replaced by a file with the same text gets no marks until you open it again or HEAD moves.
+- **A file deleted from disk while it has unsaved edits keeps its old marks** until you open it
+  again or HEAD moves; Rollback Lines checks first, puts nothing back and clears them.
+- **A file opened under another spelling of its name gets no marks**: on macOS, a name whose
+  accented letters or Korean syllables are written in their separate parts, as some programs
+  write them, and on a disk that doesn't tell upper and lower case apart, a name in other case
+  than the last commit has (`report.md` for `Report.md`).
+- **When Herdr turns a task down, the marks can stay on the old commit.** Past Herdr's limit of
+  tasks running at once, the read a new commit starts may be refused; the marks then stay against
+  the commit before until HEAD moves again or you open the file again. Rollback Lines reads the
+  last commit again before it puts anything back, so it puts nothing back then and catches the
+  marks up.
+- **Rollback Lines right after the space moves to another machine can mix the two machines'
+  text.** Until the file from the new machine has been read, the editor still holds the text read
+  on the machine before, and Rollback Lines puts the new machine's last-commit lines into it. The
+  result shows as unsaved edits; when the new machine's file differs from it, the status says
+  `Changed on disk`, and `Reload` drops the mixed text and shows that machine's file.
+- **A find mark hides the change mark under it**, while the find bar is open.
+- **Rollback Lines works from the find and replace fields too.** With the cursor in either field,
+  it puts back the changes the file's selection, or the file's cursor line, touches.
 
 ## Icons and size
 

@@ -2,7 +2,8 @@
 // giving way to the editor when the tab is kept (file-view.js repaint) keep the place the rows
 // showed: the line the file was opened at while it is still in view, else the middle line of
 // the rows in view, gets the editor's cursor, which the editor scrolls to. A kept tab's editor
-// without colors giving way to a colored one (colorsOn) hands it its cursor's place the same way.
+// without colors giving way to a colored one (colorsOn) hands it its cursor's place the same way,
+// also in an editor pane's tab, whose change marks count the new editor's text.
 // Herdr's modules are stood in; the host hands out editors that keep their text and selection,
 // and cx runs timers as steps of their own.
 import assert from "node:assert/strict";
@@ -47,6 +48,7 @@ const { FileView } = await import("./file-view.js");
 const { featuresOf } = await import("../../../core/app/viewer-popup.js");
 const { PREVIEW_BYTES, COLOR_BYTES } = await import("../../../core/domain/views.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
+const { makeHeadWatches } = await import("../../out/head-watch.js");
 
 // A step is one call from Herdr into the mod: an event, or a timer's turn. Herdr stops a step
 // that has run past its limit at the JS it runs next, a native call such as EditorState.new
@@ -166,7 +168,9 @@ function offsetOf(text, line, column) {
   return lines.slice(0, line - 1).reduce((sum, l) => sum + l.length + 1, 0) + column - 1;
 }
 
-function keptOf() {
+// marks: the host is an editor pane's, which watches HEAD for the change marks (change-track.js);
+// its git finds no repository.
+function keptOf({ marks = false } = {}) {
   const host = {
     editors: [],
     words: () => translator("en"), features: featuresOf({}), editorKey: null,
@@ -179,11 +183,17 @@ function keptOf() {
     },
     freeEditor() {}, pin() {}, typed() {},
   };
+  if (marks) {
+    host.gitOf = () => ({ read: async () => ({ ok: false, code: 128, out: "", err: "fatal: not a git repository (or any of the parent directories): .git" }) });
+    host.heads = makeHeadWatches({ gitOf: host.gitOf });
+  }
   const view = new FileView(host, { id: "t1", file: null }, cx);
   view.file = FILE;
   view.apply(FILE, { state: "code", text: BIG, language: "javascript", bytes: BIG.length }, cx);
   assert.equal(host.editors.length, 1, "the kept tab gets an editor");
   assert.equal(view.content.plain, true, "the editor has no colors");
+  // The steps the first showing set run before colors are asked for, as they do in the app.
+  steps(() => {});
   const colorsOn = () => {
     steps(() => view.colorsOn(cx));
     assert.equal(host.editors.length, 2, "colors on makes a new editor");
@@ -214,6 +224,16 @@ function keptOf() {
   const place = colorsOn();
   assert.equal(view.content.editor.value(), text, "the colored editor shows the unsaved edits");
   assert.deepEqual(place, { line: 6003, column: 4 }, "the colored editor keeps the cursor's place in the edited text");
+}
+
+// The same in an editor pane's tab: the change marks count the colored editor's text in the
+// next step, with the cursor, not in the step that made it.
+{
+  const { view, editor, colorsOn } = keptOf({ marks: true });
+  assert.ok(view.changes, "the view follows its changes");
+  const at = offsetOf(BIG, 5000, 7);
+  editor.set_selected_range({ start: at, end: at });
+  assert.deepEqual(colorsOn(), { line: 5000, column: 7 }, "the colored editor keeps the cursor's place");
 }
 
 console.log("ok");

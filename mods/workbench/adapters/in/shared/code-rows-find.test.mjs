@@ -57,7 +57,8 @@ Bun.plugin({
   },
 });
 
-const { expandTabs, tabColumns, shownSource, rowOf, rowFinds, leftFor, CodeRows } = await import("./code-rows.js");
+const { expandTabs, tabColumns, shownSource, rowOf, rowFinds, leftFor, changeMark, findMark, CodeRows } = await import("./code-rows.js");
+const findMarkCalls = () => findMark(0.3, false, "#ff0").node.calls;
 const { codeLines } = await import("../logic/file-edit.js");
 
 // An offset's column is the length of the line before it once its tabs are expanded, for every
@@ -186,6 +187,38 @@ assert.equal(leftFor({ left: 300, columns: 80, most: 500 }, 100, 106), 92, "a ma
   const walkPlain = (el) => { if (el?.node) { plain.push(el.node); el.node.kids.forEach(walkPlain); } };
   walkPlain(rows.render(t, cx, null));
   assert.equal(plain.filter((n) => n.calls.some(([k, v]) => k === "bg" && (v === "M" || v === "C"))).length, 0, "no matches: nothing painted");
+}
+
+// A change mark sits on the left half of the find marks' strip, 3 px wide, at its share of the
+// height and as tall as its share, never under 2 px, and takes no mouse events, so the
+// scrollbar under it still takes the presses and drags.
+{
+  const calls = changeMark(0.3, 0.1, "#0f0").node.calls;
+  const set = Object.fromEntries(calls.map(([k, ...args]) => [k, args]));
+  assert.ok("absolute" in set);
+  assert.deepEqual([set.right, set.w, set.top, set.h, set.min_h, set.bg], [[3], [3], ["30.000%"], ["10.000%"], [2], ["#0f0"]]);
+  assert.deepEqual(calls.filter(([k]) => k.startsWith("on_")), [], "no mouse handlers");
+  const find = Object.fromEntries(findMarkCalls().map(([k, ...args]) => [k, args]));
+  assert.deepEqual([find.right, find.w], [[0], [6]], "the find marks take the whole strip");
+}
+
+// The rows draw the change marks (colored by kind) before the find marks, so a find mark is
+// drawn over a change mark where they meet; with no changes there are none.
+{
+  const timers = { after: () => ({ cancel() {} }) };
+  const cx = new Proxy({}, { get: (_t, k) => (k === "then" ? undefined : k === "timer" ? timers : ANY) });
+  const t = new Proxy({}, { get: (_t, k) => `theme-${String(k)}` });
+  const rows = new CodeRows("rows", {});
+  rows.show("a\nb\nc\nd", "/demo/a.txt");
+  Object.assign(rows.list, { height: 400, fit: 20 });
+  rows.width = 800;
+  const changes = [{ top: 0, height: 0.25, kind: "added" }, { top: 0.5, height: 0, kind: "deleted" }];
+  const colors = { match: "M", current: "C", tick: "T", currentTick: "K" };
+  const bgOf = (kid) => kid?.node?.calls.find(([k]) => k === "bg")?.[1] ?? null;
+  const kids = rows.render(t, cx, { shares: [0.5], current: 0.5, colors }, changes).node.kids.map(bgOf).filter(Boolean);
+  assert.deepEqual(kids, ["theme-ansi2", "theme-muted", "T", "K"]);
+  assert.deepEqual(rows.render(t, cx, null, changes).node.kids.map(bgOf).filter(Boolean), ["theme-ansi2", "theme-muted"]);
+  assert.deepEqual(rows.render(t, cx, null).node.kids.map(bgOf).filter(Boolean), []);
 }
 
 console.log("ok");

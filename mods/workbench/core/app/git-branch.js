@@ -22,11 +22,12 @@ export async function headBranch(git, root) {
   return { ...r, branch: ref.startsWith(HEADS) ? ref.slice(HEADS.length) || null : null };
 }
 
-// headCommit(git, root) → { ok, code, out, err, hash }: the commit HEAD is on, null in a
+// headCommit(git, root, options?) → { ok, code, out, err, hash }: the commit HEAD is on, null in a
 //   repository without commits yet (rev-parse --verify --quiet's exit 1 alone). Any other
-//   failure comes back as it came, with no `hash`.
-export async function headCommit(git, root) {
-  const r = await git.read(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+//   failure comes back as it came, with no `hash`. options: the runner's, as `{ env: ASK_IN_C }`
+//   for a caller that tells a folder outside any repository from other failures.
+export async function headCommit(git, root, options) {
+  const r = await git.read(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], options);
   if (!r.ok) return r.code === 1 ? { ...r, ok: true, hash: null } : r;
   return { ...r, hash: r.out.trim() };
 }
