@@ -224,7 +224,7 @@ _Avoid_: todo 파일, 편집 목록
 ### Status bar
 
 **Status bar**:
-`workbench` 레이아웃 맨 아래에 창 폭 전체(사이드바 아래까지)로 놓이는 26px 줄. 왼쪽에 Agent·Git Section, 오른쪽에 System Section의 Status item을 놓고, 오른쪽 끝의 설정 단추가 Settings popup을 연다. `workbench` 레이아웃에만 있다([ADR 0013](docs/adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)).
+`workbench` 레이아웃 맨 아래에 창 폭 전체(사이드바 아래까지)로 놓이는 26px 줄. 왼쪽에 Agent Section, 오른쪽에 System Section의 Status item을 놓고, 오른쪽 끝의 설정 단추가 Settings popup을 연다. `workbench` 레이아웃에만 있다([ADR 0013](docs/adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)).
 _Avoid_: 상태 표시줄, 하단 바, 툴바
 
 **Status item**(상태 항목):
@@ -232,7 +232,7 @@ Status bar에 놓이는 값 하나(CPU, 메모리 등). 항목 표(`status-items
 _Avoid_: 위젯, 칩, 세그먼트
 
 **Section**(구역):
-Status item의 묶음. Agent(에이전트), Git, System(시스템) 셋이고, 아이콘 색이 Section마다 다르다. 값을 읽는 것은 System Section뿐이다.
+Status item의 묶음. Agent(에이전트), Git, System(시스템) 셋이고, 아이콘 색이 Section마다 다르다. Status bar가 그리고 Settings popup이 나열하는 것은 읽기가 있는 Agent와 System Section이다(`status-read.js`의 `DRAWN_SECTIONS`). Git Section은 항목 표에만 있다.
 _Avoid_: 그룹, 영역
 
 **System popup**(이 Mac):
@@ -240,8 +240,32 @@ Status bar의 System 항목을 누르면 그 항목 바로 위에 뜨는 620×33
 _Avoid_: 시스템 창, 상세 팝업
 
 **Settings popup**(Status bar 설정):
-Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section별로 두 단에 나눠 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`).
+Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section별로 두 단에 나눠 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`). Agent Section 아래에 Account folder 목록을 둔다.
 _Avoid_: 환경설정, Settings(Herdr의 설정 창과 헷갈림)
+
+**Active session**:
+Agent Section이 따르는 에이전트 하나. 포커스된 pane의 에이전트이고, 에이전트가 아닌 pane에 있는 동안은 같은 space에서 마지막으로 포커스한 에이전트다. 그 에이전트의 pane이 닫히거나 다른 space로 옮겨 가면 없다. Herdr는 포커스 기록을 두지 않아 Status bar가 그릴 때마다 space별로 기억한다(`active-session.js`). Claude Code는 어느 기계의 space든, Codex는 이 컴퓨터의 space만 읽는다.
+_Avoid_: 현재 세션, 포커스된 에이전트(pane이 아니어도 남으므로)
+
+**Account folder**(계정 폴더):
+에이전트가 계정 하나의 기록을 두는 폴더. 홈의 `.claude*`·`.codex*` 가운데 기록(`sessions/`, Claude Code는 `projects/`도)이 든 것을 스스로 찾고, Settings popup에서 빼거나 더한 것을 따른다(앱 홈 `workbench/settings.json`의 `accountFolders`, 이 컴퓨터에만). 링크로 같은 폴더는 실제 경로로 하나로 친다. Active session의 기록 찾기와 Usage index가 같은 목록을 쓴다(`agent-accounts.js`).
+_Avoid_: 프로필, 설정 폴더, config dir
+
+**Agent popup**:
+Agent 항목을 누르면 그 위에 뜨는 560×470 팝업. 머리줄에 에이전트 아이콘, 모델과 effort, 에이전트와 버전, 세션의 토큰과 금액을 두고, 이 세션(This session), 오늘(Today), 계정(Accounts) 세 탭을 둔다. 탭의 값은 node 도우미가 읽어 요약만 돌려준다. node가 없으면 세 탭이 모두 꺼진다.
+_Avoid_: 사용량 창, 에이전트 창
+
+**Node helper**(node 도우미):
+mod가 쥐기에 너무 큰 기록을 읽어 JSON 한 줄의 요약만 돌려주는 스크립트. `sh -c`가 `node`를 찾아 `node -e`로 돌리며, 설치하거나 남기는 파일이 없다. 기계마다 한 번에 하나, 사본의 시계로 상한, 출력 크기 상한을 둔다(`node-helper.js`). 이 세션 탭의 세션 도우미(`session-helper.js`)와 Usage index의 색인 도우미(`usage-index.js`)가 있다.
+_Avoid_: 데몬, 백그라운드 프로세스(상주하지 않음)
+
+**Usage index**(사용량 색인):
+이 컴퓨터의 모든 계정 폴더 기록에서 세션·현지 날짜별 토큰과 정가 환산 금액을 모은 파일(앱 홈 `workbench/usage-index.json`). 에이전트가 기록을 지워도 합계가 남는다. 색인 도우미가 파일마다 어디까지 읽었는지 저장하며 이어 읽고, 응답은 `message.id`+`requestId`의 해시로 한 번만 센다. 오늘·계정 탭이 읽는다.
+_Avoid_: 캐시, 사용량 DB
+
+**Unassigned**(미분류):
+계정 폴더를 정할 수 없는 세션의 합계 행. Claude Code는 `session-env/<세션 id>`를 가진 계정 폴더가 없거나 둘 이상일 때, Codex는 rollout에 계정 id가 없을 때다. Codex 계정 id가 어느 계정 폴더의 `auth.json`과도 맞지 않으면 Unassigned가 아니라 "Codex · 다른 계정" 행이고, 계정 폴더 목록에 없는 Claude Code 폴더(체크를 풀었거나 디스크에서 사라진 폴더)의 세션은 "Claude · 목록 밖 · <폴더>" 행이다.
+_Avoid_: 알 수 없음, 기타
 
 ### 모습
 

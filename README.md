@@ -5,7 +5,8 @@
 Git tools and a file viewer for the [Herdr](https://herdr.dev) desktop app, in one mod. Commit,
 push, browse history and branches, stash, merge, rebase, resolve conflicts and fix older commits
 without leaving the window, and open a file path an agent printed in an editor pane beside its
-conversation. A Status bar along the bottom of the window shows how busy this Mac is.
+conversation. A Status bar along the bottom of the window shows the agent you work with and how
+busy this Mac is.
 
 ![Workbench's Git screens](preview.png)
 
@@ -1072,28 +1073,107 @@ are UTF-8 with no NUL byte.
 ## Status bar
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
-whole width, under the sidebar too. On macOS its right side shows this Mac:
+whole width, under the sidebar too. Its left side shows the agent you work with, Claude Code or
+Codex (the Agent Section); on macOS its right side shows this Mac (the System Section).
+
+Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
+value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
+fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
+Both Sections read every 5 seconds while the Herdr window is in front, every 30 seconds while
+it is behind other windows, and not while it is hidden or minimized.
+
+- **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
+  the Status bar settings: every item the bar can show on this computer, by Section, each with a
+  checkbox, and under the Agent Section the account folders. A change shows at once and is saved
+  for every layout, even if you close the settings right away; when you change an item twice
+  quickly, the last change is the one kept. If a save fails after you closed the settings, they
+  say why the next time you open them.
+
+### Agent Section
+
+The Agent Section follows one agent, the Active session: the agent in the focused pane; while
+you are in a pane that isn't an agent, the agent you focused last in the same space; nothing
+once that agent's pane closes or it moves to another space. It reads what the agent itself
+writes to disk, its session record and its account's cached limits, and changes no setting of
+the agent's.
+
+- **Model**: the model's short name and its effort (`Opus 5.5 · high`), with Herdr's icon for
+  the agent. The tooltip names the agent and the model's full id.
+- **Context**: the tokens the last request sent. The meter is their share of the model's
+  context window, known from the model's name; for Claude Code it turns yellow from 90% of the
+  point where Claude Code compacts on its own.
+- **Cache**: for Claude Code, how long the prompt cache stays warm (`4m`), from the last
+  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex records
+  no cache lifetime, so for Codex it is how long ago the last response came (`2m ago`).
+- **Tokens**: the session's tokens and, for Claude Code, what they would cost at the API list
+  prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
+  price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
+  session's record, from when the bar first follows it, and the tooltip then says from when it
+  counts.
+- **Usage limits**: the share used of the subscription's 5-hour and 7-day limits
+  (`5h 12% · 7d 40%`), as the agent last fetched them, with the plan and how long ago in the
+  tooltip. The meter is the shorter window's. It turns yellow from 75% and red from 90% of the
+  most used one. They are dim once fetched more than 30 minutes ago.
+- **Version**: the agent's version.
+
+In a space on another machine, a Claude Code agent is read on that machine: model, context,
+cache and version show; tokens and usage limits don't, since the one line read there can't
+tell a whole session's tokens or which account's limits apply. A Codex agent there shows
+nothing.
+
+- **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
+  Node.js: without `node`, every tab is off and says why, and the bar goes on without it.
+  - **This session**, for a Claude Code session: its whole record summed up, on the machine of
+    its space. The cost per request as at most 60 bars, the mix of input, cache write, cache
+    read and output, the 5 costliest requests, the 5 largest tool results, the sub-agents'
+    share, the compactions, and where to save (the cache gone cold, a tool result that came back
+    the same). Again every 30 seconds while the tab shows. A Codex session has no summary.
+  - **Today**: the tokens of this computer's agents today and their list-price amount, by
+    session and by project, 6 of each.
+  - **Accounts**: per account, today, 7 days, 30 days and all, with the account's usage
+    limits under it. A Codex account no folder is signed in to shows as
+    `Codex · another account`, a Claude Code account folder the list no longer has
+    (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
+    before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
+    the rows scroll under the header.
+
+  Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
+  records the agents delete. The first index reads every record there is and takes a few runs;
+  the tab shows how much is left meanwhile.
+
+### System Section
+
+On macOS the right side shows this Mac:
 
 - **CPU**: the share of CPU time in use.
 - **Memory**: the memory in use, in GB, counted as Activity Monitor counts it.
 - **Memory pressure**: the swap in use, in GB. Its tooltip names the pressure level.
 - **Disk**: the share of the startup disk in use. Its tooltip says how much is free.
 
-Each item is an icon, a meter of 6 cells and the value; point at it for its words. The meter
-turns yellow from 85% CPU, over 90% disk and at warning pressure, and red at critical pressure;
-with no swap in use at such pressure, the value takes the color instead.
-A value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
-fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
+The meter turns yellow from 85% CPU, over 90% disk and at warning pressure, and red at critical
+pressure; with no swap in use at such pressure, the value takes the color instead.
 
 - **Press a System item** to open the System popup right above it: `This Mac` with its memory
   size, then a cell per item with its value, a meter and, for CPU and memory, a bar chart of
   the last 24 reads (2 minutes while the window is in front). It shows the bar's reads as they
   come. Esc, a click outside it, or pressing the item again closes it.
-- **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
-  the Status bar settings: every item the bar can show on this computer, by Section, each with
-  a checkbox. A change shows at once and is saved for every layout, even if you close the
-  settings right away; when you change an item twice quickly, the last change is the one kept.
-  If a save fails after you closed the settings, they say why the next time you open them.
+
+### Account folders
+
+An account folder is where an agent keeps one account's records: `~/.claude` and `~/.codex`,
+and any other `~/.claude*` or `~/.codex*` folder that holds them (one you point
+`CLAUDE_CONFIG_DIR` at, say). The Agent Section looks for the Active session's
+record in these, and the usage index counts them. Two folders that are one through a link
+count once.
+
+The Status bar settings list them under the Agent Section, each with its kind and whether it
+was found or added. Untick one to leave it out, tick it to put it back; what the usage index
+counted for a Claude Code folder you left out stays in the Accounts tab under its folder's name.
+**Add Folder…** opens
+the system's folder picker, and a folder you pick is added even if the settings close meanwhile; a folder that holds no session records (`sessions/` or
+`projects/`), or is already in the list through a link, isn't added, and the line under the list
+says why. An added folder has an × to take it off the list. These choices are this computer's
+only: in a space on another machine, the bar looks in that machine's `~/.claude*` folders.
 
 When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
 
@@ -1155,16 +1235,44 @@ no file is open.
     space runs (`mkdir -p`, `mktemp`, `printf`, `cp -p`, `mv`, `rm`); saving a merge
     result also reads it with `cat` there.
   - Apply Patch with a `~` path in a space on another machine runs `printenv HOME` there.
-  - The [Status bar](#status-bar), on macOS and always on this computer (never a space's
-    machine), runs one `sh -c` with `iostat -n 0 -c 2 -w 1`, `vm_stat`,
+  - The [Status bar](#status-bar)'s System Section, on macOS and always on this computer (never
+    a space's machine), runs one `sh -c` with `iostat -n 0 -c 2 -w 1`, `vm_stat`,
     `sysctl -n hw.memsize kern.memorystatus_vm_pressure_level vm.swapusage` and
     `df -k /System/Volumes/Data`: every 5 seconds while the Herdr window is in front, every 30
     seconds while it is behind other windows, and not while it is hidden or minimized or while
     every System item is turned off. One read takes about 1 second, as `iostat` waits for a
     second sample. It doesn't use `top`.
+  - The Status bar's Agent Section reads on the same 5 and 30 seconds, only while an Active
+    session is followed and one of its items is on:
+    - it lists the [account folders](#account-folders) with one `sh` (`cd`, `pwd -P`) when the
+      bar starts, every 10 minutes and when you change them;
+    - for a Claude Code agent, it reads `sessions/<pid>.json` in the account folders (`<pid>`
+      the agent's foreground process, as Herdr gives it), then with one `sh` and `tail` the
+      bytes its session record grew by, at most the last 512 KiB; every 60 seconds, with
+      `awk`, it prints only the `cachedUsageUtilization` and `oauthAccount` keys of the
+      account's `.claude.json` (`~/.claude.json` for `~/.claude`);
+    - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
+      a new rollout's first line and last `turn_context` line once with `head` and `grep`,
+      then the bytes it grew by with `tail`.
+  - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
+    (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
+    for `node` on the `PATH` Herdr's `exec` gets. One run at a time per machine; a run is
+    given up after 20 seconds and its late answer dropped, and an answer over 64 KiB counts as
+    failed.
+    - **This session** sums up the session's record and its sub-agents' records, on the
+      machine of its space, again every 30 seconds while the tab shows.
+    - **Today and Accounts** grow the usage index on this computer: a run reads for at most 10
+      seconds, saves how far it read each file and answers; it runs again at once while the
+      index is behind, then every 60 seconds while one of the two tabs shows. Accounts also reads
+      each Claude Code account's limits as above, every 60 seconds.
 - **Programs on another machine**: in a remote space the editor pane runs, on that machine
   through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
   files there.
+  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `tail`,
+    `head`, `tr`) that finds the session under that machine's `~/.claude*` folders and sends
+    back only its last answer, about 2 KB. It waits at most 5 seconds and starts no other read
+    of another machine until that one answers. The Agent popup's This session tab runs
+    `node -e` there.
   - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on
     this computer (`hc file write --on`, `hc exec --on … cat`), the `hc` on your `PATH`, else
     `~/.local/bin/hc`.
@@ -1180,6 +1288,12 @@ no file is open.
     written through Herdr's connection to that machine. A web or mail link you click in a
     document is handed to the system: `open` on macOS, `xdg-open` on Linux, the window's own
     opener on Windows (`http` and `https` only).
+- **Agent records**, read only, never written: in each account folder, Claude Code's
+  `sessions/<pid>.json`, its session records under `projects/` (with their sub-agents' under
+  `subagents/`) and the two keys of the account's `.claude.json` above; Codex's rollouts under
+  `sessions/` and `archived_sessions/` (`.jsonl.zst` ones too, when `node` can read zstd). To
+  tell Codex accounts apart, the usage index reads each Codex account folder's `auth.json`
+  and uses only `tokens.account_id` from it, to match the account id each rollout names.
 - **Your repositories**
   - Workbench writes only when you press a button or pick a menu item (commit, rollback,
     checkout, branches, stash, merge, rebase, pull, cherry-pick, revert, reset, history
@@ -1269,10 +1383,19 @@ no file is open.
   - In a `workbench` folder there it keeps `console.jsonl` (the Git console, at most
     512 KiB) and `settings.json` (Update Project's method, the Pull dialog's branches,
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
-    again", which Status bar items show under `statusItems`). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    again", which Status bar items show under `statusItems`, the account folders you added and
+    removed under `accountFolders` as `{ "add": [...], "remove": [...] }`). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
     left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
-    isn't an object of item names, the Status bar settings say so and its choices aren't saved
-    until you fix or remove that key; the file is left as it is.
+    isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
+    say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
+  - In the same folder, `usage-index.json`, the usage index, written only by the Agent popup's
+    node helper (to a temporary name, then renamed): per session and per local day its tokens
+    and list-price amount, with the session's project folder and account (an account folder's
+    path, or the Codex account id its rollout names), how far each record file was read, and
+    an 8-byte key per response counted so none counts twice. It grows with the records: about
+    5 MB for about 22 GB of records. Nothing deletes it; remove it and the next run indexes
+    again from the records still on disk. A file there that the helper didn't write is left
+    as it is, and the tabs say so.
   - In the same folder it briefly keeps a `git-tools-result.*` file while a merge result
     is saved or a patch from the clipboard is applied (for a space on another machine, in
     that machine's temporary folder instead).
@@ -1467,9 +1590,9 @@ no file is open.
 
 - **In a space on another machine nothing watches the files**: a working file's diff and a
   Revision file tab read again every 10 seconds while on screen.
-- **The Status bar reads only on macOS.** Elsewhere it shows only its settings button, whose
-  settings list no items, and in
-  every OS it is only in the `workbench` layout: `main` and your other layouts don't get it.
+- **The Status bar's System Section reads only on macOS.** Elsewhere the bar shows the Agent
+  Section and its settings button, and in every OS it is only in the `workbench` layout:
+  `main` and your other layouts don't get it.
 - **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
   its toolbar.
@@ -1488,6 +1611,39 @@ no file is open.
   Linux window and a Windows window have neither; Copy Path still works there. Copy copies
   one row at a time. Whether running `osascript` from Herdr ever brings up a macOS permission
   prompt is not checked; none came when it was run from a terminal.
+
+### Status bar
+
+- **The Agent popup needs Node.js** on the `PATH` Herdr's `exec` gets. Without it every tab is
+  off and says why; the bar works without it. This session for an agent on another machine
+  needs `node` there.
+- **On another machine, no tokens, amount or usage limits**, and a Codex agent there shows
+  nothing. That machine needs `sh`, `sed`, `grep`, `tail`, `head` and `tr`. Today and
+  Accounts count this computer's records only.
+- **The account folder choices are this computer's only.** In a space on another machine the
+  bar looks in that machine's `~/.claude*` folders, with no way to add or remove one.
+- **Codex has no amounts and no This session.** There is no list price for Codex models here,
+  and a rollout keeps running totals with no cache writes per request. When the codex process
+  holds two session rollouts open at once, the Agent Section shows nothing for it.
+- **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
+  of the record when it first follows the session, then each addition. When more than 512 KiB
+  is added between two reads, the count starts again from the last 512 KiB. The tooltip says
+  from when it counts; This session counts the whole record.
+- **Usage limits are often dim.** Claude Code fetches its limits at no steady pace, often less
+  than once in 30 minutes, and the item dims a value fetched more than 30 minutes ago.
+  Workbench never fetches them itself. Codex's come with its last response.
+- **The context window goes by the model's name.** A window lowered by an environment
+  variable isn't seen, and a model the rules don't know shows its tokens without a meter.
+- **Amounts are API list prices**, not what a subscription is billed. A model with no list
+  price here, and a request in fast mode, get no amount.
+- **Records an agent deleted before the index read them can't be counted.** The Accounts tab
+  says since when it counts. Rollouts written before Codex recorded the account in them stay
+  `Codex · Unassigned`.
+- **Days are this computer's local days**, as `node` gives them.
+- **A response copied into two records with different usage counts once**, as the record read
+  first says.
+- **A `node` without zstd skips compressed Codex records** (`.jsonl.zst`), and the Accounts
+  tab says how many.
 
 ### Editor pane and file popup
 

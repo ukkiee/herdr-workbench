@@ -1,0 +1,423 @@
+// bun agent-popup-scene.test.mjs: pressing an Agent item of the Status bar (view-status-bar.js)
+// opens the Agent popup (view-agent-popup.js) right over it, with the Active session's record
+// and what the bar shows of it. The popup runs the session helper from a timer, only while its
+// This session tab shows, again after REREAD_MS, and draws the summary; the Today and Accounts
+// tabs run the usage index helper on the account folders and draw its sums; without node every tab is
+// off with the reason; an answer that comes after it closed is dropped. Herdr's modules are stood
+// in (as system-popup-scene.test.mjs does); every element records what was set on it.
+import "../../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+if (typeof Bun === "undefined") {
+  console.log("skip: the stand-ins for Herdr's modules need bun");
+  process.exit(0);
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const MOD = join(here, "../../..");
+
+// What SYSTEM_SCRIPT printed on a Mac, as system-popup-scene.test.mjs has it.
+const BUNDLE = "@@iostat\n      cpu    load average\n us sy id   1m   5m   15m\n 10  8 82  8.90 12.16 9.98\n 18 11 71  8.90 12.16 9.98\n\n@@exit 0\n@@vm_stat\nMach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                                    10809.\nPages active:                                 687882.\nPages inactive:                               686030.\nPages speculative:                              2615.\nPages throttled:                                   0.\nPages wired down:                             653117.\nPages purgeable:                               23294.\n\"Translation faults\":                   125945137440.\nPages copy-on-write:                     13772325110.\nPages zero filled:                       39545933213.\nPages reactivated:                        6928950908.\nPages purged:                              551205494.\nFile-backed pages:                            340811.\nAnonymous pages:                             1035716.\nPages stored in compressor:                  2038762.\nPages occupied by compressor:                1046548.\nDecompressions:                           5971216268.\nCompressions:                             6782057135.\nPageins:                                  3374752925.\nPageouts:                                    1782639.\nSwapins:                                    78888278.\nSwapouts:                                  100774592.\nPages tagged:                                 294971.\nPages tagged resident:                        256446.\nPages tagged compressed:                       38525.\nPages tag-storage:                             98304.\nPages tag-storage holding tags:                13922.\nPages tag-storage free:                           39.\nPages tag-storage non-tag pageable:            84229.\nPages tag-storage non-tag wired:                  20.\nBytes of compressed tags:                    6114880.\nTagged compressions:                        68417279.\nTagged decompressions:                      66155873.\n\n@@exit 0\n@@sysctl\n51539607552\n1\ntotal = 16384.00M  used = 15130.00M  free = 1254.00M  (encrypted)\n\n@@exit 0\n@@df\nFilesystem   1024-blocks      Used Available Capacity  iused      ifree %iused  Mounted on\n/dev/disk3s5   971298980 692499020 232749856    75% 21788799 2327498560    1%   /System/Volumes/Data\n\n@@exit 0";
+
+const ANY = new Proxy(function () {}, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? (hint) => (hint === "number" ? 0 : "") : k === "then" ? undefined : k === Symbol.iterator ? function* () {} : ANY),
+  apply: () => ANY,
+  construct: () => ANY,
+});
+const nodes = new WeakMap();
+function element(kind, arg) {
+  const node = { kind, arg, calls: {}, children: [] };
+  const self = new Proxy({}, {
+    get(_t, k) {
+      if (k === "then" || typeof k === "symbol") return undefined;
+      if (k === "when") return (on, fn) => (on ? fn(self) : self);
+      if (k === "child") return (c) => { node.children.push(c); return self; };
+      if (k === "children") return (cs) => { node.children.push(...cs); return self; };
+      return (...args) => { node.calls[k] = args; return self; };
+    },
+  });
+  nodes.set(self, node);
+  return self;
+}
+const view = (el) => nodes.get(el);
+function find(el, prefix, out = []) {
+  const node = view(el) ?? (Array.isArray(el?.children) ? el : undefined);
+  if (!node) return out;
+  if (String(node.calls.id?.[0] ?? "").startsWith(prefix)) out.push(node);
+  for (const c of node.children) find(c, prefix, out);
+  return out;
+}
+const textOf = (node) => node.children.map((c) => (typeof c === "string" ? c : view(c) ? textOf(view(c)) : "")).join("");
+const one = (el, id) => find(el, id)[0];
+
+let clock = Date.parse("2026-12-01T10:00:00.000Z");
+Date.now = () => clock;
+const iso = (ms) => new Date(ms).toISOString();
+
+const win = { platform: "macos", visible: true, active: true };
+let ws = { focused: null, agents: [], spaces: [], terminals: [] };
+let files = {};
+let overlays = [], execs = [];
+// What Herdr's settings() answers: its zoom, when set.
+let appSettings = {};
+// The session helper's runs, answered by hand: each is { args, done }.
+let runs = [];
+const T0 = clock - 30000;
+const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
+  cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 }, speed: "standard", inference_geo: "global" };
+const record = [
+  JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
+  JSON.stringify({ type: "assistant", isSidechain: false, message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
+    requestedModel: "claude-opus-5-5", timestamp: iso(T0 + 5000), effort: "high", version: "2.1.300" }),
+  "",
+].join("\n");
+const RECORD_PATH = "/home/someone/.claude/projects/-work-app/1111-2222.jsonl";
+async function answer(command, args, options) {
+  const script = args[1];
+  if (script.startsWith("command -v node")) return new Promise((done) => runs.push({ args, on: options?.on, done }));
+  if (script.startsWith("home=")) return { code: 0, stdout: "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someone/.claude/sessions\t/home/someone/.claude/projects\n", stderr: "" };
+  if (script.startsWith("set -f")) return { code: 0, stdout: "@@record 77 " + record.length + " 0\n" + record, stderr: "" };
+  if (script.startsWith("f=$1")) return { code: 0, stdout: "@@usage\n", stderr: "" };
+  return { code: 0, stdout: BUNDLE, stderr: "" };
+}
+const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", ansi1: "#f00", ansi2: "#0f0", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi6: "#0ff" };
+let closedOverlays = [];
+const FAKES = {
+  "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
+  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex"), Scrollbar: { vertical: (id) => element("scrollbar", id) } },
+  herdr: {
+    exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => appSettings,
+    focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
+    readTextFile: async (path) => files[path] ?? null, appHome: () => "/app",
+    shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
+    openOverlay: (spec) => { overlays.push(spec); return "overlay-" + overlays.length; }, closeOverlay: (id) => { closedOverlays.push(id); },
+  },
+};
+const imported = {};
+for (const path of readdirSync(MOD, { recursive: true }).filter((p) => p.endsWith(".js") && !p.startsWith("icons/"))) {
+  for (const m of readFileSync(join(MOD, path), "utf8").matchAll(/import \{([^}]+)\} from "(gpui-kit|gpui-base|herdr)"/g)) {
+    for (const name of m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean)) (imported[m[2]] ??= new Set()).add(name);
+  }
+}
+Bun.plugin({
+  setup(build) {
+    for (const [spec, names] of Object.entries(imported)) {
+      build.module(spec, () => ({ loader: "object", exports: Object.fromEntries([...names].map((n) => [n, FAKES[spec]?.[n] ?? ANY])) }));
+    }
+  },
+});
+
+const { default: StatusBar } = await import("../panels/view-status-bar.js");
+const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
+const { accountsModel, agentTabs, popupHead } = await import("../logic/agent-popup-model.js");
+const { translator } = await import("../../../core/i18n/i18n.js");
+const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
+const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
+
+function busStandIn() {
+  const waits = new Map(), answered = [];
+  return { answered, wait: (key) => new Promise((done) => waits.set(key, done)), answer: (key, value) => { answered.push(key); waits.get(key)?.(value); waits.delete(key); } };
+}
+const bus = busStandIn();
+function host() {
+  const h = { tasks: [], timers: [], notified: 0 };
+  h.cx = new Proxy({}, {
+    get: (_t, k) => {
+      if (k === "spawn") return (fn) => { h.tasks.push(fn(h.cx)); return ANY; };
+      if (k === "notify") return () => { h.notified++; };
+      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return ANY; } };
+      if (k === "stop_propagation") return () => {};
+      return k === "then" ? undefined : ANY;
+    },
+  });
+  h.settle = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); } while (h.tasks.length) { const now = h.tasks; h.tasks = []; await Promise.all(now); } };
+  h.after0 = async () => { for (const one of h.timers) if (one.after === 0) one.fn(h.cx); await new Promise((d) => setTimeout(d, 0)); };
+  h.tick = async () => { for (const one of h.timers) if (one.every) one.fn(h.cx); await new Promise((d) => setTimeout(d, 0)); };
+  return h;
+}
+function openBar(lang = "en") {
+  const h = host();
+  const bar = new StatusBar();
+  Object.assign(bar, { t: translator(lang), lang, bus });
+  bar.init({ view: "status-bar" }, h.cx);
+  for (const one of h.timers) if (one.after === 0) one.fn(h.cx);
+  return { bar, h };
+}
+function openPopup(spec, lang = "en", wait = null) {
+  const h = host();
+  const popup = new AgentPopup();
+  Object.assign(popup, { t: translator(lang), lang, bus, wait });
+  popup.init({ ...spec.props, overlay: "overlay-1" }, h.cx);
+  return { popup, h };
+}
+const PRESS = { position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 90, height: 26 } };
+const press = (node, h) => node.calls.on_mouse_down[1](PRESS, h.cx);
+const helperRuns = () => runs.filter((one) => one.args[2] === SESSION_SCRIPT);
+const indexRuns = () => runs.filter((one) => one.args[2] === INDEX_SCRIPT);
+const sayJson = (value) => ({ code: 0, stdout: JSON.stringify(value) + "\n", stderr: "" });
+
+// What the session helper printed for a session of 90 requests, two a bar, one compaction.
+const SUMMARY = {
+  ok: true, stamp: "77:9000:1:0:0:0", requests: 90, priced: true, unit: "cost", per: 2,
+  bars: Array.from({ length: 45 }, (_, i) => (i === 10 ? 1.2 : 0.1)),
+  totals: { input: 1000, write5m: 0, write1h: 200000, read: 700000, output: 99000, tokens: 1000000, cost: 6.5 },
+  main: { tokens: 900000, cost: 6 }, sub: { files: 2, requests: 8, tokens: 100000, cost: 0.5 },
+  top: [{ n: 21, at: T0, model: "claude-opus-5-5", cost: 1.2, tokens: 300000, write: 200000, read: 0, output: 1000 }],
+  tools: [{ name: "Read", chars: 45000, at: T0, n: 12, sub: false }, { name: "Grep", chars: 12000, at: T0, n: null, sub: true }],
+  compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 1,
+  hints: { cold: { count: 2, tokens: 250000, cost: 2, priced: true, largest: { n: 21, tokens: 200000, gap: 4000000 } }, repeated: [{ name: "Read", chars: 45000, count: 3 }] },
+  model: "claude-opus-5-5",
+};
+
+// What the index helper printed: one Claude session today, and Codex records of no account.
+const USAGE = {
+  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: "2026-12-01", total: [1200000, 4.5, 0],
+  progress: { files: 9, bytes: 1e10, left: 0, read: 0 }, skipped: 0, unreadable: 0, size: 5e6, requests: 900, ms: 120,
+  sessions: [{ kind: "claude", project: "/work/app", start: T0, account: "/home/someone/.claude", tokens: 1200000, cost: 4.5, unpriced: 0 }], moreSessions: 0,
+  projects: [{ project: "/work/app", sessions: 1, tokens: 1200000, cost: 4.5, unpriced: 0 }], moreProjects: 0,
+  accounts: [
+    { kind: "claude", path: "/home/someone/.claude", other: false, unassigned: false, today: [1200000, 4.5, 0], week: [1200000, 4.5, 0], month: [1200000, 4.5, 0], all: [1200000, 4.5, 0], limits: null },
+    { kind: "codex", path: null, other: false, unassigned: true, today: [0, 0, 0], week: [0, 0, 0], month: [9e6, 0, 9e6], all: [9e6, 0, 9e6], limits: null },
+  ],
+};
+
+// The bar follows a Claude Code agent in front.
+files = { "/home/someone/.claude/sessions/4242.json": JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }) };
+const program = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+ws = {
+  focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" },
+  agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program, status: "idle" }],
+  spaces: [{ id: "s1", machine: null }], terminals: [{ address: "t1", foreground: { pid: 4242 } }],
+};
+
+// An Agent item, pressed: one popup, 560×470, over the item, with the session's record and the
+// bar's model, effort, version and tokens. Pressed again while it is open: that press closes it
+// and opens nothing.
+let spec;
+{
+  const { bar, h } = openBar();
+  await h.settle();
+  const items = find(bar.render(h.cx), "status-item-");
+  const itemOf = (id) => items.find((n) => n.calls.id[0].split("~")[0] === "status-item-" + id);
+  const model = itemOf("model");
+  press(model, h);
+  assert.equal(overlays.length, 1);
+  spec = overlays[0];
+  assert.deepEqual([spec.kind, spec.width, spec.height, spec.props.view], ["popup", 560, 470, "agent-popup"]);
+  assert.deepEqual(spec.props.target, { path: RECORD_PATH, on: null, address: "t1" });
+  assert.deepEqual(spec.props.head, { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false, version: "2.1.300", tokens: 121302, cost: spec.props.head.cost });
+  assert.ok(spec.props.head.cost > 0);
+  press(itemOf("version"), h);
+  assert.equal(overlays.length, 1, "the press that closes the popup opens nothing");
+}
+
+// At Herdr's zoom 0.9 the popup is drawn 504×423 window px from a spot in window px: its bottom
+// is still 2 px above the item and its left edge on the item's. The card is as tall as the popup
+// it opened.
+{
+  const { bar, h } = openBar();
+  await h.settle();
+  clock += 1000;
+  appSettings = { zoom: 0.9 };
+  overlays = [];
+  press(find(bar.render(h.cx), "status-item-").find((n) => n.calls.id[0].startsWith("status-item-model")), h);
+  appSettings = {};
+  assert.equal(overlays.length, 1);
+  assert.deepEqual([overlays[0].width, overlays[0].height, overlays[0].at], [560, 470, { x: 120 - 20, y: 874 - 423 - 2 }]);
+  const { popup, h: ph } = openPopup(overlays[0]);
+  assert.deepEqual(view(popup.render(ph.cx)).calls.h, [overlays[0].height]);
+}
+
+// The popup: nothing runs from init; its first timer runs the helper on the record through sh
+// with node; the answer draws the header, the three tabs, the chart (one bar marked after the
+// compaction), the mix, the costliest requests, the largest tool results, the sub-agents, the
+// compactions and the hints.
+{
+  execs = []; runs = [];
+  const { popup, h } = openPopup(spec);
+  assert.equal(execs.length, 0, "nothing runs from init");
+  assert.equal(h.tasks.length, 0);
+  await h.after0();
+  assert.equal(helperRuns().length, 1);
+  const args = helperRuns()[0].args;
+  assert.deepEqual([args[3], args[5]], [RECORD_PATH, ""]);
+  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "Reading the session record…");
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await h.settle();
+  const drawn = popup.render(h.cx);
+  assert.equal(textOf(one(drawn, "agent-popup-head")), "Opus 5.5 · highClaude Code 2.1.3001M tokens · $6.50");
+  const tabs = find(drawn, "agent-tab-");
+  assert.deepEqual(tabs.map((n) => [n.calls.id[0], textOf(n)]), [["agent-tab-session", "This session"], ["agent-tab-today", "Today"], ["agent-tab-accounts", "Accounts"]]);
+  assert.equal(tabs[0].calls.on_mouse_down, undefined, "the tab shown has no press");
+  const bars = one(drawn, "agent-bars").children.map(view);
+  assert.equal(bars.length, 45);
+  assert.equal(bars[10].calls.h[0], 52, "the tallest bar fills the chart");
+  assert.deepEqual(bars.map((b, i) => [i, b.calls.bg[0]]).filter(([, c]) => c === COLORS.ansi3), [[10, COLORS.ansi3]], "the bar after the compaction is marked");
+  assert.equal(textOf(one(drawn, "agent-chart")).startsWith("Cost per request90 requests · 2 requests a bar"), true);
+  assert.equal(textOf(one(drawn, "agent-mix-words")), "input 0% · cache write 20% · cache read 70% · output 10%");
+  assert.equal(textOf(one(drawn, "agent-top-0")), "#21 · " + new Date(T0).toTimeString().slice(0, 5) + "$1.20");
+  assert.deepEqual(find(drawn, "agent-tools-").map(textOf), ["Read · #1245K chars", "Grep · sub-agent12K chars"]);
+  assert.equal(textOf(one(drawn, "agent-sub")), "Sub-agents: 2 · 8 requests · 10% of tokens");
+  assert.equal(textOf(one(drawn, "agent-compactions")), "Compactions: 1, the last before request #21 (380K → 30K)");
+  assert.deepEqual(find(drawn, "agent-hint-").map(textOf), ["The cache went cold 2 times: 250K tokens written again, $2.00", "Read returned the same 45K characters 3 times"]);
+
+  // Within REREAD_MS nothing runs again; after it, a run with the last stamp.
+  clock += REREAD_MS - 1000;
+  await h.tick();
+  assert.equal(helperRuns().length, 1);
+  clock += 1000;
+  await h.tick();
+  assert.equal(helperRuns().length, 2);
+  assert.equal(helperRuns()[1].args[5], SUMMARY.stamp);
+  helperRuns()[1].done(sayJson({ ok: true, same: true, stamp: SUMMARY.stamp }));
+  await h.settle();
+  assert.equal(find(popup.render(h.cx), "agent-bars").length, 1, "unchanged records keep the summary");
+
+  // Today: the account folders are listed, then the index helper runs on them, on this computer,
+  // writing the index in the app's Workbench folder. Behind, it shows how much is left and runs
+  // again at once; whole, the day's sum, sessions and projects. The session summary doesn't run.
+  execs = [];
+  press(find(popup.render(h.cx), "agent-tab-today")[0], h);
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(execs.filter((one) => one[1][1].startsWith("home=")).length, 1);
+  assert.equal(indexRuns().length, 1);
+  const [file, , folders] = indexRuns()[0].args.slice(3);
+  assert.match(file, /^\/app\/[^/]+\/usage-index\.json$/);
+  assert.deepEqual(JSON.parse(folders), [{ kind: "claude", path: "/home/someone/.claude", sessions: "/home/someone/.claude/sessions", projects: "/home/someone/.claude/projects" }]);
+  assert.equal(indexRuns()[0].on, undefined, "on this computer");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "Reading the usage index…");
+  indexRuns()[0].done(sayJson({ ...USAGE, done: false, progress: { files: 9, bytes: 1e10, left: 5e9, read: 5e9 } }));
+  await h.settle();
+  assert.equal(textOf(one(popup.render(h.cx), "agent-usage-note")), "Indexing the agents' records: 50% · 5.0 GB left");
+  clock += BEHIND_MS;
+  await h.tick();
+  assert.equal(indexRuns().length, 2);
+  indexRuns()[1].done(sayJson(USAGE));
+  await h.settle();
+  let drawn2 = popup.render(h.cx);
+  assert.equal(find(drawn2, "agent-usage-note").length, 0);
+  assert.equal(textOf(one(drawn2, "agent-today-total")), "Today 1.2M · $4.50");
+  assert.deepEqual(find(drawn2, "agent-sessions-").map(textOf), ["work/app · " + new Date(T0).toTimeString().slice(0, 5) + "1.2M · $4.50"]);
+  assert.deepEqual(find(drawn2, "agent-projects-").map(textOf), ["work/app · 1 sessions1.2M · $4.50"]);
+  assert.equal(helperRuns().length, 2);
+  // Accounts, opened after Today's run: the Claude account's limits are read, not the index.
+  execs = [];
+  press(find(drawn2, "agent-tab-accounts")[0], h);
+  await h.settle();
+  assert.equal(indexRuns().length, 2);
+  assert.deepEqual(execs.map((one) => one[1][3]), ["/home/someone/.claude.json"]);
+  drawn2 = popup.render(h.cx);
+  assert.deepEqual(textOf(one(drawn2, "agent-accounts-head")), "AccountToday7 days30 daysAll");
+  assert.equal(textOf(one(drawn2, "agent-account-sums-0")), "Claude · ~/.claude$4.50$4.50$4.50$4.50");
+  assert.equal(textOf(one(drawn2, "agent-account-limits-0")), "Claude Code left no usage in /home/someone/.claude.json");
+  assert.equal(textOf(one(drawn2, "agent-account-sums-1")), "Codex · Unassigned––9M tok9M tok");
+  assert.equal(find(drawn2, "agent-account-limits-1").length, 0);
+  assert.equal(textOf(one(drawn2, "agent-accounts-foot-0")).startsWith("Counted since "), true);
+  // Within USAGE_MS no run; after it, the index again.
+  clock += USAGE_MS - 1000;
+  await h.tick();
+  assert.equal(indexRuns().length, 2);
+  clock += 1000;
+  await h.tick();
+  assert.equal(indexRuns().length, 3);
+  indexRuns()[2].done(sayJson(USAGE));
+  await h.settle();
+  assert.equal(helperRuns().length, 2);
+  // Back to This session: due, so it runs.
+  press(find(popup.render(h.cx), "agent-tab-session")[0], h);
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(helperRuns().length, 3);
+  helperRuns()[2].done(sayJson({ ok: true, same: true, stamp: SUMMARY.stamp }));
+  await h.settle();
+
+  // Esc closes the overlay; closing answers the bar.
+  popup.render(h.cx);
+  popup.close();
+  assert.ok(bus.answered.includes(spec.props.key));
+}
+
+// No node on this computer: every tab off, with the reason, in the copy's language.
+{
+  runs = [];
+  const { popup, h } = openPopup(spec, "ko");
+  await h.after0();
+  helperRuns()[0].done({ code: 0, stdout: "@@no-node\n", stderr: "" });
+  await h.settle();
+  const drawn = popup.render(h.cx);
+  assert.equal(textOf(one(drawn, "agent-popup-line")), "Node.js를 찾지 못했습니다: Agent popup은 PATH의 node를 실행합니다");
+  for (const tab of find(drawn, "agent-tab-")) {
+    assert.deepEqual(tab.calls.opacity, [0.5]);
+    assert.equal(tab.calls.on_mouse_down, undefined);
+  }
+  clock += 2 * REREAD_MS;
+  await h.tick();
+  assert.equal(helperRuns().length, 1, "no run after node was found missing");
+  popup.close();
+}
+
+// A Codex session: no record to sum up; one run only learns whether node runs here, and the tab
+// says why it is empty.
+{
+  runs = [];
+  const { popup, h } = openPopup({ props: { ...spec.props, target: { none: { key: "status.agent.codexSession", args: {} } } } });
+  await h.after0();
+  assert.equal(runs.length, 1);
+  assert.notEqual(runs[0].args[2], SESSION_SCRIPT);
+  runs[0].done(sayJson({}));
+  await h.settle();
+  assert.match(textOf(one(popup.render(h.cx), "agent-popup-line")), /^This tab reads Claude Code records/);
+  clock += 2 * REREAD_MS;
+  await h.tick();
+  assert.equal(runs.length, 1);
+  popup.close();
+}
+
+// Past its time by the copy's clock: the reason in place of the summary. An answer that comes
+// after the popup closed is dropped.
+{
+  runs = [];
+  let ring = null;
+  const wait = (_ms, fn) => { ring = fn; return () => {}; };
+  const { popup, h } = openPopup(spec, "en", wait);
+  await h.after0();
+  ring();
+  await h.settle();
+  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "The session summary took over 20 s");
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await h.settle();
+  clock += REREAD_MS;
+  await h.tick();
+  assert.equal(helperRuns().length, 2);
+  const notified = h.notified;
+  popup.close();
+  helperRuns()[1].done(sayJson(SUMMARY));
+  await h.settle();
+  assert.equal(h.notified, notified, "the late answer draws nothing");
+  assert.equal(popup.kept, null);
+}
+
+// More accounts than the tab is tall: nine Claude folders, each with a limits line. The rows and
+// the notes under them scroll, with a scrollbar laid over the area; the header row stays above.
+{
+  const folder = (i) => "/home/someone/.claude-" + i;
+  const many = { ...USAGE, accounts: Array.from({ length: 9 }, (_, i) => ({ ...USAGE.accounts[0], path: folder(i) })) };
+  const limits = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [folder(i), { at: clock, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }], plan: "Max", fetchedAt: clock }, fail: null }]));
+  const body = accountsModel({ noNode: null, usage: { at: clock, usage: many, fail: null, why: null }, limits, home: "/home/someone" }, translator("en"), clock);
+  const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, translator("en")), icon: spec.props.head, tabs: agentTabs("accounts", null, translator("en")), body }, null, () => {});
+  const tab = one(drawn, "agent-accounts");
+  const area = one(drawn, "agent-accounts-rows");
+  assert.ok(area, "the rows sit in their own area");
+  assert.deepEqual(area.calls.overflow_y_scroll, []);
+  assert.deepEqual(find(area, "agent-account-sums-").length, 9);
+  assert.equal(textOf(one(area, "agent-account-limits-8")), "5h 20% · Max plan · as of 0s ago");
+  assert.ok(one(area, "agent-accounts-foot-0"), "the notes scroll with the rows");
+  assert.equal(one(area, "agent-accounts-head"), undefined, "the header row stays above the rows");
+  assert.ok(one(tab, "agent-accounts-head"));
+  const bars = find(tab, "").filter((node) => node.kind === "scrollbar");
+  assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
+}
+
+console.log("ok");

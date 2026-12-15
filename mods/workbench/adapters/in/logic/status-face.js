@@ -10,6 +10,12 @@ import { ASSETS } from "../../../core/ports/mod-name.js";
 const PHOSPHOR = `${ASSETS}icons/phosphor/regular/`;
 
 export const STATUS_ICONS = {
+  model: `${PHOSPHOR}robot.svg`,
+  context: `${PHOSPHOR}stack.svg`,
+  cache: `${PHOSPHOR}timer.svg`,
+  tokens: `${PHOSPHOR}coins.svg`,
+  limits: `${PHOSPHOR}gauge.svg`,
+  version: `${PHOSPHOR}tag.svg`,
   cpu: `${PHOSPHOR}cpu.svg`,
   memory: `${PHOSPHOR}memory.svg`,
   pressure: `${PHOSPHOR}pulse.svg`,
@@ -36,8 +42,83 @@ export const gb = (bytes) => {
 export const percent = (share) => Math.round(share * 100);
 const cellsOf = (share) => Math.max(0, Math.min(CELLS, Math.round((Number.isFinite(share) ? share : 0) * CELLS)));
 
-// Per item: the text, the share its meter shows, its warning color, and the tooltip.
+// A count of tokens in a few characters: 950, 121K, 1.2M.
+export function compact(n) {
+  if (n < 1000) return String(n);
+  if (n < 999500) return `${Math.round(n / 1000)}K`;
+  const tenths = Math.round(n / 100000);
+  return tenths % 10 === 0 ? `${tenths / 10}M` : `${(tenths / 10).toFixed(1)}M`;
+}
+// Digits in groups of three: 1,234,567.
+export const grouped = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export const dollars = (n) => {
+  const [whole, cents] = n.toFixed(2).split(".");
+  return `$${grouped(Number(whole))}.${cents}`;
+};
+export const clock = (ms) => {
+  const at = new Date(ms);
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+};
+const TTL_MS = { "5m": 5 * 60000, "1h": 60 * 60000 };
+
+// A limit's reset: the time within a day, else the date and time (12-05 09:00).
+const DAY_MS = 24 * 60 * 60000;
+const resetWords = (at, now) => {
+  if (at - now < DAY_MS) return clock(at);
+  const day = new Date(at);
+  return `${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")} ${clock(at)}`;
+};
+// Limits used this much warn, and this much more show in the bad color.
+const LIMIT_WARN = 0.75, LIMIT_BAD = 0.9;
+
+// The cache item's time left: whole minutes, seconds in the last one.
+const left = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m` : ms > 0 ? `${Math.ceil(ms / 1000)}s` : "0m");
+// How long ago, in a few characters: whole hours, else whole minutes, else seconds.
+const ago = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}h` : ms >= 60000 ? `${Math.floor(ms / 60000)}m` : `${Math.floor(ms / 1000)}s`);
+
+// Per item: the text, the share its meter shows (null: no meter), its warning color, and the
+// tooltip; aged: the tooltip already says how old the value is.
 const FACES = {
+  model: (v, t) => ({
+    text: v.effort ? `${v.name} · ${v.effort}` : v.name, share: null, tone: null,
+    tip: v.effort ? t("status.model", { agent: v.agent, name: v.name, model: v.model, effort: v.effort }) : t("status.modelOnly", { agent: v.agent, name: v.name, model: v.model }),
+  }),
+  context: (v, t) => ({
+    text: compact(v.used), share: v.window ? v.used / v.window : null, tone: v.compactAt && v.used >= 0.9 * v.compactAt ? "warn" : null,
+    tip: !v.window ? t("status.contextOnly", { used: grouped(v.used) })
+      : v.compactAt ? t("status.context", { used: grouped(v.used), window: compact(v.window), compact: compact(v.compactAt) })
+        : t("status.contextWindow", { used: grouped(v.used), window: compact(v.window) }),
+  }),
+  // A Codex session's cache: { idle, agent }, how long ago its last response came, as Codex
+  // records no cache lifetime.
+  cache: (v, t) => (v.idle !== undefined ? {
+    text: t("status.idleText", { time: ago(v.idle) }), share: null, tone: null,
+    tip: t(v.idle < 120000 ? "status.idleSeconds" : "status.idleMinutes", { agent: v.agent, n: Math.floor(v.idle / (v.idle < 120000 ? 1000 : 60000)) }),
+  } : {
+    text: left(v.left), share: null, tone: v.left <= 0.2 * (TTL_MS[v.ttl] ?? TTL_MS["5m"]) ? "warn" : null,
+    tip: v.left > 0 ? t("status.cache", { ttl: v.ttl, n: Math.max(1, Math.floor(v.left / 60000)) }) : t("status.cacheCold", { ttl: v.ttl }),
+  }),
+  tokens: (v, t) => {
+    const words = v.cost === null ? t("status.tokensOnly", { tokens: grouped(v.tokens) }) : t("status.tokens", { tokens: grouped(v.tokens), cost: dollars(v.cost), date: v.asOf });
+    return {
+      text: v.cost === null ? compact(v.tokens) : `${compact(v.tokens)} · ${dollars(v.cost)}`, share: null, tone: null,
+      tip: v.since === null ? words : `${words} · ${t("status.since", { time: clock(v.since) })}`,
+    };
+  },
+  // The meter and the text's first window are the shorter limit's; the color the most used one's.
+  limits: (v, t) => {
+    const most = Math.max(...v.windows.map((one) => one.used));
+    const now = v.fetchedAt + v.age;
+    const windows = v.windows.map((one) => (one.resetsAt === null
+      ? t("status.limitsWindowOnly", { window: one.id, percent: percent(one.used) })
+      : t("status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now) })));
+    return {
+      text: v.windows.map((one) => `${one.id} ${percent(one.used)}%`).join(" · "), share: v.windows[0].used,
+      tone: most >= LIMIT_BAD ? "bad" : most >= LIMIT_WARN ? "warn" : null, aged: true,
+      tip: [...windows, ...(v.plan ? [t("status.limitsPlan", { plan: v.plan })] : []), t(v.age < 120000 ? "status.fetchedSeconds" : "status.fetchedMinutes", { agent: v.agent, n: Math.floor(v.age / (v.age < 120000 ? 1000 : 60000)) })].join(" · "),
+    };
+  },
+  version: (v, t) => ({ text: v.version, share: null, tone: null, tip: t("status.version", { agent: v.agent, version: v.version }) }),
   cpu: (v, t) => ({ text: `${percent(v.used)}%`, share: v.used, tone: v.used >= 0.85 ? "warn" : null, tip: t("status.cpu", { percent: percent(v.used) }) }),
   memory: (v, t) => ({ text: `${(v.used / GiB).toFixed(1)}G`, share: v.used / v.total, tone: null, tip: t("status.memory", { used: gb(v.used), total: gb(v.total) }) }),
   pressure: (v, t) => ({
@@ -53,15 +134,17 @@ export function ageWords(ms, t) {
   return seconds < 120 ? t("status.seconds", { n: seconds }) : t("status.minutes", { n: Math.floor(seconds / 60) });
 }
 
-// faceOf(item, t) → { id, icon, text, cells, tone, dim, tip }, or null for a hidden item.
-// cells: null when there is no value to measure. tone: null | "warn" | "bad".
+// faceOf(item, t) → { id, icon, image?, text, cells, tone, dim, tip }, or null for a hidden item.
+// cells: null when there is no value to measure. tone: null | "warn" | "bad". image: true when the
+// icon is Herdr's icon for the agent's program in its own colors (Herdr's Program.tint false).
 export function faceOf(item, t) {
   const face = FACES[item.id];
   if (item.state === "none" || !face) return null;
-  const base = { id: item.id, icon: STATUS_ICONS[item.id] };
   const value = item.state === "failed" ? item.last : item.value;
+  const own = item.id === "model" && value?.icon;
+  const base = { id: item.id, icon: own ? value.icon : STATUS_ICONS[item.id], ...(own && !value.tint ? { image: true } : {}) };
   if (!value) return { ...base, text: "—", cells: null, tone: null, dim: true, tip: t(item.msg.key, item.msg.args) };
-  const { text, share, tone, tip } = face(value, t);
-  const words = item.state === "failed" ? t(item.msg.key, item.msg.args) : item.state === "stale" ? `${tip} · ${ageWords(item.age, t)}` : tip;
-  return { ...base, text, cells: cellsOf(share), tone, dim: item.state !== "shown", tip: words };
+  const { text, share, tone, tip, aged } = face(value, t);
+  const words = item.state === "failed" ? t(item.msg.key, item.msg.args) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
+  return { ...base, text, cells: share === null ? null : cellsOf(share), tone, dim: item.state !== "shown", tip: words };
 }

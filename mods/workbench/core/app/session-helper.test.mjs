@@ -1,0 +1,264 @@
+// bun session-helper.test.mjs: the Agent popup's session summary. SESSION_SCRIPT runs in node on
+// records made under a temporary folder, with the keys and number shapes of Claude Code's session
+// records and made-up values; runHelper (node-helper.js) runs it through sh as the mod does, with
+// a real exec and with stand-ins for node missing, a failure, a run past its time and a late answer.
+import "../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
+import { SESSION_SCRIPT, SUMMARY_RULES, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
+import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
+import { costOf } from "../domain/claude-models.js";
+
+const base = realpathSync(tempDir("session-helper-"));
+const T0 = Date.parse("2026-12-01T10:00:00.000Z");
+const iso = (ms) => new Date(ms).toISOString();
+
+// A real exec: sh and node as Herdr's exec runs them, with this process's PATH unless one is given.
+const execWith = (PATH) => async (command, args, options) => {
+  const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: PATH ? { ...process.env, PATH } : process.env });
+  if (r.error) throw r.error;
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+let clock = T0;
+const port = { exec: execWith(null), now: () => clock };
+
+// One response line: its usage, its model, the block it carries.
+function answer({ id, request, at, model = "claude-opus-5-5", usage, block = { type: "text", text: "ok" }, ttl = "1h", sidechain = false }) {
+  return JSON.stringify({ type: "assistant", timestamp: iso(at), requestId: request, isSidechain: sidechain, promptCacheRequested: ttl, message: { id, model, content: [block], usage } });
+}
+const usage = ({ input = 0, w5 = 0, w1 = 0, read = 0, output = 0, ...rest }) => ({ input_tokens: input, cache_creation_input_tokens: w5 + w1, cache_creation: { ephemeral_5m_input_tokens: w5, ephemeral_1h_input_tokens: w1 }, cache_read_input_tokens: read, output_tokens: output, ...rest });
+const result = (toolId, text, at) => JSON.stringify({ type: "user", timestamp: iso(at), message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolId, content: text }] } });
+const write = (path, lines) => { writeFileSync(path, lines.join("\n") + "\n"); return path; };
+const BIG = "a".repeat(30000);
+
+function summarize(file, stamp = "") {
+  const r = spawnSync("node", ["-e", SESSION_SCRIPT, file, JSON.stringify(SUMMARY_RULES), stamp], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim());
+}
+const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, what + ": " + a + " != " + b);
+
+// A session of three requests on Opus 5.5 ($4 input, $5 / $8 cache writes, $0.20 cache read,
+// $20 output per million) and one sub-agent request on Haiku 4.5 ($1 input, $5 output):
+//   1  1,000 in, 100,000 written for an hour, 2,000 out: $0.844, written as two lines
+//   2  500 in, 40,000 written, 100,000 read, 1,000 out, 30 s later: $0.362
+//   3  100 in, 50,000 written, nothing read, 500 out, two hours later: $0.4104, of it $0.40 the
+//      write of a cache gone cold
+// The tool results of requests 1 and 2 are the same 30,000 characters; a compaction comes after
+// request 2; a "<synthetic>" line counts nothing; the sub-agent's record repeats request 1's line.
+const dir = join(base, "projects", "-work");
+mkdirSync(join(dir, "s1", "subagents"), { recursive: true });
+const record = write(join(dir, "s1.jsonl"), [
+  JSON.stringify({ type: "api-request", id: "q1", timestamp: iso(T0) }),
+  answer({ id: "m1", request: "r1", at: T0, usage: usage({ input: 1000, w1: 100000, output: 2000 }) }),
+  answer({ id: "m1", request: "r1", at: T0, usage: usage({ input: 1000, w1: 100000, output: 2000 }), block: { type: "tool_use", id: "tu1", name: "Read", input: {} } }),
+  result("tu1", BIG, T0 + 10000),
+  answer({ id: "m2", request: "r2", at: T0 + 30000, usage: usage({ input: 500, w1: 40000, read: 100000, output: 1000 }), block: { type: "tool_use", id: "tu2", name: "Read", input: {} } }),
+  result("tu2", BIG, T0 + 35000),
+  JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: iso(T0 + 40000), compactMetadata: { trigger: "auto", preTokens: 140000, postTokens: 20000 } }),
+  answer({ id: "s0", request: "r0", at: T0 + 41000, model: "<synthetic>", usage: usage({}) }),
+  answer({ id: "m3", request: "r3", at: T0 + 2 * 3600000, usage: usage({ input: 100, w1: 50000, output: 500 }) }),
+]);
+write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
+  answer({ id: "m1", request: "r1", at: T0, usage: usage({ input: 1000, w1: 100000, output: 2000 }) }),
+  answer({ id: "a1", request: "ra1", at: T0 + 5000, model: "claude-haiku-4-5", ttl: "5m", sidechain: true, usage: usage({ input: 1000, output: 1000 }) }),
+]);
+
+{
+  const s = summarize(record);
+  assert.equal(s.ok, true);
+  assert.equal(s.requests, 3, "a response written as two lines counts once; the synthetic line not at all");
+  assert.equal(s.priced, true);
+  assert.equal(s.unit, "cost");
+  assert.equal(s.per, 1);
+  assert.equal(s.bars.length, 3);
+  [0.844, 0.362, 0.4104].forEach((v, i) => near(s.bars[i], v, "bar " + (i + 1)));
+  assert.deepEqual(s.top.map((one) => one.n), [1, 3, 2], "costliest first");
+  near(s.top[0].cost, 0.844, "request 1");
+  assert.deepEqual([s.top[0].write, s.top[0].read, s.top[0].output, s.top[0].tokens], [100000, 0, 2000, 103000]);
+  near(s.main.cost, 1.6164, "the main thread");
+  assert.deepEqual([s.sub.files, s.sub.requests, s.sub.tokens], [1, 1, 2000], "the sub-agent's repeat of request 1 counts once");
+  near(s.sub.cost, 0.006, "the sub-agent");
+  near(s.totals.cost, 1.6224, "every request");
+  assert.deepEqual([s.totals.input, s.totals.write5m, s.totals.write1h, s.totals.read, s.totals.output], [2600, 0, 190000, 100000, 4500]);
+  assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n, one.sub]), [["Read", 30000, 2, false], ["Read", 30000, 3, false]]);
+  assert.deepEqual(s.compactions.map((one) => [one.n, one.trigger, one.pre, one.post]), [[2, "auto", 140000, 20000]]);
+  assert.equal(s.compacted, 1);
+  assert.equal(s.hints.cold.count, 1);
+  assert.equal(s.hints.cold.tokens, 50000);
+  near(s.hints.cold.cost, 0.4, "the cold write");
+  assert.equal(s.hints.cold.largest.n, 3);
+  assert.deepEqual(s.hints.repeated, [{ name: "Read", chars: 30000, count: 2 }]);
+  assert.equal(s.model, "claude-opus-5-5");
+  assert.ok(JSON.stringify(s).length < 4096, "the answer stays small");
+  assert.ok(takeSummary(s), "the mod takes the answer");
+
+  // Unchanged records answer at once with the same stamp; a line added changes it.
+  assert.deepEqual(summarize(record, s.stamp), { ok: true, same: true, stamp: s.stamp });
+  appendFileSync(record, answer({ id: "m4", request: "r4", at: T0 + 2 * 3600000 + 1000, usage: usage({ read: 50000, output: 100 }) }) + "\n");
+  const grown = summarize(record, s.stamp);
+  assert.equal(grown.requests, 4);
+  assert.notEqual(grown.stamp, s.stamp);
+}
+
+// The cache goes cold only past its predecessor's lifetime: a big write 10 s after an hour-long
+// cache is no hint; one 6 minutes after a 5-minute cache is.
+{
+  const warm = summarize(write(join(dir, "warm.jsonl"), [
+    answer({ id: "w1", request: "rw1", at: T0, usage: usage({ w1: 1000 }) }),
+    answer({ id: "w2", request: "rw2", at: T0 + 10000, usage: usage({ w1: 50000 }) }),
+  ]));
+  assert.equal(warm.hints.cold, null);
+  const cold = summarize(write(join(dir, "cold5m.jsonl"), [
+    answer({ id: "c1", request: "rc1", at: T0, ttl: "5m", usage: usage({ w5: 1000 }) }),
+    answer({ id: "c2", request: "rc2", at: T0 + 6 * 60000, ttl: "5m", usage: usage({ w5: 50000, read: 100 }) }),
+  ]));
+  assert.deepEqual([cold.hints.cold.count, cold.hints.cold.tokens], [1, 50000]);
+  near(cold.hints.cold.cost, 0.25, "50,000 written for 5 minutes at $5");
+}
+
+// No record at the path: missing, not a failure.
+assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true });
+
+// Many requests: summed in runs of equal length, never more than BARS bars, the last one the rest.
+{
+  const lines = [];
+  for (let i = 0; i < 150; i++) lines.push(answer({ id: "x" + i, request: "rx" + i, at: T0 + i * 1000, usage: usage({ output: 1000 }) }));
+  const s = summarize(write(join(dir, "many.jsonl"), lines));
+  assert.equal(s.requests, 150);
+  assert.equal(s.per, 3);
+  assert.equal(s.bars.length, 50);
+  assert.ok(s.bars.length <= BARS);
+  for (const bar of s.bars) near(bar, 0.06, "three requests of $0.02");
+  assert.equal(s.top.length, 5);
+}
+
+// A model with no price: tokens only. The bars and the costliest requests go by tokens.
+{
+  const s = summarize(write(join(dir, "unpriced.jsonl"), [
+    answer({ id: "u1", request: "ru1", at: T0, model: "claude-unknown-1", usage: usage({ input: 10, output: 5 }) }),
+    answer({ id: "u2", request: "ru2", at: T0 + 1000, usage: usage({ input: 100, output: 50 }) }),
+  ]));
+  assert.equal(s.priced, false);
+  assert.equal(s.unit, "tokens");
+  assert.deepEqual(s.bars, [15, 150]);
+  assert.equal(s.totals.cost, null);
+  assert.equal(s.main.cost, null);
+  assert.deepEqual(s.top.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]]);
+}
+
+// The helper prices as the mod does (claude-models.js costOf): a long Haiku 5.5 prompt, a
+// US-only request, a fast one (no price), Opus 4.6 and Fable 5.2.
+{
+  const cases = [
+    ["claude-haiku-5-5", usage({ input: 150000, output: 1000 })],
+    ["claude-opus-5-5", usage({ input: 1000, w5: 2000, read: 3000, output: 400, inference_geo: "us" })],
+    ["claude-opus-5-5", usage({ input: 1000, output: 400, speed: "fast" })],
+    ["claude-opus-4-6", usage({ input: 1000, w1: 2000, read: 3000, output: 400 })],
+    ["claude-fable-5-2", { input_tokens: 10, cache_creation_input_tokens: 700, cache_read_input_tokens: 20, output_tokens: 30 }],
+  ];
+  const s = summarize(write(join(dir, "prices.jsonl"), cases.map(([model, u], i) => answer({ id: "p" + i, request: "rp" + i, at: T0 + i, model, usage: u }))));
+  for (const one of s.top) {
+    const [model, u] = cases[one.n - 1];
+    const expected = costOf(model, u);
+    if (expected === null) assert.equal(one.cost, null, model);
+    else near(one.cost, expected, model + " " + one.n);
+  }
+  assert.equal(s.top.length, 5);
+}
+
+// runHelper with a real exec: node runs the script through sh; without node on PATH, NO_NODE.
+{
+  const ran = await runHelper(port, "process.stdout.write(JSON.stringify({ ok: true, args: process.argv.slice(1) }) + '\\n')", ["a b", "c"]);
+  assert.deepEqual(ran, { ok: true, value: { ok: true, args: ["a b", "c"] } });
+  const none = await runHelper({ ...port, exec: execWith("/nowhere") }, "0", []);
+  assert.deepEqual([none.ok, none.why, none.msg.key], [false, "noNode", "status.agent.noNode"]);
+  assert.deepEqual(await checkNode(port), { ok: true });
+  assert.equal((await checkNode({ ...port, exec: execWith("/nowhere") })).why, "noNode");
+}
+
+// Stand-ins: node missing on another machine, a script that failed, a rejected exec, no JSON,
+// too much output.
+{
+  const said = (answer) => ({ ...port, exec: async () => answer });
+  const remote = await runHelper(said({ code: 0, stdout: NO_NODE + "\n", stderr: "" }), "0", [], { on: "far" });
+  assert.deepEqual([remote.why, remote.msg.key, remote.msg.args.machine], ["noNode", "status.agent.noNodeOn", "far"]);
+  const failed = await runHelper(said({ code: 1, stdout: "", stderr: "SyntaxError: bad\n  at x" }), "0", []);
+  assert.deepEqual([failed.why, failed.msg.key, failed.msg.args.detail], ["failed", "status.agent.failed", "SyntaxError: bad"]);
+  const rejected = await runHelper({ ...port, exec: async () => { throw new Error("~herdr.exec~: far is unreachable".replaceAll("~", String.fromCharCode(96))); } }, "0", [], { on: "far" });
+  assert.deepEqual([rejected.why, rejected.msg.args.detail], ["failed", "far is unreachable"]);
+  const garbled = await runHelper(said({ code: 0, stdout: "not json\n", stderr: "" }), "0", []);
+  assert.equal(garbled.why, "failed");
+  const long = await runHelper(said({ code: 0, stdout: "x".repeat(OUTPUT_MAX + 1), stderr: "" }), "0", []);
+  assert.deepEqual([long.why, long.msg.key], ["failed", "status.agent.tooLong"]);
+}
+
+// Past its time by the copy's clock: slow. While that exec is still out, a run on the same machine
+// is busy at once and one on another machine runs; its late answer is dropped, and then the
+// machine is free again.
+{
+  let settle = null, ring = null, stopped = 0;
+  const hanging = { ...port, exec: () => new Promise((done) => { settle = done; }), wait: (ms, fn) => { ring = fn; return () => { stopped++; }; } };
+  const running = runHelper(hanging, "0", [], { ms: 5000 });
+  assert.equal(helperBusy(null), true);
+  ring();
+  const slow = await running;
+  assert.deepEqual([slow.why, slow.msg.key, slow.msg.args.seconds], ["slow", "status.agent.slow", 5]);
+  const busy = await runHelper(port, "0", []);
+  assert.deepEqual([busy.why, busy.msg.key], ["busy", "status.agent.busy"]);
+  const elsewhere = await runHelper({ ...port, exec: async () => ({ code: 0, stdout: "{}\n", stderr: "" }) }, "0", [], { on: "far" });
+  assert.equal(elsewhere.ok, true);
+  settle({ code: 0, stdout: '{"late":true}\n', stderr: "" });
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(helperBusy(null), false);
+  assert.equal(stopped, 1, "the clock lets go once the exec answers");
+  const after = await runHelper({ ...port, exec: async () => ({ code: 0, stdout: '{"fresh":true}\n', stderr: "" }) }, "0", []);
+  assert.deepEqual(after, { ok: true, value: { fresh: true } });
+}
+
+// The target: a Claude Code session's record, on the machine of its space; none for a Codex
+// session or before a session is found.
+{
+  const session = { account: "/h/.claude", sessionId: "s1", cwd: "/w", version: "2", path: record };
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session }), { path: record, on: null, address: "t1" });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", machine: "far", session }), { path: record, on: "far", address: "t1" });
+  assert.equal(summaryTarget({ address: "t1", kind: "codex", session }).none.key, "status.agent.codexSession");
+  assert.equal(summaryTarget({ address: "t1", kind: "claude", session: null }).none.key, "status.agent.noSession");
+  assert.equal(summaryTarget({ address: "t1", kind: "claude", machine: "far", session: { ...session, path: "-" } }).none.key, "status.agent.noSession");
+  assert.equal(summaryTarget(null).none.key, "status.agent.noSession");
+}
+
+// readSummary: the first run sums up; a run within REREAD_MS isn't due; the next finds the
+// records unchanged and keeps the summary; a failure keeps it too, with the reason.
+{
+  const target = { path: record, on: null, address: "t1" };
+  clock = T0;
+  const first = await readSummary(port, target, null);
+  assert.equal(first.fail, null);
+  assert.equal(first.summary.requests, 4);
+  assert.equal(summaryDue(first, target, T0 + REREAD_MS - 1), false);
+  assert.equal(summaryDue(first, target, T0 + REREAD_MS), true);
+  assert.equal(summaryDue(first, { ...target, path: join(dir, "many.jsonl") }, T0 + 1), true, "another record");
+  clock = T0 + REREAD_MS;
+  const again = await readSummary(port, target, first);
+  assert.equal(again.summary, first.summary, "unchanged records: the same summary");
+  assert.equal(again.at, T0 + REREAD_MS);
+  const failed = await readSummary({ ...port, exec: async () => ({ code: 0, stdout: NO_NODE + "\n", stderr: "" }) }, target, again);
+  assert.deepEqual([failed.why, failed.fail.key, failed.summary], ["noNode", "status.agent.noNode", first.summary]);
+  const busy = { ...failed, why: "busy" };
+  assert.equal(summaryDue(busy, target, failed.at + BUSY_MS - 1), false);
+  assert.equal(summaryDue(busy, target, failed.at + BUSY_MS), true, "a busy run is tried again soon");
+  const missing = await readSummary(port, { ...target, path: join(dir, "none.jsonl") }, again);
+  assert.deepEqual([missing.missing, missing.summary, missing.fail], [true, null, null]);
+}
+
+// takeSummary refuses an answer of another shape.
+{
+  assert.equal(takeSummary({ ok: true, requests: 1 }), null);
+  assert.equal(takeSummary(null), null);
+}
+
+console.log("ok");

@@ -1,4 +1,4 @@
-// Status bar: one row of Status items along the window, Agent and Git at its left and the
+// Status bar: one row of Status items along the window, the Agent Section at its left and the
 // System Section at its right (props.view "status-bar"). status-read.js decides what each
 // item shows and when to read again; status-face.js how it reads on screen; this file only
 // draws and keeps the copy's one timer.
@@ -6,36 +6,52 @@
 // The copy reads only while the window shows (window().visible): a timer every FAST_MS asks
 // dueRead, which also stretches the reads to SLOW_MS while the window is behind others. One
 // read at a time; a read that never answers is given up after STUCK_MS, and its late answer
-// is dropped. The first read starts from a timer, not from init (firstLook).
+// is dropped; a read of an agent on another machine gives up sooner, by the copy's clock
+// (claude-remote.js). The first read starts from a timer, not from init (firstLook). Each draw notes
+// the focus for the Active session (Herdr redraws the bar when it moves) and, when it moved to
+// another agent, reads at once.
 //
+// A press on an Agent item opens the Agent popup (view-agent-popup.js) right over it, its left
+// edge on the item's as the Agent Section sits at the bar's left end, with the
+// record of the Active session it then follows and what the bar shows of it in its props.
 // A press on a System item opens the System popup (view-system-popup.js) right over it. The
-// popup draws this copy's reads: what was kept goes with it as it opens, and each read after
-// is left in latestKept for the popup to take while it is open. The settings button at the
-// right end, or a right press anywhere on the bar, opens the Settings popup
-// (view-status-settings.js) over it.
+// popup draws this copy's reads: the System Section's part of what was kept goes with it as it
+// opens, and each read after is left in latestKept for the popup to take while it is open.
+//
+// The settings button at the right end, or a right press anywhere on the bar, opens the
+// Settings popup (view-status-settings.js) over it.
 //
 // Which items show is the person's choice, app-wide (status-settings.js): every copy, in any
 // layout, and the popups go by the same module state, read from the settings file when a copy
 // starts (from its first timer, before its first read; LAST_LOOK when that read never answers)
-// and again whenever a copy saved a choice
-// (CHOICES_EVENT). A row pressed in the Settings popup shows at once and is saved by the copy
-// that opened the popup (SAVE_EVENT): the popup may close before the save is done, and a closed
-// copy runs nothing after its next await.
+// and again whenever a copy saved a choice (CHOICES_EVENT). The account folders the person added
+// and removed come from the same file the same way, and reach the Agent Section's read as the
+// port's settings().accounts. No read of any Section starts before the choices are read: an item
+// turned off runs no command at all.
+//
+// A row pressed or a folder ticked, unticked or taken off the list in the Settings popup shows at
+// once and is saved by the copy that opened the popup (SAVE_EVENT); a folder to add is picked and
+// checked by that copy too (FOLDER_EVENT). The popup may close before the save is done, or while
+// the system's folder picker is open, and a closed copy runs nothing after its next await.
 
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, theme, window, settings, openOverlay } from "herdr";
+import { exec, theme, window, settings, focused, agents, spaces, terminals, home, readTextFile, openOverlay, pickFolder } from "herdr";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
-import { statusItems, keepReading, readStatus, dueRead, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
-import { NO_CHOICES, STATUS_KEY, takeSettings, choose, savedWith, withPending, unsent, shownOf } from "../../../core/app/status-settings.js";
+import { statusItems, keepReading, readStatus, dueRead, systemKept, activeState, ages, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
+import { summaryTarget } from "../../../core/app/session-helper.js";
+import { noteFocus } from "../../../core/app/status-agent.js";
+import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFolders, choose, savedWith, withPending, unsent, shownOf, foldersOf, addedFolder } from "../../../core/app/status-settings.js";
+import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.js";
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
+import { AGENT_POPUP, agentHead } from "../logic/agent-popup-model.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressAbove, zoomOf } from "../logic/ui-size.js";
-import { spawnOrUndo, each } from "../logic/later.js";
+import { oneTimer, spawnOrUndo, each } from "../logic/later.js";
 import { tip, broadcast } from "../shared/ui.js";
 
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
@@ -55,21 +71,39 @@ const LAST_LOOK = 2 * FIRST_LOOK;
 export const CHOICES_EVENT = "status-choices";
 // The bus event that asks the copy of the bar whose bus id is `owner` to save the presses.
 export const SAVE_EVENT = "status-save";
+// The bus event that asks the copy of the bar whose bus id is `owner` to pick a folder to add.
+export const FOLDER_EVENT = "status-add-folder";
 
 // Module state: the copies share the module.
 // The choices last read from the settings file or written to it, and the reason they couldn't
 // be read (status-settings.js takeSettings).
 let chosen = NO_CHOICES;
-// The Settings popup's presses not saved yet, the last per item ({ [id]: boolean }): shown over
-// `chosen` until saved, dropped when their save fails.
+// The account folders added and removed last read or written, and the reason values were left
+// out (status-settings.js takeFolders).
+let folders = NO_FOLDERS;
+// The Settings popup's presses not saved yet, the last per item ({ [id]: boolean }), and its
+// folder changes not saved yet, in the order made (each (folders) → folders, status-settings.js
+// withFolder and the rest): shown over what was read until saved, dropped when their save fails.
 let pending = {};
+let folderChanges = [];
 // When the save going started, or null: one save at a time; one going longer than STUCK_MS (its
 // copy closed while it waited) no longer holds the next.
 let savingSince = null;
-// Why the last save failed ({ msg, err }, for sentence), or null: kept until a Settings popup has
-// shown it and closed, or a save succeeds, so a save that fails after its popup closed is told
-// the next time one opens.
+// Why the last save of the choices failed ({ msg, err }, for sentence), or null; the folders'
+// last note ({ key, args } for a folder refused, { failed: { msg, err } } for a save), or null.
+// Each is kept until a Settings popup has shown it and closed (forgetFailure), so one that comes
+// after its popup closed is told the next time one opens; a save that succeeds forgets its own.
 let failure = null;
+let folderNote = null;
+// What the port's settings() gives: the choices, with the folders under "accounts" when there
+// are any, the changes not saved over both. Made again only when one changes: the bar's draws
+// read it.
+let saved = null;
+const foldersShown = () => folderChanges.reduce((list, change) => change(list) ?? null, folders.folders);
+const settle = () => {
+  const choices = withPending(chosen.choices, pending), list = foldersShown();
+  saved = list ? { ...choices, accounts: list } : choices;
+};
 // Counts the reads of the settings file as they are asked (asked), and the newest one taken
 // (taken): an answer is dropped only when a newer one was taken before it, never because a newer
 // read was only asked. A save that wrote counts as a read asked and taken when it is done. A read
@@ -78,18 +112,27 @@ let asked = 0, taken = 0;
 
 // statusChoices() → { choices, reason }, what every copy goes by now.
 export const statusChoices = () => ({ choices: withPending(chosen.choices, pending), reason: chosen.reason });
-// saveFailure() → why the last save failed, or null.
+// statusFolders() → { folders, reason }, the account folders every copy goes by now.
+export const statusFolders = () => ({ folders: foldersShown(), reason: folders.reason });
+// saveFailure() → why the last save of the choices failed, or null; folderNotice() → the
+// folders' last note, or null.
 export const saveFailure = () => failure;
-// forgetFailure(shown): a Settings popup that showed `shown` (saveFailure's) closed: it is
-// forgotten, unless a newer failure came since.
-export function forgetFailure(shown) { if (shown && failure === shown) failure = null; }
+export const folderNotice = () => folderNote;
+// forgetFailure(shown): a Settings popup that showed `shown` ({ failure, note }, saveFailure's and
+// folderNotice's) closed: each is forgotten, unless a newer one came since.
+export function forgetFailure(shown) {
+  if (shown?.failure && failure === shown.failure) failure = null;
+  if (shown?.note && folderNote === shown.note) folderNote = null;
+}
 
-// takeRead(read, turn): takes what the read numbered `turn` found (a failed read keeps the
-// choices from before), unless a newer one was taken.
+// takeRead(read, turn): takes what the read numbered `turn` found (a failed read keeps what was
+// taken before), unless a newer one was taken.
 function takeRead(read, turn) {
   if (turn < taken) return;
   if (read.state !== "error") taken = turn;
   chosen = takeSettings(read, chosen);
+  folders = takeFolders(read, folders);
+  settle();
 }
 
 // loadChoices() → reads the settings file and takes what it holds.
@@ -103,74 +146,143 @@ export async function loadChoices() {
 export function pickChoice(id, on) {
   pending = choose(pending, id, on);
   failure = null;
+  settle();
 }
 
-// saveChoices(cx): saves the presses not saved yet, in the order they came, each item's last
-// press over what the file holds then; then tells every copy (CHOICES_EVENT). A save that fails
-// drops the presses it sent and reads the file again; when that read fails too, the choices
-// last read or written stay. The host refusing the task leaves no save marked as going.
+// pickFolders(change): a change of the account folders ((folders) → folders), shown at once and
+// saved as pickChoice's presses.
+export function pickFolders(change) {
+  folderChanges = [...folderChanges, change];
+  folderNote = null;
+  settle();
+}
+
+const unsaved = () => Object.keys(pending).length > 0 || folderChanges.length > 0;
+
+// saveChoices(cx): saves the presses and folder changes not saved yet, in the order they came,
+// each over what the file holds then; then tells every copy (CHOICES_EVENT). A save that fails
+// drops what it sent and reads the file again; when that read fails too, what was last read or
+// written stays. The host refusing the task leaves no save marked as going.
 //
 // A save going longer than STUCK_MS may still answer after the next one started. It is no longer
 // the one going (mine), so it writes nothing more (each try of changeAppSetting asks again) and
 // takes nothing of its answer. A write of it already on its way can still land after the newer
-// save's; then the items it sent are saved again as they show now (restate), so the last press
-// is what the file keeps.
+// save's; then what it sent is saved again as it shows now (restate), so the last change is what
+// the file keeps.
 function saveChoices(cx) {
-  if (!Object.keys(pending).length) return;
+  if (!unsaved()) return;
   const since = Date.now();
   if (savingSince !== null && since - savingSince < STUCK_MS) return;
   savingSince = since;
   const mine = () => savingSince === since;
   spawnOrUndo(cx, () => { savingSince = null; }, async (cx) => {
-    while (mine() && Object.keys(pending).length) {
-      const sent = pending;
-      let written = null;
-      const r = await changeAppSetting(STATUS_KEY, (saved) => { written = mine() ? savedWith(saved, sent) : null; return written ?? LEAVE; });
-      if (!mine()) { if (r.ok) restate(cx, sent); return; }
-      pending = unsent(pending, sent);
-      if (r.ok) { taken = ++asked; chosen = { choices: written, reason: null }; failure = null; continue; }
-      const turn = ++asked;
-      const read = await readAppSettings();
-      takeRead(read, turn);
-      if (!mine()) return;
-      failure = r.left
-        ? { msg: { key: "status.settings.keyLeft", args: { file: read.file, key: STATUS_KEY } }, err: `${STATUS_KEY} in ${read.file} isn't an object of item names, so the file was left as it is.` }
-        : { msg: r.msg ?? null, err: r.err };
+    while (mine() && unsaved()) {
+      if (Object.keys(pending).length) await saveItems(cx, mine);
+      else await saveFolders(cx, mine);
     }
-    if (mine()) savingSince = null;
+    if (!mine()) return;
+    savingSince = null;
     broadcast({ type: CHOICES_EVENT });
     cx.notify();
   });
 }
 
-// restate(cx, sent): the items of the presses `sent` are saved again as they show now. A
-// refused task leaves them to the next tick's save.
-function restate(cx, sent) {
-  pending = { ...shownOf(statusChoices().choices, Object.keys(sent)), ...pending };
+// restate(cx, put): put() queues again what a save no longer going wrote; a refused task leaves it
+// to the next tick's save.
+function restate(cx, put) {
+  put();
+  settle();
   each(() => saveChoices(cx));
 }
 
-// statusHere() → the Status bar's port on this Herdr; the System popup reads its items with it too.
-export const statusHere = () => statusPort({ snapshot: window, exec, readFile: null, now: Date.now, settings: () => statusChoices().choices });
+// A failed save's reason is set only while the save is still the one going: a save given up
+// (no longer mine) leaves the reasons to the save after it.
+async function saveItems(cx, mine) {
+  const sent = pending;
+  let written = null;
+  const r = await changeAppSetting(STATUS_KEY, (saved) => { written = mine() ? savedWith(saved, sent) : null; return written ?? LEAVE; });
+  if (!mine()) {
+    if (r.ok) restate(cx, () => { pending = { ...shownOf(statusChoices().choices, Object.keys(sent)), ...pending }; });
+    return;
+  }
+  pending = unsent(pending, sent);
+  if (r.ok) { taken = ++asked; chosen = { choices: written, reason: null }; failure = null; settle(); return; }
+  const turn = ++asked;
+  const read = await readAppSettings();
+  takeRead(read, turn);
+  if (!mine()) return;
+  failure = r.left
+    ? { msg: { key: "status.settings.keyLeft", args: { file: read.file, key: STATUS_KEY } }, err: `${STATUS_KEY} in ${read.file} isn't an object of item names, so the file was left as it is.` }
+    : { msg: r.msg ?? null, err: r.err };
+}
+
+// A FOLDERS_KEY that isn't an object (a hand edit gone wrong) is left as it is, as a broken
+// STATUS_KEY is: writing the changes over it would drop what the person wrote there.
+// The changes sent leave folderChanges by identity: a restate may have put one change in place
+// of every change while this save was going.
+async function saveFolders(cx, mine) {
+  const sent = folderChanges;
+  let written = null;
+  const r = await changeAppSetting(FOLDERS_KEY, (saved) => {
+    if (!mine()) return LEAVE;
+    const before = saved === undefined ? { folders: null } : foldersOf(saved);
+    if (!before) return LEAVE;
+    written = sent.reduce((list, change) => change(list) ?? null, before.folders);
+    return written ?? undefined;
+  });
+  if (!mine()) {
+    // The whole list as it shows, as one change: the changes are made one over another, so a
+    // part of them can't be saved again alone.
+    if (r.ok) restate(cx, () => { const shown = foldersShown(); folderChanges = [() => shown]; });
+    return;
+  }
+  folderChanges = folderChanges.filter((change) => !sent.includes(change));
+  if (r.ok) { taken = ++asked; folders = { folders: written, reason: null }; if (savedNote(folderNote)) folderNote = null; settle(); return; }
+  const turn = ++asked;
+  const read = await readAppSettings();
+  takeRead(read, turn);
+  if (!mine()) return;
+  folderNote = r.left ? { key: "status.folders.keyLeft", args: { file: read.file, key: FOLDERS_KEY } } : { failed: { msg: r.msg ?? null, err: r.err } };
+}
+
+// Whether a folders' note is a save's (failed, or the key left as it is), not a folder refused.
+const savedNote = (note) => Boolean(note?.failed) || note?.key === "status.folders.keyLeft";
+
+// terminals() is read only when a read asks for a pid: a draw that read it would be redrawn on
+// every terminal's change.
+const workspace = () => ({ focused: focused(), agents: agents(), spaces: spaces(), get terminals() { return terminals(); } });
+
+// The System Section's readers alone. The bar adds the Agent Section's (readFile, workspace, home).
+const SYSTEM_PORT = { snapshot: window, exec, readFile: null, now: Date.now, settings: () => saved };
+// statusHere() → the port the popups draw their items with: without workspace no Agent item
+// has a state, so the popups' draws never read Herdr's focus or agents.
+export const statusHere = () => statusPort(SYSTEM_PORT);
 
 // The last read any Status bar copy kept, or null. Module state: the copies share the module.
 let latest = null;
 export const latestKept = () => latest;
 
+// spotAbove(e, size, edge) → where a popup of size ({ width, height }, layout px) opens over the
+// press e, at Herdr's zoom (ui-size.js pressAbove): every popup the bar opens takes its spot here.
+const spotAbove = (e, size, edge) => pressAbove(e, { width: size.width, height: size.height, edge, zoom: zoomOf(settings()) });
+
 const popupKey = (view) => `${view}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export default class StatusBar {
   init(_props, cx) {
-    this.port = statusHere();
+    // this.wait: the copy's clock (main.js), the deadline of a read on another machine.
+    this.port = statusPort({ ...SYSTEM_PORT, readFile: readTextFile, workspace, home, wait: this.wait ?? null });
     // Whether a press that opens a popup opens it or is the one closing it: one for both popups,
     // so the press that closes either opens neither.
     this.presses = popupPress();
-    // The first read waits for the choices: with every System item off, nothing is read at all.
+    // No Section reads before the choices are: an item turned off runs no command at all.
     this.choicesRead = false;
     this.kept = keepReading(null, null);
     this.busySince = null;
     this.asks = 0;
+    this.soon = oneTimer();
     this.answered = false;
+    this.picking = false; // the system's folder picker is open (addFolder)
     cx.timer.after(0, (cx) => this.readChoices(cx));
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx));
@@ -189,8 +301,8 @@ export default class StatusBar {
     this.tick(cx);
   }
 
-  // The choices answered neither read: read the System Section by the choices the module holds (the
-  // defaults, or what another copy read) rather than never.
+  // The choices answered neither read: read by the choices the module holds (the defaults, or
+  // what another copy read) rather than never.
   lastLook(cx) {
     if (this.choicesRead) return;
     this.choicesRead = true;
@@ -198,15 +310,15 @@ export default class StatusBar {
     cx.notify();
   }
 
-  // Reads when due; else draws again while a value is on screen, so one read too long ago turns
-  // stale and a stale one's age goes on. With no value to age (another platform, every System
-  // item off) nothing changes on screen, so nothing is drawn again.
+  // Reads when due; else draws again while a value on screen changes
+  // with time (status-read.js ages), so one read too long ago turns stale and an age goes on.
+  // With none (every such item off or hidden) nothing changes on screen, so nothing is drawn.
   tick(cx) {
     // Presses whose save the copy that opened the popup never started (it closed first).
     saveChoices(cx);
     if (!this.choicesRead) return;
     if (!dueRead(this.kept, this.port, this.busySince)) {
-      if (this.port.snapshot()?.visible && statusItems(this.kept, this.port).some((item) => item.state === "shown" || item.state === "stale")) cx.notify();
+      if (this.port.snapshot()?.visible && ages(statusItems(this.kept, this.port))) cx.notify();
       return;
     }
     const ask = ++this.asks;
@@ -214,15 +326,16 @@ export default class StatusBar {
     spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
       const kept = await readStatus(this.port, this.kept);
       if (ask !== this.asks) return;
-      this.kept = kept;
-      latest = kept;
+      // The focus noted by draws during the read is newer than the one the read started from.
+      this.kept = { ...kept, memory: this.kept.memory };
+      latest = this.kept;
       this.busySince = null;
       this.answered = true;
       cx.notify();
     });
   }
 
-  // Reads the choices; the first time, then the System Section if due.
+  // Reads the choices; the first time, then each Section if due.
   readChoices(cx) {
     cx.spawn(async (cx) => {
       await loadChoices();
@@ -233,28 +346,64 @@ export default class StatusBar {
     });
   }
 
+  // A folder to add, asked by the Settings popup this copy opened: picked with the system's
+  // picker and checked here, as the popup may close while the picker is open. One picker at a
+  // time per copy. The outcome reaches the popup through folderNotice and CHOICES_EVENT.
+  addFolder(cx) {
+    if (this.picking) return;
+    this.picking = true;
+    folderNote = null;
+    spawnOrUndo(cx, () => { this.picking = false; }, async (cx) => {
+      let picked = null;
+      try {
+        picked = await pickFolder({ prompt: this.t("status.folders.pick") });
+      } catch (error) {
+        folderNote = { key: "status.folders.pickFailed", args: { detail: String(error?.message ?? error) } };
+      }
+      const checked = picked ? await checkFolder(this.port, home(), statusFolders().folders, picked) : null;
+      this.picking = false;
+      const outcome = checked?.ok ? checked.outcome : null;
+      if (checked && !checked.ok) folderNote = { key: checked.msg.key, args: checked.msg.args ?? {} };
+      else if (outcome?.key === "noRecords") folderNote = { key: "status.folders.refusedNoRecords", args: { path: picked } };
+      else if (outcome?.key === "same") folderNote = { key: "status.folders.refusedSame", args: { path: picked, other: outcome.other } };
+      else if (outcome) {
+        pickFolders((list) => addedFolder(list, picked));
+        saveChoices(cx);
+        return;
+      }
+      if (folderNote) broadcast({ type: CHOICES_EVENT });
+    });
+  }
+
   // Another copy saved the choices: read them again. A Settings popup this copy opened was
-  // pressed: save the presses.
+  // pressed: save the presses, or pick a folder to add.
   event(e, cx) {
     if (e?.type === CHOICES_EVENT) this.readChoices(cx);
     else if (e?.type === SAVE_EVENT && e.owner === this.bus?.id) saveChoices(cx);
+    else if (e?.type === FOLDER_EVENT && e.owner === this.bus?.id) this.addFolder(cx);
   }
 
-  // e: the press that opens the popup. size: SYSTEM_POPUP or SETTINGS_POPUP. edge: pressAbove's.
-  // The popup answers its key when it closes (view-system-popup.js, view-status-settings.js).
+  // e: the press that opens the popup. size: SYSTEM_POPUP, AGENT_POPUP or SETTINGS_POPUP. edge:
+  // pressAbove's. The popup answers its key when it closes (view-system-popup.js,
+  // view-agent-popup.js, view-status-settings.js).
   openPopup(e, size, props, edge) {
     if (!this.presses.opens()) return;
     const key = popupKey(props.view), answer = this.bus.wait(key), shown = this.presses.opened();
-    const at = pressAbove(e, { ...size, edge, zoom: zoomOf(settings()) });
+    const at = spotAbove(e, size, edge);
     openOverlay({ mod: MOD, kind: "popup", ...size, ...(at ? { at } : {}), props: { ...props, key, lang: this.lang } });
     answer.finally(() => this.presses.closed(shown));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
-    const faces = statusItems(this.kept, this.port).map((item) => ({ section: item.section, face: faceOf(item, this.t) }))
-      .filter((one) => one.face);
-    return statusBarElement(t, faces, settings()?.font_family, (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: this.kept }), {
+    this.kept = noteFocus(this.kept, this.port);
+    if (this.choicesRead && this.busySince === null && dueRead(this.kept, this.port, null)) this.soon.after(cx, 0, (cx) => this.tick(cx));
+    const items = statusItems(this.kept, this.port);
+    const faces = items.map((item) => ({ section: item.section, face: faceOf(item, this.t) })).filter((one) => one.face);
+    return statusBarElement(t, faces, settings()?.font_family, {
+      system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
+      agent: (e) => this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(activeState(this.kept, this.port)), head: agentHead(items) }, "left"),
+    }, {
       press: (e, edge) => this.openPopup(e, SETTINGS_POPUP, { view: "status-settings", owner: this.bus?.id ?? null }, edge),
       tip: this.t("status.settings.open"),
     });
@@ -263,19 +412,20 @@ export default class StatusBar {
 
 // The bar for the faces to draw ({ section, face }, in the table's order), the settings button
 // at its right end. A zone with no face takes no room: the System Section keeps the right end.
-// openSystem(e): what a press on a System item does. settings: { press(e, edge), tip }, what a press
+// open: what a press does, by item id or else by Section ({ system(e), agent(e) }); an item with
+// neither has no press. settings: { press(e, edge), tip }, what a press
 // on the settings button or a right press on the bar does (edge "press" for the right press: the
 // bar is the element pressed, so the popup goes at the press) and the button's tooltip; without it
 // the button is drawn but does nothing.
-export function statusBarElement(t, faces, font, openSystem, settings) {
+export function statusBarElement(t, faces, font, open, settings) {
   const left = faces.filter((one) => one.section !== "system");
   const right = faces.filter((one) => one.section === "system");
   return h_flex().id("status-bar").w_full().h(BAR_HEIGHT).min_w(0).px(8).gap(12).items_center().overflow_hidden()
     .bg(t.chrome).text_color(t.muted).text_size(TEXT)
     .when(Boolean(settings?.press), (el) => el.on_mouse_down("right", (e, cx) => { cx.stop_propagation(); settings.press(e, "press"); }))
-    .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font)))
+    .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font, open)))
     .child(div().flex_1())
-    .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, openSystem)))
+    .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, open)))
     .child(settingsButton(t, settings));
 }
 
@@ -288,20 +438,21 @@ function settingsButton(t, settings) {
   return tip(el, settings?.tip, "status-settings");
 }
 
-function zone(t, id, faces, font, press) {
-  return h_flex().id(id).flex_none().h_full().gap(10).items_center().children(faces.map((one) => itemElement(t, one.section, one.face, font, press)));
+function zone(t, id, faces, font, open) {
+  return h_flex().id(id).flex_none().h_full().gap(10).items_center().children(faces.map((one) => itemElement(t, one.section, one.face, font, open?.[one.face.id] ?? open?.[one.section])));
 }
 
 function itemElement(t, section, face, font, press) {
+  const tint = t[SECTION_COLORS[section]] ?? t.muted;
   // A warning with no cell lit (memory pressure with no swap used) shows in the value's color:
   // lit cells would draw swap that isn't used.
   const value = face.tone && face.cells === 0 ? t[TONE_COLORS[face.tone]] ?? t.foreground : t.foreground;
+  const text = (words) => div().flex_none().whitespace_nowrap().text_color(value).font_family(font ?? "JetBrains Mono").child(words);
+  const icon = (path) => svg(path).size(ICON).flex_none().text_color(tint);
   const el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
     .when(face.dim, (el) => el.opacity(DIM))
-    .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e); }))
-    .child(svg(face.icon).size(ICON).flex_none().text_color(t[SECTION_COLORS[section]] ?? t.muted))
-    .when(face.cells !== null, (el) => el.child(meter(t, face)))
-    .child(div().flex_none().whitespace_nowrap().text_color(value).font_family(font ?? "JetBrains Mono").child(face.text));
+    .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e, cx); }))
+    .child(face.image ? image(face.icon).size(ICON).flex_none() : icon(face.icon)).when(face.cells !== null, (el) => el.child(meter(t, face))).child(text(face.text));
   return tip(el, face.tip, `status-item-${face.id}`);
 }
 

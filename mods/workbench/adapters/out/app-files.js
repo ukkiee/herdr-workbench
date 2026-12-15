@@ -4,6 +4,8 @@
 //   console.jsonl   the Git console's records (git-console.js), at most 512 KiB
 //   settings.json   app-wide settings, one JSON object: other screens read and save
 //                   their keys with appSetting / saveAppSetting
+//   usage-index.json the agents' token sums by session and day, written only by the usage
+//                   index's node helper (usage-index.js), never by the mod
 // Several copies may write at once, so every write goes through git-console.js
 // updateText: writeTextFile only replaces what the copy read, and a refused write reads
 // again, merges and writes again (three tries). A value kept per repository belongs in
@@ -13,6 +15,7 @@ import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
 import { consoleEntry, readEntries, appendEntries, updateText } from "./git-console.js";
 import { APP_FOLDER } from "../../core/ports/mod-name.js";
+import { INDEX_FILE } from "../../core/app/usage-index.js";
 
 const DIR = APP_FOLDER;
 const CONSOLE = "console.jsonl";
@@ -20,6 +23,9 @@ const SETTINGS = "settings.json";
 
 const folder = () => `${appHome()}/${DIR}`;
 const pathOf = (name) => `${folder()}/${name}`;
+
+// usageIndexFile() → the usage index's path, which the index helper writes.
+export const usageIndexFile = () => pathOf(INDEX_FILE);
 
 // Whether writeTextFile makes a missing folder is not documented, so the folder is made
 // first. Fine when it is there already.

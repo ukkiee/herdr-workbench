@@ -1,0 +1,269 @@
+// bun status-agent.test.mjs: the Agent Section's read and values for the Active session. The
+// account folders and the record are real files under a temporary home, read by the readers'
+// sh scripts; Herdr's focus, agents and terminals are stand-ins in their shapes.
+import "../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
+import { readAgent, agentValues, activeAgent, machineOf, noteFocus, limitsFailure, ACCOUNTS_MS } from "./status-agent.js";
+import { LIMITS_MS } from "./claude-limits.js";
+
+const home = realpathSync(tempDir("status-agent-"));
+mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
+const folder = join(home, ".claude", "projects", "-work-app");
+mkdirSync(folder, { recursive: true });
+writeFileSync(join(home, ".claude", "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }));
+const record = join(folder, "1111-2222.jsonl");
+
+const T0 = Date.parse("2026-12-01T10:00:00.000Z");
+const iso = (ms) => new Date(ms).toISOString();
+const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
+  cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 }, service_tier: "standard", speed: "standard", inference_geo: "global" };
+const lines = (model) => [
+  JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
+  JSON.stringify({ type: "assistant", isSidechain: false, message: { model, id: "m1", usage }, requestId: "q1", requestRef: "r1",
+    requestedModel: model, promptCacheRequested: "1h", timestamp: iso(T0 + 5000), effort: "high", version: "2.1.300" }),
+  "",
+].join("\n");
+writeFileSync(record, lines("claude-opus-5-5"));
+// The default account's limits beside its folder, in the shape Claude Code writes.
+const FETCHED = T0 - 10 * 60000;
+const usageFile = (fetchedAtMs, plan = "Max") => `${JSON.stringify({
+  oauthAccount: { planDisplayName: plan },
+  cachedUsageUtilization: { fetchedAtMs, utilization: { five_hour: null, seven_day: { utilization: 13, resets_at: "2026-12-05T09:00:00+00:00" } } },
+}, null, 2)}\n`;
+writeFileSync(join(home, ".claude.json"), usageFile(FETCHED));
+
+let execs = 0;
+const exec = async (command, args, options) => {
+  execs++;
+  const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+const readFile = async (path) => { try { return readFileSync(path, "utf8"); } catch (e) { if (e.code === "ENOENT") return null; throw e; } };
+
+const claude = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+const agent = (address, pane, space, extra = {}) => ({ address, pane, space, app: "claude-code", program: claude, status: "idle", ...extra });
+const spaces = [{ id: "s1", machine: null }, { id: "s2", machine: null }, { id: "far/s3", machine: "far" }];
+const terminals = [{ address: "t1", pid: 100, foreground: { pid: 4242, name: "claude" } }];
+let ws = { focused: { space: "s1", pane: "p1", terminal: "t1" }, agents: [agent("t1", "p1", "s1")], spaces, terminals };
+let clock = T0 + 60000;
+const port = { exec, readFile, now: () => clock, home: () => home, workspace: () => ws, settings: () => null, snapshot: () => ({ visible: true }) };
+
+// The focused Claude Code agent of this computer is followed; its record gives every value.
+let kept = noteFocus({}, port);
+let active = activeAgent(kept, port);
+assert.equal(active.address, "t1");
+let state = await readAgent(port, null, active);
+assert.equal(state.pid, 4242, "the foreground pid terminals() gives");
+let values = agentValues(state, active, clock);
+assert.deepEqual(values.model, { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false });
+assert.deepEqual(values.context, { used: 121002, window: 1000000, compactAt: 400000 });
+// The cache from the request's start (T0) for an hour; read a minute later: 59 minutes left.
+assert.deepEqual(values.cache, { ttl: "1h", until: T0 + 3600000, left: 3600000 - 60000 });
+assert.equal(values.tokens.tokens, 121302);
+// 2×4 + 1000×8 + 120000×0.2 + 300×20 = 38008 per million at Opus 5.5's list prices.
+assert.ok(Math.abs(values.tokens.cost - 0.038008) < 1e-9);
+assert.equal(values.tokens.since, null);
+assert.match(values.tokens.asOf, /^\d{4}-\d{2}-\d{2}$/);
+assert.deepEqual(values.version, { version: "2.1.300", agent: "Claude Code" });
+assert.deepEqual(values.limits, { windows: [{ id: "7d", used: 0.13, resetsAt: Date.parse("2026-12-05T09:00:00Z") }], plan: "Max", fetchedAt: FETCHED,
+  age: clock - FETCHED, agent: "Claude Code" });
+
+// Read again within LIMITS_MS: the record's new bytes alone.
+execs = 0;
+state = await readAgent(port, state, active);
+assert.equal(execs, 1);
+
+// Read again an hour on: the account folders again (past ACCOUNTS_MS), the limits (past
+// LIMITS_MS) and the record's new bytes (none), and the cache runs down by the clock.
+clock += 3600000;
+execs = 0;
+state = await readAgent(port, state, active);
+assert.equal(execs, 3);
+assert.ok(LIMITS_MS < 3600000);
+assert.equal(agentValues(state, active, clock).cache.left, 0);
+
+// No foreground process in terminals(): no session, nothing read past the account folders.
+ws = { ...ws, terminals: [{ address: "t1", pid: 100 }] };
+execs = 0;
+const nopid = await readAgent(port, state, active);
+assert.deepEqual([nopid.pid, nopid.session, nopid.fail, execs], [null, null, null, 0]);
+assert.equal(agentValues(nopid, active, clock), null);
+ws = { ...ws, terminals };
+
+// A model without a list price: tokens, no amount.
+writeFileSync(record, lines("claude-unknown-9"));
+const unpriced = agentValues(await readAgent(port, null, active), active, clock);
+assert.equal(unpriced.tokens.cost, null);
+assert.equal(unpriced.tokens.tokens, 121302);
+assert.equal(unpriced.context.window, null, "no window rule for it");
+writeFileSync(record, lines("claude-opus-5-5"));
+
+// A record it can't read: a failure, kept with the values read before.
+chmodSync(record, 0o000);
+const broken = await readAgent(port, state, active);
+chmodSync(record, 0o600);
+assert.equal(broken.fail.key, "status.recordFailed");
+assert.equal(agentValues(broken, active, clock).model.name, "Opus 5.5");
+
+// Limits it can't read: the failure kept apart from the record's, with the limits read before;
+// read again, they come back.
+chmodSync(join(home, ".claude.json"), 0o000);
+clock += LIMITS_MS;
+const unread = await readAgent(port, state, active);
+chmodSync(join(home, ".claude.json"), 0o600);
+assert.deepEqual([unread.fail, unread.limits.fail.key, agentValues(unread, active, clock).limits.plan], [null, "status.limitsFailed", "Max"]);
+clock += LIMITS_MS;
+assert.equal((await readAgent(port, unread, active)).limits.fail, null);
+
+// A session in another account folder reads that folder's own .claude.json; with none there, a
+// failure of its own and nothing of the first account's.
+mkdirSync(join(home, ".claude-work", "sessions"), { recursive: true });
+mkdirSync(join(home, ".claude-work", "projects", "-work-app"), { recursive: true });
+writeFileSync(join(home, ".claude-work", "sessions", "4343.json"), JSON.stringify({ pid: 4343, sessionId: "3333", cwd: "/work/app" }));
+writeFileSync(join(home, ".claude-work", "projects", "-work-app", "3333.jsonl"), lines("claude-opus-5-5"));
+ws = { ...ws, agents: [...ws.agents, agent("t2", "p2", "s1")], terminals: [...terminals, { address: "t2", pid: 101, foreground: { pid: 4343, name: "claude" } }] };
+const work = { ...active, address: "t2", pane: "p2" };
+clock += ACCOUNTS_MS;
+const bare = await readAgent(port, state, work);
+assert.deepEqual([bare.session.account, bare.limits.fail?.key, agentValues(bare, work, clock).limits], [join(home, ".claude-work"), "status.limitsNoFile", null]);
+writeFileSync(join(home, ".claude-work", ".claude.json"), usageFile(clock - 60000, "Pro"));
+clock += LIMITS_MS;
+assert.equal(agentValues(await readAgent(port, bare, work), work, clock).limits.plan, "Pro");
+ws = { ...ws, agents: ws.agents.filter((one) => one.address !== "t2"), terminals };
+
+// No session file for the process: nothing to show, and no failure.
+writeFileSync(join(home, ".claude", "sessions", "4242.json"), JSON.stringify({ pid: 1, sessionId: "x", cwd: "/x" }));
+const none = await readAgent(port, null, active);
+assert.equal(none.fail, null);
+assert.equal(agentValues(none, active, clock), null);
+writeFileSync(join(home, ".claude", "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }));
+
+// The account folders are listed again only after ACCOUNTS_MS or when the person's choices change.
+assert.ok(ACCOUNTS_MS >= 60000);
+
+// Focus on a shell of the same space keeps the agent; its pane closed, nothing; a Codex agent of
+// this computer: followed. A Claude Code agent on another machine is followed and read there, with
+// one exec on that machine (claude-remote.test.mjs reads what it answers); one in a space not
+// listed, nothing.
+ws = { ...ws, focused: { space: "s1", pane: "shell", terminal: "t9" } };
+kept = noteFocus(kept, port);
+assert.equal(activeAgent(kept, port)?.address, "t1");
+ws = { ...ws, agents: [] };
+assert.equal(activeAgent(noteFocus(kept, port), port), null);
+ws = { ...ws, focused: { space: "far/s3", pane: "far/p3", terminal: "far/t3" }, agents: [agent("far/t3", "far/p3", "far/s3")],
+  terminals: [...terminals, { address: "far/t3", foreground: { pid: 35780, name: "claude" } }] };
+const remote = activeAgent(noteFocus(kept, port), port);
+assert.deepEqual([remote?.address, machineOf(port, remote), machineOf(port, active)], ["far/t3", "far", null]);
+const asked = [];
+const farPort = { ...port, exec: async (command, args, options) => { asked.push(options); return { code: 0, stdout: "", stderr: "" }; } };
+const far = await readAgent(farPort, state, remote);
+assert.deepEqual([asked.map((one) => one.on), far.machine, far.session, far.fail, far.accounts], [["far"], "far", null, null, state.accounts]);
+// Back on this computer's agent: read here again, its account's limits too.
+const back = await readAgent(port, far, active);
+assert.deepEqual([back.machine, back.session.sessionId, back.limits.account, back.fail], [undefined, "1111-2222", join(home, ".claude"), null]);
+ws = { ...ws, spaces: spaces.filter((one) => one.id !== "far/s3") };
+assert.equal(activeAgent(noteFocus(kept, port), port), null);
+ws = { ...ws, spaces, terminals };
+ws = { ...ws, focused: { space: "s2", pane: "p4", terminal: "t4" }, agents: [agent("t4", "p4", "s2", { app: "codex", program: { key: "codex", agent: true } })] };
+assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
+
+// A Codex agent: its process holds its rollout open under ~/.codex/sessions, reached by a second
+// account folder too through a link. Its rollout gives every value, its limits included, and
+// the cache item says how long ago the last response came.
+{
+  const day = join(home, ".codex", "sessions", "2026", "12", "01");
+  mkdirSync(day, { recursive: true });
+  mkdirSync(join(home, ".codex-2"));
+  symlinkSync(join(home, ".codex", "sessions"), join(home, ".codex-2", "sessions"));
+  const rollout = join(day, "rollout-2026-12-01T10-00-00-0000aaaa-0000-7000-8000-000000000001.jsonl");
+  const total = (input, output) => ({ input_tokens: input, cached_input_tokens: 0, output_tokens: output, total_tokens: input + output });
+  const count = (at, last, sum, percent) => JSON.stringify({ timestamp: iso(at), type: "event_msg", payload: { type: "token_count",
+    info: { total_token_usage: sum, last_token_usage: last, model_context_window: 258400 },
+    rate_limits: { primary: { used_percent: percent, window_minutes: 10080, resets_at: 1796000000 }, secondary: null, plan_type: "pro" } } });
+  writeFileSync(rollout, `${[
+    JSON.stringify({ timestamp: iso(T0), type: "session_meta", payload: { id: "s-own", cli_version: "0.180.0", source: "cli" } }),
+    JSON.stringify({ timestamp: iso(T0), type: "turn_context", payload: { model: "gpt-test-1", effort: "high" } }),
+    JSON.stringify({ timestamp: iso(T0 + 5000), type: "token_usage_record", payload: { model: "gpt-test-1" } }),
+    count(T0 + 5000, total(30000, 200), total(30000, 200), 11),
+  ].join("\n")}\n`);
+  const holder = spawn("/bin/sh", ["-c", 'exec 3>>"$1" sleep 60', "sh", rollout], { stdio: "ignore" });
+  try {
+    for (let i = 0; i < 100 && !(spawnSync("lsof", ["-p", String(holder.pid), "-Fn"], { encoding: "utf8" }).stdout ?? "").includes(rollout); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    const codex = { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: true, agent: true };
+    ws = { focused: { space: "s2", pane: "p5", terminal: "t5" }, agents: [agent("t5", "p5", "s2", { app: "codex", program: codex })], spaces,
+      terminals: [{ address: "t5", foreground: { pid: holder.pid, name: "codex" } }] };
+    const one = activeAgent(noteFocus({}, port), port);
+    clock = T0 + 65000;
+    execs = 0;
+    let read = await readAgent(port, null, one);
+    assert.equal(execs, 4, "the account folders, lsof, the first lines, the rollout");
+    assert.deepEqual([read.kind, read.session.path, read.session.account, read.fail], ["codex", rollout, join(home, ".codex"), null]);
+    const values = agentValues(read, one, clock);
+    assert.deepEqual(values.model, { name: "gpt-test-1", model: "gpt-test-1", effort: "high", agent: "Codex", icon: "icons/codex.svg", tint: true });
+    assert.deepEqual(values.context, { used: 30200, window: 258400, compactAt: null });
+    assert.deepEqual(values.cache, { idle: 60000, at: T0 + 5000, agent: "Codex" });
+    assert.deepEqual(values.tokens, { tokens: 30200, cost: null, since: null, asOf: values.tokens.asOf });
+    assert.deepEqual(values.limits, { windows: [{ id: "7d", used: 0.11, resetsAt: 1796000000 * 1000 }], plan: "pro", fetchedAt: T0 + 5000, age: 60000, agent: "Codex" });
+    assert.deepEqual(values.version, { version: "0.180.0", agent: "Codex" });
+    assert.equal(limitsFailure(read), null);
+    // Read again: lsof and the rollout's new bytes; the totals are the session's.
+    appendFileSync(rollout, `${count(T0 + 70000, total(40000, 500), total(70000, 700), 12)}\n`);
+    execs = 0;
+    read = await readAgent(port, read, one);
+    assert.equal(execs, 2);
+    assert.deepEqual([agentValues(read, one, clock).tokens.tokens, agentValues(read, one, clock).limits.windows[0].used], [70700, 0.12]);
+    // A rollout it can't read: the failure on the limits too, with the values read before.
+    chmodSync(rollout, 0o000);
+    const broken = await readAgent(port, read, one);
+    chmodSync(rollout, 0o600);
+    assert.equal(limitsFailure(broken).key, "status.recordFailed");
+    assert.equal(agentValues(broken, one, clock).tokens.tokens, 70700);
+    // On another machine a Codex agent isn't read.
+    ws = { ...ws, focused: { space: "far/s3", pane: "far/p6", terminal: "far/t6" }, agents: [agent("far/t6", "far/p6", "far/s3", { app: "codex", program: codex })] };
+    assert.equal(activeAgent(noteFocus({}, port), port), null);
+  } finally {
+    holder.kill();
+  }
+}
+
+// The person's account folders: a removed folder's session isn't the Active session's from the
+// next read on (the choices changed, so the folders are listed again at once); an added folder's
+// is; a folder linked to one in the list counts once.
+{
+  const me = realpathSync(tempDir("status-agent-folders-"));
+  const work = join(me, "work-claude");
+  mkdirSync(join(work, "sessions"), { recursive: true });
+  mkdirSync(join(work, "projects", "-work-app"), { recursive: true });
+  writeFileSync(join(work, "sessions", "5151.json"), JSON.stringify({ pid: 5151, sessionId: "3333-4444", cwd: "/work/app", version: "2.1.301" }));
+  writeFileSync(join(work, "projects", "-work-app", "3333-4444.jsonl"), lines("claude-opus-5-5"));
+  symlinkSync(work, join(me, ".claude"));
+  let saved = null;
+  const mine = { ...port, home: () => me, settings: () => saved };
+  ws = { focused: { space: "s1", pane: "p7", terminal: "t7" }, agents: [agent("t7", "p7", "s1")], spaces, terminals: [{ address: "t7", foreground: { pid: 5151, name: "claude" } }] };
+  const one = activeAgent(noteFocus({}, mine), mine);
+  let read = await readAgent(mine, null, one);
+  assert.equal(read.session.account, join(me, ".claude"), "found under the home");
+  saved = { accounts: { add: [], remove: [join(me, ".claude")] } };
+  read = await readAgent(mine, read, one);
+  assert.deepEqual([read.session, read.fail], [null, null], "removed: no session");
+  saved = { accounts: { add: [work], remove: [join(me, ".claude")] } };
+  read = await readAgent(mine, read, one);
+  assert.equal(read.session, null, "the same real folder, still removed");
+  saved = { accounts: { add: [work], remove: [] } };
+  read = await readAgent(mine, read, one);
+  assert.equal(read.session.account, join(me, ".claude"), "one folder for one real path, the found one");
+  assert.deepEqual(read.accounts.list.map((a) => a.path), [join(me, ".claude")]);
+  const second = join(me, "elsewhere", "agent-two");
+  mkdirSync(join(second, "sessions"), { recursive: true });
+  mkdirSync(join(second, "projects", "-work-app"), { recursive: true });
+  writeFileSync(join(second, "sessions", "5151.json"), JSON.stringify({ pid: 5151, sessionId: "5555-6666", cwd: "/work/app", version: "2.1.302" }));
+  writeFileSync(join(second, "projects", "-work-app", "5555-6666.jsonl"), lines("claude-opus-5-5"));
+  saved = { cpu: false, accounts: { add: [second], remove: [join(me, ".claude")] } };
+  read = await readAgent(mine, read, one);
+  assert.deepEqual([read.session.account, read.session.sessionId], [second, "5555-6666"], "added: found there");
+}
+console.log("ok");

@@ -84,6 +84,7 @@ import Unstash from "./adapters/in/dialogs/view-unstash.js";
 import VcsWidget from "./adapters/in/panels/view-vcs-widget.js";
 import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import SystemPopup from "./adapters/in/dialogs/view-system-popup.js";
+import AgentPopup from "./adapters/in/dialogs/view-agent-popup.js";
 import StatusSettings from "./adapters/in/dialogs/view-status-settings.js";
 import VcsPopup from "./adapters/in/dialogs/view-vcs-popup.js";
 import VcsOps, { vcsOpsCommand } from "./adapters/in/dialogs/view-vcs-ops.js";
@@ -148,6 +149,7 @@ export const VIEWS = {
   "vcs-widget": VcsWidget, // VCS widget: the `git-vcs-widget` block left of the Git button
   "status-bar": StatusBar, // Status bar: a row of Status items along the window
   "system-popup": SystemPopup, // System popup: a System item's press on the Status bar (view-status-bar.js openPopup)
+  "agent-popup": AgentPopup, // Agent popup: an Agent item's press on the Status bar (view-status-bar.js openPopup)
   "status-settings": StatusSettings, // Settings popup: the Status bar's settings button or a right press on it (view-status-bar.js openPopup)
   "vcs-popup": VcsPopup, // VCS widget popup, and the question before an abort
   "vcs-ops": VcsOps, // VCS Operations popup (cmd-shift-v, view-vcs-ops.js vcsOpsCommand)

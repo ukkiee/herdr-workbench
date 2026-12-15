@@ -1,9 +1,13 @@
 // bun status-bar-scene.test.mjs: the Status bar copy (view-status-bar.js) draws the System Section from one read of
-// recorded command output, reads only while the window shows and on macOS, keeps one timer,
-// draws a failed read dim with its reason, and opens a popup from any item or button 2 px above
-// the bar. Herdr's modules are stood in (as
+// recorded command output, reads only while the window shows and on macOS, keeps one timer for
+// it, and draws a failed read dim with its reason; it draws the Agent Section for a focused Claude
+// Code agent from its session record and for a Codex agent from its rollout, and drops it when
+// the agent's pane closes or is on another machine; the Settings
+// popup lists the Agent Section's items, and one turned off there leaves the bar. Every item and
+// the settings button fills the bar, so a popup opened from one ends 2 px above it. Herdr's modules are stood in (as
 // vcs-popup-keys.test.mjs does); every element records what was set on it.
 import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -60,15 +64,31 @@ const kindsOf = (node, kind, out = []) => {
 let win = { platform: "macos", visible: true, active: true };
 let execs = [];
 let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+let overlays = [];
+// What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
-const overlays = [];
-const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0", ansi6: "#0ff" };
+// Herdr's focus and agents: none until a scene below puts an agent in front.
+let ws = { focused: null, agents: [], spaces: [], terminals: [] };
+let files = {};
+// holdReads: the next file reads wait in heldReads until let go.
+let holdReads = false;
+const heldReads = [];
+const HOME = tempDir("status-bar-");
+const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0", ansi6: "#0ff", done: "#0d0", dim: "#555", blocked: "#fa0" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
-    exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => appSettings,
-    openOverlay: (spec) => { overlays.push(spec); },
+    exec: (...args) => { execs.push(args); return answer(...args); },
+    window: () => win, theme: () => COLORS, settings: () => appSettings,
+    focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
+    readTextFile: async (path) => { if (holdReads) await new Promise((go) => heldReads.push(go)); return files[path] ?? null; }, appHome: () => HOME,
+    writeTextFile: async (path, text, expected) => {
+      if ((files[path] ?? null) !== expected) throw new Error("the file changed");
+      files[path] = text;
+      return null;
+    },
+    openOverlay: (spec) => { overlays.push(spec); return `overlay-${overlays.length}`; }, closeOverlay: () => {},
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
   },
 };
@@ -87,6 +107,8 @@ Bun.plugin({
 });
 
 const { default: StatusBar } = await import("./view-status-bar.js");
+const { FAST_MS } = await import("../../../core/app/status-read.js");
+const { default: StatusSettings } = await import("../dialogs/view-status-settings.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 // The host's context: tasks run when settle() waits for them; timers are kept, to ring by hand.
@@ -100,8 +122,9 @@ function host() {
         h.tasks.push(fn(h.cx));
         return ANY;
       };
+      if (k === "stop_propagation") return () => {};
       if (k === "notify") return () => { h.notified++; };
-      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return ANY; } };
+      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return { cancel() {} }; } };
       return k === "then" ? undefined : ANY;
     },
   });
@@ -121,8 +144,48 @@ const items = (bar, h) => find(bar.render(h.cx), "status-item-");
 const ring = (h, kind, ms) => { for (const one of h.timers.filter((t) => t[kind] === ms)) one.fn(h.cx); };
 const FIRST_LOOK = 6000;
 
+// The bar laid out as GPUI does it for the calls the stand-in records, for the press Herdr hands
+// a handler (the pressed element's own box): h(n), size(n) and h_full() set a height, any other
+// element is as tall as its tallest child (a text line is LINE times its size), and a row's
+// items_center() puts each child in the middle of the row's height. The bar is a block
+// BAR_HEIGHT px tall at the bottom of a WINDOW_H px window.
+const LINE = 1.5, WINDOW_H = 1025, BAR_H = 26;
+const { popupPress } = await import("../logic/popup-press.js");
+function heightOf(node, room, text) {
+  if (node.calls.h) return node.calls.h[0];
+  if (node.calls.size) return node.calls.size[0];
+  if (node.calls.h_full) return room;
+  const size = node.calls.text_size?.[0] ?? text;
+  let tall = 0;
+  for (const c of node.children) tall = Math.max(tall, typeof c === "string" ? size * LINE : view(c) ? heightOf(view(c), room, size) : 0);
+  return tall;
+}
+// barBoxes(drawn) → every element of the drawn bar with a left press, { node, id, top, height }
+// in layout px from the bar's top.
+function barBoxes(drawn, node = drawn, top = 0, height = drawn.calls.h[0], text = 12, out = []) {
+  if (node.calls.on_mouse_down?.[0] === "left") out.push({ node, id: node.calls.id[0].split("~")[0], top, height });
+  const size = node.calls.text_size?.[0] ?? text;
+  for (const c of node.children) {
+    const child = view(c);
+    if (!child) continue;
+    const tall = heightOf(child, height, size);
+    barBoxes(drawn, child, node.calls.items_center ? top + (height - tall) / 2 : top, tall, size, out);
+  }
+  return out;
+}
+const barTop = (zoom) => WINDOW_H - BAR_H * zoom;
+// pressOf(box, zoom) → the press in the middle of that element, in window px, as Herdr hands it.
+function pressOf(box, zoom) {
+  const local = { x: 4, y: (box.height * zoom) / 2 };
+  const y = barTop(zoom) + box.top * zoom;
+  return { position: { x: 900, y: y + local.y }, local_position: local, bounds: { x: 896, y, width: 40 * zoom, height: box.height * zoom } };
+}
+// gapAbove(at, height, zoom) → window px between the bottom of a popup opened at `at` with that
+// layout height and the bar's top.
+const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
+
 // One read on opening, from a timer and not from init, through one exec; the System Section's four items, each an icon, a
-// six-cell meter and its value, with its tooltip. The Agent and Git zone isn't drawn.
+// six-cell meter and its value, with its tooltip. The Agent Section's zone isn't drawn.
 {
   execs = [];
   const { bar, h } = open();
@@ -132,7 +195,8 @@ const FIRST_LOOK = 6000;
   await h.settle();
   assert.equal(execs.length, 1);
   assert.equal(execs[0][0], "/bin/sh");
-  assert.equal(h.timers.filter((one) => "every" in one).length, 1, "one repeating timer");
+  // One repeating timer for the System reads (the Git Section keeps its own, every POLL).
+  assert.equal(h.timers.filter((one) => one.every === FAST_MS).length, 1, "one repeating timer for the System reads");
   // The first read answered: the first look reads nothing more.
   ring(h, "after", FIRST_LOOK);
   await h.settle();
@@ -288,36 +352,242 @@ const FIRST_LOOK = 6000;
   answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
 }
 
-// Where a popup opened from the bar ends: 2 px above the bar's top, at zoom 1 and 0.9, whichever
-// item or button was pressed. Herdr hands the handler the pressed element's own box, so the
-// stand-in lays the bar out as GPUI does it for these calls: h(n), size(n) and h_full() set a
-// height, any other element is as tall as its tallest child (a text line is LINE times its
-// size), and a row's items_center() puts each child in the middle of the row's height. The bar
-// is a block BAR_HEIGHT px tall at the window's bottom.
+// The Agent Section: a Claude Code agent focused in a space of this computer. Its session file,
+// record and account limits answer as the readers' scripts print them (agent-accounts.js,
+// claude-session.js, claude-limits.js); the record's lines and the limits have Claude Code's
+// keys with made-up values.
 {
-  const LINE = 1.5;
-  const sizeOf = (node, room, text) => {
-    if (node.calls.h) return node.calls.h[0];
-    if (node.calls.size) return node.calls.size[0];
-    if (node.calls.h_full) return room;
-    const size = node.calls.text_size?.[0] ?? text;
-    let tall = 0;
-    for (const c of node.children) tall = Math.max(tall, typeof c === "string" ? size * LINE : view(c) ? sizeOf(view(c), room, size) : 0);
-    return tall;
+  // Half a minute ago: the hour-long cache has 59 whole minutes left while the scene runs.
+  const T0 = Date.now() - 30000;
+  const iso = (ms) => new Date(ms).toISOString();
+  const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
+    cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 }, speed: "standard", inference_geo: "global" };
+  const record = [
+    JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
+    JSON.stringify({ type: "assistant", isSidechain: false, message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
+      requestedModel: "claude-opus-5-5", timestamp: iso(T0 + 5000), effort: "high", version: "2.1.300" }),
+    "",
+  ].join("\n");
+  // What awk prints of the account's .claude.json: its two top-level keys, indented as Claude Code writes them.
+  const limits = JSON.stringify({
+    oauthAccount: { planDisplayName: "Max" },
+    cachedUsageUtilization: { fetchedAtMs: T0 - 210000, utilization: { five_hour: { utilization: 34, resets_at: iso(T0 + 3600000) }, seven_day: { utilization: 61, resets_at: iso(T0 + 3 * 86400000) } } },
+  }, null, 2).split("\n").slice(1, -1).join("\n");
+  let usageAsked = null;
+  files = { "/home/someone/.claude/sessions/4242.json": JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }) };
+  const program = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+  ws = {
+    focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" },
+    agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program, status: "idle" }],
+    spaces: [{ id: "s1", machine: null }], terminals: [{ address: "t1", foreground: { pid: 4242 } }],
   };
-  // Every element under node with a left press, with its top and height in layout px.
-  const pressable = (node, top, height, text, out = []) => {
-    if (node.calls.on_mouse_down?.[0] === "left") out.push({ node, top, height });
-    const size = node.calls.text_size?.[0] ?? text;
-    for (const c of node.children) {
-      const child = view(c);
-      if (!child) continue;
-      const tall = sizeOf(child, height, size);
-      pressable(child, node.calls.items_center ? top + (height - tall) / 2 : top, tall, size, out);
+  const scripts = [];
+  answer = async (command, args) => {
+    const script = args[1];
+    scripts.push(script.split("\n")[0].slice(0, 12));
+    if (script.startsWith("home=")) return { code: 0, stdout: "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someone/.claude/sessions\t/home/someone/.claude/projects\n", stderr: "" };
+    if (script.startsWith("set -f")) return { code: 0, stdout: `@@record 77 ${record.length} 0\n${record}`, stderr: "" };
+    if (script.startsWith("f=$1")) { usageAsked = args[3]; return { code: 0, stdout: `@@usage\n${limits}\n`, stderr: "" }; }
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  const { bar, h } = open();
+  ring(h, "after", 0);
+  await h.settle();
+  assert.deepEqual(scripts, ["home=$1; shi", "f=$1", "set -f", "printf '@@io"], "one read at a time: the account folders, the limits, the record, then the System Section");
+  assert.equal(usageAsked, "/home/someone/.claude.json", "the default account's file beside its folder");
+  const drawn = bar.render(h.cx);
+  const left = find(drawn, "status-left")[0];
+  const agentItems = left.children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
+  assert.deepEqual(agentItems.map((n) => n.calls.id[0].split("~")[0]), ["status-item-model", "status-item-context", "status-item-cache", "status-item-tokens", "status-item-limits", "status-item-version"]);
+  const parts = agentItems.map((n) => ({ text: textOf(n), icon: (kindsOf(n, "image")[0] ?? kindsOf(n, "svg")[0]).arg, kind: (kindsOf(n, "image")[0] ?? kindsOf(n, "svg")[0]).kind }));
+  assert.deepEqual(parts.map((p) => p.text), ["Opus 5.5 · high", "121K", "59m", "121K · $0.04", "5h 34% · 7d 61%", "2.1.300"]);
+  // The model item draws Herdr's icon for the program in its own colors; the others their Phosphor file.
+  assert.deepEqual([parts[0].kind, parts[0].icon], ["image", "icons/claude.svg"]);
+  assert.deepEqual(parts.slice(1).map((p) => p.icon.split("/").at(-1)), ["stack.svg", "timer.svg", "coins.svg", "gauge.svg", "tag.svg"]);
+  // The context meter: 121K of a 1M window lights one cell.
+  assert.equal(kindsOf(agentItems[1], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 1);
+  assert.equal(agentItems[3].calls.tooltip[0].startsWith("121,302 tokens · $0.04 at API list prices ("), true);
+  // The limits: the 5-hour window's meter (34% lights two cells), the plan and the age in the tooltip, not dim.
+  assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 2);
+  assert.match(agentItems[4].calls.tooltip[0], /^5h limit 34% used, resets \d\d:\d\d · 7d limit 61% used, resets \d\d-\d\d \d\d:\d\d · Max plan · Fetched by Claude Code 4 minutes ago$/);
+  assert.equal("opacity" in agentItems[4].calls, false);
+  assert.equal(find(drawn, "status-item-").length, 10, "the System Section's four stay on the right");
+
+  // Every Agent item fills the bar: the Agent popup a press on one opens ends 2 px above the bar,
+  // at zoom 1 and 0.9.
+  for (const zoom of [1, 0.9]) {
+    appSettings = { zoom };
+    const boxes = barBoxes(view(bar.render(h.cx))).filter((b) => agentItems.some((n) => n.calls.id[0].split("~")[0] === b.id));
+    assert.equal(boxes.length, 6);
+    for (const b of boxes) {
+      bar.presses = popupPress();
+      bar.bus = { wait: () => new Promise(() => {}) };
+      const before = overlays.length;
+      b.node.calls.on_mouse_down[1](pressOf(b, zoom), h.cx);
+      assert.equal(overlays.length, before + 1, `${b.id} opens a popup`);
+      const spec = overlays.at(-1);
+      assert.equal(spec.props.view, "agent-popup");
+      assert.ok(Math.abs(gapAbove(spec.at, spec.height, zoom) - 2) <= 0.5, `zoom ${zoom}, ${b.id}: ${gapAbove(spec.at, spec.height, zoom)} px above the bar`);
     }
-    return out;
+  }
+  appSettings = {};
+  bar.presses = popupPress();
+
+  // The Settings popup, opened from the bar's button: the Agent Section's six items in its left
+  // column, every one on. The context item turned off there leaves the bar at once; the other
+  // Agent items and the System Section stay, and the choice is saved.
+  bar.bus = { id: "bar", wait: () => new Promise(() => {}) };
+  overlays = [];
+  const PRESS = { position: { x: 1892, y: 880 }, local_position: { x: 4, y: 6 }, bounds: { width: 12, height: 26 } };
+  const button = find(bar.render(h.cx), "status-settings").find((n) => n.calls.id[0].split("~")[0] === "status-settings");
+  button.calls.on_mouse_down[1](PRESS, h.cx);
+  assert.equal(overlays.length, 1);
+  const ph = host();
+  const popup = new StatusSettings();
+  Object.assign(popup, { t: translator("en"), lang: "en", bus: bar.bus });
+  popup.init({ ...overlays[0].props, overlay: "overlay-1" }, ph.cx);
+  ring(ph, "after", 0);
+  await ph.settle();
+  const shownIn = (el) => find(el, "status-settings-count").map(textOf)[0];
+  const agentSection = find(popup.render(ph.cx), "status-settings-section-agent")[0];
+  const agentRows = agentSection.children.flatMap((c) => find(c, "status-settings-row-"));
+  assert.deepEqual(agentRows.map((n) => n.calls.id[0].split("~")[0]), ["model", "context", "cache", "tokens", "limits", "version"].map((id) => `status-settings-row-${id}`));
+  assert.equal(shownIn(popup.render(ph.cx)), "10 of 10 shown");
+  agentRows[1].calls.on_mouse_down[1](PRESS, ph.cx);
+  const ids = () => items(bar, h).map((n) => n.calls.id[0].split("~")[0].slice("status-item-".length));
+  assert.deepEqual(ids(), ["model", "cache", "tokens", "limits", "version", "cpu", "memory", "pressure", "disk"]);
+  await ph.settle();
+  // The bar that opened the popup saves the press (SAVE_EVENT).
+  bar.event({ type: "status-save", owner: "bar" }, h.cx);
+  await h.settle();
+  assert.equal(shownIn(popup.render(ph.cx)), "9 of 10 shown");
+  const saved = Object.entries(files).find(([path]) => path.startsWith(HOME) && path.endsWith("/settings.json"));
+  assert.deepEqual(JSON.parse(saved[1]), { statusItems: { context: false } });
+
+  // The agent's pane closes: the Agent Section goes at the next draw, without a read.
+  ws = { ...ws, focused: { ...ws.focused, pane: "shell", terminal: "t9" }, agents: [] };
+  assert.deepEqual(find(bar.render(h.cx), "status-left"), []);
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// The Agent Section for a Claude Code agent in a space of another machine: one exec there (on
+// its machine, the pid its terminal has there), answered as REMOTE_SCRIPT prints it (made-up
+// values in Claude Code's keys). The model, context, cache and version show; the tokens and the
+// limits don't. A machine it can't reach: the values dim, Herdr's reason in the tooltip.
+{
+  // The context item turned off above is turned on again: nothing saved.
+  files = {};
+  const T0 = Date.now() - 30000;
+  const iso = (ms) => new Date(ms).toISOString();
+  const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
+    cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 } };
+  const printed = [
+    "@@session\t/home/far/.claude\t/home/far/.claude/projects/-home-far-app/aaaa-1111.jsonl",
+    JSON.stringify({ pid: 35780, sessionId: "aaaa-1111", cwd: "/home/far/app", updatedAt: T0, version: "2.1.345" }),
+    JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
+    JSON.stringify({ isSidechain: false, type: "assistant", message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
+      timestamp: iso(T0 + 5000), effort: "high", version: "2.1.345" }),
+    "",
+  ].join("\n");
+  const program = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+  ws = {
+    focused: { space: "far/s3", tab: "far/s3-t", pane: "far/p3", terminal: "far/t3", shown: null, agent: null, cwd: "/home/far/app" },
+    agents: [{ address: "far/t3", pane: "far/p3", space: "far/s3", app: "claude-code", program, status: "idle" }],
+    spaces: [{ id: "far/s3", machine: "far" }], terminals: [{ address: "far/t3", foreground: { pid: 35780 } }],
   };
-  const WINDOW_H = 1025;
+  const asked = [];
+  answer = async (command, args, options) => {
+    asked.push({ on: options?.on ?? null, pid: options?.on ? args[3] : null });
+    return options?.on === "far" ? { code: 0, stdout: printed, stderr: "" } : { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  const { bar, h } = open();
+  ring(h, "after", 0);
+  await h.settle();
+  assert.deepEqual(asked, [{ on: "far", pid: "35780" }, { on: null, pid: null }], "one exec on the machine, then the System Section here");
+  const agentOf = (drawn) => (find(drawn, "status-left")[0]?.children ?? []).map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
+  const shown = agentOf(bar.render(h.cx));
+  assert.deepEqual(shown.map((n) => n.calls.id[0].split("~")[0].slice("status-item-".length)), ["model", "context", "cache", "version"]);
+  assert.deepEqual(shown.map((n) => [textOf(n), "opacity" in n.calls]), [["Opus 5.5 · high", false], ["121K", false], ["59m", false], ["2.1.345", false]]);
+
+  answer = async (command, args, options) => {
+    if (options?.on === "far") throw new Error("`herdr.exec`: far is unreachable: cannot reach far: ssh: connect to host far port 22: Operation timed out");
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  const second = open();
+  // What the first copy read, a period ago: due again.
+  second.bar.kept = { ...second.bar.kept, agent: { ...bar.kept.agent, at: Date.now() - 6000 } };
+  ring(second.h, "after", 0);
+  await second.h.settle();
+  const dim = agentOf(second.bar.render(second.h.cx));
+  assert.deepEqual(dim.map((n) => [textOf(n), n.calls.opacity?.[0]]), [["Opus 5.5 · high", 0.5], ["121K", 0.5], ["59m", 0.5], ["2.1.345", 0.5]]);
+  assert.equal(dim[0].calls.tooltip[0], "Couldn't read the session record on far: far is unreachable: cannot reach far: ssh: connect to host far port 22: Operation timed out");
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// The Agent Section for a focused Codex agent: its process holds its rollout open (lsof), and
+// the rollout's first lines and tail answer as the readers' scripts print them (codex-session.js),
+// with Codex's keys and made-up values. The cache item says how long ago the last response
+// came; the limits are the rollout's. On another machine the Codex agent shows nothing.
+{
+  const T0 = Date.now() - 90000;
+  const iso = (ms) => new Date(ms).toISOString();
+  const path = "/home/someone/.codex/sessions/2026/12/01/rollout-2026-12-01T10-00-00-0000aaaa-0000-7000-8000-000000000001.jsonl";
+  const meta = JSON.stringify({ type: "session_meta", payload: { id: "s-own", cli_version: "0.180.0", source: "cli" } });
+  const turn = JSON.stringify({ type: "turn_context", payload: { model: "gpt-test-1", effort: "high" } });
+  const window = (percent, minutes, ms) => ({ used_percent: percent, window_minutes: minutes, resets_at: Math.floor((T0 + ms) / 1000) });
+  const rollout = [
+    JSON.stringify({ timestamp: iso(T0), type: "token_usage_record", payload: { model: "gpt-test-1" } }),
+    JSON.stringify({ timestamp: iso(T0), type: "event_msg", payload: { type: "token_count",
+      info: { total_token_usage: { total_tokens: 1234567 }, last_token_usage: { total_tokens: 129200 }, model_context_window: 258400 },
+      rate_limits: { primary: window(41, 10080, 3 * 86400000), secondary: window(82, 300, 3600000), plan_type: "pro" } } }),
+    "",
+  ].join("\n");
+  files = {};
+  const program = { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: true, agent: true };
+  ws = {
+    focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" },
+    agents: [{ address: "t1", pane: "p1", space: "s1", app: "codex", program, status: "idle" }],
+    spaces: [{ id: "s1", machine: null }, { id: "far/s2", machine: "far" }], terminals: [{ address: "t1", foreground: { pid: 5151 } }],
+  };
+  const scripts = [];
+  let asked = null;
+  answer = async (command, args) => {
+    const script = args[1];
+    scripts.push(script.split("\n")[0].slice(0, 10));
+    if (script.startsWith("home=")) return { code: 0, stdout: "found\t/home/someone/.codex\t/home/someone/.codex\t/home/someone/.codex/sessions\t-\n", stderr: "" };
+    if (script.startsWith("command -v")) { asked = args[3]; return { code: 0, stdout: `@@open\n${path}\n`, stderr: "" }; }
+    if (script.startsWith("for f; do")) return { code: 0, stdout: `@@file ${path}\n${meta}\n\n${turn}\n`, stderr: "" };
+    if (script.startsWith("set -f")) return { code: 0, stdout: `@@record 78 ${rollout.length} 0\n${rollout}`, stderr: "" };
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  const { bar, h } = open();
+  ring(h, "after", 0);
+  await h.settle();
+  assert.deepEqual(scripts, ["home=$1; s", "command -v", "for f; do", "set -f", "printf '@@"], "one read at a time: the account folders, lsof, the first lines, the rollout, then the System Section");
+  assert.equal(asked, "5151", "lsof asks about the foreground pid terminals() gives");
+  const left = find(bar.render(h.cx), "status-left")[0];
+  const agentItems = left.children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
+  assert.deepEqual(agentItems.map((n) => [n.calls.id[0].split("~")[0].slice("status-item-".length), textOf(n)]),
+    [["model", "gpt-test-1 · high"], ["context", "129K"], ["cache", "1m ago"], ["tokens", "1.2M"], ["limits", "5h 82% · 7d 41%"], ["version", "0.180.0"]]);
+  // Herdr's one-color icon for the program, in the Section's color; the context meter half lit.
+  assert.deepEqual([kindsOf(agentItems[0], "svg")[0].arg, kindsOf(agentItems[0], "image").length], ["icons/codex.svg", 0]);
+  assert.equal(kindsOf(agentItems[1], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 3);
+  assert.match(agentItems[2].calls.tooltip[0], /^Last response from Codex \d+ seconds ago · Codex records no cache lifetime$/);
+  assert.equal(agentItems[3].calls.tooltip[0], "1,234,567 tokens · no list price for this model");
+  // The shorter window first; 82% used warns.
+  assert.match(agentItems[4].calls.tooltip[0], /^5h limit 82% used, resets \d\d:\d\d · 7d limit 41% used, resets \d\d-\d\d \d\d:\d\d · pro plan · Fetched by Codex \d+ seconds ago$/);
+  assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.ansi3).length, 5);
+
+  // The same agent seen in a space of another machine: no Agent Section, and no read for it.
+  ws = { ...ws, focused: { ...ws.focused, space: "far/s2", pane: "far/p2", terminal: "far/t2" },
+    agents: [{ address: "far/t2", pane: "far/p2", space: "far/s2", app: "codex", program, status: "idle" }] };
+  assert.deepEqual(find(bar.render(h.cx), "status-left"), []);
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// Where a popup opened from the bar ends: 2 px above the bar's top, at zoom 1 and 0.9, from a
+// System item, the settings button or a right press on the bar (barBoxes).
+{
   const { SYSTEM_POPUP } = await import("../logic/system-cells.js");
   const { SETTINGS_POPUP } = await import("../logic/status-settings-rows.js");
   const wrong = [];
@@ -327,28 +597,23 @@ const FIRST_LOOK = 6000;
     ring(h, "after", 0);
     await h.settle();
     const drawn = view(bar.render(h.cx));
-    const barTop = WINDOW_H - drawn.calls.h[0] * zoom;
-    const presses = pressable(drawn, 0, drawn.calls.h[0], 12);
-    assert.deepEqual(presses.map((p) => p.node.calls.id[0].split("~")[0]),
-      ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk", "status-settings"]);
+    const boxes = barBoxes(drawn);
+    assert.deepEqual(boxes.map((b) => b.id), ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk", "status-settings"]);
     // The right press on the bar: the element pressed is the whole bar.
-    presses.push({ node: drawn, top: 0, height: drawn.calls.h[0], right: true });
-    for (const p of presses) {
+    boxes.push({ node: drawn, id: "status-bar", top: 0, height: BAR_H, right: true });
+    for (const b of boxes) {
       const before = overlays.length;
-      const local = { x: 4, y: (p.height * zoom) / 2 };
-      const e = { position: { x: 900, y: barTop + p.top * zoom + local.y }, local_position: local, bounds: { x: 896, y: barTop + p.top * zoom, width: 40 * zoom, height: p.height * zoom } };
       // A fresh copy for each press: a press while a popup is open only closes it.
-      bar.presses = (await import("../logic/popup-press.js")).popupPress();
+      bar.presses = popupPress();
       bar.bus = { wait: () => new Promise(() => {}) };
-      const handler = p.node.calls.on_mouse_down;
-      if (p.right) assert.equal(handler[0], "right");
-      handler[1](e, h.cx);
-      assert.equal(overlays.length, before + 1, `${p.node.calls.id[0]} opens a popup`);
+      const handler = b.node.calls.on_mouse_down;
+      assert.equal(handler[0], b.right ? "right" : "left");
+      handler[1](pressOf(b, zoom), h.cx);
+      assert.equal(overlays.length, before + 1, `${b.id} opens a popup`);
       const spec = overlays.at(-1);
-      const size = p.node.calls.id[0].startsWith("status-item-") ? SYSTEM_POPUP : SETTINGS_POPUP;
-      assert.equal(spec.height, size.height);
-      const bottom = spec.at.y + spec.height * zoom;
-      if (Math.abs(bottom - (barTop - 2)) > 0.5) wrong.push(`zoom ${zoom}, ${p.node.calls.id[0].split("~")[0]}: popup ends at ${bottom}, the bar's top is ${barTop}`);
+      assert.equal(spec.height, (b.id.startsWith("status-item-") ? SYSTEM_POPUP : SETTINGS_POPUP).height);
+      const gap = gapAbove(spec.at, spec.height, zoom);
+      if (Math.abs(gap - 2) > 0.5) wrong.push(`zoom ${zoom}, ${b.id}: popup ends ${gap} px above the bar`);
     }
   }
   appSettings = {};

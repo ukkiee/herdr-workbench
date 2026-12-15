@@ -3,7 +3,8 @@
 // (`herdr-app check`), and fails when a render() comes near the 50 ms Herdr allows one
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
-// times, the Status bar with its items, the System popup with its cells and the Settings popup with
+// times, the Status bar with its items for a Claude Code session, a Codex session and a Claude
+// Code session on another machine, the System popup with its cells and the Settings popup with
 // its rows, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
@@ -171,16 +172,46 @@ export default class Budget extends View {
 }
 `;
 
-// The Status bar with every item it can show drawn, each with a value and a meter, two of them
-// in their warning colors.
-const statusHarness = () => `import { View } from "gpui-kit";
+// The Agent Section's six items for a Claude Code session (one stale, one failed, the context near
+// its compact point, both limits) and for a Codex session (the time since its last response for
+// the cache, its window with no compact point, tokens with no price, its rollout's limits), and
+// for a Claude Code session on another machine (no tokens or limits, two items failed with the
+// remote read's reasons, one stale).
+const AGENT_ITEMS = {
+  claude: `
+  { id: "model", section: "agent", state: "shown", value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false } },
+  { id: "context", section: "agent", state: "shown", value: { used: 372000, window: 1000000, compactAt: 400000 } },
+  { id: "cache", section: "agent", state: "shown", value: { ttl: "1h", until: 0, left: 600000 } },
+  { id: "tokens", section: "agent", state: "stale", value: { tokens: 81234567, cost: 1234.5678, since: 0, asOf: "2026-12-11" }, age: 70000 },
+  { id: "limits", section: "agent", state: "shown", value: { windows: [{ id: "5h", used: 0.82, resetsAt: Date.now() + 3600000 }, { id: "7d", used: 0.41, resetsAt: Date.now() + 4 * 86400000 }], plan: "Max", fetchedAt: Date.now() - 300000, age: 300000, agent: "Claude Code" } },
+  { id: "version", section: "agent", state: "failed", msg: { key: "status.recordFailed", args: { detail: "denied" } }, last: { version: "2.1.300", agent: "Claude Code" } },`,
+  codex: `
+  { id: "model", section: "agent", state: "shown", value: { name: "gpt-test-1", model: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: "icons/codex.svg", tint: true } },
+  { id: "context", section: "agent", state: "shown", value: { used: 234829, window: 258400, compactAt: null } },
+  { id: "cache", section: "agent", state: "shown", value: { idle: 754000, at: 0, agent: "Codex" } },
+  { id: "tokens", section: "agent", state: "shown", value: { tokens: 9742363, cost: null, since: null, asOf: "2026-12-11" } },
+  { id: "limits", section: "agent", state: "stale", value: { windows: [{ id: "5h", used: 0.93, resetsAt: Date.now() + 3600000 }, { id: "7d", used: 0.17, resetsAt: Date.now() + 4 * 86400000 }], plan: "pro", fetchedAt: Date.now() - 2400000, age: 2400000, agent: "Codex" }, age: 2400000 },
+  { id: "version", section: "agent", state: "shown", value: { version: "0.180.0", agent: "Codex" } },`,
+  remote: `
+  { id: "model", section: "agent", state: "shown", value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false } },
+  { id: "context", section: "agent", state: "failed", msg: { key: "status.remoteFailed", args: { machine: "far", detail: "far is unreachable: cannot reach far: ssh: connect to host far port 22: Operation timed out" } }, last: { used: 372000, window: 1000000, compactAt: 400000 } },
+  { id: "cache", section: "agent", state: "failed", msg: { key: "status.remoteSlow", args: { machine: "far", seconds: 5 } }, last: { ttl: "1h", until: 0, left: 600000 } },
+  { id: "tokens", section: "agent", state: "none" },
+  { id: "limits", section: "agent", state: "none" },
+  { id: "version", section: "agent", state: "stale", value: { version: "2.1.345", agent: "Claude Code" }, age: 70000 },`,
+};
+
+// The Status bar with every item it can show drawn: the Agent Section's six for one agent
+// (AGENT_ITEMS) and the System Section's four, each with a value, two of them in their warning
+// colors.
+const statusHarness = (agent) => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { statusBarElement } from "./adapters/in/panels/view-status-bar.js";
 import { faceOf } from "./adapters/in/logic/status-face.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const GiB = 2 ** 30;
-const ITEMS = [
+const ITEMS = [${AGENT_ITEMS[agent]}
   { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
   { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
   { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
@@ -192,8 +223,9 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const faces = ITEMS.map((item) => ({ section: item.section, face: faceOf(item, tr) }));
-    statusBarElement(t, faces, "JetBrains Mono");
+    // As the bar does: a hidden item has no face.
+    const faces = ITEMS.map((item) => ({ section: item.section, face: faceOf(item, tr) })).filter((one) => one.face);
+    statusBarElement(t, faces, "JetBrains Mono", { system: () => {}, agent: () => {} });
     throw new Error(\`[budget] \${Date.now() - start} ms, \${faces.length} items\`);
   }
 }
@@ -230,17 +262,22 @@ export default class Budget extends View {
 `;
 
 // The Settings popup with every Section listed, the most it can hold: every item of the table,
-// two of them off, one with its reason line, and both notes.
+// two of them off, one with its reason line, and both notes; under the Agent Section twelve
+// account folders of every kind, two of their notes.
 const statusSettingsHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { statusSettingsElement } from "./adapters/in/dialogs/view-status-settings.js";
-import { settingsModel } from "./adapters/in/logic/status-settings-rows.js";
+import { settingsModel, foldersModel } from "./adapters/in/logic/status-settings-rows.js";
 import { STATUS_ITEMS, SECTIONS } from "./core/domain/status-items.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const ITEMS = STATUS_ITEMS.map((item) => ({ id: item.id, section: item.section, state: "none",
   ...(item.id === "pr" ? { why: { key: "status.settings.saveFailed", args: { err: "no pull request" } } } : {}) }));
 const CHOICES = { cpu: false, version: false };
+const HOWS = ["found", "added", "removed"];
+const FOLDERS = { ok: true, rows: Array.from({ length: 12 }, (_, i) => ({
+  path: \`/Users/me/.\${i % 2 ? "codex" : "claude"}-\${i}\`, real: i === 11 ? null : \`/Users/me/.agent-\${i}\`, kind: i === 11 ? null : i % 2 ? "codex" : "claude",
+  how: HOWS[i % 3], on: i % 3 !== 2, removedBy: [] })) };
 
 export default class Budget extends View {
   render() {
@@ -249,15 +286,95 @@ export default class Budget extends View {
     const start = Date.now();
     const model = settingsModel(ITEMS, CHOICES, tr, SECTIONS);
     const notes = [tr("status.settings.broken", { file: "/app/workbench/settings.json" }), tr("status.settings.saveFailed", { err: "denied" })];
-    statusSettingsElement(t, model, notes, () => {});
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${ITEMS.length} items\`);
+    const folders = { model: foldersModel(FOLDERS, "/Users/me", tr), forgetTip: tr("status.folders.forget"),
+      notes: [tr("status.folders.dropped", { file: "/app/workbench/settings.json", count: 2 }), tr("status.folders.refusedNoRecords", { path: "/Users/me/plain" })],
+      flip: () => {}, forget: () => {}, add: () => {} };
+    statusSettingsElement(t, model, notes, () => {}, folders);
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${ITEMS.length} items, \${FOLDERS.rows.length} folders\`);
+  }
+}
+`;
+
+// The Agent popup's This session tab at its fullest: BARS bars (a session of thousands of requests
+// summed in runs), a marked bar, the five costliest requests, five tool results and four hints.
+const agentPopupHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
+import { sessionModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
+import { BARS, TOP } from "./core/app/session-helper.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const T0 = 1765000000000;
+const SUMMARY = {
+  requests: 4800, priced: true, unit: "cost", per: 80, bars: Array.from({ length: BARS }, (_, i) => 0.5 + (i % 7) / 3),
+  totals: { input: 120000, write5m: 2000, write1h: 4100000, read: 98000000, output: 1500000, tokens: 103722000, cost: 92.41 },
+  main: { tokens: 90000000, cost: 80.1 }, sub: { files: 12, requests: 640, tokens: 13722000, cost: 12.31 },
+  top: Array.from({ length: TOP }, (_, i) => ({ n: 100 * i + 7, at: T0 + i * 60000, model: "claude-opus-5-5", cost: 3 - i / 2, tokens: 400000, write: 380000, read: 0, output: 9000 })),
+  tools: Array.from({ length: TOP }, (_, i) => ({ name: i % 2 ? "mcp__a_long_server_name__a_long_tool_name" : "Read", chars: 3500000 - i * 100000, at: T0, n: i % 2 ? null : 40 * i + 3, sub: i % 2 === 1 })),
+  compactions: Array.from({ length: 20 }, (_, i) => ({ at: T0, n: 240 * i + 100, trigger: "auto", pre: 390000, post: 32000 })), compacted: 31,
+  hints: { cold: { count: 14, tokens: 5200000, cost: 41.6, priced: true, largest: { n: 1201, tokens: 390000, gap: 9000000 } },
+    repeated: [{ name: "Read", chars: 45000, count: 9 }, { name: "Grep", chars: 22000, count: 4 }, { name: "mcp__a_long_server_name__a_long_tool_name", chars: 12000, count: 2 }] },
+  model: "claude-opus-5-5",
+};
+const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    const body = sessionModel({ noNode: null, none: null, kept: { summary: SUMMARY, fail: null } }, tr);
+    agentPopupElement(t, { head: popupHead(HEAD, SUMMARY, tr), icon: HEAD, tabs: agentTabs("session", null, tr), body }, "JetBrains Mono", () => {});
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${body.chart.bars.length} items\`);
+  }
+}
+`;
+
+// The Agent popup's Today and Accounts tabs at their fullest: TODAY_ROWS sessions and projects
+// with how many more, the index behind; and more account rows than the tab is tall, among them a
+// Claude folder off the list, with every note.
+const usagePopupHarness = (tab) => () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
+import { todayModel, accountsModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
+import { TODAY_ROWS } from "./core/app/usage-index.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const NOW = 1765000000000;
+const sum = (k) => [1234567 * k, 3.21 * k, k % 3 ? 0 : 1000];
+const USAGE = {
+  done: false, started: NOW - 40 * 86400000, since: "2026-05-04", today: "2026-12-01", total: sum(9),
+  progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
+  sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
+  projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
+  accounts: Array.from({ length: 13 }, (_, i) => ({ kind: i < 9 ? "claude" : "codex", path: i < 11 ? "/home/someone/.agent-folder-" + i : null, other: i === 8 || i === 11, unassigned: i === 12,
+    today: sum(i + 1), week: sum(i + 2), month: sum(i + 3), all: sum(i + 40), limits: i >= 9 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),
+};
+const LIMITS = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["/home/someone/.agent-folder-" + i, { at: NOW, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }, { id: "7d", used: 0.744, resetsAt: null }], plan: "Max", fetchedAt: NOW - 9000000 }, fail: null }]));
+const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    const view = { noNode: null, usage: { at: NOW, usage: USAGE, fail: null, why: null }, limits: LIMITS, home: "/home/someone" };
+    const body = "${tab}" === "today" ? todayModel(view, tr) : accountsModel(view, tr, NOW);
+    agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs("${tab}", null, tr), body }, "JetBrains Mono", () => {});
+    const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.rows.length;
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${items} items\`);
   }
 }
 `;
 
 const HARNESSES = {
-  "status-bar": statusHarness,
+  "status-bar": () => statusHarness("claude"),
+  "status-bar-codex": () => statusHarness("codex"),
+  "status-bar-remote": () => statusHarness("remote"),
   "system-popup": systemPopupHarness,
+  "agent-popup": agentPopupHarness,
+  "agent-popup-today": usagePopupHarness("today"),
+  "agent-popup-accounts": usagePopupHarness("accounts"),
   "status-settings": statusSettingsHarness,
   tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
   "tab-rows": () => rowsHarness("tab-rows"),
@@ -296,7 +413,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "system-popup") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);
