@@ -24,11 +24,19 @@ const parentOf = (path) => {
 //   ignored, has no root, or its mark could not be read.
 //   Not ok: git could not be asked where the repository is.
 export async function readFileGit(exec, file, { on = null, wait: clock } = {}) {
-  const where = await repoRoot(makeGit(exec, on, { wait: clock }), parentOf(file));
-  const none = { ok: true, root: null, path: null, mark: null };
+  const where = await fileRepo(makeGit(exec, on, { wait: clock }), file);
+  if (!where.ok || !where.root) return where.ok ? { ...where, mark: null } : where;
+  const m = await readMark(exec, where.root, where.path, { on });
+  return { ...where, mark: m.ok ? m.mark : null };
+}
+
+// fileRepo(git, file) → { ok: true, root, path } | { ok: false, err }
+//   readFileGit's root and path, asked through the git runner `git` (git.js makeGit) of the
+//   file's machine: root and path null when the file is in no repository.
+export async function fileRepo(git, file) {
+  const where = await repoRoot(git, parentOf(file));
+  const none = { ok: true, root: null, path: null };
   if (!where.ok) return where.notRepo ? none : { ok: false, err: where.err };
   const path = underRoot(where.root, file);
-  if (!path) return none;
-  const m = await readMark(exec, where.root, path, { on });
-  return { ok: true, root: where.root, path, mark: m.ok ? m.mark : null };
+  return path ? { ok: true, root: where.root, path } : none;
 }

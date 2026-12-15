@@ -5,11 +5,13 @@
 // tools/viewer-modules.test.mjs fails a popup module that does.
 import { EditorState } from "gpui-base";
 
-// An editor of EditorState.new's `options` whose typing goes to the view `slot.view` holds
-// then. A host that hands the editor to another view moves slot.view, and the handler stays.
+// An editor of EditorState.new's `options` whose typing, and its giving up the keyboard, go to
+// the view `slot.view` holds then. A host that hands the editor to another view moves
+// slot.view, and the handlers stay.
 export function newEditor(options, slot) {
   const editor = EditorState.new(options);
   editor.on("change", (_event, cx) => changed(slot, editor, cx));
+  editor.on("blur", (_event, cx) => slot.view?.blurred(editor, cx));
   return editor;
 }
 

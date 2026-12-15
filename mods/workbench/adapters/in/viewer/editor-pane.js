@@ -54,6 +54,8 @@ import { runFileAction, failureText } from "../shared/file-actions.js";
 import { requestLogPath, requestFilesReveal } from "../shared/panel-requests.js";
 import { readFileGit } from "../../out/file-git.js";
 import { makeClock } from "../../out/clock.js";
+import { makeGit } from "../../out/git.js";
+import { makeHeadWatches } from "../../out/head-watch.js";
 
 // The pane's localStorage, as editor-start.js readStored and keepRestore take it. A use that
 // throws (the storage unread, the write refused) is told apart there.
@@ -150,6 +152,14 @@ export default class EditorPane {
     this.tabs = begun.pane;
     const shown = this.tabs.tabs.find((t) => t.id === this.tabs.active);
     if (shown) this.visits = open(this.visits, shown.file);
+    // The clock of the git reads of its tabs' menus and change marks, closed with the copy.
+    this.clock = makeClock((ms, fire) => cx.timer.after(ms, fire));
+    // The file views' change marks (file-view.js, change-track.js): the git runner of a
+    // machine, one HEAD watch per repository for all the tabs (head-watch.js), poked by a
+    // "changed" on the bus (event), and the pane's next step for what the watch tells.
+    this.gitOf = (on) => makeGit(exec, on, { wait: this.clock.wait });
+    this.heads = makeHeadWatches({ gitOf: this.gitOf, arm: (ms, fire) => cx.timer.after(ms, fire) });
+    this.later = (fn) => cx.timer.after(0, fn);
     this.sync(cx, noTabs());
     if (begin.handoff) this.receive(begin.handoff, cx);
     this.listen(cx);
@@ -160,8 +170,6 @@ export default class EditorPane {
     // The body editor a body menu took the keyboard from, until Herdr hands the keyboard back
     // (takeKeys): { view, editor }, or null.
     this.bodyKeys = null;
-    // The clock of the git reads a tab menu makes (openTabMenu), closed with the copy.
-    this.clock = makeClock((ms, fire) => cx.timer.after(ms, fire));
     // Refused by Herdr (past its limit of outstanding tasks), the menu's answer waits for a
     // render to be pumped and is drawn by its task alone.
     try {
@@ -215,6 +223,8 @@ export default class EditorPane {
       this.blank.dispose(cx, false);
       this.blank = null;
     }
+    // Only the shown tab's change marks read HEAD every few seconds.
+    for (const [id, view] of this.views) view.showChanges(id === this.tabs.active);
     // The question is about the tab it shows: another tab shown, or that tab gone, ends it.
     if (this.asking && this.tabs.active !== this.asking.ask[0]) this.asking = null;
     this.keepTabs();
@@ -840,6 +850,7 @@ export default class EditorPane {
   async close(cx) {
     this.menuLook?.cancel();
     this.menuLook = null;
+    this.heads?.close();
     this.clock?.close();
     this.bus?.stop();
     const writes = [...this.views.values()].map((view) => view.flushDraft()).filter(Boolean);
@@ -852,6 +863,13 @@ export default class EditorPane {
       writes.push(localStorage.flush());
     } catch {}
     await Promise.all(writes).catch(() => null);
+  }
+
+  // An event of the bus (main.js withBus): a git write of Workbench's may have moved HEAD, so
+  // the HEAD watches read it now (head-watch.js poke). Every repository's: a "changed" without
+  // a root stands for events that went unseen.
+  event(e) {
+    if (e?.type === "changed") this.heads?.poke();
   }
 
   // What the tab row draws and where its presses go (tab-strip.js).
