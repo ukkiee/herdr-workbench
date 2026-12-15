@@ -31,6 +31,13 @@ export const POLL = 10000;
 //                           next drawing or timer.
 //   pokeRoot(root, cx?) → Promise  poke every watch of `root`, on whatever machine: a "changed"
 //                           on the bus names the root alone.
+//   pace(fire) → { after(cx), cancel() }  another of the copy's reads made again on a timer
+//                           (change-track.js, a repository lookup) under the same rule as the
+//                           watch's: after(cx) calls fire(cx) in a timer `every` ms later, unless
+//                           the copy was not drawn since the last such timer; then, as when the
+//                           host refuses the timer, fire is called once at the next drawing, in a
+//                           timer. A timer's fire ends in a redraw (cx.notify), so a copy on screen
+//                           is drawn before the next. cancel(): no timer, nothing owed.
 //   drawn(cx)               from the copy's render: the copy is on screen. A copy behind another
 //                           Herdr tab keeps its timers but is not drawn, so a timer finding it
 //                           not drawn since the last one reads nothing and stops; the copy drawn
@@ -43,11 +50,12 @@ export const POLL = 10000;
 // a cx is used only in its own callback). A timer or task the host refuses is asked for again
 // at the next read, or the next drawing.
 export function makeHeadWatches({ gitOf, every = POLL }) {
-  const state = { gitOf, every, watches: new Map() };
+  const state = { gitOf, every, watches: new Map(), paced: new Set() };
   return {
     listen: (repo, listener, cx) => listen(state, repo, listener, cx),
     poke: (repo, cx) => poke(state, repo ? [state.watches.get(keyOf(repo))] : [...state.watches.values()], cx),
     pokeRoot: (root, cx) => poke(state, [...state.watches.values()].filter((watch) => watch.root === root), cx),
+    pace: (fire) => pace(state, fire),
     drawn: (cx) => drawn(state, cx),
     close: () => close(state),
   };
@@ -96,19 +104,75 @@ function aim(state, watch, cx) {
   }
   if (watch.timer || !cx) return;
   try { watch.timer = cx.timer.after(state.every, (cx) => tick(state, watch, cx)); }
-  catch { watch.timer = null; }
+  catch {
+    watch.timer = null;
+    watch.behind = true;
+  }
 }
 
 // A read already going sets the next timer when it ends.
 function tick(state, watch, cx) {
   watch.timer = null;
-  if (watch.reading) return;
-  if (!watch.drawn) {
-    watch.behind = true;
-    return;
-  }
-  watch.drawn = false;
+  if (watch.reading || !due(watch)) return;
   start(state, watch, false, cx, true);
+}
+
+// The rule every timer of the copy's keeps, the watch's and pace's: one finding the copy not
+// drawn since the last reads nothing and leaves the read owed (behind) to the next drawing (owe).
+function due(paced) {
+  if (!paced.drawn) {
+    paced.behind = true;
+    return false;
+  }
+  paced.drawn = false;
+  return true;
+}
+
+// Nothing may start inside render, so a read owed waits for a timer.
+function owe(paced, cx, run) {
+  paced.drawn = true;
+  if (!paced.behind || paced.catchUp) return;
+  try {
+    paced.catchUp = cx.timer.after(0, (cx) => {
+      paced.catchUp = null;
+      if (paced.behind) run(cx);
+    });
+  } catch { paced.catchUp = null; }
+}
+
+// A pace is in state.paced, where drawings reach it, from its first after() until cancel(): a
+// read made again keeps it there, so a drawing between two timers counts.
+function pace(state, fire) {
+  const paced = { drawn: true, behind: false, catchUp: null, timer: null, fire };
+  return {
+    after: (cx) => {
+      if (paced.timer || paced.behind) return;
+      // Asked for anew by a copy in use: drawn as far as this timer goes.
+      if (!state.paced.has(paced)) paced.drawn = true;
+      state.paced.add(paced);
+      try {
+        paced.timer = cx.timer.after(state.every, (cx) => {
+          paced.timer = null;
+          if (!due(paced)) return;
+          fire(cx);
+          cx.notify();
+        });
+      } catch {
+        paced.timer = null;
+        paced.behind = true;
+      }
+    },
+    cancel: () => cancelPace(state, paced),
+  };
+}
+
+function cancelPace(state, paced) {
+  state.paced.delete(paced);
+  paced.timer?.cancel();
+  paced.timer = null;
+  paced.catchUp?.cancel();
+  paced.catchUp = null;
+  paced.behind = false;
 }
 
 // A read in a task of its own, so what follows it (the next timer, a listener's read) has a cx.
@@ -180,17 +244,21 @@ function poke(state, watches, cx) {
   })).then(() => {});
 }
 
-// Nothing may start inside render, so the owed read waits for a timer.
+// A read going owes nothing: it sets the next timer when it ends.
 function drawn(state, cx) {
   for (const watch of state.watches.values()) {
-    watch.drawn = true;
-    if (!watch.behind || watch.reading || watch.catchUp) continue;
-    try {
-      watch.catchUp = cx.timer.after(0, (cx) => {
-        watch.catchUp = null;
-        if (watch.behind && state.watches.get(watch.key) === watch) start(state, watch, true, cx);
-      });
-    } catch { watch.catchUp = null; }
+    if (watch.reading) {
+      watch.drawn = true;
+      continue;
+    }
+    owe(watch, cx, (cx) => { if (state.watches.get(watch.key) === watch) start(state, watch, true, cx); });
+  }
+  for (const paced of state.paced) {
+    owe(paced, cx, (cx) => {
+      if (!state.paced.has(paced)) return;
+      paced.behind = false;
+      paced.fire(cx);
+    });
   }
 }
 
@@ -203,4 +271,6 @@ function close(state) {
     watch.catchUp = null;
     aim(state, watch, null);
   }
+  // A Set's loop goes on past the one it deletes.
+  for (const paced of state.paced) cancelPace(state, paced);
 }

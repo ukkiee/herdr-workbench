@@ -363,6 +363,27 @@ test("a copy not drawn since the last timer reads nothing and sets no timer; dra
   assert.deepEqual(clock.misused, []);
 });
 
+test("a timer the host refuses after a read is asked for at the next drawing", async () => {
+  const { g, clock, watches, cx } = setup();
+  g.set(null, "/r", "aaa");
+  const told = [];
+  watches.listen(repo, { head: "aaa", tell: (h) => told.push(h) }, cx);
+  clock.refuse(true);
+  await clock.advance(POLL);
+  assert.equal(g.calls.length, 1, "the timer's read");
+  assert.equal(clock.pending(), 0, "the next timer refused");
+  clock.refuse(false);
+  g.set(null, "/r", "bbb");
+  clock.draw();
+  clock.draw();
+  await clock.advance(0);
+  assert.equal(g.calls.length, 2, "drawn: the owed read, once");
+  assert.deepEqual(told, ["bbb"]);
+  await clock.advance(POLL);
+  assert.equal(g.calls.length, 3, "and the timer goes on");
+  assert.deepEqual(clock.misused, []);
+});
+
 test("a poke with no cx reads at the copy's next drawing", async () => {
   const { g, clock, watches, cx } = setup();
   g.set(null, "/r", "aaa");

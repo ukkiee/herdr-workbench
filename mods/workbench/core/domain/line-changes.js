@@ -154,15 +154,21 @@ export function rollbackEdit(base, text, ranges, from, to = from) {
     stop = text.length;
     if (start > text.length) { start = text.length; put = tail + put; }
     const fromBase = final.baseEnd > final.baseStart;
+    // A base line has lost its line end's "\r" already; a text line has not.
     const lastLine = fromBase ? baseLines[final.baseEnd - 1] : final.start > 0 ? raw[final.start - 1] : "";
-    if (bare(lastLine) !== "") {
+    const lastText = fromBase ? lastLine : bare(lastLine);
+    if (lastText !== "") {
       // A last line without a newline loses one "\r" at its end too, so a line whose own last
       // letter is "\r" keeps the "\r" of its line end; else a CRLF line end goes whole.
-      const own = (fromBase ? lastLine : bare(lastLine)).endsWith("\r");
+      const own = lastText.endsWith("\r");
       const cut = own ? 1 : fromBase ? end.length : lastLine.endsWith("\r") ? 2 : 1;
       if (put === "") start -= cut;
       else put = put.slice(0, -cut);
     }
   }
+  // The editor moves a selection end inside a CRLF to before its "\r" (docs/herdr-mod-platform.md,
+  // set_selected_range), so an end there takes the whole CRLF and puts back the part that stays.
+  if (text[start - 1] === "\r" && text[start] === "\n") { start -= 1; put = "\r" + put; }
+  if (text[stop - 1] === "\r" && text[stop] === "\n") { stop += 1; put += "\n"; }
   return { from: start, to: stop, text: put };
 }

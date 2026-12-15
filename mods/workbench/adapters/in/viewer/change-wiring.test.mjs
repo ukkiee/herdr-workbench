@@ -634,12 +634,14 @@ for (const meanwhile of ["typed", "moved"]) {
 }
 
 // The repository lookup failing (git out of reach), unlike a file outside any repository, is
-// made again every 10 s while the tab shows, not at each key typed, and not while it is hidden.
+// made again every 10 s while the tab shows and the pane is drawn, not at each key typed, and
+// not while the tab is hidden. A pane not drawn since the last lookup (behind another Herdr
+// tab) asks nothing until it is drawn again, then once.
 {
   reset();
   const repo = fakeRepo();
   repo.commits.c1["a.js"] = "a\nb\n";
-  repo.fail.toplevel = 2;
+  repo.fail.toplevel = 3;
   const host = paneHost(repo);
   const view = await open(host, "/repo/a.js", "a\nB\n");
   assert.equal(marksOf(view), null);
@@ -654,8 +656,16 @@ for (const meanwhile of ["typed", "moved"]) {
   await ring(POLL);
   assert.equal(reads(repo, "toplevel"), 2);
   assert.equal(marksOf(view), null, "failed again");
+  host.heads.drawn(cx);
   await ring(POLL);
-  assert.equal(reads(repo, "toplevel"), 3);
+  assert.equal(reads(repo, "toplevel"), 3, "drawn since: asked again");
+  await ring(POLL);
+  assert.equal(reads(repo, "toplevel"), 3, "not drawn since: not asked");
+  assert.equal(queued(POLL), 0, "not drawn since: no timer left");
+  host.heads.drawn(cx);
+  host.heads.drawn(cx);
+  await ring(0);
+  assert.equal(reads(repo, "toplevel"), 4, "drawn again: asked once");
   // Line 2 of the 3 the editor draws, on the 500 slices: 166 to 334.
   assert.deepEqual(marksOf(view), [{ top: 166 / 500, height: 168 / 500, kind: "modified" }], "found: counted");
   view.dispose(cx, false);

@@ -995,7 +995,8 @@ the left half of the strip the find marks use.
   source). A pane behind another Herdr tab reads nothing either, and catches up as soon as it
   shows again.
 - **Remote spaces.** The file is compared with the last commit by that machine's git. When git
-  can't be asked (the machine is out of reach), it asks again every 10 seconds while the file shows.
+  can't be asked (the machine is out of reach), it asks again every 10 seconds while the file shows
+  and its pane isn't behind another Herdr tab.
 - **The marks.** The height is split into 500 slices, and a long run of changed lines is one long
   mark. A find mark is drawn over the change mark it meets. A mark doesn't take the mouse: while
   the editor's scrollbar shows (just after you scroll with the wheel), pressing and dragging there
@@ -1943,19 +1944,27 @@ no file is open.
   marks only while the `.gitattributes` in your working folder gives it `ident`, `filter` or
   `working-tree-encoding`. Take the rule out there without committing, and the file is compared
   with the text the last commit stores: the lines Git changed on checkout show as changed, and
-  Rollback Lines puts back the stored text (for a Git LFS file, its pointer).
+  Rollback Lines puts back the stored text (for a Git LFS file, its pointer). The other way round,
+  a file opened while such a rule was there stays without marks after you take the rule out, until
+  a commit or checkout moves HEAD or you open the file again.
 - **A file that turns into a symbolic link, or back, with the same text isn't followed.** A file
   replaced by a link to the same text keeps its marks until you open it again or a commit or
   checkout moves HEAD; Rollback Lines checks first, puts nothing back and clears them. A link
   replaced by a file with the same text gets no marks until you open it again or HEAD moves.
-- **On macOS, a file opened under a decomposed name gets no marks**: a name whose accented
-  letters or Korean syllables are written in their separate parts, as some programs write them.
+- **A file deleted from disk while it has unsaved edits keeps its old marks** until you open it
+  again or HEAD moves; Rollback Lines checks first, puts nothing back and clears them.
+- **A file opened under another spelling of its name gets no marks**: on macOS, a name whose
+  accented letters or Korean syllables are written in their separate parts, as some programs
+  write them, and on a disk that doesn't tell upper and lower case apart, a name in other case
+  than the last commit has (`report.md` for `Report.md`).
 - **When Herdr turns a task down, the marks can stay on the old commit.** Past Herdr's limit of
   tasks running at once, the read a new commit starts may be refused; the marks then stay against
   the commit before until HEAD moves again or you open the file again. Rollback Lines reads the
   last commit again before it puts anything back, so it puts nothing back then and catches the
   marks up.
 - **A find mark hides the change mark under it**, while the find bar is open.
+- **Rollback Lines works from the find and replace fields too.** With the cursor in either field,
+  it puts back the changes the file's selection, or the file's cursor line, touches.
 
 ## Icons and size
 

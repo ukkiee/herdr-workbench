@@ -7,6 +7,14 @@ import { lineChanges, nextChange, prevChange, rollbackEdit } from "./line-change
 const range = (kind, start, end, baseStart, baseEnd) => ({ kind, start, end, baseStart, baseEnd });
 const ranges = (base, text) => lineChanges(base, text).ranges;
 const apply = (text, edit) => text.slice(0, edit.from) + edit.text + text.slice(edit.to);
+// Whether offset `at` falls between the "\r" and the "\n" of a CRLF in `text`.
+const insideCrlf = (text, at) => text[at - 1] === "\r" && text[at] === "\n";
+// The edit as the editor makes it: it moves a selection boundary inside a CRLF to before the CR
+// (docs/herdr-mod-platform.md, set_selected_range).
+const applyAsEditor = (text, edit) => {
+  const at = (n) => (insideCrlf(text, n) ? n - 1 : n);
+  return text.slice(0, at(edit.from)) + edit.text + text.slice(at(edit.to));
+};
 
 test("a line put in is added, a line taken out is deleted and sits before the next line", () => {
   assert.deepEqual(ranges("a\nb\n", "a\nx\nb\n"), [range("added", 1, 2, 1, 1)]);
@@ -100,6 +108,14 @@ test("rollback keeps a carriage return that is part of a base line", () => {
   assert.equal(apply("z\r\n", rollback("x\r\r\n", "z\r\n", 0)), "x\r\r\n");
   assert.equal(apply("z", rollback("x\r\r", "z", 0)), "x\r\r", "a last line without a newline");
   assert.equal(apply("z\n", rollback("a\rb\n", "z\n", 0)), "a\rb\n", "one inside a line");
+  assert.equal(apply("z", rollback("\r\r", "z", 0)), "\r\r", "a last line of a \"\r\" alone, without a newline");
+});
+
+test("rollback leaves neither end of its edit inside a CRLF, as the editor would move it", () => {
+  const text = "x\r\r\nY";
+  const edit = rollback("x\r\r", text, 1);
+  assert.ok(!insideCrlf(text, edit.from) && !insideCrlf(text, edit.to), JSON.stringify(edit));
+  assert.equal(applyAsEditor(text, edit), "x\r\r");
 });
 
 test("rollback writes the base lines with the text's own line end", () => {
@@ -146,7 +162,7 @@ function seeded(seed) {
 test("rollback across texts of short, empty, CRLF and unterminated lines leaves what lineChanges defines", () => {
   const random = seeded(20261215);
   const pick = (list) => list[Math.floor(random() * list.length)];
-  const words = ["a", "b", "c", "", " a", "ab", "x\r", "a\rb"];
+  const words = ["a", "b", "c", "", " a", "ab", "x\r", "a\rb", "\r", "\r\r"];
   const textOf = (lines) => {
     const crlf = random() < 0.3, mixed = random() < 0.1;
     const lineEnd = () => (mixed ? pick(["\n", "\r\n"]) : crlf ? "\r\n" : "\n");
@@ -177,8 +193,10 @@ test("rollback across texts of short, empty, CRLF and unterminated lines leaves 
     const before = ranges(base, text);
     const all = rollbackEdit(base, text, before, 0, lines.length + 1);
     if (!before.length) { assert.equal(all, null, label); continue; }
-    const back = apply(text, all);
+    assert.ok(!insideCrlf(text, all.from) && !insideCrlf(text, all.to), `no edit end inside a CRLF: ${label} ${JSON.stringify(all)}`);
+    const back = applyAsEditor(text, all);
     assert.deepEqual(ranges(base, back), [], `every change rolled back: ${label} → ${JSON.stringify(back)}`);
+    assert.deepEqual(linesOf(back), linesOf(base), `the base's lines: ${label} → ${JSON.stringify(back)}`);
     if (text === "" && !closed(base)) emptyText += 1;
     if (linesOf(base).some((line) => line.endsWith("\r"))) ownReturn += 1;
     const was = linesOf(text), count = was.length;
@@ -188,8 +206,9 @@ test("rollback across texts of short, empty, CRLF and unterminated lines leaves 
       const line = range.start;
       const held = before.filter((r) => (r.start === r.end ? r.start === line || (!closed(text) && r.start === count && line === count - 1) : r.start <= line && line < r.end));
       const edit = rollbackEdit(base, text, before, line);
-      const after = apply(text, edit);
+      const after = applyAsEditor(text, edit);
       const where = `range ${k} of ${label} → ${JSON.stringify(after)}`;
+      assert.ok(!insideCrlf(text, edit.from) && !insideCrlf(text, edit.to), `no edit end inside a CRLF: ${where} ${JSON.stringify(edit)}`);
       const expected = [];
       let next = 0;
       for (const r of held) { expected.push(...was.slice(next, r.start), ...linesOf(base).slice(r.baseStart, r.baseEnd)); next = r.end; }

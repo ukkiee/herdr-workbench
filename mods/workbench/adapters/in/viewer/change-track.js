@@ -20,8 +20,8 @@ import { EDIT_CHARS } from "../logic/file-edit.js";
 
 // ms typing must stop for before the marks are counted again.
 export const SETTLE_MS = 300;
-// ms after which a repository lookup git failed at is made again, while the view shows: as
-// often as the HEAD watch reads HEAD.
+// ms after which a repository lookup git failed at is made again, while the view shows and the
+// pane is drawn: as often as the HEAD watch reads HEAD, and paced by it (head-watch.js pace).
 export const FIND_AGAIN_MS = POLL;
 
 // new ChangeTrack(host, recount)
@@ -45,7 +45,7 @@ export class ChangeTrack {
     // against (state other than "text", or no regular file on disk).
     this.base = null;
     this.head = null;
-    // Whether git could not be asked for the file's repository, and the timer that asks again.
+    // Whether git could not be asked for the file's repository, and the pace that asks again.
     this.lost = false;
     this.lookup = null;
     this.listener = null;
@@ -69,13 +69,14 @@ export class ChangeTrack {
 
   // The file's repository. A lookup git could not answer (unlike a file in no repository), or one
   // the host refused to start (its task limit), is made again FIND_AGAIN_MS later while the view
-  // shows (lookAgain), never at each key typed.
+  // shows and the pane is drawn (lookAgain), never at each key typed.
   find(turn, cx) {
     const ask = async (cx) => {
       const where = await fileRepo(this.host.gitOf(this.on), this.file);
       if (turn !== this.reads) return;
       this.lost = !where.ok;
       if (this.lost) this.lookAgain(cx);
+      else this.lookup?.cancel();
       if (!where.ok || !where.root) return;
       this.repo = { on: this.on, root: where.root };
       this.path = where.path;
@@ -89,17 +90,14 @@ export class ChangeTrack {
     }
   }
 
-  // A refused timer is asked for again when the view shows next.
+  // The pane's HEAD watches pace the lookup as they pace their reads of HEAD: a pane not drawn
+  // since the last lookup (behind another Herdr tab) asks nothing until it is drawn again.
   lookAgain(cx) {
-    if (!this.lost || !this.shown || this.lookup) return;
-    try {
-      this.lookup = cx.timer.after(FIND_AGAIN_MS, (cx) => {
-        this.lookup = null;
-        if (this.lost && this.file !== null) this.find(++this.reads, cx);
-      });
-    } catch {
-      this.lookup = null;
-    }
+    if (!this.lost || !this.shown) return;
+    this.lookup ??= this.host.heads.pace((cx) => {
+      if (this.lost && this.file !== null) this.find(++this.reads, cx);
+    });
+    this.lookup.after(cx);
   }
 
   // The file read from HEAD, and whether it is a regular file on disk. Every state but "outside"
@@ -208,10 +206,7 @@ export class ChangeTrack {
     this.shown = Boolean(shown);
     this.listener?.show(this.shown, cx);
     if (this.shown) this.lookAgain(cx);
-    else {
-      this.lookup?.cancel();
-      this.lookup = null;
-    }
+    else this.lookup?.cancel();
   }
 
   // The file is let go of: the listener stops, and its texts go.
@@ -222,7 +217,6 @@ export class ChangeTrack {
     this.settle?.cancel();
     this.settle = null;
     this.lookup?.cancel();
-    this.lookup = null;
     this.lost = false;
     this.file = null;
     this.on = null;
