@@ -5,12 +5,12 @@
 Git tools and a file viewer for the [Herdr](https://herdr.dev) desktop app, in one mod. Commit,
 push, browse history and branches, stash, merge, rebase, resolve conflicts and fix older commits
 without leaving the window, and open a file path an agent printed in an editor pane beside its
-conversation.
+conversation. A Status bar along the bottom of the window shows how busy this Mac is.
 
 ![Workbench's Git screens](preview.png)
 
 **Contents:** [Install](#install) · [Screens](#screens) · [Git operations](#git-operations) ·
-[Editor pane](#editor-pane) · [Language](#language) ·
+[Editor pane](#editor-pane) · [Status bar](#status-bar) · [Language](#language) ·
 [What it runs and writes](#what-it-runs-and-writes) · [Known limits](#known-limits) ·
 [Icons and size](#icons-and-size) · [How it's built](#how-its-built) ·
 [Contributing](#contributing) · [License](#license)
@@ -53,6 +53,7 @@ Then it:
   [If git-tools or Side Viewer is installed](#if-git-tools-or-side-viewer-is-installed)), else
   from `main`;
 - **adds the [keys](#keys)**;
+- **puts the [Status bar](#status-bar) along the bottom of that layout**, on every OS;
 - **on macOS, also puts a Git button and the VCS widget beside the tab bar.** Elsewhere the tab
   bar stays as Herdr has it.
 
@@ -1068,6 +1069,34 @@ read it.
 `sub`), or none (`src/Makefile`), opens in the code view without colors when the first 4 KB
 are UTF-8 with no NUL byte.
 
+## Status bar
+
+The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
+whole width, under the sidebar too. On macOS its right side shows this Mac:
+
+- **CPU**: the share of CPU time in use.
+- **Memory**: the memory in use, in GB, counted as Activity Monitor counts it.
+- **Memory pressure**: the swap in use, in GB. Its tooltip names the pressure level.
+- **Disk**: the share of the startup disk in use. Its tooltip says how much is free.
+
+Each item is an icon, a meter of 6 cells and the value; point at it for its words. The meter
+turns yellow from 85% CPU, over 90% disk and at warning pressure, and red at critical pressure;
+with no swap in use at such pressure, the value takes the color instead.
+A value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
+fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
+
+- **Press a System item** to open the System popup right above it: `This Mac` with its memory
+  size, then a cell per item with its value, a meter and, for CPU and memory, a bar chart of
+  the last 24 reads (2 minutes while the window is in front). It shows the bar's reads as they
+  come. Esc, a click outside it, or pressing the item again closes it.
+- **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
+  the Status bar settings: every item the bar can show on this computer, by Section, each with
+  a checkbox. A change shows at once and is saved for every layout, even if you close the
+  settings right away; when you change an item twice quickly, the last change is the one kept.
+  If a save fails after you closed the settings, they say why the next time you open them.
+
+When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
+
 ## Language
 
 The Git screens and the editor pane are Korean when your computer's first preferred language is
@@ -1126,6 +1155,13 @@ no file is open.
     space runs (`mkdir -p`, `mktemp`, `printf`, `cp -p`, `mv`, `rm`); saving a merge
     result also reads it with `cat` there.
   - Apply Patch with a `~` path in a space on another machine runs `printenv HOME` there.
+  - The [Status bar](#status-bar), on macOS and always on this computer (never a space's
+    machine), runs one `sh -c` with `iostat -n 0 -c 2 -w 1`, `vm_stat`,
+    `sysctl -n hw.memsize kern.memorystatus_vm_pressure_level vm.swapusage` and
+    `df -k /System/Volumes/Data`: every 5 seconds while the Herdr window is in front, every 30
+    seconds while it is behind other windows, and not while it is hidden or minimized or while
+    every System item is turned off. One read takes about 1 second, as `iostat` waits for a
+    second sample. It doesn't use `top`.
 - **Programs on another machine**: in a remote space the editor pane runs, on that machine
   through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
   files there.
@@ -1233,8 +1269,10 @@ no file is open.
   - In a `workbench` folder there it keeps `console.jsonl` (the Git console, at most
     512 KiB) and `settings.json` (Update Project's method, the Pull dialog's branches,
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
-    again"). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
-    left as it is and settings aren't saved until you fix or remove it.
+    again", which Status bar items show under `statusItems`). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
+    isn't an object of item names, the Status bar settings say so and its choices aren't saved
+    until you fix or remove that key; the file is left as it is.
   - In the same folder it briefly keeps a `git-tools-result.*` file while a merge result
     is saved or a patch from the clipboard is applied (for a space on another machine, in
     that machine's temporary folder instead).
@@ -1429,6 +1467,9 @@ no file is open.
 
 - **In a space on another machine nothing watches the files**: a working file's diff and a
   Revision file tab read again every 10 seconds while on screen.
+- **The Status bar reads only on macOS.** Elsewhere it shows only its settings button, whose
+  settings list no items, and in
+  every OS it is only in the `workbench` layout: `main` and your other layouts don't get it.
 - **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
   its toolbar.
@@ -1626,6 +1667,14 @@ no file is open.
     in the text color. A disabled button draws the same shape in one dim gray.
   - They are drawn at 16px in 24px buttons; the 8 with a dark variant switch with the
     button's background.
+- **Status bar icons**: **Phosphor Icons**, MIT License.
+  - Taken unchanged from the npm package `@phosphor-icons/core` 2.1.1, `assets/regular/`:
+    5 files, about 3 KB.
+  - The license and the source are in
+    [`mods/workbench/icons/phosphor/LICENSE`](mods/workbench/icons/phosphor/LICENSE) and
+    [`NOTICE.md`](mods/workbench/icons/phosphor/NOTICE.md).
+  - They are drawn at 12px, the System items' in cyan (`ansi6`) and the settings button's in
+    the muted text color.
 - **A menu's check mark** is not one of these icons: it is the Commit panel checkbox's
   tick, Workbench's own drawing, in the text color.
 - **The Diff popup's Keep Beside icon** is not from these sets either: it is Workbench's own

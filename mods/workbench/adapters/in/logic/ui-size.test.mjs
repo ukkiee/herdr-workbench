@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { textWidth, menuWidth, menuChecks, menuStates, MENU_CHECK, MENU_GAP, belowSpot, pressSpot, sideOf, dialogFills, dialogRoom, ERROR_BOX, ERROR_ROOM, widgetBlockWidth, chipWidth, foldFilters, CHIP, widgetWidth } from "./ui-size.js";
+import { textWidth, menuWidth, menuChecks, menuStates, MENU_CHECK, MENU_GAP, belowSpot, pressSpot, pressAbove, zoomOf, sideOf, dialogFills, dialogRoom, ERROR_BOX, ERROR_ROOM, widgetBlockWidth, chipWidth, foldFilters, CHIP, widgetWidth } from "./ui-size.js";
 
 // ---- text: a Hangul syllable is as wide as the font size, Latin letters narrower
 {
@@ -68,6 +68,35 @@ import { textWidth, menuWidth, menuChecks, menuStates, MENU_CHECK, MENU_GAP, bel
   assert.deepEqual(belowSpot({ position: { x: 100, y: 14 }, local: { x: 20, y: 9 }, height: 26 }, { width: 380, right: 300 }), { x: 0, y: 33 });
   // Without the inside place (not measured yet): under the pointer.
   assert.deepEqual(belowSpot({ position: { x: 900, y: 14 }, height: 26 }, { width: 380 }), { x: 900, y: 14 + 26 + 2 });
+}
+
+// ---- the System popup: right over the pressed Status item, its right edge on the item's
+{
+  // An item 60 px wide at x 1400..1460, y 874..900 of the window, pressed 20 px into it.
+  const press = { position: { x: 1420, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } };
+  assert.deepEqual(pressAbove(press, { width: 620, height: 330 }), { x: 1460 - 620, y: 874 - 330 - 2 });
+  // Never past the window's left or top edge.
+  assert.deepEqual(pressAbove({ ...press, position: { x: 300, y: 100 } }, { width: 620, height: 330 }), { x: 0, y: 0 });
+  // Not measured yet: its right edge at the pointer, over it.
+  assert.deepEqual(pressAbove({ position: { x: 1420, y: 880 } }, { width: 620, height: 330 }), { x: 800, y: 548 });
+  // No press: no spot.
+  assert.equal(pressAbove(undefined, { width: 620, height: 330 }), undefined);
+  // Herdr's zoom 0.9 draws the 620×330 popup 558×297 window px, while the press and the spot
+  // are window px: the popup still ends at the item's right edge and 2 px above it.
+  assert.deepEqual(pressAbove(press, { width: 620, height: 330, zoom: 0.9 }), { x: 1460 - 558, y: 874 - 297 - 2 });
+  // edge "press" (a right press on the bar, the whole bar the element): the popup's right edge at
+  // the press, 2 px above the bar; never past the window's left edge.
+  const bar = { position: { x: 900, y: 880 }, local_position: { x: 900, y: 6 }, bounds: { width: 1800, height: 26 } };
+  assert.deepEqual(pressAbove(bar, { width: 620, height: 430, edge: "press" }), { x: 900 - 620, y: 874 - 430 - 2 });
+  assert.deepEqual(pressAbove(bar, { width: 620, height: 430, edge: "press", zoom: 0.9 }), { x: 900 - 558, y: 874 - 387 - 2 });
+  assert.deepEqual(pressAbove({ ...bar, position: { x: 200, y: 880 }, local_position: { x: 200, y: 6 } }, { width: 620, height: 430, edge: "press" }), { x: 0, y: 442 });
+}
+
+// ---- Herdr's zoom from its settings: a number above 0, else 1
+{
+  assert.equal(zoomOf({ zoom: 0.9 }), 0.9);
+  assert.equal(zoomOf({ zoom: 1.25 }), 1.25);
+  for (const s of [undefined, null, {}, { zoom: 0 }, { zoom: -1 }, { zoom: "big" }, { zoom: Infinity }]) assert.equal(zoomOf(s), 1, JSON.stringify(s));
 }
 
 // ---- the VCS widget's popup from a press, or from no press (opened by a menu item):

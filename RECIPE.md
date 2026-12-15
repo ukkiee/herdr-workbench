@@ -1184,10 +1184,107 @@ the window, 0.8 of its width and 0.8 of its height, over the dimmed window. It h
 header and body as a pane, with `옆에 두기` and `×` in the header, no status or `저장`, and
 no `>_` on the cards.
 
+### Status bar
+
+On every OS, a 26px block `status-bar` at the bottom of the `workbench` layout, under
+everything else and across the window's whole width, under the sidebar too. `chrome`
+background, text at 12px in `muted`, 8px side padding, 12px between its parts. From the
+left: the Agent and Git Sections (empty: the bar draws neither), a gap, the System
+Section, then the settings button. Only the System Section is read, and only on macOS:
+elsewhere the bar holds the settings button alone. Each item and the settings button is as
+tall as the bar (`h_full()`), its parts in the middle: a popup goes over the top of the element
+pressed, which is then the bar's top. An item only as tall as its text would put the popup
+that much into the bar.
+
+- **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells
+  (3×8px, 1px corners, 2px apart) lit from the left for the item's share in the accent, or in
+  `ansi3` (warning) or `ansi1` (critical), unlit in `border`; 4px, then the value in
+  `foreground` in the font Herdr's settings name (`JetBrains Mono` when none); a warning with
+  no cell lit (memory pressure with no swap, or less than 1/12 of it, in use) draws the value in
+  its warning color instead, the cells left unlit. In order:
+  - CPU (`cpu.svg`): `<n>%`, the share of CPU time not idle; `ansi3` from 85%.
+  - Memory (`memory.svg`): `<n.n>G`, the memory in use in GiB with one decimal; the meter is
+    its share of the RAM.
+  - Memory pressure (`pulse.svg`): `<n.n>G`, the swap in use; the meter is its share of the
+    swap; `ansi3` at warning pressure, `ansi1` at critical.
+  - Disk (`database.svg`): `<n>%`, the share of the Data volume's container not available;
+    `ansi3` over 90%.
+- **Tooltips**: `CPU {percent}% in use`, `Memory {used} of {total} GB in use`,
+  `Memory pressure {level} · swap {used} of {total} GB in use` (`normal`, `warning` or
+  `critical`), `Disk {percent}% in use · {free} GB free`.
+- **Dim** (50% opacity): a value read more than 65 s ago, its tooltip ending
+  ` · Read {n} seconds ago` (minutes from 2 minutes on); an item whose last read failed, with the
+  value read before (or `—` and no meter) and the failure as its tooltip:
+  `{command} failed (exit {code}): {detail}`, `Couldn't read what {command} printed`,
+  `{command} gave no answer` or `Couldn't run the system commands: {detail}`.
+- An item turned off, or not read yet, takes no room; before the first answer the System
+  Section is empty.
+- **The settings button** at the right end: `sliders-horizontal.svg` at 12px in `muted`, tooltip
+  `Status bar settings`. A press on it, or a right press anywhere on the bar, opens the
+  Settings popup; a press on a System item opens the System popup.
+
+### System popup
+
+A popup (`openOverlay`, `kind: "popup"`) 620×330, its right edge on the pressed item's, 2px
+above it (so 2px above the bar), kept inside the window's left and top edges. Herdr draws it zoom times that size in
+window px while `at` stays window px, so the spot takes off the zoomed size
+(`settings().zoom`): at zoom 0.9 the 558×297 popup still ends on the item and 2px above the bar.
+The card is 330px tall, not `size_full()`: a popup overlay is as tall as what it draws, so it
+reaches down to the bar. `popover` background, text 12.8px.
+
+- **Header**, 36px, 14px side padding, a line under it: `This Mac` semibold, then the RAM in
+  `muted` (`48 GB`) once a System read has found it, with the Memory item turned off too.
+- **Cells**, two a row, 10px padding and gaps: one per System item the bar draws, in its order.
+  A cell has 8px corners, a 1px `border` line and 10px padding. In it: the title at 12px in
+  `muted` (`CPU`, `Memory`, `Memory pressure`, `Disk`); the value at 22px in the bar's font
+  (`<n>%`, `<n.n> GB`, the level `normal`, `warning` or `critical`, `<n>%`), in the warning
+  color when the bar's item has one; beside it a detail at 12px in `muted` (`of {total} GB`,
+  `Swap {used} of {total} GB`, `{free} GB free of {total} GB`); at the right of CPU and memory a
+  chart, a bar 4px wide per good read, 1px apart, oldest at the left, as tall as its share of
+  28px (at least 1px), the last 24, in the room the value and its detail leave (with less, the
+  oldest bars are cut at its left, so the newest stay inside the cell's edge); under them a meter of 20 cells, 6px tall, across the cell;
+  last, for a dim cell, why at 11.5px in `muted` (the failure, or `Read {n} seconds ago`). A
+  cell is dim when the bar's item is; a failed one with no value shows `—` and no meter.
+- Before anything is read: `Nothing read yet` in the middle, in `muted`.
+- Esc, a press outside it, or a press on a System item while it is open closes it; the press
+  that closes it opens nothing.
+
+### Settings popup
+
+A popup 620×430, placed as the System popup is, over the settings button pressed; for a right
+press on the bar its right edge goes at the press instead (the bar is the element pressed), 2px
+above the bar, kept inside the window's left edge. `popover` background, text 12.8px.
+
+- **Header**, 40px, 14px side padding, a line under it: the sliders icon at 14px in `muted`,
+  `Status bar` semibold, and at its right end `{shown} of {total} shown` in `muted`.
+- **Notes**, a line each under the header, 12px in `ansi3`: on a computer the bar reads
+  nothing on (`Nothing the Status bar shows can be read on this computer.`), a `settings.json`
+  that isn't one JSON object (`{file} isn't one JSON object, so every item shows as it does by
+  default. Fix or remove it to save your choices again.`) or whose `statusItems` isn't an object
+  (`statusItems in {file} isn't an object of item names, so every item shows as it does by
+  default. Fix or remove it to save your choices again.`), and a save that failed
+  (`Couldn't save the choice: {err}`; over such a `statusItems`, `{err}` is `statusItems in
+  {file} isn't an object of item names, so the file was left as it is. Fix or remove it to save
+  your choices again.`).
+- **Columns**, 10px padding and gap, scrolling when taller, holding only the Sections the bar
+  draws on this computer (`status-read.js` `sectionsOn`: those of `DRAWN_SECTIONS` whose reader
+  runs on the platform `window()` reports): Agent at the left, Git then System at the right,
+  a column with none of them left out. This build draws the System Section alone, on macOS, so
+  there the popup has one column, System, and the header counts its four items, those turned
+  off too; on any other OS it lists none and the header says `0 of 0 shown`. A Section is a card (8px
+  corners, a 1px `border` line) with its name at 11.5px in `muted` (`Agent`, `Git`,
+  `System`) and a row per item of it in the table: a 14px checkbox drawn as the Commit panel's,
+  8px, the item's name (`Model`, `Context`, `Cache`, `Tokens`, `Usage limits`, `Version`;
+  `Branch`, `Ahead and behind`, `Operation in progress`, `Pull request`; `CPU`, `Memory`,
+  `Memory pressure`, `Disk`), `hover` under the pointer. The saved choices of items not
+  listed stay in the file, and a press on a row keeps them. A press on the row or its checkbox turns the item on or off. A
+  row whose reader says why it hides an item that is on would show that reason at 11.5px under
+  the name; no reader gives one.
+
 ## How it behaves
 
-Agent statuses aren't shown anywhere. Nothing moves on its own except spinners and the
-Progress bar.
+Agent statuses aren't shown anywhere. Nothing moves on its own except spinners, the
+Progress bar, and the Status bar's values with the System popup that follows them.
 
 ### Where git runs
 
@@ -1945,7 +2042,7 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
   on writes in any worktree of the repository and every 10 s.
 - **Remembered.** Update Project's method (the dialog opens every time), the Pull dialog's branch
   per repository, Drop Commits' Don't ask again, the graph and view options, Commit
-  details' View Options, the Branch tree's settings and the console's Soft-Wrap are app-wide (`workbench/settings.json`); favorites are in the
+  details' View Options, the Branch tree's settings, the console's Soft-Wrap and which Status items show are app-wide (`workbench/settings.json`); favorites are in the
   repository's config. A `settings.json` that isn't one JSON object is left as it is, and
   saving a setting fails with `ui.settingsUnreadable` until it is fixed or removed.
 - **A remote that asks for a password** fails at once with `If the remote asks for a
@@ -1958,6 +2055,60 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
   leads so it shows without scrolling the error box, the strip or a notification. Update
   Selected tries each remote once: a branch whose remote already failed fails the same
   way without another fetch, and the notification gives the hint once, on top.
+
+### Status bar
+
+The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
+
+- **When it reads.** On macOS only, on this computer (never a space's machine): one `exec`
+  of the four commands (Programs, under Built from). A 0 ms timer after the bar starts reads
+  the settings file, and the first read starts once that file read answers, so with every System
+  item off no command runs; one still unanswered 6 s after the start, before any answer, is
+  dropped and made again once. When the settings file has answered neither its read nor the one
+  made again at 6 s, the bar stops waiting 12 s after the start and reads by the choices it has
+  (every item on, unless another copy read the file); the late answer is still taken. Then a 5 s timer asks whether to read: 5 s after the last read asked
+  while the window is in front (`window().active`), 30 s while it is behind other windows,
+  each less 1 s for a timer that rings early; never while the window isn't visible (hidden or
+  minimized), while every System item is off, or while the read going is younger than 30 s. A
+  read that goes longer is dropped, and its late answer is not used. The `exec` itself gives
+  up after 10 s. A read the host refuses (past its limit of outstanding tasks) counts as none
+  going: the next tick reads. A tick that doesn't read draws again while the window shows and the
+  bar has a value on it (fresh or dim), so a value turns dim at 65 s and its age goes on; with
+  none (not macOS, every System item off) it draws nothing.
+- **What a read keeps**: per item the last value and when it was asked, and the last failure
+  (the value before stays, drawn dim; the next good read clears the failure); the CPU and
+  memory shares of the last 24 good reads, for the System popup's charts.
+- **The System popup** gets the bar's kept read in its props when it opens and, every 1 s
+  while open, takes the newest read any copy of the bar kept, as new as the one shown or
+  newer. It draws again only when what it shows changed (a new read, a value turning dim, the
+  age it shows), and not at all while the window isn't visible: each redraw repaints the whole
+  window. It reads nothing itself. Closing it answers the bar.
+- **Which items show** is app-wide: `statusItems` in `workbench/settings.json`, an object of
+  item ids and `true` or `false` (`{ "disk": false }`); an id not in the table and a value
+  that isn't `true` or `false` are ignored, and an item not named shows. A bar reads the file
+  from its first timer (again at 6 s if that read hasn't ended; no longer waited for at 12 s) and when another copy says it
+  saved (`status-choices`). Whichever of those reads answers first is taken: an answer is dropped
+  only when a newer read's answer or a save was taken before it, never because a newer read was
+  only asked, and a read that failed drops nothing. The file read is one of four: missing (every item shows), ok, not
+  one JSON object (every item shows and the Settings popup's note says why; nothing is
+  saved), or failed (the choices from before stay). A `statusItems` that isn't an object
+  (`[false]`, `null`) is taken as not one JSON object, its note naming the key, and a press is
+  not saved over it: the file and its other settings are left as they are, and the note says why.
+- **A press on a Settings popup row** turns the item on or off at once on every bar and System
+  popup and asks the bar that opened the popup (`status-save`, with that bar's bus id) to save
+  it: the popup may close before a save ends, and a closed copy runs nothing after its next
+  await. That bar saves one at a time, the presses in the order they came, each item's last
+  press on what the file holds as the write is made (another copy's choice saved meanwhile
+  stays); presses that come while a save goes are saved after it, so the last press wins. If
+  that bar is gone first, the next tick of any bar saves them. A save going longer than 30 s no
+  longer holds the next: a tick saves the presses again, and the older save, if it answers
+  later, writes nothing more (it looks again at every try of its write) and its answer is not
+  used; when a write of it already on its way lands after the newer save's, the items it sent
+  are saved again as they show, so the last press still wins. Then it tells the other copies
+  (`status-choices`), which read the file again. A save that fails reads the file again, so the
+  bars go back to it, and the note says why; when that read fails too, they go back to the
+  choices last read or saved. The note stays until a Settings popup has shown it and closed, or
+  a save succeeds: a save that fails after its popup closed is told by the next one opened.
 
 ### Errors and limits on screen
 
@@ -2704,7 +2855,7 @@ That `main` is Herdr's from 0.1.19 on: `work` = `[tabs, work-body, work-bottom]`
 `files` and `changes`.
 `toMainGit(main, { button, mod })` is pure and returns `{ ok: true, layout }` or
 `{ ok: false, error }`. `mod` is the name the blocks show, `workbench` unless the install
-runs under another name (`workbench-2`: then every `"mod"` below is that name). Five
+runs under another name (`workbench-2`: then every `"mod"` below is that name). Six
 changes, nothing else:
 
 - `panel-body` (stack) > `changes`: same id (the tab bar's Changes button opens it by
@@ -2750,13 +2901,28 @@ changes, nothing else:
 - The root's `preview` (the picture Settings shows) goes: it is a picture of `main`, which
   has no Git panel. The root's `options` stay as they are, with the nodes they patch by id
   (`sheet`, `main`, `panel`).
+- The Status bar: the layout's root becomes a column
+  `{ "id": "status-root", "type": "column", "resizable": false, ... }` of `main`'s root and
+  `{ "id": "status-bar", "type": "block", "size": { "px": 26 }, "content": { "mod": "workbench", "props": { "view": "status-bar" } } }`,
+  so the bar runs the window's whole width, under the sidebar too. On every OS, also with
+  `button: false`: it sits clear of the window's own buttons. `main`'s root keeps its id
+  (`root`) and the keys any node may have (`NODE_KEYS` in `layout.mjs`: `background`, the
+  paint `border`, `radius`, `shadow` and `focus`, `divider`, `gap`, `movable` and the like),
+  so a border on it doesn't take in the bar; a layout that already has a node `status-root` or
+  `status-bar` (other than its own output's) is refused, naming the id, as node ids are unique;
+  every other key of it, the ones Herdr reads only
+  on the root (`titlebar`, `traffic_lights`, `options`, `link_handlers`, `cloned_from`, the
+  look such as `theme` and `terminal_padding`), goes to the new root, a key a later Herdr
+  adds too. The new root also gets a copy of `background`. Every node id stays, so the sizes
+  and shown state Herdr saved by id (`layouts/.state/`) still find their nodes.
 
 It refuses, writing nothing and naming the node, unless `work` is a column holding the
 block `tabs` and `work-body`, which holds the row `sheet`, which holds the stack
 `panel-body`, which holds the blocks `changes` and `files`. Without the `sheet` (the `main`
 of Herdr 0.1.18 and before) the reason ends `update Herdr to 0.1.19 or later and run this
-again`. On its own output it finds `sheet` inside `git-work` and `tabs` inside `git-tabs`
-and rebuilds the same thing.
+again`. On its own output it finds `sheet` inside `git-work`, `tabs` inside `git-tabs` and
+`main`'s root inside `status-root` (the new root's keys put back on it), and rebuilds the same
+thing; a `workbench` layout made before the Status bar gets it.
 `node layout.mjs <main.json>` only checks; `node layout.mjs <main.json> <out.json>`
 writes, keeping `cloned_from` and `link_handlers` of an existing file
 (`carryOver(layout, old, { renamed, add })`, with each mod named in `renamed`, `{ old: new }`,
@@ -2769,7 +2935,8 @@ none). An existing file it can't read, or one that isn't JSON, stops it with not
 written: its `link_handlers` can't be carried over. Once written, it names on stderr what
 the old file had and the new one doesn't (`writeLayout` returns `dropped(layout, old)`,
 `droppedReport` words it): every node id anywhere in the tree (`children` and
-`floating`), with the block's `content.mod`, and every top-level key, leaving out what
+`floating`), with the block's `content.mod`, and every key of `main`'s root (with the
+`status-root` keys put back on it, so a key that only moved up isn't counted), leaving out what
 `toMainGit` drops itself (`preview`; the Git button's row and blocks when built without
 them) and fields of nodes that stay. Nothing of that is carried over: a block another
 mod's install added looks the same as one Herdr took out of `main` in an update, which
@@ -2783,7 +2950,7 @@ usual permissions; a link to nothing stops it. `path` (node:path by default, win
 Windows) splits the real path into folder and name.
 `node layout.mjs --portable <main.json> <out.json> [<version>]` writes the repository's
 `layouts/workbench.json`, the file the gallery copies: `toPortable(main, version)` is
-`toMainGit` with `button: false`, without `link_handlers` (Herdr fills that list in for
+`toMainGit` with `button: false` (the Status bar included), without `link_handlers` (Herdr fills that list in for
 each person) and with `cloned_from: { "name": "main", "version" }`. The version defaults to
 what `herdr-app --version` prints. It writes the whole file with `replaceFile` and carries
 nothing over. `layout.test.mjs` checks that file's shape, and where the app home has a
@@ -3069,8 +3236,8 @@ The files sit in folders by role, ports and adapters. Imports go `adapters/in` �
 out adapters (`makeGit`, the locks, the bus) directly; an out adapter never imports a
 screen. A file's name is unique across the folders, so the rest of this brief names files
 alone. Every `*.test.mjs` sits beside the module it tests; one that reads several
-files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start` in `adapters/in/panels/`;
-`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
+files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start`, `status-bar-scene` in `adapters/in/panels/`;
+`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
 `adapters/in/shared/`).
 
 ```text
@@ -3078,23 +3245,29 @@ mods/workbench/
   main.js, link.js          the view's entry and the link handler's; Herdr looks for them here,
                             and nothing imports them
   mod.json, extensions.json the mod's settings; the viewer's listed extensions
-  icons/                    theme/ (the Icon theme), ui/ (UI icons), the mod's own line icons
+  icons/                    theme/ (the Icon theme), ui/ (UI icons), phosphor/ (the Status bar's
+                            icons), the mod's own line icons
   jsconfig.json, gpui-kit.d.ts   types for an editor
   core/                     knows neither herdr nor the screens
     domain/                 rules as pure functions: git's (tree, merge-chunks, rebase-plan,
                             branch-order) and a shown file's (views, document, history, links,
-                            edit-state, markdown-blocks, checkbox)
+                            edit-state, markdown-blocks, checkbox); the Status bar's item
+                            table (status-items)
     app/                    the git modules that run git and read its answer: git-*.js
                             (all but git.js, git-console.js and git-port.js); what the viewer,
-                            the path picker and the link handler decide; system-open
+                            the path picker and the link handler decide; system-open; what
+                            the Status bar reads and shows (status-read, status-system,
+                            status-settings)
     ports/                  git-port.js: what core expects of a git runner; mod-name.js: the
-                            installed name; remote-results.js, write-refusal.js
+                            installed name; remote-results.js, write-refusal.js;
+                            status-port.js: the Status bar's port
     i18n/                   i18n.js and messages-<area>.js (core's git modules word errors and times)
   adapters/
     in/                     the Herdr screens
       panels/               view-commit, commit-form, commit-stash-tab, view-log, log-branches,
                             log-list, log-details, log-filters, log-pick, log-rewrite,
-                            view-files, view-vcs-widget, view-log-button, view-panel-tabs
+                            view-files, view-vcs-widget, view-log-button, view-panel-tabs,
+                            view-status-bar
       tabs/                 view-diff, view-console, view-compare-files, view-compare-branches,
                             view-file, view-revision-tree, view-history-tab, view-update-info,
                             view-icon-sheet
@@ -3107,7 +3280,8 @@ mods/workbench/
                             screens'); notice-view.js (the viewer's and the picker's)
       logic/                the screens' pure modules and data (graph, read-turns, later,
                             icon-theme, icon-theme-data, files-tree, file-edit, ui-size, recent,
-                            entry-screen, find, find-turns, rendered-find, markdown-chunks, ...)
+                            entry-screen, find, find-turns, rendered-find, markdown-chunks,
+                            status-face, system-cells, status-settings-rows, ...)
     out/                    git.js (the runner), git-console, clock, folder-watch,
                             app-files, bus, lock, files-data, host-failure,
                             system-lang; file-access, open-beside, markdown-image-loader,
@@ -3292,6 +3466,9 @@ copy's locks (`locks.releaseAll()`) before the screen's own `close`:
 | `vcs-widget` | `view-vcs-widget.js` | layout block `git-vcs-widget` (elsewhere drawn by the Log panel) |
 | `vcs-popup` | `view-vcs-popup.js` (`mode: "abort"`: the question before an abort) | popup 380×520, 2px below the widget part pressed and inside the block's right end (question: modal dialog 420×150) |
 | `vcs-ops` | `view-vcs-ops.js` | popup 300 wide, as tall as its rows |
+| `status-bar` | `view-status-bar.js` | layout block `status-bar` (26px, the bottom of the window) |
+| `system-popup` | `view-system-popup.js` | popup 620×330 over the System item pressed (`pressAbove` in `ui-size.js`, at Herdr's zoom) |
+| `status-settings` | `view-status-settings.js` | popup 620×430 over the settings button, or its right edge at the bar's right press |
 | `console` | `view-console.js` | layout block `git-console` in the stack `git-log` (`props.panel`); in a layout without it a space tab, one per space |
 | `compare-files`, `compare-branches` | `view-compare-files.js`, `view-compare-branches.js` | space tab, one per kind (`space-tabs.js`) |
 | `compare-diff` | `view-compare-files.js` | as `diff` |
@@ -3778,7 +3955,7 @@ repositories):
 | `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees and Checkout Tag or Revision |
 | `git-patch.js` | `readPatchFiles(text)` (pure: a patch's files, statuses and names as `git apply -p1` takes them), `applyPatch(git, root, { file, paths })` (checked files only, always named with `--include`, in parts when there are many; a 3-way retry; conflicts from `ls-files -u`), `READ_LIMIT`, `readMayBeCut(text)` (the 1 MiB read limit in UTF-8 bytes), `homePath(typed, home)` (a leading `~` or `~/` as that machine's home), `changesCommit(git, root, { paths, message })` (a commit of the checked local changes on HEAD, no ref) |
 | `git-console.js`, `log-menus.js`, `log-select.js`, `log-options.js`, `branch-order.js`, `vcs-ops.js`, `ui-icons.js` | console records, with a URL's credentials hidden (`hideCredentials`, found from each "://", its @ looked for in its user part only and its scheme read back once; in its query, the value of a parameter whose name holds token, secret, passw, pwd, key, signature, credential or auth, or is sig, pass or pw, its %XX decoded to tell; a ? or ; that starts no parameter is the secret's; a query in a query's URL goes on; `hideUrl` for a URL given whole, a quote in it the URL's own), and a text cut to its two ends (`cutMiddle`, `keepEnds`, and `hideEnds`, which cuts first and hides what it keeps, what a cut leaves of a URL's user part or of a secret in its query too, and counts the gap in git's characters); the Log panel's menus; picking commits; graph and view options; branch order and favorites (the widget popup's favorites first), the Branch tree's rows (`treeRows`, a tag's row made when asked for) and which remote a remote branch is of (`remoteOf`: the longest remote that fits, as a remote's own name may hold slashes); the VCS Operations popup's items and the widget its Branches… opens with (the Log panel's own only on the same repository and machine); UI icons |
-| `ui-size.js`, `focus-repo.js` | `textWidth`, `menuWidth`, `menuChecks`, `menuStates`, `MENU_TEXT`, `HINT_TEXT`, `MENU_GAP`, `MENU_CHECK`, `CHIP`, `chipWidth(label, value, narrow)` (a Log filter button's estimated px, its `x` included), `foldFilters(room, { keep, least, chips, gap, more, tail, box })` → `{ shown, least, toggles, tail }` (how many filter buttons stay in the row, the search box's least width there, and whether its toggles and Clear all filters stay in the row), `WIDGET`, `widgetWidth({ name, behind, ahead, progress })` (the VCS widget's estimated px), `TAB_BAND` (the tab bar row's bottom 35px, where the Git button and the VCS widget sit as the tab bar's own buttons do), `GIT_BUTTON` (the Git button's sizes and the row's right padding), `gitButtonWidth()` (the px those take: `layout.mjs` `BUTTON_WIDTH` holds it), `belowSpot`, `pressSpot`, `sideOf`, `dialogFills`, `dialogRoom`, `ERROR_BOX`, `ERROR_ROOM`, `widgetBlockWidth`; `whereFocused`, `peekOpen({ focused, layout })` (whether the keyboard is in a terminal over the layout, Herdr's peek: `focused()` with no pane names a terminal no block of the layout holds, hidden ones and stack children included since `layout()` leaves the layout's options out, floating blocks not; `layout` is a function, called only then), `layoutLoading({ space, machines })` (whether a missing folder is only Herdr still reading a layout: the active space's machine `loading`, or with no active space any machine `loading` or none listed), `newPanes`, `rememberTab`, `noteOpened(record, { before, after, props })` → `{ added, record }` (the new panes' ids, and the record with the pane noted under `props.claim` when they hold exactly one), `isTabScreen`, `registerTab` (→ `{ pane, record }`, `record` null when nothing changes), `paneRename(added, name)` → `{ pane, name }` for `pane.rename` when the new panes' ids hold exactly one and the name isn't empty, else null, `ownPaneRename(props, pane, panes, tabs)` → the same for a screen naming the pane it found, only while `panes()` lists that pane with no name: a Diff kept beside (`props.beside`) after its file, any other after its tab when the tab is named, else null, `panesNamed(panes, tabs, name)` (the panes of this mod in tabs called `name`, which `newTab` keeps out of its screen's guess) |
+| `ui-size.js`, `focus-repo.js` | `textWidth`, `menuWidth`, `menuChecks`, `menuStates`, `MENU_TEXT`, `HINT_TEXT`, `MENU_GAP`, `MENU_CHECK`, `CHIP`, `chipWidth(label, value, narrow)` (a Log filter button's estimated px, its `x` included), `foldFilters(room, { keep, least, chips, gap, more, tail, box })` → `{ shown, least, toggles, tail }` (how many filter buttons stay in the row, the search box's least width there, and whether its toggles and Clear all filters stay in the row), `WIDGET`, `widgetWidth({ name, behind, ahead, progress })` (the VCS widget's estimated px), `TAB_BAND` (the tab bar row's bottom 35px, where the Git button and the VCS widget sit as the tab bar's own buttons do), `GIT_BUTTON` (the Git button's sizes and the row's right padding), `gitButtonWidth()` (the px those take: `layout.mjs` `BUTTON_WIDTH` holds it), `belowSpot`, `pressSpot`, `pressAbove(e, { width, height, edge, zoom })` (the System and Settings popups' top left in window px: the popup's right edge on the pressed element's, or at the press for `edge` `"press"`, 2 px above it, the size taken off times `zoom`), `zoomOf(settings)` (Herdr's zoom, 1 when unset or not above 0), `sideOf`, `dialogFills`, `dialogRoom`, `ERROR_BOX`, `ERROR_ROOM`, `widgetBlockWidth`; `whereFocused`, `peekOpen({ focused, layout })` (whether the keyboard is in a terminal over the layout, Herdr's peek: `focused()` with no pane names a terminal no block of the layout holds, hidden ones and stack children included since `layout()` leaves the layout's options out, floating blocks not; `layout` is a function, called only then), `layoutLoading({ space, machines })` (whether a missing folder is only Herdr still reading a layout: the active space's machine `loading`, or with no active space any machine `loading` or none listed), `newPanes`, `rememberTab`, `noteOpened(record, { before, after, props })` → `{ added, record }` (the new panes' ids, and the record with the pane noted under `props.claim` when they hold exactly one), `isTabScreen`, `registerTab` (→ `{ pane, record }`, `record` null when nothing changes), `paneRename(added, name)` → `{ pane, name }` for `pane.rename` when the new panes' ids hold exactly one and the name isn't empty, else null, `ownPaneRename(props, pane, panes, tabs)` → the same for a screen naming the pane it found, only while `panes()` lists that pane with no name: a Diff kept beside (`props.beside`) after its file, any other after its tab when the tab is named, else null, `panesNamed(panes, tabs, name)` (the panes of this mod in tabs called `name`, which `newTab` keeps out of its screen's guess) |
 | `console-wrap.js` | `wrapJob(rows, width, ...earlier)` (the console's rows cut a part at a time: `shown`, each command and output cut into pieces that fit a list `width` layout px wide, a command's later pieces with `more: true` and, under its time and place on a row of their own, `alone: true`, a row that fits the same object; `from` and `shift`, the row each piece came from as `from - shift`; `at`, where in that row's text it starts, -1 for a command's own row of time and place; `done`; given an earlier wrap of the same width whose rows these still have, the log read again, it takes the pieces cut of them), `wrapSome(job, budget)` (one part: rows cut until about `budget`, `SLICE` by default, was spent, the characters cut and `ROW_COST` for each row shown), `wrapTurn(job, now)` (parts until `TURN` ms passed, one at least), `wrapRows(rows, width)` → `{ rows, from, at, shift }` (all at once), `cutText(text, cols)` → `{ starts, ends }` or null when it fits, `wrapText(text, cols)` (after the last space that fits, else where the columns run out, never inside a drawn character: a surrogate pair, a mark (Unicode category M), a Hangul jamo written apart, a joined emoji, a flag), `lastSpace(s, from, end)`, `textColumns(text)` (a wide character two), `commandColumns(row, width)` (null when the time and place leave fewer than 8), `outputColumns(width)`, `rowOf(wrap, k)`, `firstOf(wrap, row)`, `pieceAt(wrap, row, offset)` (the piece holding that character of the row, to keep it at the top), `recordAt(rows, i)` → `[id, n]` (the command at or before a row and how far after it) and `rowAtRecord(rows, [id, n])` (that row again in another read, -1 with its record gone), `place(row)` (a command's `[repository (machine)]`), and the row's layout `TEXT_SIZE`, `COLUMN`, `PAD`, `INDENT`, `GAP` that `view-console.js` draws with |
 | `git-panel.js` | `gitPanel(tree)` → `{ id, stack, hidden, log, console, active }` or null (the Git panel in Herdr's `layout()`: the stack `git-log` with its children found by the screen they show, or an older layout's Log panel block; `active` is the child Herdr shows: the stack's `active` while that child is there and not hidden, else its first child not hidden), `logInFront(tree)` (whether the Log panel shows: false behind the console, null with no Log panel), `pickSteps(tree, view)` → the `layout.select` that brings `"log"` or `"console"` to the front of the stack, and `layout.show` of that child when it is hidden itself (`[]` for an older layout's block, null with no place for it; the tab line picks with it), `showSteps(tree, view)` → `pickSteps` and then `layout.show` of the panel, or null when the layout has no place for it (the console opens as a space tab), `consoleEndFor(e, { panel, tab, space })` → `"own"` for the console a `console-end` brought forward, `"end"` for a space tab's console that doesn't know its tab (to its end only), else null, `panelTabs(tree)` → `{ id, tabs, active }` for the tab line |
 | `log-frame.js` | `logFrame({ repo, notRepo, read })` → `{ columns, waiting, empty }` (what the Log panel draws while it looks for the folder's repository: `columns`, the three columns, unless the folder is outside any repository; `waiting`, no repository yet, so the filter rows are faded and Fetch and Go to Hash off; `empty`, the search ended without a repository, so no skeleton), `inRepo({ folder, on }, repo)` (the folder is the repository's root or below it, on the same machine, by `under-root.js` `underRoot`: a move the Log panel doesn't draw at once) |
@@ -3797,6 +3974,14 @@ repositories):
 | `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
 | `hand-over.js` | `handOver(key, value)`, `takeOver(key)` (what an opener has read, handed to the popup it opens without copying it; one slot, emptied when taken) |
 | `facts-cache.js` | `CACHE_MAX` (32: the sets of commits kept), `factsKey(repo, hashes)` (the repository, its machine and the commits in their order; null with none), `factsCache(max)` → `{ get(key, refs), put(key, refs, facts), clear(), size() }` (edit facts kept per key at the refs' state they were read at; another state or none known finds nothing; only facts that were read are kept; past `max` the one used longest ago goes), `menuFacts(kept)` → `{ now(), first(facts), done(facts), late() }` (what a commit menu's items get while the facts are read: kept facts at once, else waiting, then the first facts, then the whole; `late()` after 3 s stops the waiting and keeps what is known), `sameFacts(a, b)` (equal but for git's own words) |
+| `status-items.js` | `STATUS_ITEMS` (the Status bar's item table, in drawing order: each item's `id`, its `section` and whether it is `shown` when nothing is saved; all fourteen shown), `SECTIONS` (`agent`, `git`, `system`), `itemShown(item, saved)` (the saved true or false for the item's id, else its default) |
+| `status-port.js` | `statusPort(given)` → `given` once its members are functions (`snapshot`, `exec`, `now` and `settings`; `readFile` may be null), else a TypeError naming the member (the Status bar's port: what its readers may ask of Herdr) |
+| `status-system.js` | `SYSTEM_SCRIPT` (iostat, vm_stat, sysctl and df in one `sh -c`, each part after a line naming it and before one with its exit code), `readSystem(port)` → `{ at, cpu, memory, pressure, disk }` (one exec, 10 s timeout; an exec that can't start fails all four with `status.cantRun`), `systemOf(stdout)` → the four readings, each `{ ok: true, value }` or `{ ok: false, msg }` (`status.failed`, `status.unreadable` or `status.noAnswer`, naming the command; memory needs vm_stat and sysctl) |
+| `status-read.js` | `DRAWN_SECTIONS` (the Sections with a reader: `system`), `sectionsOn(snapshot)` (those of them the bar draws and the Settings popup lists on the platform of Herdr's `window()`: `system` on macOS only; none with no window), `statusItems(kept, port)` → every item of the table with its state (`none` for an item outside `sectionsOn`) (`none`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `readStatus(port, kept)` (one System read kept), `dueRead(kept, port, busySince)` (only while the window shows, on macOS, with a System item on: every `FAST_MS` in front, `SLOW_MS` behind, never while a read younger than `STUCK_MS` goes), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`) |
+| `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`: the defaults and `status.settings.broken` naming the file; a key that isn't an object: the defaults and `status.settings.keyBroken` naming the file and the key; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws), `savedWith(saved, presses)` (the presses over the choices the file holds, or null when what it holds isn't an object of choices), `withPending(choices, presses)` (what the bar shows: the presses not saved yet over the choices), `unsent(presses, sent)` (the presses a save of `sent` leaves to save: those pressed again to another choice), `shownOf(choices, ids)` (whether each of those items shows by the choices, at its default with none) |
+| `status-face.js` | `faceOf(item, t)` → `{ id, icon, text, cells, tone, dim, tip }` or null for a hidden item (the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk and at warning pressure, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason), `STATUS_ICONS` (each System item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ageWords(ms, t)` (how long ago a value was read: seconds under two minutes, else minutes) |
+| `system-cells.js` | `systemCells(items, series, t, total)` → `{ head: { title, detail }, cells }` (the System popup: the Mac and its memory once read, `total` being `memoryTotal`'s, shown with the Memory item off too; a cell per System item the Status bar would draw, `{ id, title, big, detail, lit, tone, chart, dim, note }`: the value large, its detail line, the meter's lit cells of `POPUP_CELLS`, the CPU and memory history as shares, dim with the failed read's reason or a stale value's age; tone and dim from `faceOf`), `memoryTotal(kept)` (the memory the last good System read found, or null), `POPUP_CELLS` (20), `SYSTEM_POPUP` (620 × 330 px) |
+| `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of the listed items shown; per column its Sections among `drawn` (`DRAWN_SECTIONS` by default), a column with none left out, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px) |
 
 Each of these files' header says what it exports and why.
 
@@ -4220,7 +4405,8 @@ dialogs), `messages-remote.js` (Pull, Update Project, Update Info), `messages-pi
 `messages-revision.js` (repository at revision, history, patch), `messages-patch.js`
 (Create Patch, Apply Patch, Git Remotes), `messages-worktree.js`,
 `messages-graph.js` (graph and view options), `messages-branch-tree.js`,
-`messages-vcs.js` (VCS widget), `messages-vcs-ops.js` and `messages-console.js`; new keys
+`messages-vcs.js` (VCS widget), `messages-vcs-ops.js`, `messages-console.js` and
+`messages-status.js` (Status bar); new keys
 of the older areas (the Log panel's menus in `messages-log.js` and `messages-branches.js`,
 Restore's `Reset` and `Checkout` records in `messages-restore.js`) are there too. The
 Korean names are the ones Korean developer tools give the same actions (`현재 브랜치를
@@ -4684,7 +4870,9 @@ plain strings (`VIEWER_TABLES`).
   `mod-dir` or `main.js` is never written to. It needs `herdr-app` on `PATH`. Both run under `bun` or `node`.
   Its parts: the column, the largest chunk, 50 tabs, dense code rows under a one-letter query,
   one long row at both ends, and `tab-rows`, rows scrolled right past thousands of matches
-  behind tens of thousands of tabs, drawn without colors so the draw is the find's paint.
+  behind tens of thousands of tabs, drawn without colors so the draw is the find's paint,
+  `status-bar`, the Status bar with its System items, `system-popup`, the System popup
+  with its four cells, and `status-settings`, the Settings popup with every Section listed, all fourteen items.
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
   alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
@@ -4769,6 +4957,13 @@ plain strings (`VIEWER_TABLES`).
   timeout.
   Branch and remote names go after `--end-of-options` (or as full `refs/heads/…` names),
   so a branch called `-f` or a remote called `--force` stays a name.
+- **For the Status bar**, on macOS, always on this computer (no `on`): each read is one
+  `exec("/bin/sh", ["-c", SYSTEM_SCRIPT], { timeout: 10000 })` running `iostat -n 0 -c 2 -w 1`,
+  `vm_stat`, `sysctl -n hw.memsize kern.memorystatus_vm_pressure_level vm.swapusage` and
+  `df -k /System/Volumes/Data`, each between `printf '@@<name>\n'` and
+  `printf '\n@@exit %s\n' "$?"`, with its stderr in its stdout. A read takes about 1.1 s, as
+  iostat's second sample comes a second after the first. When it reads: "Status bar" under How
+  it behaves.
 - **git 2.37 or later** (`--since-as-filter` for the Date filter; `--end-of-options`
   needs 2.24). With an older git on a space's machine, the Date filter fails with git's
   error and branch and push actions fail too.
@@ -5529,6 +5724,34 @@ plain strings (`VIEWER_TABLES`).
 - An icon that draws wrong goes back to the plain icon by naming its rule in
   `DEFAULT_EXCLUDE` (`icon-theme.js`); the generated files are never edited by hand.
 
+**Status bar**
+
+- Start a bar's first read, and its first read of the settings file, from `cx.timer.after(0)`,
+  never from `init`: a read started from `init` as the layout is switched back to has had no
+  answer at all, and while it counts as going no other read starts. `FIRST_LOOK` makes it again
+  once, and `LAST_LOOK` stops waiting for the settings file, so a bar whose two reads of it never
+  answer still reads the System Section.
+- The System popup and the Settings popup share one `popupPress`: a popup opened by the press
+  that closed another gets no answer to its first call. The Settings popup reads the file from
+  a timer for the same reason.
+- Don't save from the Settings popup: it closes on Esc or a press outside while a save would
+  still wait, and a closed copy runs nothing after its next await. It asks the bar that opened
+  it (`status-save`), with no promise or callback between the copies.
+- Start the first System read only once the settings file has been read: before that the bar
+  doesn't know which items are off.
+- Keep the four commands in one `exec`: Herdr runs at most 16 at once for every screen, and
+  the Git screens need theirs.
+- Don't give the System popup a read of its own: it shows the bar's (`latestKept`), so the four
+  commands don't run twice. That holds because the copies share the module; where they don't,
+  the popup shows only the values it opened with, dim after 65 s.
+- iostat's first sample is the average since boot: the read uses the second. On APFS, df's
+  Used column is the Data volume's alone, so disk use is the container's size less what is
+  available. `top` is not used: one sample takes 2 to 3 s and its used memory counts the file
+  cache.
+- What a bar keeps stays the same size however long it runs (the last values and failures, 24
+  shares per chart): it runs as long as the layout shows, out of the one heap of 256 MB every
+  mod shares.
+
 ### Editor pane, path picker and link handler
 
 Platform:
@@ -5906,7 +6129,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (168 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (179 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -7679,3 +7902,53 @@ not here.
     clipboard's text gives them (a known limit, `docs/design.md`).
 
 Clean up: `rm -rf ~/workbench-check ~/workbench-conflict.md`.
+
+### Status bar, System popup and Settings popup
+
+Each step is one check, done by hand in the app, on a Mac whose first preferred language is
+English (step 11 checks Korean), in the `workbench` layout after `node install.mjs`. Keep the
+app home's `workbench/settings.json` aside first (`cp` it), and put it back at the end.
+
+1. The window ends in a 26px bar across its whole width, under the sidebar too, and the
+   window's own buttons are where they were. At its right: CPU, memory, memory pressure and
+   disk, each an icon, 6 cells and a value, then the sliders icon. Switch to `main` and back
+   (`cmd-shift-l`): `main` has no bar, and back in `workbench` the values are there within
+   6 seconds.
+2. Point at each item: `CPU <n>% in use`, `Memory <used> of <total> GB in use`,
+   `Memory pressure normal · swap <used> of <total> GB in use` and
+   `Disk <n>% in use · <free> GB free`, with this Mac's numbers. In a terminal, `yes >
+   /dev/null &`: the CPU value goes up within 5 seconds; `kill %1`.
+3. In a terminal of a space on this computer, run
+   `while sleep 0.5; do pgrep -f 'iostat -n 0 -c 2 -w 1'; done`: with the Herdr window in front a
+   new pid about every 5 seconds; with another app in front, about every 30 seconds; with the
+   window minimized (cmd-M), none. Bring it back: a new pid within 5 seconds. Stop the loop.
+4. Press the CPU item: the System popup opens right above it, its right edge on the item's
+   and its bottom 2px above the bar, with `This Mac` and the memory size, four cells, and bars in the CPU and memory cells. Its
+   values change as the bar's do. Esc closes it. Open it again and click outside it: it closes.
+   Open it again and press the CPU item: it closes and doesn't open again; the next press opens
+   it. Run `herdr-app do app.zoom_out` and press the CPU item again: smaller, still on the item
+   and 2px above the bar; `herdr-app do app.zoom_reset` after.
+5. Right-click the bar's empty middle: the Settings popup opens over the press, its right edge
+   at the pointer and its bottom 2px above the bar, `Status bar`
+   and `4 of 4 shown` in its header, one column with System alone (no Agent or Git). Press the
+   sliders icon while it is open: it closes and nothing opens. Press the sliders icon again: it
+   opens.
+6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `3 of 4 shown`, and
+   `statusItems` in `workbench/settings.json` holds `"disk": false` with the file's other
+   settings still there. Run `node install.mjs`: the bar is still there, without disk. Check
+   `Disk` again.
+7. Uncheck CPU, memory, memory pressure and disk: the bar shows only the sliders icon and step
+   3's loop prints nothing. Check them again: the values are back within 5 seconds.
+8. Write `x` into `workbench/settings.json` and open the Settings popup: every item is checked,
+   and the note under the header says the file `isn't one JSON object`. Press a row: its item
+   leaves the bar and comes back at once, and a second note says `Couldn't save the choice:`. Put the kept file back
+   and open the popup again: no note.
+9. Set `"statusItems": [false]` in `workbench/settings.json`, its other settings kept, and open
+   the Settings popup: the note names `statusItems`. Press a row: the item comes back at once, a
+   second note says `Couldn't save the choice: statusItems in …`, and the file is byte for byte
+   as it was. Put the kept file back.
+10. Open the Settings popup, uncheck `Disk` and press Esc at once: the disk item stays off, and
+   `workbench/settings.json` holds `"disk": false`. Open it again and check `Disk`.
+11. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
+   Settings popup `Status bar`, `4개 중 4개 보임` and `시스템`.
+12. `herdr-app status` reports no mod error after steps 1–11.

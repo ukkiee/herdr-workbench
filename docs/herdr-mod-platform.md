@@ -14,7 +14,8 @@
 - 우상단 Files/Changes 버튼은 내장 `sheet-tabs` mod가 46px 행의 아래쪽 35px 띠에 그리고, 레이아웃 노드 id(`files`, `changes`)를 `layout.select` + `layout.show`로 연다. 보일 버튼은 `shared("workspace.panels")`가 정한다. [코드]
 - 같은 mod를 레이아웃에 여러 번 넣고 `props`로 역할을 가를 수 있다. [코드]
 - mod를 탭(`tab.new {mod, props}`), pane(`pane.split {direction, mod, props}`), 오버레이(`openOverlay({mod, kind: "dialog" | "popup" | "window", props})`)로 열 수 있다. [문서]
-- `kind: "popup"` 오버레이는 mod가 그린 내용의 높이를 따른다. 그 안의 `size_full()`·`flex_1()`은 0이 되어, 높이를 px로 주지 않은 목록은 검색 줄 높이로만 열리고 항목이 보이지 않았다. [실험]
+- `kind: "popup"` 오버레이는 mod가 그린 내용의 높이를 따른다. 그 안의 `size_full()`·`flex_1()`은 0이 되어, 높이를 px로 주지 않은 목록은 검색 줄 높이로만 열리고 항목이 보이지 않았다. [실험] `height: 330`으로 연 팝업을 `size_full()` 카드로 그렸을 때도 카드가 내용 높이에서 끝나, 같은 꼴로 `h(430)`을 준 팝업보다 아래가 약 60px 짧았다. [관찰: herdr-app 0.1.21, macOS, zoom 0.9, 실행 중인 앱]
+- **팝업의 `at`은 창 px 그대로 쓰이고, `width`·`height`는 zoom을 곱해 그려진다.** 형식 파일은 `at`을 "Window-relative pixels", 크기를 px라고만 적는다. [문서] zoom 0.9, 창 1800×1025에서 `at.x` 917, `width` 620으로 연 팝업이 x 917에서 시작해 556px(620×0.9 = 558) 폭으로 그려졌고, `height` 430으로 연 팝업은 `at.y`에서 약 387px(430×0.9) 아래에서 끝났다(2~3px 안). 마우스 이벤트의 `position`·`local_position`·`bounds`도 같은 창 px였다: 그것으로 셈한 항목 오른쪽 끝(`at.x` + 620)이 그림에서 잰 항목 오른쪽 끝과 맞았다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] 그래서 누른 요소에 팝업의 오른쪽·아래 끝을 맞출 때는 크기에 `settings().zoom`을 곱해 뺀다(`ui-size.js` `pressAbove`). 0.9 밖의 zoom에서 같은지는 [미확인].
 - 팝업 오버레이 안에서 받은 마우스 이벤트의 `e.position`을 다음 오버레이의 위치로 넘기면, 그 오버레이가 창 오른쪽 아래 구석에 붙었다. 위치를 주지 않으면 포인터 자리(Herdr의 기본값)에 뜬다. [실험] 좌표가 어떻게 어긋나는지(배율인지, 기준점이 두 번 더해지는지)는 [미확인].
 - 그 포인터 자리는 Herdr가 마지막으로 본 자리다. 창을 누르면 바뀌었지만, 팝업 오버레이 안의 클릭은 그 자리를 바꾸지 않았다(팝업 항목으로 연 다음 팝업은 그 전에 창을 누른 자리에 떴다). 창 아래 끝을 넘는 팝업은 위로 당겨져 떴다. [실험] 왜 팝업 안의 클릭이 그 자리를 바꾸지 않는지는 [미확인]. 창 크기를 읽는 API가 없어(`window()`에 크기가 없다) 창 가운데 자리를 mod가 계산할 수 없다. [문서]
 - 팝업 오버레이 안에 두 번째 오버레이를 놓을 좌표를 얻을 수 없어서, 팝업 안의 하위 메뉴는 `gpui-base`의 `Popup`을 그 줄에 붙여 그린다. 그 내용이 팝업 오버레이 밖까지 그려지는지, 그 위를 누를 때 Herdr의 "팝업 밖 클릭 닫기"가 먼저 처리되는지는 [미확인]. 그래서 메뉴 항목은 손을 뗄 때가 아니라 누를 때 고른다.
@@ -44,6 +45,8 @@
 - **stack의 뒤 자식이 앞으로 와도 그 사본의 그리기가 그것을 알아채지 못했다.** Log panel이 render에서 `layout()`으로 앞에 왔는지 보고 밀린 읽기를 하게 두었더니, `layout.select`로 앞으로 온 뒤 읽기는 다음 10초 타이머 때에야 돌았다(세 번 재어 7~12초 안에 읽기 없음, 또는 10초 뒤). render가 불리지 않는 것인지, 불릴 때 `layout()`이 아직 옛 값인지는 [미확인]. 그래서 뒤에 있는 사본은 밀린 것이 있을 때 타이머로 `layout()`을 본다. [실험: herdr-app 0.1.18, macOS]
 - 사본 여럿이 함께 시작하는 동안 `cx.timer.after`가 예정보다 0.4~2.8초 늦게 불렸다. 화면 잠금 탓인지는 가르지 않았다. [관측]
 - **macOS 화면이 잠긴 동안에는 감시·`exec`·타이머가 몇 초씩 몰려서 온다.** 터미널에서 커밋한 뒤 git 폴더 감시의 결과와 `exec`의 답이 따로따로 오지 않고 3~4초 간격의 묶음으로 왔고, `cx.timer.every(10000)`은 10~16초 간격으로 울렸다. 그래서 앞에 보이는 Log panel이 커밋을 0.5~8.4초 뒤에야 다시 읽었다(6번). 같은 앱에서 화면이 풀린 뒤에는 감시가 0.03~0.32초에 깨고 `git log`가 0.23~0.93초에 돌았다(재로드 직후 6번, 새로 켠 뒤 6번). 그래서 늦음은 풀린 화면에서 잰다. [실험: herdr-app 0.1.18, macOS]
+- **루트를 column으로 감싼 레이아웃도 받는다.** 레이아웃의 루트(row)를 새 루트 column의 첫 자식으로 넣고 그 아래에 26px mod 블록을 두자, `layout.switch`는 `ok: true`였고 `herdr-app status`의 `errors`에도 앱 홈의 `layout.error`에도 레이아웃 줄이 없었으며, 블록은 사이드바 아래까지 창 전체 폭으로 그려졌다. 루트 전용 속성(`options`, `titlebar`, `traffic_lights`, `terminal_padding`, `link_handlers`, `cloned_from`)은 새 루트로 옮기고, 옛 루트에는 `background`를 남겼다. `herdr-app shot`의 그림은 바꾸기 전후 모두 4000×2220(창 2000×1110의 두 배)이라 `"titlebar": "none"`은 그대로 들었다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] macOS 신호등 단추가 `traffic_lights` 자리에 그대로 그려지는지는 [미확인]: `shot`에는 시스템 단추가 그려지지 않고, 화면이 잠겨 있어 창을 캡처하지 못했다.
+- **다른 레이아웃에 갔다 돌아오면 저장된 보이기가 빠질 수 있다.** 바꾸기 전에는 열려 있던 사이드 패널(레이아웃 파일의 기본값은 `hidden: true`)이 돌아온 뒤 닫혀 있었다. 그때 `layouts/.state/<이름>.json`이 다시 쓰여 `panel`에는 `hidden` 키가 없었고, 같은 파일의 다른 블록(`git-log`)의 `"hidden": false`는 남았다. `layout.show`로 다시 열렸다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] 한 번 본 것이고, 왜 그 블록만 빠졌는지는 [미확인].
 
 ## UI 부품
 
@@ -103,6 +106,10 @@
   같은 글로 거절하는지는 [미확인]. 그래서 Workbench는 이 꼴만 읽어 화면의 언어로 바꾸고(`host-failure.js`, design.md
   "호스트 실패"), API 이름이 없는 hc의 글은 `cannot reach <기계>:`까지 있을 때만 받는다.
 - **동시에 도는 `exec`에는 한도가 있다.** 넘으면 아무것도 실행하지 않고 곧바로 `'herdr.exec': 16 execs are running already`로 거절한다. 문구는 herdr-core(`hc`)의 exec 처리에서 나온다. 앱을 다시 켠 직후 원격 space를 보는 창에서 패널들이 한꺼번에 읽을 때 한 번 보였고, 다음 새로고침에는 사라졌다. [관찰] 한도가 기계마다인지, 앱 연결마다인지, mod마다인지는 가르지 않았다.
+- **`terminals()`에는 foreground pid가 있다. 다른 기계의 터미널도 그렇다.** 원소의 키는 32개로, `pid`(터미널이 띄운 셸)와 `foreground`(`{ argv, cwd, name, pid }`, 지금 앞에서 도는 프로그램)가 있다. 터미널 29개(이 컴퓨터 9개, 다른 기계 셋(Linux 하나, macOS 둘) 20개)가 모두 `foreground.pid`를 가졌고, Claude Code 터미널은 `foreground.name`이 `claude`였다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] `focused()`(`space`, `tab`, `pane`, `terminal`, `shown`, `agent`, `cwd`, `selection`)와 `agents()`(주소·pane·space·tab·상태·`app`·`program` 등 16개)에는 pid가 없다. 그래서 에이전트의 프로세스는 `focused().terminal`이나 `agents()[i].address`로 `terminals()`의 원소를 찾아 `foreground.pid`로 안다.
+- **다른 기계 pane의 `panes()[i].branch`도 채워진다.** 다른 기계 셋의 터미널 pane 14개 중 `branch`가 있는 10개는 그 기계에서 `git branch --show-current`로 읽은 값과 같았고, git 저장소가 아닌 폴더 3개는 `null`이었다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱]
+- **mod의 `exec`로 `hc`를 부를 수 있다.** mod에서 `sh -c 'echo "$PATH"; command -v hc'`는 `~/.local/bin`이 든 PATH와 `~/.local/bin/hc`를 돌려줬고, `exec("hc", ["get", "<기계>/<터미널>", "--json"])`과 절대 경로로 부른 것 모두 0으로 끝나 `pid`·`foreground`가 든 JSON을 줬다. [실험: herdr-app 0.1.21, macOS, 실행 중인 앱] 이 컴퓨터의 터미널 주소로 부르는 것과, 다른 설치에서도 PATH에 `hc`가 있는지는 [미확인].
+- mod 안 `exec({ on })`의 왕복 지연은 [미확인]이다. 화면이 잠긴 동안에는 `exec`가 몰려서 오므로(위 "화면이 잠긴 동안" 항목), 풀린 화면의 실행 중인 앱에서 잰다.
 - **끝나지 않은 호스트 작업은 runtime 하나에 1,024개까지다.** `herdr-app check`로 `init`에서 각각 1,100번 부르면
   `cx.sleep`, `cx.timer.after`, `exec`, `cx.spawn` 모두 1,024번까지 받고 1,025번째부터 곧바로 던졌다. 문구는 차례로
   `cx.sleep(ms) exceeded the per-runtime outstanding host task limit of 1024`, `cx.timer.after(ms, fn) exceeded …`,

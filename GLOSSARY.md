@@ -221,6 +221,28 @@ _Avoid_: 충돌 상태, 멈춤
 지난 커밋 고치기(메시지 편집, 삭제, 스쿼시, 픽스업, Interactive rebase 등)가 다시 쌓을 커밋마다의 동작과 순서. 모든 고치기가 이것 하나로 Rebase를 돌린다.
 _Avoid_: todo 파일, 편집 목록
 
+### Status bar
+
+**Status bar**:
+`workbench` 레이아웃 맨 아래에 창 폭 전체(사이드바 아래까지)로 놓이는 26px 줄. 왼쪽에 Agent·Git Section, 오른쪽에 System Section의 Status item을 놓고, 오른쪽 끝의 설정 단추가 Settings popup을 연다. `workbench` 레이아웃에만 있다([ADR 0013](docs/adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)).
+_Avoid_: 상태 표시줄, 하단 바, 툴바
+
+**Status item**(상태 항목):
+Status bar에 놓이는 값 하나(CPU, 메모리 등). 항목 표(`status-items.js`)의 한 줄이 id, Section, 처음 보임을 정하고, 보이기·끄기는 Settings popup에서 고른다. 화면에 그릴 때는 shown(값), none(숨김), failed(이유와 앞서 읽은 값), stale(오래된 값과 경과 시간) 가운데 하나다.
+_Avoid_: 위젯, 칩, 세그먼트
+
+**Section**(구역):
+Status item의 묶음. Agent(에이전트), Git, System(시스템) 셋이고, 아이콘 색이 Section마다 다르다. 값을 읽는 것은 System Section뿐이다.
+_Avoid_: 그룹, 영역
+
+**System popup**(이 Mac):
+Status bar의 System 항목을 누르면 그 항목 바로 위에 뜨는 620×330 팝업. 머리줄에 이 Mac의 메모리 크기, 그 아래 System item마다 칸 하나를 두 칸씩 놓고, CPU·메모리 칸에는 최근 읽기의 막대그래프가 붙는다. 스스로 읽지 않고 Status bar가 읽은 값을 그린다. Esc, 바깥 누름, 같은 항목을 다시 누르면 닫힌다.
+_Avoid_: 시스템 창, 상세 팝업
+
+**Settings popup**(Status bar 설정):
+Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section별로 두 단에 나눠 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`).
+_Avoid_: 환경설정, Settings(Herdr의 설정 창과 헷갈림)
+
 ### 모습
 
 **Icon theme**:
@@ -306,7 +328,7 @@ _Avoid_: 원격 공간, 원격 탭, SSH 공간
 ### 배치
 
 **Workbench layout**:
-Herdr의 `main` 레이아웃(예전 설치가 남긴 `git-tools` 레이아웃이 있으면 그것)을 처음 한 번 복제해 Commit panel, Files panel, Git panel, Git button 자리를 넣은 레이아웃. 이름은 `workbench`이고, 설치할 때마다 `main`의 지금 모습에서 다시 만든다.
+Herdr의 `main` 레이아웃(예전 설치가 남긴 `git-tools` 레이아웃이 있으면 그것)을 처음 한 번 복제해 Commit panel, Files panel, Git panel, Git button, Status bar 자리를 넣은 레이아웃. 이름은 `workbench`이고, 설치할 때마다 `main`의 지금 모습에서 다시 만든다.
 _Avoid_: git-tools layout(예전 설치의 레이아웃)
 
 **Peek**:

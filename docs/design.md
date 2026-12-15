@@ -11,7 +11,7 @@ Commit, Reset과 지난 커밋 고치기, 충돌 해결, 비교 화면도 이 �
 cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 새 탭의 편집기 pane, 또는 파일 팝업에
 보여 주고, 편집기 pane의 파일 탭에서 마크다운·svg 원문과 코드를 고쳐 저장한다. 의존성과 빌드 단계가 없는 JS 파일 묶음이다. Git
 화면은 `workbench` 레이아웃 안에서 돌고, 뷰어는 `link_handlers`가 이 mod를 부르는 레이아웃이면 어디서든
-돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `cmd-k`가 여는 작은 두
+돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `workbench` 레이아웃 맨 아래의 Status bar는 이 Mac의 CPU, 메모리, 메모리 압력, 디스크를 보인다. `cmd-k`가 여는 작은 두
 번째 mod `workbench-commit`(Launcher)이 함께 깔린다.
 
 ## 2. 화면 구성
@@ -65,6 +65,16 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   팝업이 자기 안에 그 줄 옆으로 그린다.
 - **VCS Operations popup** (`view-vcs-ops.js`, 판단은 `vcs-ops.js`): `cmd-shift-v`가 여는, git 동작에
   1~0 번호를 단 팝업.
+- **Status bar** (`view-status-bar.js`): `workbench` 레이아웃 맨 아래 블록 `status-bar`(26px)에 창 폭 전체로 그리는 줄.
+  항목 표(`status-items.js`)의 Status item을 Section별로 놓는다: 왼쪽에 Agent·Git, 오른쪽에 System, 오른쪽 끝에 설정
+  단추. 값을 읽는 것은 System Section(CPU, 메모리, 메모리 압력과 스왑, 디스크)뿐이고, 항목은 아이콘, 6칸 미터, 고정폭
+  숫자다. 읽기와 항목 상태는 `status-read.js`, 그리는 모양은 `status-face.js`가 정한다(4절 "Status bar").
+- **System popup** (`view-system-popup.js`, 칸의 값은 `system-cells.js`): System 항목을 누르면 그 위에 뜨는 620×330
+  팝업. 항목마다 칸 하나를 두 칸씩 놓고, CPU·메모리 칸에는 최근 읽기의 막대그래프를 그린다. 열린 채 다시 누르면 닫히기만
+  한다(`popup-press.js`).
+- **Settings popup** (`view-status-settings.js`, 줄은 `status-settings-rows.js`): Status bar의 설정 단추나 우클릭이 여는
+  620×430 팝업. Status bar가 그리는 Section의 항목마다 체크박스를 두고, 단 자리는 왼쪽에 Agent, 오른쪽에 Git·System이다.
+  지금은 System Section만 그리므로 System 한 단만 보인다.
 - **충돌 창**: Conflicts dialog (`view-conflicts.js`)와 Merge Revisions dialog
   (`view-merge-revisions.js`). 동작이 충돌로 멈추면 그 동작을 연 사본이 Conflicts dialog를 연다.
 - **동작 창**: Smart dialog (`view-smart.js`), Stash와 Unstash (`view-stash.js`, `view-unstash.js`),
@@ -205,25 +215,28 @@ mods/workbench/
 |---|---|---|
 | 루트 | `main.js` | 사본마다 `entry-screen.js`의 `isViewer`로 뷰어(`EditorPane`, `ViewerPopup`, `PickerOverlay`)와 Git 화면(`GitTools`)을 가른다. Git 화면에는 버스·잠금·언어·시계를 넘긴 뒤 `props.view`로 화면을 고른다(`VIEWS` 표) |
 | 루트 | `link.js` | 링크 핸들러 `handleLink`: Herdr에 묻고(`panes`, 파일 접근, 확장자 목록) 판단은 `link-target.js`, 열기는 `open-beside.js`에 맡긴다 |
-| 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
+| 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`, `icons/phosphor/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
+| `core/domain` | `status-items.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/ports` | `git-port.js` | git 실행기의 꼴: `READ`, `ASK_IN_C`, `outsideRepo`, `missingFolder`, `chunks`, 결과 `{ ok, code, out, err }` |
+| `core/ports` | `status-port.js` | Status bar 읽기의 포트: 창 상태(`window()`), `exec`, 파일 읽기, 시계, 고른 설정 |
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치, 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
+| `core/app` | `status-read.js`, `status-system.js`, `status-settings.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, 설정 파일 읽기의 해석과 고르기 |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
 | `adapters/out` | `system-lang.js`, `file-access.js`, `local-write.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
 | `adapters/in/viewer` | `editor-pane.js`, `file-view.js`, `file-popup.js`, `editors.js`, `tab-strip.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 편집기 pane 사본(`EditorPane`: 파일 탭, 탭 줄과 메뉴, 닫기와 묻는 띠, 초안과 되살리기, 요청), 파일 하나의 보기(`FileView`: 읽기, 감시, 편집과 저장, 찾기, 탭·셸 명령의 배선), 파일 팝업과 경로 고르기 창의 사본, 편집기를 만드는 곳(`editors.js`), 머리줄, 찾기 막대, 세 보기 |
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
-| `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-log-button.js`, `view-panel-tabs.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, Git button, Git panel의 탭 줄 |
+| `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-log-button.js`, `view-panel-tabs.js`, `view-status-bar.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, Git button, Git panel의 탭 줄, Status bar |
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
-| `adapters/in/dialogs` | 나머지 `view-*.js`(35개) | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js` |
+| `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js` |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js` | 화면 쪽 순수 계산과 데이터: 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `system-cells.js`, `status-settings-rows.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 System popup의 칸, Settings popup의 줄, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
 `.oxlintrc.json`이 있고, `tools/`에 아이콘 생성기 `gen-icon-theme.mjs`와 검사 스크립트가 있다. 각 모듈의 책임과 함정은 그 파일의 머리 주석에 있다.
@@ -371,11 +384,11 @@ mods/workbench/
   사용자의 `log.showSignature`가 켜져 있으면 git이 서명된 커밋의 검증 줄을 `log`·`show`가 낼 글
   앞에 붙여, 정해진 꼴로 읽는 출력이 깨진다.
 - 판단은 git 모듈과 순수 모듈(`core/`, `adapters/in/logic`)에 둔다. 되살릴지, 누구를 걸지, 어떤 아이콘인지, 어느 언어인지를
-  화면이 정하지 않는다. 화면의 모양과 동작에는 자동 테스트가 없기 때문이다(화면 모듈을 돌리는 테스트 여섯은
+  화면이 정하지 않는다. 화면의 모양과 동작에는 자동 테스트가 없기 때문이다(화면 모듈을 돌리는 테스트 아홉은
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 낡을 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지, 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, 항목·설정 단추·우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지를(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지, 팝업이 곧바로 닫혀도 연 막대가 저장하는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`에 쓰지 않는지, macOS가 아니면 줄을 세지 않는지를).
 
 ### 사본과 상태
 
@@ -794,6 +807,17 @@ Herdr의 내장 `main` 레이아웃은 구조 변경을 받지 않는다. 그래
   레이아웃의 처음 너비 240px)과 68px 블록 `git-log-button`(Git 버튼)을 차례로 둔다. 탭 바의 mod는
   Files와 Changes 버튼을 직접 그리고 다른 버튼을 받지 않기 때문이다. row가 탭 바의 높이를 받고 블록
   사이에는 끌 수 있는 경계가 없다.
+- **Status bar는 루트를 감싼 column의 맨 아래 블록이다**([ADR 0013](adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)). `main`의 루트(row `root`)를 새 루트
+  column `status-root`(크기 조절 없음)의 첫 자식으로 넣고 그 아래에 26px 블록 `status-bar`를 둔다. 그래서 줄이 사이드바
+  아래까지 창 폭 전체를 차지한다. Herdr가 루트에서만 읽는 키(`titlebar`, `traffic_lights`, `options`, `link_handlers`,
+  `cloned_from`, `theme`·`terminal_padding` 같은 모습, 뒤의 Herdr가 더할 키까지)는 새 루트로 옮기고, 옛 루트는 id와 어느
+  노드나 가질 수 있는 키(`layout.mjs`의 `NODE_KEYS`)를 지킨다. 칠(`border`, `radius`, `shadow`, `focus`)도 그 키라 옛 루트에
+  남는다: 새 루트로 가면 테두리가 막대까지 감싸고, 그 노드를 고치는 옵션이 칠을 찾지 못한다. 새 루트에도 `background`를 복사한다.
+  입력에 이미 `status-root`나 `status-bar` id의 노드가 있으면 거절한다: Herdr의 노드 id는 하나여야 명령과 저장한 상태가 노드를
+  가른다(제 출력의 두 노드는 그 전에 벗겨 낸다). 노드 id가 모두
+  그대로라 Herdr가 id로 저장한 크기와 보임(`layouts/.state/`)이 이어진다. 창 버튼과 겹치지 않으므로 모든 OS와 공용판에
+  넣는다. 제 출력에서는 `status-root` 안의 루트를 꺼내(옮긴 키를 되돌려) 같은 것을 다시 만들고, 옛 파일과 견줄 때도 옮기기만
+  한 키는 빠진 것으로 세지 않는다.
 - **위젯 블록은 위젯 너비에 맞춘다.** 위젯이 자기 내용의 너비를 재어, 값이 바뀔 때만
   `layout.resize {id: "git-vcs-widget", px}`로 블록을 그 너비(양쪽 여백 2px씩 포함)로 바꾼다
   (`ui-size.js`의 `widgetBlockWidth`). 위젯은 블록 왼쪽, Changes 버튼 바로 옆에 붙고 Git 버튼과의
@@ -1781,6 +1805,111 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   Commit panel만 처리하므로 Log panel이 주인이면 빠진다. 브랜치…는 VCS widget 팝업을 연다. 변경 내용
   스태시 취소…는 가장 최근 stash로 연다.
 - 메뉴 막대 API가 없어 Git 메뉴 대신 이 팝업이 같은 항목을 모은다.
+
+### Status bar
+
+- **항목 표 하나를 Status bar와 Settings popup이 함께 읽는다**(`status-items.js`의 `STATUS_ITEMS`). 항목마다 id,
+  Section, 처음 보임이 있고 표의 순서가 그리는 순서다. 표에는 Agent·Git·System 세 Section의 항목 14개가 다 있다.
+- **그리는 Section도 한 곳에서 정한다**(`status-read.js`의 `DRAWN_SECTIONS`, 지금은 System뿐). 그 가운데 이 플랫폼에서
+  읽기가 도는 것은 `sectionsOn`이 Herdr의 `window()` 플랫폼으로 가린다(System은 macOS만). `statusItems`는 그 밖의 항목을
+  늘 none으로 두고, Settings popup(`status-settings-rows.js`)은 그 Section의 줄만 나열하고 센다. 지금 보이는지가 아니라 플랫폼으로
+  가르므로 macOS에서 꺼 둔 항목도 다시 켤 수 있고, 다른 OS에서는 켜도 보일 수 없는 줄을 보이지 않는다(줄이 없다는 알림 한 줄). 그래서
+  Section에 읽기를 붙일 때 여기에 더하면 Status bar와 Settings popup이 함께 따르고, 그리지 않는 항목이 체크박스로만
+  남지 않는다. 저장 파일의 다른 Section 항목 키는 읽고 쓸 때 그대로 둔다(`status-settings.js`의 `choose`).
+- **항목 상태는 넷이고 core가 정한다**(`status-read.js`의 `statusItems`). none은 그리지 않는다: 꺼 두었거나, 아직 읽은
+  값이 없거나, 이 플랫폼에 그 항목의 읽기가 없다. shown은 값, failed는 마지막 읽기의 실패 이유 한 줄과 그 전에 읽은
+  값(있으면 그 값을, 없으면 `—`를 흐리게), stale은 `STALE_MS`(65초)보다 오래 전에 읽은 값과 경과 시간(흐리게)이다.
+  화면(`view-status-bar.js`)은 상태를 `status-face.js`의 `faceOf`로 모양(글자, 미터의 켠 칸, 경고색, 흐림, 툴팁)으로
+  바꿔 그리기만 한다. 경고색은 CPU 85% 이상, 디스크 90% 넘음, 메모리 압력 warning이 `ansi3`, critical이 `ansi1`이다.
+  경고색은 미터의 켠 칸에 칠하고, 켠 칸이 없으면(스왑을 쓰지 않거나 1/12보다 덜 쓴 메모리 압력 경고) 값을 그 색으로 그린다:
+  칸을 켜면 쓰지 않은 스왑을 쓴 것처럼 보인다.
+  System popup도 같은 `faceOf`에서 경고색과 흐림을 받아 줄과 팝업이 다르게 말하지 않는다.
+- **읽기는 포트 하나로 바깥에 닿는다**(`status-port.js`). 포트는 `snapshot`(Herdr의 `window()`: 플랫폼, 보이는지,
+  앞인지), `exec`, `readFile`(지금은 파일을 읽는 읽기가 없어 null), `now`, `settings`(고른 것)를 가진 객체 하나다.
+  git 로직이 `exec`를 인자로 받는 것과 같은 까닭으로, 읽기와 판단을 node 테스트가 기록한 명령 출력과 가짜 시계·창으로
+  돌린다. `statusPort`는 읽기 전에 멤버가 함수인지 보고, 아니면 그 이름을 대며 던진다.
+- **System 읽기는 `exec` 한 번이다**(`status-system.js`). `iostat -n 0 -c 2 -w 1`, `vm_stat`,
+  `sysctl -n hw.memsize kern.memorystatus_vm_pressure_level vm.swapusage`, `df -k /System/Volumes/Data`를 `sh -c` 하나에
+  묶고, 명령마다 이름 줄과 종료 코드 줄로 감싸 한 명령의 실패가 다른 값을 지우지 않게 한다. Herdr가 동시에 돌리는
+  `exec`는 16개까지이고([플랫폼](herdr-mod-platform.md)) Git 화면과 나눠 쓰기 때문이다. `top`은 표본 하나에 2~3초가
+  걸리고 "사용 중" 메모리에 파일 캐시를 넣어 쓰지 않는다. iostat의 첫 표본은 부팅 뒤 평균이라 1초 뒤의 둘째 표본을
+  써서, 읽기 한 번이 약 1.1초 걸린다. 메모리는 (anonymous − purgeable + wired + compressor) 페이지 × 페이지 크기,
+  디스크는 Data 볼륨이 든 APFS 컨테이너에서 쓸 수 없는 몫(크기 − available)이다. 10초 안에 끝나지 않으면 실패다.
+- **주기는 창의 상태를 따른다**(`dueRead`). 창이 앞이면 `FAST_MS`(5초)마다, 다른 창 뒤면 `SLOW_MS`(30초)마다 읽고,
+  창이 보이지 않으면(`window().visible`이 거짓, 숨기거나 최소화) 읽지 않는다. macOS가 아니거나 System 항목이 모두
+  꺼져 있어도 읽지 않는다. CPU·메모리는 초마다 바뀌지만 몇 초마다 보면 충분하고, 읽기 한 번이 프로세스 넷을 1초 남짓
+  돌리기 때문이다. 사본의 `FAST_MS` 타이머 하나가 울릴 때마다 `dueRead`에 묻고, 타이머가 몇백 ms 일찍 울려도 읽도록
+  1초를 봐준다. 사본은 한 번에 하나만 읽고, `STUCK_MS`(30초) 동안 답이 없는 읽기는 버린 뒤 그 늦은 답을 쓰지 않는다:
+  Herdr의 `exec`가 끝내 답하지 않은 적이 있다. 읽지 않는 틱에도 창이 보이고 막대에 값(shown이나 stale)이 있으면 다시
+  그려, 오래된 값이 제때 stale로 바뀌고 경과 시간이 늘어난다. 낡을 값이 없으면(macOS가 아님, System 항목이 모두 꺼짐)
+  다시 그리지 않는다: 화면에 바뀔 것이 없다. stale 기준 65초는 느린 주기 두 번과 틱 하나다. 읽기 작업을 Herdr가 거절하면
+  (호스트 작업 한도) `spawnOrUndo`로 `busySince`를 되돌려, 다음 틱이 `STUCK_MS`를 기다리지 않고 읽는다.
+- **첫 읽기는 `init`이 아니라 타이머에서 시작한다.** 레이아웃을 바꿔 돌아올 때 `init`에서 곧바로 시작한 읽기는 답도
+  거절도 없이 멈춘 적이 있고([플랫폼](herdr-mod-platform.md)), 그 읽기가 도는 것으로 세는 동안(`STUCK_MS`) 다른 읽기가
+  시작하지 않는다. 그래서 `init`이 `cx.timer.after(0)`에서 설정 파일 읽기를 시작하고, 첫 System 읽기는 그 읽기가 답한 뒤에
+  시작한다: 저장된 선택을 알기 전에 읽으면 System 항목을 모두 꺼 두었어도 명령을 한 번 돌린다. `FIRST_LOOK`(6초)까지
+  한 번도 답이 없는 System 읽기는 버리고 한 번 다시 하고, 그때까지 끝나지 않은 설정 파일 읽기도 다시 한다. 그 다시 한
+  읽기마저 `LAST_LOOK`(12초)까지 답하지 않으면 더 기다리지 않고 모듈이 가진 선택(다른 사본이 읽지 않았으면 기본값)으로
+  System 읽기를 시작한다: 설정 읽기가 답을 잃은 사본이 System을 영영 읽지 않는 것보다, 꺼 둔 항목에 명령을 한 번 돌리는 편이
+  낫다. 늦게 온 설정 답은 그대로 받는다. 다시 한 읽기를 요청한 것만으로 첫 읽기의 답을 버리지 않는다: 첫 읽기가 늦게라도
+  먼저 답하면 그 답이 선택이다. 설정 답은 더 새 읽기의 답이나 저장을 이미 받은 뒤에만 버리고(`takeRead`, 요청 때 받은 차례
+  `asked`와 받은 차례 `taken`), 실패한 읽기는 아무것도 받지 않으니 다른 답을 버리게 하지도 않는다. 그래서 버려진 답은
+  늘 더 새 선택이 이미 있다는 뜻이고, 그 뒤에 `choicesRead`를 참으로 둬도 저장된 선택 없이 읽지 않는다.
+- **System popup은 스스로 읽지 않고 Status bar의 읽기를 그린다**(`view-system-popup.js`). 열 때 Status bar 사본이 지닌
+  읽기(`kept`)를 props로 받고, 열린 동안 1초마다 사본들이 남긴 가장 새 읽기(`latestKept`, 모듈 상태)를 가져온다. 그래서
+  값은 Status bar의 주기로 바뀌고, 같은 값을 얻으려 `exec`를 두 번 돌리지 않는다. 다시 그리기는 창 전체를 칠하므로 1초 틱은
+  칸의 모델(`systemCells`)이 마지막으로 그린 것과 다를 때만 `notify`한다: 새 읽기, stale로 바뀌는 값, 보이는 경과
+  시간. 창이 보이지 않으면(`window().visible`) 아무것도 하지 않는다. CPU·메모리 칸의 막대그래프는 `keepReading`이 남긴
+  최근 좋은 읽기 `SERIES`(24)번의 몫이다(창이 앞이면 2분). 머리줄의 메모리 크기는 System 읽기가 남긴 총량
+  (`memoryTotal`)이라, Memory 항목을 꺼서 그 칸이 없어도 남는다.
+- **팝업 자리는 누른 곳 바로 위다**(`ui-size.js`의 `pressAbove`). Status bar가 창 맨 아래에 있고 System Section이 오른쪽
+  끝이라, 팝업의 오른쪽 끝을 누른 요소의 오른쪽 끝에 맞추고 요소 2px 위에 둔다. 막대를 오른쪽 누르면 누른 요소가 막대
+  전체라, 그때는 팝업 오른쪽 끝을 누른 x에 둔다(`edge: "press"`). 창 왼쪽·위 끝 밖으로는 나가지 않는다.
+- **막대의 항목과 설정 단추는 막대 높이를 꽉 채운다**(`h_full`, 내용은 그 안 가운데). `pressAbove`는 누른 요소의 위를
+  기준으로 삼으므로, 요소 위가 곧 막대 위여야 어느 요소를 눌러도 팝업 아래 끝이 막대 2px 위에 온다. 항목이 내용 높이로
+  막대 가운데 놓이면 요소 위가 막대 위보다 낮아 팝업이 그만큼 막대 안으로 내려간다. 누를 자리도 막대 높이만큼 넓어진다.
+- **자리는 창 px로, 크기는 zoom을 곱해 셈한다.** Herdr는 `at`을 창 px 그대로 쓰고 `width`·`height`는 zoom을 곱해
+  그린다(`docs/herdr-mod-platform.md`). 누른 자리도 창 px라, `pressAbove`가 크기에 zoom을 곱해 뺀다. zoom은 여는 쪽
+  (`view-status-bar.js` `openPopup`)이 `settings()`에서 `zoomOf`로 한 번 읽어 넘기고, 팝업마다 따로 곱하지 않는다.
+  `openOverlay`에 주는 크기는 레이아웃 px 그대로다.
+- **팝업 카드 높이는 px로 준다**(`SYSTEM_POPUP.height`, `SETTINGS_POPUP.height`). 팝업 오버레이는 mod가 그린 내용의
+  높이를 따르므로 `size_full()`로 그린 카드는 내용에서 끝나 막대와 띈다.
+  System popup과 Settings popup은 `popupPress` 하나를 함께 써서, 한 팝업을 닫는 누름이 다른 팝업을 열지 않는다. 다른
+  팝업을 닫은 누름으로 연 팝업은 `init`의 첫 호출이 답하지 않기 때문이다(`popup-press.js`). 같은 까닭으로 Settings
+  popup도 설정 파일을 타이머에서 읽는다.
+- **설정은 앱 전체에 하나다**(`status-settings.js`). 고른 것은 레이아웃의 `options`가 아니라 앱 홈
+  `workbench/settings.json`의 키 `statusItems`(`{ "<id>": true | false }`)에 둔다. 설치가 레이아웃을 다시 만들 때
+  `options`는 옮기지 않고([ADR 0013](adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)), 어느 레이아웃의 Status bar든 같은 항목을 보여야 하기 때문이다. 파일
+  읽기(`app-files.js`의 `readAppSettings`)는 missing(파일 없음: 모두 처음 보임), ok(그 키의 값), broken(JSON 객체 하나가
+  아님: 처음 보임과 Settings popup 머리줄 아래의 이유 한 줄), error(읽지 못함: 전에 쓰던 것 그대로) 넷을 가르고,
+  `takeSettings`가 넷을 저마다 받는다. 키의 값이 객체가 아니어도(`[false]`, `null`) broken으로 받되 이유 줄에 파일과 키
+  이름을 함께 적고(`status.settings.keyBroken`), 넷 밖의 값은 던진다. broken인 파일은 그대로 두고 저장하지 않는다(다른 설정과
+  같다). 키만 깨졌으면 쓰는 순간에 다시 보고(`savedWith`가 null, `changeAppSetting`에 `LEAVE`) 파일을 건드리지 않은 채
+  실패로 알린다: 그 파일의 다른 설정은 멀쩡할 수 있다.
+- **고르면 먼저 보이고, 저장은 팝업을 연 막대가 한다.** 모듈 상태는 둘로 나뉜다: 파일에서 마지막으로 확인한 선택
+  (`chosen`, 읽었거나 쓴 것)과 아직 저장하지 않은 누름(`pending`, 항목마다 마지막 누름). 보이는 것은 앞의 것 위에 뒤의 것을
+  얹은 것이라(`withPending`), Settings popup의 줄을 누르면(`pickChoice`) 모든 Status bar 사본과 System popup이 다음
+  그림부터 따른다. 팝업은 저장하지 않고 `status-save` 이벤트에 자기를 연 막대의 버스 id(`props.owner`)를 실어 보낸다.
+  팝업은 저장 중에도 Esc나 바깥 누름으로 닫히고 닫힌 사본은 다음 `await` 뒤를 실행하지 않으므로, "창의 쓰기"처럼 오래 사는
+  쪽이 맡는다. 사본끼리는 약속이나 콜백 없이 공유 모듈 상태와 이벤트만 오간다. 막대(`saveChoices`)는 한 번에 하나만
+  저장하고(모듈 상태 `savingSince`, `STUCK_MS`보다 오래된 표시는 무시), 저장이 도는 동안 온 누름은 그 저장이 끝난 뒤
+  이어서 저장해 마지막 누름이 이긴다. `STUCK_MS`를 넘긴 저장은 다음 저장이 시작된 뒤에도 답할 수 있으므로, 저장은 자기가
+  아직 주인인지(`savingSince`가 자기 시작 시각인지)를 `changeAppSetting`의 쓰기 시도마다, 그리고 답을 받은 뒤 다시 본다.
+  주인이 아니면 `LEAVE`로 쓰지 않고 답도 받지 않는다. 이미 떠난 쓰기가 새 저장보다 늦게 닿을 수는 있어(새 저장이 쓸 것이
+  없었으면 내용 비교 쓰기가 막지 못한다), 주인이 아닌 저장이 성공으로 답하면 보낸 항목을 지금 보이는 대로 다시 저장한다
+  (`restate`, `shownOf`). 한 번의 저장은 `changeAppSetting`이 쓰는 순간의 파일이 가진 `statusItems` 위에 보낸
+  누름만 얹어, 다른 사본이 그사이 저장한 항목을 지우지 않는다. 연 막대가 이벤트를 받기 전에 사라졌으면 어느 막대든 다음
+  틱이 남은 누름을 저장한다. 저장이 끝나면 `status-choices` 이벤트(`broadcast`)를 받은 사본들이 파일을 다시 읽는다. 저장이
+  실패하면 보낸 누름을 버리고 파일을 다시 읽어 줄이 파일대로 돌아가고 머리줄 아래에 이유를 보인다. 그 읽기마저 실패하면
+  마지막으로 확인한 선택으로 돌아간다. 저장이 끝나면 받은 차례를 새로 받아(`taken`), 그 전에 요청한 파일 읽기의 늦은 답은
+  버린다. 실패 이유(`failure`)는 그것을 그린 Settings popup이 닫히거나(`forgetFailure`가 그 팝업이 그린 실패만 지움)
+  다음 저장이 성공할 때까지 남는다: 팝업을 닫은 뒤에 실패한 저장은 다음에 여는 팝업이 알린다.
+- **지킨 힙 규칙.** 모든 mod가 힙 하나(256 MB)를 함께 쓰고 순환 쓰레기와 다시 불러오기의 비용은 앱을 다시 시작할
+  때까지 남으므로([플랫폼](herdr-mod-platform.md), 5절), 늘 도는 Status bar는 쥐는 것을 고정된 크기로 둔다. 사본이
+  지니는 것은 항목마다 마지막 값과 실패, 차트마다 숫자 24개뿐이다(`keepReading`). 읽기는 사본마다 하나이고 버린 읽기의
+  늦은 답은 쓰지 않는다. 타이머는 사본마다 늘 도는 `FAST_MS` 하나와 시작 때 한 번 도는 셋(0 ms, `FIRST_LOOK`, `LAST_LOOK`), System
+  popup은 열린 동안 1초 하나, Settings popup은 시작 때 한 번 도는 하나다. 팝업은 `exec`를 돌리지 않고 Status bar의
+  읽기를 가리키며, System popup은 닫힐 때 그 참조를 놓는다. `render()`의 일은 표의 항목 수만큼이다.
 
 ### Log의 읽기와 필터
 
@@ -2884,7 +3013,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 세 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node
@@ -2900,6 +3029,12 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 
 ## 7. 알려진 한계
 
+- Status bar는 `workbench` 레이아웃에만 있다([ADR 0013](adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)). System Section은 macOS에서만 읽고, 다른 OS의
+  Status bar는 설정 단추만 그린다. Agent·Git Section은 읽는 것이 없어 Status bar에 그리지 않고, Settings popup에도 나오지
+  않는다.
+- System popup은 Status bar와 모듈을 함께 쓰는 것(`latestKept`)으로 새 읽기를 받는다. 사본끼리 모듈을 함께 쓰지 않는
+  경우에는 연 순간의 값만 보이고 65초 뒤 흐려진다. 그런 경우가 실제로 생기는지는 확인하지 않았다(`hand-over.js`가
+  말하는 경우와 같다).
 - Files panel의 휴지통으로 이동은 macOS 15 이상, macOS 창, 이 컴퓨터의 space에서만 된다. 다른 머신 space, Linux 창,
   Windows 창에서는 Files panel에서 지울 길이 없다. Windows 창의 이 컴퓨터에는 새 파일·새 디렉터리·이름 변경·복제가 없다.
 - Files panel의 복사·붙여넣기는 macOS 창, 이 컴퓨터의 space에서만 된다(`osascript`). 복사는 한 줄씩이다. Herdr 앱의

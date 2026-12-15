@@ -67,6 +67,19 @@ const parseSettings = (text) => {
   } catch { return null; }
 };
 
+// readAppSettings() → { state, file, value?, err? }: the settings file read, telling apart what a
+// caller does differently (status-settings.js takeSettings): "missing" (no file yet), "ok" with
+// value (the settings object; an empty file is {}), "broken" (not one JSON object) and "error"
+// with err (the read failed). file: the file's path.
+export async function readAppSettings() {
+  const file = pathOf(SETTINGS);
+  let text;
+  try { text = await readTextFile(file); } catch (error) { return { state: "error", file, err: String(error?.message ?? error) }; }
+  if (text == null) return { state: "missing", file };
+  const value = parseSettings(text);
+  return value === null ? { state: "broken", file } : { state: "ok", file, value };
+}
+
 // appSettings() → the settings object ({} when there is none yet or it can't be read).
 export async function appSettings() {
   try { return parseSettings(await readTextFile(pathOf(SETTINGS))) ?? {}; } catch { return {}; }
@@ -82,13 +95,28 @@ export async function appSetting(key, fallback = undefined) {
 // removes it). Another copy's keys saved in the meantime are kept: the change is made again
 // on what the file holds when a write is refused. A file that isn't one JSON object is left
 // as it is and nothing is saved (msg ui.settingsUnreadable).
-export async function saveAppSetting(key, value) {
-  let unreadable = false;
+export function saveAppSetting(key, value) {
+  return changeAppSetting(key, () => value);
+}
+
+// What a change given to changeAppSetting returns to leave the file as it is.
+export const LEAVE = Symbol("leave the settings file");
+
+// changeAppSetting(key, change) → saveAppSetting's answer, saving change(value) where value is
+// what the file holds under `key` as the write is made (undefined when nothing is), so a part
+// of the key another copy saved in the meantime is kept too. A change that returns LEAVE
+// writes nothing, and the answer is { ok: false, left: true }.
+export async function changeAppSetting(key, change) {
+  let unreadable = false, left = false;
   const r = await updateText(fileIo(SETTINGS), (text) => {
     const now = parseSettings(text);
     unreadable = now === null;
+    left = false;
     if (unreadable) return text;
     const next = { ...now };
+    const value = change(now[key]);
+    left = value === LEAVE;
+    if (left) return text;
     if (value === undefined) delete next[key];
     else next[key] = value;
     const out = `${JSON.stringify(next, null, 2)}\n`;
@@ -98,5 +126,6 @@ export async function saveAppSetting(key, value) {
     const file = pathOf(SETTINGS);
     return { ok: false, err: `${file} isn't one JSON object, so it was left as it is: fix or remove it to save settings again.`, msg: { key: "ui.settingsUnreadable", args: { file } } };
   }
+  if (left) return { ok: false, left: true };
   return r.ok ? { ok: true } : { ok: false, err: r.err };
 }

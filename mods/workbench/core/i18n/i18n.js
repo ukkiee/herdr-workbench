@@ -41,6 +41,7 @@ import * as alerts from "./messages-alerts.js";
 import * as picker from "./messages-picker.js";
 import * as find from "./messages-find.js";
 import * as editor from "./messages-editor.js";
+import * as status from "./messages-status.js";
 
 export const LANGS = ["en", "ko"];
 
@@ -101,7 +102,7 @@ export const askAgainAfter = (attempt) => ASK_AGAIN[attempt] ?? ASK_LATER;
 // messages-*.js in the folder and fails when one of its keys doesn't come out of `t`.
 // GIT_TABLES are the git screens' areas, VIEWER_TABLES the side viewer's (the viewer, the
 // path picker and the link handler), whose sentences are all plain strings.
-export const GIT_TABLES = [ui, restore, branches, filters, commit, log, dialogs, files, gitConsole, conflicts, ops, compare, reset, revision, stash, vcs, vcsOps, rewrite, smart, graph, refs, remote, pick, merge, interactive, worktree, branchTree, patch];
+export const GIT_TABLES = [ui, restore, branches, filters, commit, log, dialogs, files, gitConsole, conflicts, ops, compare, reset, revision, stash, vcs, vcsOps, rewrite, smart, graph, refs, remote, pick, merge, interactive, worktree, branchTree, patch, status];
 export const VIEWER_TABLES = [header, body, alerts, picker, find, editor];
 export const TABLES = [...GIT_TABLES, ...VIEWER_TABLES];
 
