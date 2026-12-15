@@ -5,8 +5,8 @@
 Git tools and a file viewer for the [Herdr](https://herdr.dev) desktop app, in one mod. Commit,
 push, browse history and branches, stash, merge, rebase, resolve conflicts and fix older commits
 without leaving the window, and open a file path an agent printed in an editor pane beside its
-conversation. A Status bar along the bottom of the window shows the agent you work with and how
-busy this Mac is.
+conversation. A Status bar along the bottom of the window shows the agent you work with, the branch
+and its pull request, and how busy this Mac is.
 
 ![Workbench's Git screens](preview.png)
 
@@ -1074,13 +1074,16 @@ are UTF-8 with no NUL byte.
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
 whole width, under the sidebar too. Its left side shows the agent you work with, Claude Code or
-Codex (the Agent Section); on macOS its right side shows this Mac (the System Section).
+Codex (the Agent Section), then the focused pane's branch and its pull request (the Git
+Section); on macOS its right side shows this Mac (the System Section).
 
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
 value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
 fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
-Both Sections read every 5 seconds while the Herdr window is in front, every 30 seconds while
-it is behind other windows, and not while it is hidden or minimized.
+The Agent and System Sections read every 5 seconds while the Herdr window is in front, every 30
+seconds while it is behind other windows, and not while it is hidden or minimized; the Git
+Section reads on its own times, below. A Section with every item off isn't read, and neither is
+the pull request while its item is off.
 
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
   the Status bar settings: every item the bar can show on this computer, by Section, each with a
@@ -1140,6 +1143,43 @@ nothing.
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;
   the tab shows how much is left meanwhile.
+
+### Git Section
+
+The Git Section follows the repository of the focused pane, on the machine of its space, and
+shows what the VCS widget shows there:
+
+- **Branch**: the branch HEAD is on, or the short commit of a detached HEAD.
+- **Ahead and behind**: the commits to push (↑) and to pull (↓), only when either isn't 0.
+- **Operation in progress**: a merge, rebase, cherry-pick or revert git stopped in the middle
+  of, with a yellow icon, in place of the branch and its counts.
+- **Pull request**: the number of the branch's pull request on GitHub (`#42`), its icon colored
+  by its state (open, draft, merged or closed), then a badge for its checks: passed, failed,
+  running or none. The tooltip says both in words.
+
+It reads git every 10 seconds while the Herdr window shows, behind other windows too, and at
+once when a terminal's git moves a branch or HEAD or starts or ends an operation in a repository
+on this computer. A folder outside any repository, or a machine that can't be reached, shows no
+Git items. When a read fails, the items go dim with the values read before and git's first line
+in the tooltip.
+
+- **Press a Git item** to open the VCS widget's popup right above it, its left edge on the
+  item's.
+- **Press the pull request** to open it in your browser.
+
+The pull request is read with `gh`, the GitHub CLI, on this computer, also for a repository on
+another machine: only the address of its remote is read there. It is a pull request from the
+branch, under the name the branch has on the remote it tracks (else on `origin`): an open one,
+else the newest. gh's active account asks first; when GitHub turns it away, each other account
+gh is signed in to on github.com asks once, and the one that answers asks first for that owner
+next time. gh's active account is never switched. It reads every 60 seconds while the window
+shows, and at once when the repository or the branch changes.
+
+When there is no pull request to show, the item hides, and the Pull request row of the Status
+bar settings says why: gh isn't installed, gh isn't signed in, no signed-in account can read
+the repository, the remote isn't on GitHub, the branch has no pull request, or HEAD is detached.
+A read that fails (no network, say) shows the pull request read before (or `—`) dim, with the
+reason in the tooltip.
 
 ### System Section
 
@@ -1254,6 +1294,22 @@ no file is open.
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
       a new rollout's first line and last `turn_context` line once with `head` and `grep`,
       then the bytes it grew by with `tail`.
+  - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
+    repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
+    when Herdr's folder watch sees a terminal's git change the repository's git folder (this
+    computer only), never while the window is hidden or minimized, and none while all four Git
+    items are off. The VCS widget, where it shows, reads the same repository on its own, so
+    these reads run twice.
+  - The Status bar's Pull request item runs `gh` on this computer, each call in one `sh -c`
+    that first checks `command -v gh` and gives up after 20 seconds. A read is
+    `gh api --include` GET requests: the branch's pull requests
+    (`repos/<owner>/<name>/pulls`), then the pull request's check runs and commit status. When
+    GitHub turns an account away, it runs `gh auth status --json hosts` and, for each other
+    account, `gh auth token --hostname github.com --user <login>`, whose token reaches gh in
+    `GH_TOKEN`, never as an argument. It reads every 60 seconds while the window shows and at
+    once when the repository or the branch changes, one read at a time (given up after 2
+    minutes), and none while the item is off or before the bar has read which items are on.
+    It changes no gh setting and no account.
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
     (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
     for `node` on the `PATH` Herdr's `exec` gets. One run at a time per machine; a run is
@@ -1284,6 +1340,8 @@ no file is open.
     Update, or save a remote with Fetch from the remote on.
   - `git pull` for Pull and the branch menus' Pull into.
   - `git push` when you press Push, Force Push or Push Tag.
+  - `gh api` GET requests to GitHub for the Status bar's Pull request item (above); it writes
+    nothing to GitHub. Pressing the item opens the pull request's page in your browser.
   - The editor pane opens no connection of its own. A file on another machine is read and
     written through Herdr's connection to that machine. A web or mail link you click in a
     document is handed to the system: `open` on macOS, `xdg-open` on Linux, the window's own
@@ -1591,7 +1649,7 @@ no file is open.
 - **In a space on another machine nothing watches the files**: a working file's diff and a
   Revision file tab read again every 10 seconds while on screen.
 - **The Status bar's System Section reads only on macOS.** Elsewhere the bar shows the Agent
-  Section and its settings button, and in every OS it is only in the `workbench` layout:
+  and Git Sections and its settings button, and in every OS it is only in the `workbench` layout:
   `main` and your other layouts don't get it.
 - **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
@@ -1644,6 +1702,20 @@ no file is open.
   first says.
 - **A `node` without zstd skips compressed Codex records** (`.jsonl.zst`), and the Accounts
   tab says how many.
+- **The pull request is github.com's only.** A remote on GitHub Enterprise or any other host
+  counts as not on GitHub. A pull request from a fork to the repository it came from isn't
+  found: only the repository of the branch's own remote is asked. Of a commit's check runs, the
+  first 100 count.
+- **The Pull request row's reason is what a bar read last when the popup drew.** It doesn't
+  change by itself while the popup stays open: close it and open it again.
+- **Another gh account's token is in gh's environment** while that gh runs, never in its
+  arguments. A program of the same user that reads other processes' environments can see it.
+- **In a Windows window the pull request isn't read**: gh runs through `sh`, so the item shows
+  dim with the reason.
+- **The Git Section and the VCS widget read the same repository separately**, so its git reads
+  run twice.
+- **Right after Herdr starts or the mod reloads, the first bar may read git once** before it
+  has read which items are on, even with every Git item off. It runs no gh before then.
 
 ### Editor pane and file popup
 

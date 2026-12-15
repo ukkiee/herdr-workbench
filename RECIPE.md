@@ -1189,9 +1189,10 @@ no `>_` on the cards.
 On every OS, a 26px block `status-bar` at the bottom of the `workbench` layout, under
 everything else and across the window's whole width, under the sidebar too. `chrome`
 background, text at 12px in `muted`, 8px side padding, 12px between its parts. From the
-left: the Agent Section, a gap, the System Section, then the settings button. The Git Section
-is in the item table but not drawn (`DRAWN_SECTIONS`). The System Section is read only on
-macOS; elsewhere the bar holds the Agent Section and the settings button. Each item and the settings button is as tall as the bar
+left: the Agent Section, the Git Section, a gap, the System Section, then the settings button.
+The Git Section shows what the bar's own VCS widget reads of the focused pane's repository, on
+any OS. The System Section is read only on macOS; elsewhere the bar holds the Agent and Git
+Sections and the settings button. Each item and the settings button is as tall as the bar
 (`h_full()`), its parts in the middle: a popup goes over the top of the element pressed, which
 is then the bar's top. An item only as tall as its text would put the popup that much into the bar.
 
@@ -1233,6 +1234,30 @@ is then the bar's top. An item only as tall as its text would put the popup that
   the Agent Section is empty. In a space on another machine: no tokens and no usage limits; a
   Codex agent there: nothing.
 
+- **A Git item**, 10px from the next, for the focused pane's repository on its space's machine,
+  on any OS: its icon at 12px in the accent, 4px, then the value in `foreground` in the bar's
+  font; no meter. In order:
+  - Branch (`git-branch.svg`): the branch's name, or a detached HEAD's short commit.
+  - Ahead and behind: `arrow-up.svg` and the commits to push, then `arrow-down.svg` and the
+    commits to pull, each only when not 0; the item is gone when both are 0.
+  - Operation in progress (`warning.svg` in `ansi3`): the VCS widget's words for it
+    (`Merging {name}`, `Rebasing {name}`, …), in place of the branch and the counts.
+  - Pull request (`git-pull-request.svg`, `git-merge.svg` once merged): `#42`, the icon in `done`
+    when open, `dim` as a draft, `ansi5` merged and `ansi1` closed; then the checks' badge at
+    12px: `check-circle.svg` in `done` (passed), `x-circle.svg` in `ansi1` (failed),
+    `circle-notch.svg` in `blocked` (running), `circle-dashed.svg` in `dim` (none). No badge when
+    the checks couldn't be read.
+- **Git tooltips**: `Branch {name}` or `HEAD detached at {hash}`; `{n} commits to push` and
+  `{n} commits to pull`, joined with ` · ` when both; the operation's words;
+  `Pull request #{number} · {state}` (`open`, `draft`, `merged`, `closed`), then ` · ` and
+  `checks passed`, `checks failed`, `checks running`, `no checks` or `checks couldn't be read`.
+- **Git dim and hidden**: a failed git read dims each item that had a value in that folder,
+  with it, and the branch with `—` when none had, the tooltip `Couldn't read git: {detail}`
+  (git's first line). A failed pull request read keeps the one shown last for the same folder,
+  repository and branch, dim (or `—`), with `Couldn't read the pull request: {detail}`. A folder
+  outside any repository, a machine that can't be reached, or every Git item off: no Git items.
+  The pull request hides when there is none to show, and the Settings popup's row says why.
+
 - **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells
   (3×8px, 1px corners, 2px apart) lit from the left for the item's share in the accent, or in
   `ansi3` (warning) or `ansi1` (critical), unlit in `border`; 4px, then the value in
@@ -1259,8 +1284,10 @@ is then the bar's top. An item only as tall as its text would put the popup that
 - **The settings button** at the right end: `sliders-horizontal.svg` at 12px in `muted`, tooltip
   `Status bar settings`. A press on it, or a right press anywhere on the bar, opens the
   Settings popup; a press on a System item opens the System popup right above it with its right
-  edge on the item's, and a press on an Agent item the Agent popup right above it with its left
-  edge on the item's; each with its bottom 2px above the bar at any zoom.
+  edge on the item's; a press on an Agent item the Agent popup, and a press on a Git item the VCS
+  widget's popup (380×520), right above it with its left edge on the item's; each with its bottom
+  2px above the bar at any zoom; and a press on the pull request opens it in the browser (a
+  notification says why when that fails).
 
 ### System popup
 
@@ -1312,17 +1339,24 @@ above the bar, kept inside the window's left edge. `popover` background, text 12
   the 430px it opened with, so a long list of account folders ends cut at its bottom edge and the
   bar shows there is more. The columns hold only the Sections the bar draws on this computer
   (`status-read.js` `sectionsOn`: those of `DRAWN_SECTIONS` whose reader runs on the platform
-  `window()` reports): Agent at the left, System at the right, a column with none of them left
-  out. On macOS the bar draws both, so the popup has two columns, Agent at the left and System at
-  the right, and the header counts their ten items (`10 of 10 shown`); on any other OS the System
-  Section is left out (`6 of 6 shown`). A Section is a card (8px
-  corners, a 1px `border` line) with its name at 11.5px in `muted` (`Agent`, `System`) and a
-  row per item of it in the table: a 14px checkbox drawn as the Commit panel's, 8px, the item's
-  name (`Model`, `Context`, `Cache`, `Tokens`, `Usage limits`, `Version`; `CPU`, `Memory`,
+  `window()` reports): Agent at the left, Git then System at the right, a column with none of
+  them left out. On macOS the bar draws all three, so the popup has two columns, Agent at the
+  left and Git then System at the right, and the header counts all fourteen items
+  (`14 of 14 shown`); on any other OS the System Section is left out (`10 of 10 shown`). A
+  Section is a card (8px
+  corners, a 1px `border` line) with its name at 11.5px in `muted` (`Agent`, `Git`,
+  `System`) and a row per item of it in the table: a 14px checkbox drawn as the Commit panel's,
+  8px, the item's name (`Model`, `Context`, `Cache`, `Tokens`, `Usage limits`, `Version`;
+  `Branch`, `Ahead and behind`, `Operation in progress`, `Pull request`; `CPU`, `Memory`,
   `Memory pressure`, `Disk`), `hover` under the pointer. The file's other keys and the saved
   choices of items not listed stay in the file, and a press on a row keeps them. A press on the row or its checkbox turns the item on or off. A
   row whose reader says why it hides an item that is on shows that reason at 11.5px in `muted`
-  under the name, cut to one line; no reader gives one.
+  under the name, cut to one line. Only the Pull request row has one, from the pull request read
+  of the bar that drew last (`view-status-bar.js` `latestGitStates`, `status-pr.js`
+  `prReason`), taken as the popup opens: `Install gh, the GitHub CLI, to see the pull
+  request`, `Sign in to gh (gh auth login) to see the pull request`, `No signed-in gh account
+  can read {repo}`, `The branch's remote isn't on GitHub`, `No pull request from {branch}`,
+  `HEAD is detached: no branch to find a pull request from`.
 - **Account folders**, a card as a Section's under the Agent Section, titled `Account folders`:
   a row per folder the list read gave (`agent-accounts.js` `listFolders`), the checkbox, then
   its path with the home folder written `~`, and for a folder you added an × button (18px,
@@ -2184,13 +2218,32 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   minimized), while every System item is off, or while the read going is younger than 30 s. A
   read that goes longer is dropped, and its late answer is not used. The `exec` itself gives
   up after 10 s. A read the host refuses (past its limit of outstanding tasks) counts as none
-  going: the next tick reads. A tick that doesn't read draws again
+  going: the next tick reads; so does the pull request's. A tick that doesn't read draws again
   while the window shows and a value on the bar changes with time (`status-read.js` `ages`: a
   System or Agent value shown or stale, or an Agent value drawn dim after a failed read, as the
   cache's idle time and the limits' age count from now), so a value turns dim at 65 s and its
-  age goes on; with none (every such item off) it draws nothing.
+  age goes on; with none (the Git Section alone, every such item off) it draws nothing.
 - **Items turned off aren't read.** No Section reads before this copy has read the choices (or
-  stopped waiting for them at 12 s): the System and Agent reads wait in the tick.
+  stopped waiting for them at 12 s): the System and Agent reads wait in the tick, the VCS widget
+  is `quiet` and its held read is made from a 0 ms timer once they are read, and gh waits for
+  `choicesRead`. With the Pull request item off no gh runs; with every Git item off the bar's VCS
+  widget reads no git (a held read is made once an item is on again).
+- **When the Git Section reads.** The bar's own VCS widget reads as the widget block does
+  (`readHeads` without tags, `readOperation`, the favorites; on the space's machine): from a 0 ms
+  timer after the bar starts, again once at 6 s if still unanswered, every 10 s (`POLL`), when
+  the folder followed changes (once it has stayed), on `changed` for its repository, and when
+  the watch on the git folder (this computer only) sees a ref, HEAD or an operation change.
+  Never while the window isn't visible or while every Git item is off; a read held back then is
+  made once that ends. The bar's Git states go to `latestGitStates` on every draw.
+- **When the pull request reads.** From the bar's 5 s timer, and from a 0 ms timer set by
+  `render` when the folder, the repository's root or the branch changes (`prKey`); then every
+  60 s (`PR_MS`, less 1 s for a timer that rings early). Only while the window is visible, the
+  Pull request item is on and this copy has read the choices; one read at a time, given up after
+  2 minutes (`PR_STUCK_MS`) with its late answer dropped. A read: the branch and the remote it
+  tracks with git on the space's machine, then gh on this computer: the pull request list, then
+  the chosen one's check runs and commit status together. When GitHub turns the account away:
+  `gh auth status --json hosts`, then each other github.com account once. What it keeps per key:
+  the result, the pull request shown last, and the account that answered per owner.
 - **What a read keeps**: per item the last value and when it was asked, and the last failure
   (the value before stays, drawn dim; the next good read clears the failure); the CPU and
   memory shares of the last 24 good reads, for the System popup's charts.
@@ -4133,9 +4186,11 @@ repositories):
 | `status-items.js` | `STATUS_ITEMS` (the Status bar's item table, in drawing order: each item's `id`, its `section` and whether it is `shown` when nothing is saved; all fourteen shown), `SECTIONS` (`agent`, `git`, `system`), `itemShown(item, saved)` (the saved true or false for the item's id, else its default) |
 | `status-port.js` | `statusPort(given)` → `given` once its members are functions (`snapshot`, `exec`, `now` and `settings`; `readFile`, `workspace`, `home` and `wait`, the copy's clock, may be null or left out), else a TypeError naming the member (the Status bar's port: what its readers may ask of Herdr; `settings()` holds the items' choices by id and the account folders' `accounts`) |
 | `status-system.js` | `SYSTEM_SCRIPT` (iostat, vm_stat, sysctl and df in one `sh -c`, each part after a line naming it and before one with its exit code), `readSystem(port)` → `{ at, cpu, memory, pressure, disk }` (one exec, 10 s timeout; an exec that can't start fails all four with `status.cantRun`), `systemOf(stdout)` → the four readings, each `{ ok: true, value }` or `{ ok: false, msg }` (`status.failed`, `status.unreadable` or `status.noAnswer`, naming the command; memory needs vm_stat and sysctl) |
-| `status-read.js` | `DRAWN_SECTIONS` (the Sections with a reader: `agent`, `system`), `sectionsOn(snapshot)` (those of them the bar draws and the Settings popup lists on the platform of Herdr's `window()`: `system` on macOS only; none with no window), `statusItems(kept, port)` → every item of the table with its state (`none`, also for an item outside `sectionsOn`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age; an Agent item only for the Active session read, a failure before any value on the model item alone; the limits item by its own read, `failed` when that failed and `stale` once the agent fetched the limits longer ago than `LIMITS_STALE_MS`), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `systemKept(kept)` (the System part alone, `{ asked, last, fail, series }`, which the System popup is handed), `keepAgent(kept, state)` (the agent read's state kept), `readStatus(port, kept)` (what is due read: the Active session's agent, then the System Section in one exec), `dueRead(kept, port, busySince)` (only while the window shows and no read younger than `STUCK_MS` goes: the agent at once when the Active session changed, the System Section on macOS with one of its items on, each every `FAST_MS` in front, `SLOW_MS` behind), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`), `ages(items)` (whether the items can draw otherwise as time goes with nothing read: a System or Agent value shown or stale, an Agent value dim after a failed read), `activeState(kept, port)` (the agent read's state when it is the Active session's, else null: the record the Agent popup sums up) |
+| `status-read.js` | `DRAWN_SECTIONS` (the Sections with a reader: `agent`, `git`, `system`), `sectionsOn(snapshot)` (those of them the bar draws and the Settings popup lists on the platform of Herdr's `window()`: `system` on macOS only; none with no window), `statusItems(kept, port, git?)` → every item of the table with its state (the Git Section's as `git` gives them, on any platform, the pr item's with `why` when hidden for a reason; `none`, also for an item outside `sectionsOn`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age; an Agent item only for the Active session read, a failure before any value on the model item alone; the limits item by its own read, `failed` when that failed and `stale` once the agent fetched the limits longer ago than `LIMITS_STALE_MS`), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `systemKept(kept)` (the System part alone, `{ asked, last, fail, series }`, which the System popup is handed), `keepAgent(kept, state)` (the agent read's state kept), `readStatus(port, kept)` (what is due read: the Active session's agent, then the System Section in one exec), `dueRead(kept, port, busySince)` (only while the window shows and no read younger than `STUCK_MS` goes: the agent at once when the Active session changed, the System Section on macOS with one of its items on, each every `FAST_MS` in front, `SLOW_MS` behind), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`), `ages(items)` (whether the items can draw otherwise as time goes with nothing read: a System or Agent value shown or stale, an Agent value dim after a failed read; never a Git state), `activeState(kept, port)` (the agent read's state when it is the Active session's, else null: the record the Agent popup sums up) |
 | `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`: the defaults and `status.settings.broken` naming the file; a key that isn't an object: the defaults and `status.settings.keyBroken` naming the file and the key; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws), `savedWith(saved, presses)` (the presses over the choices the file holds, or null when what it holds isn't an object of choices), `withPending(choices, presses)` (what the bar shows: the presses not saved yet over the choices), `unsent(presses, sent)` (the presses a save of `sent` leaves to save: those pressed again to another choice), `shownOf(choices, ids)` (whether each of those items shows by the choices, at its default with none), `FOLDERS_KEY` (`accountFolders`: the key the account folders added and removed are saved under, `{ add, remove }`), `NO_FOLDERS`, `foldersOf(value)` → `{ folders, dropped }` (the folder paths under `add` and `remove`, each once, and how many values weren't one; null when value isn't an object), `takeFolders(read, before)` → `{ folders, reason }` (the same four outcomes: `missing` and `broken` no folders chosen, `error` what was taken before; `status.folders.notObject` for a key that isn't an object, `status.folders.dropped` when values were left out), `withoutFolder(folders, row)`, `withFolder(folders, row)` (back, also when removed by a path linked to it), `addedFolder(folders, path)`, `forgotFolder(folders, path)` (one change each; undefined once nothing is added or removed, so the key leaves the file) |
-| `status-face.js` | `faceOf(item, t)` → `{ id, icon, image?, text, cells, tone, dim, tip }` or null for a hidden item (the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk, at warning pressure, from 90% of the auto-compact point and in a cache's last fifth, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason; the model item draws Herdr's icon for the agent's program, `image` when in its own colors; tokens with list-price dollars and the prices' date; the limits as `5h 42% · 7d 13%`, the meter the first window's, `warn` from 75% and `bad` from 90% of the most used one, the tooltip each reset, the plan and how long ago the agent fetched them, said once when stale; a Codex session's cache as how long ago its last response came, `3m ago`), `STATUS_ICONS` (each item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ageWords(ms, t)` (how long ago a value was read: seconds under two minutes, else minutes), `compact(n)` (tokens in a few characters: `950`, `121K`, `1.2M`), `grouped(n)` (digits in groups of three), `dollars(n)` (`$1,234.50`), `clock(ms)` (`HH:MM`) |
+| `status-face.js` | `faceOf(item, t)` → `{ id, icon, image?, iconColor?, parts?, badge?, text, cells, tone, dim, tip }` or null for a hidden item (the Git items without a meter: the branch, the commits to push and to pull as `parts` each after its arrow, an operation in progress named by `operationName` with its icon in `ansi3`, a pull request as `#number` with its icon in its state's color (open `done`, draft `dim`, merged `ansi5` with the merge icon, closed `ansi1`) and its checks as a `badge` (passed `done`, failed `ansi1`, running `blocked`, none `dim`; none when they couldn't be read); the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk, at warning pressure, from 90% of the auto-compact point and in a cache's last fifth, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason; the model item draws Herdr's icon for the agent's program, `image` when in its own colors; tokens with list-price dollars and the prices' date; the limits as `5h 42% · 7d 13%`, the meter the first window's, `warn` from 75% and `bad` from 90% of the most used one, the tooltip each reset, the plan and how long ago the agent fetched them, said once when stale; a Codex session's cache as how long ago its last response came, `3m ago`), `STATUS_ICONS` (each item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `BEHIND_ICON` (the arrow before the commits to pull), `MERGED_ICON` (a merged pull request's), `CI_ICONS` (the checks' badge: `pass`, `fail`, `pending`, `none`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ageWords(ms, t)` (how long ago a value was read: seconds under two minutes, else minutes), `compact(n)` (tokens in a few characters: `950`, `121K`, `1.2M`), `grouped(n)` (digits in groups of three), `dollars(n)` (`$1,234.50`), `clock(ms)` (`HH:MM`) |
+| `status-git.js` | `gitStates(heads, op, last)` → `{ states: { branch, sync, operation }, last }` (the Git Section's states from what the Status bar's VCS widget read, decided by `widgetFace`: the branch or a detached HEAD's short commit, the commits to push and to pull when either is not 0, an operation in progress in place of both; a failed read dim with git's first line as `status.gitFailed` and `last`, the values read before in that repository; no repository: all none) |
+| `status-pr.js` | `readPr({ exec, git, root }, accounts)` → `{ kind: "shown", pr: { number, state, ci, url }, owner, login }`, `{ kind: "none", reason, args }` or `{ kind: "failed", detail }` (the branch's pull request on GitHub under its name on the remote it tracks, else `origin`: an open one before the newest; gh on this computer through `sh -c` with the repository named, `gh api --include` GETs only; the reason by the shell's 127 (`noGh`), gh's exit 4 (`signedOut`), GitHub's 401, 403 but the rate limit, and 404 for every account gh lists on github.com (`noAccess`), an address not on github.com or no such remote (`notGithub`), an empty list (`noPr`), a detached HEAD (`noBranch`); another account's token read by the shell from `gh auth token` into `GH_TOKEN`, never an argument; the account that answered first for the owner next time), `githubRepo(url)` → `{ owner, name }` or null (git's URL and scp-like forms, github.com only), `ciOf(runs, status)` (`fail`, `pending`, `pass` or `none` from the check runs and the commit statuses), `prKey(widget)`, `keepPr(kept, key, result, now)`, `prDue(kept, key, now, busySince)` (at once for a new folder, repository or branch, then every `PR_MS`, never while a read younger than `PR_STUCK_MS` goes), `prState(kept, key)` (the pr item's state; none with `why` `{ key, args }`), `prReason(kept, key)` (that reason alone, for the Settings popup), `PR_REASONS`, `PR_MS` (60 s), `PR_STUCK_MS` (2 min) |
 | `claude-models.js` | `modelName(model)` (`claude-opus-5-5` → `Opus 5.5`, an id it doesn't know as it is), `windowOf(model, requested)` → `{ window, compactAt }` or null (Claude Code's model rules: Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later 1M compacting near 400K, Opus 4.6 and Sonnet 4.6 1M only as `[1m]`, other Claude models 200K, Mythos none), `PRICES_AS_OF` (the day of the list prices), `tokensOf(usage)` → `{ input, write5m, write1h, read, output }` (a write not split by lifetime counts as 5-minute), `costOf(model, usage)` → dollars at list prices, US-only inference 1.1 times, Haiku 5.5's dearer prices over a 100K prompt, or null for a model without a price or a fast-mode request, `priceRules()` → `{ pattern, prices, long, longPrompt, usOnly }` (the prices and rules `costOf` goes by, as plain data, for the session helper that prices requests in node) |
 | `active-session.js` | `followAgent(memory, { focused, agents, spaces })` → `{ memory, agent }` (the Active session: the focused pane's agent, a layout terminal block's by its terminal, else the agent focused last in the same space, which `memory` keeps per space; none once its pane closes or it moves to another space; a space no longer listed is forgotten; the same `memory` object when nothing changed), `agentKind(agent)` → "claude", "codex" or null (by the agent's report or its program) |
 | `agent-accounts.js` | `ACCOUNTS_SCRIPT` (one `sh -c` that lists the home's `.claude*` and `.codex*` folders and the added ones with their real paths and those of their `sessions/` and `projects/`, and the removed ones' real paths), `readAccounts(port, home, saved)` → `{ ok: true, accounts }` or `{ ok: false, msg }` (`status.accountsFailed`; one exec, 10 s timeout; `saved`: `{ add, remove }` of absolute paths), `accountsFrom(stdout, saved)` → `[{ kind, path, real, sessions, projects }]` (the account folders: a Claude one holds `sessions/` or `projects/`, a Codex one `sessions/`; a found folder's kind by its name, an added one's by what it holds; removed by path or real path; one per real path, the first in name order), `listFolders(port, home, saved)` → `{ ok: true, rows }` or the same failure (the Settings popup's list from the same exec), `folderRows(stdout, saved)` → `[{ path, real, kind, how, on, removedBy }]` (each folder with records once by its real path, `found` or `added`, off when removed; then an added folder gone or without records and a removed one gone; `removedBy` the removed paths that name it), `checkFolder(port, home, saved, picked)` → `{ ok: true, outcome }` (`added`, `noRecords` without `sessions/` or `projects/`, or `same` with the folder of the list that has its real path) or the same failure, `isFolderPath(path)` (absolute, no tab or line break) |
@@ -5041,7 +5096,7 @@ plain strings (`VIEWER_TABLES`).
   behind tens of thousands of tabs, drawn without colors so the draw is the find's paint,
   `status-bar`, `status-bar-codex` and `status-bar-remote`, the Status bar with its Agent items for a
   Claude Code session, for a Codex session and for a Claude Code session on another machine (no
-  tokens or limits, two items failed) and its System items, `system-popup`, the System popup
+  tokens or limits, two items failed), its Git items and its System items, `system-popup`, the System popup
   with its four cells, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, Accounts with more account rows than the tab is tall, and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
@@ -5142,6 +5197,16 @@ plain strings (`VIEWER_TABLES`).
   `lsof`) and the rollouts' first lines (`head -n 1`, `grep -F` for the last `turn_context`,
   `tail -n 1`). For Claude Code on another machine, `REMOTE_SCRIPT` there with `on` and a 5 s
   timeout: `sed`, `grep`, `tail -c`, `head`, `tr`, about 2 KB back. When it reads: "Status bar"
+  under How it behaves.
+- **For the Status bar's Pull request item**, always on this computer (no `on`): each call one
+  `exec("sh", ["-c", GH_SCRIPT, "sh", "github.com", <login or "">, …args], { timeout: 20000 })`.
+  The script exits 127 when `command -v gh` finds none; for another account it reads
+  `gh auth token --hostname github.com --user <login>` into `GH_TOKEN` (exit 97 when that
+  fails); then `exec gh`. The arguments: `api --include <path> --jq <fields>`, GETs of
+  `repos/<owner>/<name>/pulls?head=<owner>:<branch>&state=all&per_page=10`,
+  `repos/<owner>/<name>/commits/<sha>/check-runs?per_page=100` and
+  `repos/<owner>/<name>/commits/<sha>/status`; and `auth status --json hosts`. The remote's
+  address comes from `git remote get-url` on the space's machine. When it reads: "Status bar"
   under How it behaves.
 - **For the Agent popup**, `/bin/sh -c` that runs `command -v node` and then `node -e <script>`
   with the script and its arguments (a JSON line back, at most 64 KiB): This session's on the
@@ -5935,8 +6000,19 @@ plain strings (`VIEWER_TABLES`).
   Code's name for a cwd that isn't ASCII. Find `projects/*/<session id>.jsonl`.
 - Count a Claude Code response once by message id and request id: it is written as one line
   per content block. Leave out `<synthetic>` lines and sidechain lines from the bar's counts.
+- Don't copy the widget's rules into the Git Section: the bar hosts a `VcsWidget` as a
+  `WidgetHost` and `gitStates` goes by `widgetFace`, so the bar and the widget block never say
+  different things.
+- Don't put another gh account's token in gh's arguments, and don't run `gh auth switch`:
+  `GH_SCRIPT` reads it with `gh auth token --user` into `GH_TOKEN`, and the active account is
+  the one the person's own terminals use.
+- Tell the pull request's reasons apart by exit codes and HTTP status (`gh api --include`), not
+  by gh's words. A private repository answers 404 to an account that can't see it, so 404 counts
+  as turned away; a 403 with `x-ratelimit-remaining: 0` is a failure, not a reason.
+- Leave the Settings popup's reason line to the bars' reads (`latestGitStates`): the popup runs
+  no gh of its own.
 - Check the choices before any read: until this copy has read the file every item counts as on,
-  so the tick reads nothing.
+  so the tick reads nothing, the widget is `quiet` and gh waits for `choicesRead`.
 - Keep the four commands in one `exec`: Herdr runs at most 16 at once for every screen, and
   the Git screens need theirs.
 - Don't give the System popup a read of its own: it shows the bar's (`latestKept`), so the four
@@ -6327,7 +6403,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (191 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (193 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -8128,11 +8204,11 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    and 2px above the bar; `herdr-app do app.zoom_reset` after.
 5. Right-click the bar's empty middle: the Settings popup opens over the press, its right edge
    at the pointer and its bottom 2px above the bar, `Status bar`
-   and `10 of 10 shown` in its header, two columns: Agent (its six items, then the account
-   folders) at the left, System at the right. Press the
+   and `14 of 14 shown` in its header, two columns: Agent (its six items, then the account
+   folders) at the left, Git (its four items) then System at the right. Press the
    sliders icon while it is open: it closes and nothing opens. Press the sliders icon again: it
    opens.
-6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `9 of 10 shown`, and
+6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `13 of 14 shown`, and
    `statusItems` in `workbench/settings.json` holds `"disk": false` with the file's other
    settings still there. Run `node install.mjs`: the bar is still there, without disk. Check
    `Disk` again.
@@ -8155,7 +8231,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    pick a folder with session records anyway, and it is added (`accountFolders` `add`); take it
    off the list again.
 11. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
-   Settings popup `Status bar`, `10개 중 10개 보임`, `에이전트`, `계정 폴더` and `시스템`, the Agent
+   Settings popup `Status bar`, `14개 중 14개 보임`, `에이전트`, `계정 폴더` and `시스템`, the Agent
    popup's tabs `이 세션`, `오늘` and `계정`.
 12. In a space on this computer, start Claude Code and send it a prompt: within 5 seconds of the
     answer the bar's left side shows the model and effort, the context with a meter, the cache
@@ -8192,4 +8268,26 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
 19. In a space on another machine with Claude Code (when you have one): the model, context,
     cache and version show; the tokens and usage limits don't. This session sums it up on that
     machine.
-20. `herdr-app status` reports no mod error after steps 1–19.
+20. In a space on this computer, focus a terminal in a throwaway clone whose branch tracks a
+    remote: after the Agent items the bar shows the branch, `Branch <name>` on hover. Run
+    `git commit --allow-empty -m check`: `↑1` comes beside it at once, `1 commit to push` on
+    hover; `git reset --soft HEAD~1` takes it away. Press the branch: the VCS widget's popup opens
+    right above it, its left edge on the item's; press the branch again: it closes.
+21. Start a merge that conflicts there: the branch and the counts give way to `Merging <name>`
+    with a yellow icon at once; `git merge --abort`: the branch comes back.
+22. In a clone of a GitHub repository with `gh` signed in, on a branch with a pull request:
+    within a few seconds `#<n>` shows with its state's icon color and the checks' badge, and the
+    tooltip says the state and the checks (`Pull request #<n> · open · checks passed`). Press
+    it: the pull request opens in the browser. Check out a branch with none: the item leaves the
+    bar, and the Settings popup's Pull request row says `No pull request from <branch>` under
+    its name.
+23. In a terminal, run `while sleep 0.5; do pgrep -fl 'gh api'; done`: a gh about every 60
+    seconds. Uncheck Pull request: none for 2 minutes, and its row has no reason line. Check it
+    again: one within 60 seconds. Stop the loop.
+24. With the Git panel closed, run `git config --global trace2.eventTarget /tmp/git-events.json`
+    and count the VCS widget reads, `grep -c '"--format=%gs"' /tmp/git-events.json`, over 60 seconds with the window in
+    front (each read of the VCS widget's runs it once). Uncheck Branch, Ahead and behind, Operation in progress and Pull request: the Git
+    Section leaves the bar, and the next 60 seconds count about half as many, the VCS widget
+    block's alone. Check them again, then `git config --global --unset trace2.eventTarget` and
+    remove the file.
+25. `herdr-app status` reports no mod error after steps 1–24.

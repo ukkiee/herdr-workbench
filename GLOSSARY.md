@@ -224,7 +224,7 @@ _Avoid_: todo 파일, 편집 목록
 ### Status bar
 
 **Status bar**:
-`workbench` 레이아웃 맨 아래에 창 폭 전체(사이드바 아래까지)로 놓이는 26px 줄. 왼쪽에 Agent Section, 오른쪽에 System Section의 Status item을 놓고, 오른쪽 끝의 설정 단추가 Settings popup을 연다. `workbench` 레이아웃에만 있다([ADR 0013](docs/adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)).
+`workbench` 레이아웃 맨 아래에 창 폭 전체(사이드바 아래까지)로 놓이는 26px 줄. 왼쪽에 Agent Section과 Git Section, 오른쪽에 System Section의 Status item을 놓고, 오른쪽 끝의 설정 단추가 Settings popup을 연다. `workbench` 레이아웃에만 있다([ADR 0013](docs/adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)).
 _Avoid_: 상태 표시줄, 하단 바, 툴바
 
 **Status item**(상태 항목):
@@ -232,7 +232,7 @@ Status bar에 놓이는 값 하나(CPU, 메모리 등). 항목 표(`status-items
 _Avoid_: 위젯, 칩, 세그먼트
 
 **Section**(구역):
-Status item의 묶음. Agent(에이전트), Git, System(시스템) 셋이고, 아이콘 색이 Section마다 다르다. Status bar가 그리고 Settings popup이 나열하는 것은 읽기가 있는 Agent와 System Section이다(`status-read.js`의 `DRAWN_SECTIONS`). Git Section은 항목 표에만 있다.
+Status item의 묶음. Agent(에이전트), Git, System(시스템) 셋이고, 아이콘 색이 Section마다 다르다. Status bar가 그리고 Settings popup이 나열하는 것은 읽기가 있는 Section이고(`status-read.js`의 `DRAWN_SECTIONS`), 지금은 셋 다다. Git Section은 Branch, Ahead and behind, Operation in progress, Pull request 넷이고, 앞의 셋은 Status bar가 품은 VCS widget의 읽기를 보인다(`status-git.js`).
 _Avoid_: 그룹, 영역
 
 **System popup**(이 Mac):
@@ -242,6 +242,18 @@ _Avoid_: 시스템 창, 상세 팝업
 **Settings popup**(Status bar 설정):
 Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section별로 두 단에 나눠 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`). Agent Section 아래에 Account folder 목록을 둔다.
 _Avoid_: 환경설정, Settings(Herdr의 설정 창과 헷갈림)
+
+**Pull request item**(풀 리퀘스트 항목):
+Git Section의 Status item 하나(id `pr`). Git Section이 보이는 브랜치의 GitHub 풀 리퀘스트를 이 컴퓨터의 `gh`로 읽어 번호, 상태 색 아이콘, Check badge를 보이고, 누르면 브라우저에서 연다(`status-pr.js`). 보일 것이 없으면 숨고, 숨은 이유(`PR_REASONS`)를 Settings popup의 그 줄 아래 Reason line으로 보인다.
+_Avoid_: PR 칩, PR 배지
+
+**Check badge**(검사 배지):
+Pull request item의 번호 뒤에 붙는 아이콘 하나. 풀 리퀘스트 head 커밋의 check run과 commit status를 합친 결과(`ciOf`: pass, fail, pending, none)를 저마다의 아이콘과 색으로 보인다. 검사를 읽지 못하면 붙지 않는다.
+_Avoid_: CI 배지, 상태 배지
+
+**Reason line**(이유 줄):
+Settings popup에서 켜 두었는데 숨은 Status item의 줄 아래에 붙는 한 줄(`statusItems`의 `why`). 지금은 Pull request item만 있고, Status bar가 마지막으로 그린 Git Section의 상태(`latestGitStates`)에서 온다.
+_Avoid_: 경고 줄, 도움말
 
 **Active session**:
 Agent Section이 따르는 에이전트 하나. 포커스된 pane의 에이전트이고, 에이전트가 아닌 pane에 있는 동안은 같은 space에서 마지막으로 포커스한 에이전트다. 그 에이전트의 pane이 닫히거나 다른 space로 옮겨 가면 없다. Herdr는 포커스 기록을 두지 않아 Status bar가 그릴 때마다 space별로 기억한다(`active-session.js`). Claude Code는 어느 기계의 space든, Codex는 이 컴퓨터의 space만 읽는다.
