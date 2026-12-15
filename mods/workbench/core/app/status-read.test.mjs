@@ -35,6 +35,17 @@ const byId = (items) => Object.fromEntries(items.map((item) => [item.id, item]))
   for (const id of ["model", "context", "branch", "pr"]) assert.equal(items[id].state, "none", id);
 }
 
+// The Git Section's states come as the bar decided them (status-git.js gitStates), on any
+// platform; an item turned off stays hidden.
+{
+  const git = { branch: { state: "shown", value: { name: "main", detached: false } }, sync: { state: "none" }, operation: { state: "none" } };
+  const items = byId(statusItems(keepReading(null, null), portAt(0, { snapshot: { ...MAC, platform: "linux" } }), git));
+  assert.deepEqual(items.branch, { id: "branch", section: "git", state: "shown", value: { name: "main", detached: false } });
+  assert.deepEqual([items.sync.state, items.operation.state, items.pr.state, items.cpu.state], ["none", "none", "none", "none"]);
+  const off = byId(statusItems(keepReading(null, null), portAt(0, { settings: { branch: false } }), git));
+  assert.equal(off.branch.state, "none");
+}
+
 // A reading that fails is failed, with its reason; the value read before stays with it, to be
 // drawn dim. A failure with nothing read before has no value. The next good read clears it.
 {
@@ -253,8 +264,8 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
 }
 
 // What can draw otherwise as time goes with nothing read: a System or Agent value shown or stale,
-// and an Agent value drawn dim after a failed read (its idle time and age count from now). Items
-// with nothing, and a System value dim after a failure, don't.
+// and an Agent value drawn dim after a failed read (its idle time and age count from now). Git
+// states, items with nothing, and a System value dim after a failure don't.
 {
   const one = (section, state, extra = {}) => [{ id: "x", section, state, ...extra }];
   assert.equal(ages(one("system", "shown")), true);
@@ -263,7 +274,8 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
   assert.equal(ages(one("agent", "failed", { last: { idle: 1 } })), true);
   assert.equal(ages(one("agent", "failed", { last: null })), false);
   assert.equal(ages(one("system", "failed", { last: 1 })), false);
-  assert.equal(ages(one("system", "none")), false);
+  assert.equal(ages(one("git", "shown")), false);
+  assert.equal(ages([...one("git", "shown"), ...one("system", "none")]), false);
 }
 
 console.log("ok");
