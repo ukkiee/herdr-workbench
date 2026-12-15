@@ -94,7 +94,12 @@ function host() {
   const h = { tasks: [], timers: [], notified: 0 };
   h.cx = new Proxy({}, {
     get: (_t, k) => {
-      if (k === "spawn") return (fn) => { h.tasks.push(fn(h.cx)); return ANY; };
+      if (k === "spawn") return (fn) => {
+        // refuse: the host refuses the next task, as past its limit of outstanding tasks.
+        if (h.refuse) { h.refuse = false; throw new Error("too many host tasks"); }
+        h.tasks.push(fn(h.cx));
+        return ANY;
+      };
       if (k === "notify") return () => { h.notified++; };
       if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return ANY; } };
       return k === "then" ? undefined : ANY;
@@ -221,6 +226,62 @@ const FIRST_LOOK = 6000;
     assert.equal(kindsOf(n, "div").filter((d) => d.calls.w?.[0] === 3).length, 0);
     assert.equal(n.calls.tooltip[0], "시스템 명령을 실행할 수 없습니다: cannot run /bin/sh");
   }
+}
+
+// Nothing on screen can turn stale (another platform): the timer neither reads nor draws again.
+// With values shown, each tick draws again, so a value read too long ago turns stale on screen.
+{
+  win = { platform: "linux", visible: true, active: true };
+  const { h } = open();
+  ring(h, "after", 0);
+  await h.settle();
+  const before = h.notified;
+  ring(h, "every", 5000);
+  ring(h, "every", 5000);
+  await h.settle();
+  assert.equal(h.notified, before, "no redraw with nothing to turn stale");
+  win = { platform: "macos", visible: true, active: true };
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  const shown = open();
+  ring(shown.h, "after", 0);
+  await shown.h.settle();
+  const drawn = shown.h.notified;
+  ring(shown.h, "every", 5000);
+  await shown.h.settle();
+  assert.equal(shown.h.notified, drawn + 1);
+}
+
+// The host refuses the read's task (past its limit of outstanding tasks): the refusal is thrown,
+// and the next tick reads rather than wait out STUCK_MS as though a read were going.
+{
+  execs = [];
+  win = { platform: "macos", visible: false, active: false };
+  const { h } = open();
+  ring(h, "after", 0);
+  await h.settle();
+  win = { platform: "macos", visible: true, active: true };
+  h.refuse = true;
+  assert.throws(() => ring(h, "every", 5000), /too many host tasks/);
+  assert.equal(execs.length, 0);
+  ring(h, "every", 5000);
+  await h.settle();
+  assert.equal(execs.length, 1, "read on the next tick");
+}
+
+// Memory pressure at warning with no swap used: no meter cell lit, the warning color on the item
+// all the same.
+{
+  answer = async () => ({ code: 0, stdout: BUNDLE.replace("51539607552\n1\ntotal = 16384.00M  used = 15130.00M  free = 1254.00M", "51539607552\n2\ntotal = 0.00M  used = 0.00M  free = 0.00M"), stderr: "" });
+  const { bar, h } = open();
+  ring(h, "after", 0);
+  await h.settle();
+  const pressure = items(bar, h).find((n) => n.calls.id[0].startsWith("status-item-pressure"));
+  assert.equal(textOf(pressure), "0.0G");
+  const cells = kindsOf(pressure, "div").filter((d) => d.calls.w?.[0] === 3).map((d) => d.calls.bg[0]);
+  assert.deepEqual(cells, Array(6).fill(COLORS.border), "no swap drawn as used");
+  const colors = [pressure, ...kindsOf(pressure, "div"), ...kindsOf(pressure, "svg")].map((n) => n.calls.text_color?.[0]);
+  assert.ok(colors.includes(COLORS.ansi3), "the warning color shows");
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
 }
 
 // Where a popup opened from the bar ends: 2 px above the bar's top, at zoom 1 and 0.9, whichever

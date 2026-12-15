@@ -31,6 +31,7 @@ import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressAbove, zoomOf } from "../logic/ui-size.js";
+import { spawnOrUndo } from "../logic/later.js";
 import { tip } from "../shared/ui.js";
 
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
@@ -108,15 +109,17 @@ export default class StatusBar {
     this.tick(cx);
   }
 
-  // Reads when due; else draws again, so a value read too long ago turns stale on screen.
+  // Reads when due; else draws again while a value is on screen, so one read too long ago turns
+  // stale and a stale one's age goes on. With no value to age (another platform, every System
+  // item off) nothing changes on screen, so nothing is drawn again.
   tick(cx) {
     if (!dueRead(this.kept, this.port, this.busySince)) {
-      if (this.port.snapshot()?.visible) cx.notify();
+      if (this.port.snapshot()?.visible && statusItems(this.kept, this.port).some((item) => item.state === "shown" || item.state === "stale")) cx.notify();
       return;
     }
     const ask = ++this.asks;
     this.busySince = this.port.now();
-    cx.spawn(async (cx) => {
+    spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
       const kept = await readStatus(this.port, this.kept);
       if (ask !== this.asks) return;
       this.kept = kept;
@@ -193,12 +196,15 @@ function zone(t, id, faces, font, press) {
 }
 
 function itemElement(t, section, face, font, press) {
+  // A warning with no cell lit (memory pressure with no swap used) shows in the value's color:
+  // lit cells would draw swap that isn't used.
+  const value = face.tone && face.cells === 0 ? t[TONE_COLORS[face.tone]] ?? t.foreground : t.foreground;
   const el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
     .when(face.dim, (el) => el.opacity(DIM))
     .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e); }))
     .child(svg(face.icon).size(ICON).flex_none().text_color(t[SECTION_COLORS[section]] ?? t.muted))
     .when(face.cells !== null, (el) => el.child(meter(t, face)))
-    .child(div().flex_none().whitespace_nowrap().text_color(t.foreground).font_family(font ?? "JetBrains Mono").child(face.text));
+    .child(div().flex_none().whitespace_nowrap().text_color(value).font_family(font ?? "JetBrains Mono").child(face.text));
   return tip(el, face.tip, `status-item-${face.id}`);
 }
 
