@@ -1093,6 +1093,7 @@ fails, the item is drawn dim with the last value it read (or `—`), and the too
   the Status bar settings: every item the bar can show on this computer, by Section, each with
   a checkbox. A change shows at once and is saved for every layout, even if you close the
   settings right away; when you change an item twice quickly, the last change is the one kept.
+  If a save fails after you closed the settings, they say why the next time you open them.
 
 When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
 

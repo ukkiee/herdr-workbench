@@ -1233,7 +1233,7 @@ The card is 330px tall, not `size_full()`: a popup overlay is as tall as what it
 reaches down to the bar. `popover` background, text 12.8px.
 
 - **Header**, 36px, 14px side padding, a line under it: `This Mac` semibold, then the RAM in
-  `muted` (`48 GB`) once memory has been read.
+  `muted` (`48 GB`) once a System read has found it, with the Memory item turned off too.
 - **Cells**, two a row, 10px padding and gaps: one per System item the bar draws, in its order.
   A cell has 8px corners, a 1px `border` line and 10px padding. In it: the title at 12px in
   `muted` (`CPU`, `Memory`, `Memory pressure`, `Disk`); the value at 22px in the bar's font
@@ -2080,12 +2080,16 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   memory shares of the last 24 good reads, for the System popup's charts.
 - **The System popup** gets the bar's kept read in its props when it opens and, every 1 s
   while open, takes the newest read any copy of the bar kept, as new as the one shown or
-  newer, and draws again. It reads nothing itself. Closing it answers the bar.
+  newer. It draws again only when what it shows changed (a new read, a value turning dim, the
+  age it shows), and not at all while the window isn't visible: each redraw repaints the whole
+  window. It reads nothing itself. Closing it answers the bar.
 - **Which items show** is app-wide: `statusItems` in `workbench/settings.json`, an object of
   item ids and `true` or `false` (`{ "disk": false }`); an id not in the table and a value
   that isn't `true` or `false` are ignored, and an item not named shows. A bar reads the file
   from its first timer (again at 6 s if that read hasn't ended; no longer waited for at 12 s) and when another copy says it
-  saved (`status-choices`). The file read is one of four: missing (every item shows), ok, not
+  saved (`status-choices`). Whichever of those reads answers first is taken: an answer is dropped
+  only when a newer read's answer or a save was taken before it, never because a newer read was
+  only asked, and a read that failed drops nothing. The file read is one of four: missing (every item shows), ok, not
   one JSON object (every item shows and the Settings popup's note says why; nothing is
   saved), or failed (the choices from before stay). A `statusItems` that isn't an object
   (`[false]`, `null`) is taken as not one JSON object, its note naming the key, and a press is
@@ -2096,10 +2100,15 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   await. That bar saves one at a time, the presses in the order they came, each item's last
   press on what the file holds as the write is made (another copy's choice saved meanwhile
   stays); presses that come while a save goes are saved after it, so the last press wins. If
-  that bar is gone first, the next tick of any bar saves them. Then it tells the other copies
+  that bar is gone first, the next tick of any bar saves them. A save going longer than 30 s no
+  longer holds the next: a tick saves the presses again, and the older save, if it answers
+  later, writes nothing more (it looks again at every try of its write) and its answer is not
+  used; when a write of it already on its way lands after the newer save's, the items it sent
+  are saved again as they show, so the last press still wins. Then it tells the other copies
   (`status-choices`), which read the file again. A save that fails reads the file again, so the
   bars go back to it, and the note says why; when that read fails too, they go back to the
-  choices last read or saved.
+  choices last read or saved. The note stays until a Settings popup has shown it and closed, or
+  a save succeeds: a save that fails after its popup closed is told by the next one opened.
 
 ### Errors and limits on screen
 
