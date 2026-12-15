@@ -15,6 +15,8 @@
 //   codeLines(text, { lines, chars }) → { lines, cut }
 //   lineStart(text, line), reloadEdit(old, next, cursor)
 
+import { sameRuns } from "../../../core/domain/line-changes.js";
+
 // The longest file the File tab edits, in characters: the editor holds the whole text, and
 // what a released editor held may not come back to the heap all mods share.
 export const EDIT_CHARS = 400000;
@@ -253,48 +255,6 @@ function lineWent(a, b, line) {
     x0 = x + length; y0 = y + length;
   }
   return { line: b.length, gone: true };
-}
-
-// The lines `a` and `b` share, as runs [x, y, length] in order (Myers' diff: the fewest lines
-// put in and taken out), or null past DIFF_STEPS: the lines read and compared, about 0.5 µs a
-// step in the app's engine, so the diff stops within about 40 ms (a text can be 400,000
-// characters). The cursor then goes by characters.
-const DIFF_STEPS = 80000;
-function sameRuns(a, b) {
-  if (a.length + b.length > DIFF_STEPS) return null;
-  const ids = new Map(), id = (s) => { let v = ids.get(s); if (v === undefined) ids.set(s, v = ids.size); return v; };
-  const A = Int32Array.from(a, id), B = Int32Array.from(b, id);
-  const n = A.length, m = B.length, off = n + m + 1;
-  const v = new Int32Array(2 * off + 2);
-  // trace[d]: v for the diagonals -d..d as it was when round d began.
-  const trace = [];
-  let steps = n + m, end = -1;
-  for (let d = 0; d <= n + m && end < 0; d++) {
-    trace.push(v.slice(off - d, off + d + 1));
-    for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
-      let y = x - k;
-      while (x < n && y < m && A[x] === B[y]) { x += 1; y += 1; steps += 1; }
-      steps += 1;
-      if (steps > DIFF_STEPS) return null;
-      v[off + k] = x;
-      if (x >= n && y >= m) { end = d; break; }
-    }
-  }
-  if (end < 0) return null;
-  const runs = [];
-  let x = n, y = m;
-  for (let d = end; d > 0; d--) {
-    const t = trace[d], at = (k) => t[k + d];
-    const k = x - y;
-    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
-    const px = at(down ? k + 1 : k - 1), py = px - (down ? k + 1 : k - 1);
-    const sx = down ? px : px + 1;
-    if (x > sx) runs.push([sx, sx - k, x - sx]);
-    x = px; y = py;
-  }
-  if (x > 0) runs.push([0, 0, x]);
-  return runs.reverse();
 }
 
 // Where, in `text`, the line and column at the end of `before` are (cut to that line's
