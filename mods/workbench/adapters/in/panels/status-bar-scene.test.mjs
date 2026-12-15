@@ -3,13 +3,19 @@
 // it, and draws a failed read dim with its reason; it draws the Agent Section for a focused Claude
 // Code agent from its session record and for a Codex agent from its rollout, and drops it when
 // the agent's pane closes or is on another machine; the Settings
-// popup lists the Agent Section's items, and one turned off there leaves the bar. Every item and
-// the settings button fills the bar, so a popup opened from one ends 2 px above it. Herdr's modules are stood in (as
+// popup lists the Agent Section's items, and one turned off there leaves the bar. Its Git Section
+// reads a throwaway repository with real git, from a timer and only while the window shows, again
+// at once on its repository's `changed` from the bus, and a
+// press on a Git item opens the VCS widget's popup right over it. The pr item reads the branch's
+// pull request with a stand-in gh, from a timer, again at once on another branch, and a press on
+// it opens the pull request. Every item and the settings button fills the bar, so a popup opened
+// from one ends 2 px above it. Herdr's modules are stood in (as
 // vcs-popup-keys.test.mjs does); every element records what was set on it.
 import "../../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -64,6 +70,15 @@ const kindsOf = (node, kind, out = []) => {
 let win = { platform: "macos", visible: true, active: true };
 let execs = [];
 let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+// git runs for real (the runner starts it through env), wherever `on` says: this computer
+// stands in for the space's machine.
+const isGit = (args) => args[0] === "git" || (args[0] === "env" && args[1].includes("git"));
+const runGit = (cmd, args, { cwd } = {}) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
+    if (err && typeof err.code !== "number") return reject(err);
+    resolve({ code: err ? err.code : 0, stdout, stderr });
+  });
+});
 let overlays = [];
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
@@ -79,9 +94,11 @@ const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
-    exec: (...args) => { execs.push(args); return answer(...args); },
+    exec: (...args) => { execs.push(args); return isGit(args) ? runGit(...args) : answer(...args); },
     window: () => win, theme: () => COLORS, settings: () => appSettings,
     focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
+    // No layout and no pane folder: the Git Section follows a folder only where a case gives one.
+    panes: () => [], machines: () => [], layout: () => null,
     readTextFile: async (path) => { if (holdReads) await new Promise((go) => heldReads.push(go)); return files[path] ?? null; }, appHome: () => HOME,
     writeTextFile: async (path, text, expected) => {
       if ((files[path] ?? null) !== expected) throw new Error("the file changed");
@@ -106,7 +123,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar } = await import("./view-status-bar.js");
+const { default: StatusBar, CHOICES_EVENT, loadChoices } = await import("./view-status-bar.js");
 const { FAST_MS } = await import("../../../core/app/status-read.js");
 const { default: StatusSettings } = await import("../dialogs/view-status-settings.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -185,7 +202,7 @@ function pressOf(box, zoom) {
 const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
 
 // One read on opening, from a timer and not from init, through one exec; the System Section's four items, each an icon, a
-// six-cell meter and its value, with its tooltip. The Agent Section's zone isn't drawn.
+// six-cell meter and its value, with its tooltip. The Agent and Git zone isn't drawn.
 {
   execs = [];
   const { bar, h } = open();
@@ -452,7 +469,7 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   const agentSection = find(popup.render(ph.cx), "status-settings-section-agent")[0];
   const agentRows = agentSection.children.flatMap((c) => find(c, "status-settings-row-"));
   assert.deepEqual(agentRows.map((n) => n.calls.id[0].split("~")[0]), ["model", "context", "cache", "tokens", "limits", "version"].map((id) => `status-settings-row-${id}`));
-  assert.equal(shownIn(popup.render(ph.cx)), "10 of 10 shown");
+  assert.equal(shownIn(popup.render(ph.cx)), "14 of 14 shown");
   agentRows[1].calls.on_mouse_down[1](PRESS, ph.cx);
   const ids = () => items(bar, h).map((n) => n.calls.id[0].split("~")[0].slice("status-item-".length));
   assert.deepEqual(ids(), ["model", "cache", "tokens", "limits", "version", "cpu", "memory", "pressure", "disk"]);
@@ -460,7 +477,7 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   // The bar that opened the popup saves the press (SAVE_EVENT).
   bar.event({ type: "status-save", owner: "bar" }, h.cx);
   await h.settle();
-  assert.equal(shownIn(popup.render(ph.cx)), "9 of 10 shown");
+  assert.equal(shownIn(popup.render(ph.cx)), "13 of 14 shown");
   const saved = Object.entries(files).find(([path]) => path.startsWith(HOME) && path.endsWith("/settings.json"));
   assert.deepEqual(JSON.parse(saved[1]), { statusItems: { context: false } });
 
@@ -468,6 +485,360 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   ws = { ...ws, focused: { ...ws.focused, pane: "shell", terminal: "t9" }, agents: [] };
   assert.deepEqual(find(bar.render(h.cx), "status-left"), []);
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// ---- the Git Section
+
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+const tmp = realpathSync(tempDir("status-bar-git-"));
+const raw = (cwd, args) => execFileSync("git", args, {
+  cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+}).trim();
+const commit = (cwd, text) => { writeFileSync(join(cwd, "a.txt"), `${text}\n`); raw(cwd, ["commit", "-q", "-am", text]); };
+// main: one commit to push.
+const origin = join(tmp, "origin.git"), repo = join(tmp, "repo");
+raw(tmp, ["init", "-q", "--bare", "-b", "main", origin]);
+raw(tmp, ["clone", "-q", origin, repo]);
+writeFileSync(join(repo, "a.txt"), "m1\n");
+raw(repo, ["add", "-A"]);
+raw(repo, ["commit", "-q", "-m", "m1"]);
+raw(repo, ["push", "-q", "-u", "origin", "main"]);
+commit(repo, "l1");
+
+// The bar on a space of another machine, following `repo` there.
+function openOn(lang = "en") {
+  const opened = open(lang);
+  opened.bar.where = () => ({ folder: repo, on: "m2", space: "s1" });
+  return opened;
+}
+// Rings the timers `which` picks, then those of them set meanwhile (a read held until the choices
+// are read is taken up from a 0 ms timer), until none is new.
+const ringGit = async (h, which) => {
+  const rung = new Set();
+  for (;;) {
+    const due = h.timers.filter((one) => which(one) && !rung.has(one));
+    if (!due.length) return;
+    for (const one of due) { rung.add(one); one.fn(h.cx); }
+    await h.settle();
+  }
+};
+const gitExecs = () => execs.filter(isGit);
+const idOf = (n) => n.calls.id[0].split("~")[0];
+
+// Nothing is read from init: the first read comes from a timer. Then the branch, its icon in
+// the accent, and the commit to push; no operation. Every git call runs on the space's machine.
+{
+  execs = [];
+  const { bar, h } = openOn();
+  await h.settle();
+  assert.equal(gitExecs().length, 0, "no git read from init");
+  await ringGit(h, (one) => one.after === 0);
+  assert.ok(gitExecs().length > 0);
+  assert.deepEqual(gitExecs().filter((args) => args[2]?.on !== "m2"), [], "every git call on the space's machine");
+  const drawn = Object.fromEntries(items(bar, h).map((n) => [idOf(n), n]));
+  assert.deepEqual(Object.keys(drawn).filter((id) => /branch|sync|operation/.test(id)), ["status-item-branch", "status-item-sync"]);
+  const branch = drawn["status-item-branch"];
+  assert.equal(textOf(branch), "main");
+  assert.equal(kindsOf(branch, "svg")[0].arg.split("/").at(-1), "git-branch.svg");
+  assert.equal(kindsOf(branch, "svg")[0].calls.text_color[0], COLORS.accent);
+  assert.equal(branch.calls.tooltip?.[0], "Branch main");
+  const sync = drawn["status-item-sync"];
+  assert.deepEqual([kindsOf(sync, "svg").map((s) => s.arg.split("/").at(-1)), textOf(sync)], [["arrow-up.svg"], "1"]);
+
+  // A press on a Git item opens the VCS widget's popup right over it, its left edge on the
+  // item's, on the repository the bar shows. A press while it is open closes it and opens no other.
+  const answers = [];
+  bar.bus = { id: "bar", wait: () => new Promise((resolve) => answers.push(resolve)) };
+  overlays = [];
+  const press = { position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } };
+  const pressOn = (id) => find(bar.render(h.cx), id)[0].calls.on_mouse_down[1](press, h.cx);
+  pressOn("status-item-branch");
+  await Promise.resolve();
+  assert.equal(overlays.length, 1);
+  assert.equal(overlays[0].props.view, "vcs-popup");
+  assert.deepEqual([overlays[0].props.root, overlays[0].props.on], [repo, "m2"]);
+  assert.deepEqual(overlays[0].at, { x: 100, y: 874 - 520 - 2 });
+  // At Herdr's zoom 0.9 the 380×520 popup is drawn 342×468 window px: its left edge stays on the
+  // item's and its bottom 2 px above it.
+  appSettings = { zoom: 0.9 };
+  assert.deepEqual(bar.popupAt(press), { x: 100, y: 874 - 468 - 2 });
+  appSettings = {};
+  // The Git items fill the bar: the popup a press on one opens ends 2 px above the bar, at zoom 1
+  // and 0.9.
+  for (const zoom of [1, 0.9]) {
+    appSettings = { zoom };
+    const boxes = barBoxes(view(bar.render(h.cx))).filter((b) => ["status-item-branch", "status-item-sync"].includes(b.id));
+    assert.equal(boxes.length, 2);
+    for (const b of boxes) {
+      const gap = gapAbove(bar.popupAt(pressOf(b, zoom)), overlays[0].height, zoom);
+      assert.ok(Math.abs(gap - 2) <= 0.5, `zoom ${zoom}, ${b.id}: ${gap} px above the bar`);
+    }
+  }
+  appSettings = {};
+  pressOn("status-item-sync");
+  await Promise.resolve();
+  assert.equal(overlays.length, 1, "the press that closes the popup opens none");
+  answers[0](null);
+  await h.settle();
+}
+
+// A merge stopped on a conflict: the operation, named as the VCS widget names it, in the
+// warning color, in place of the branch and its count.
+{
+  const other = join(tmp, "other");
+  raw(tmp, ["clone", "-q", origin, other]);
+  commit(other, "theirs");
+  raw(other, ["push", "-q", "origin", "HEAD:main"]);
+  raw(repo, ["fetch", "-q"]);
+  assert.throws(() => raw(repo, ["merge", "-q", "origin/main"]));
+  const { bar, h } = openOn("ko");
+  await ringGit(h, (one) => one.after === 0);
+  const git = items(bar, h).filter((n) => /branch|sync|operation/.test(idOf(n)));
+  assert.deepEqual(git.map((n) => idOf(n)), ["status-item-operation"]);
+  assert.equal(textOf(git[0]), translator("ko")("ops.merging", { name: "main" }));
+  assert.equal(kindsOf(git[0], "svg")[0].calls.text_color[0], COLORS.ansi3);
+  raw(repo, ["merge", "--abort"]);
+}
+
+// A hidden window reads no git; once it shows again the read held back is made.
+{
+  execs = [];
+  win = { platform: "macos", visible: false, active: false };
+  const { bar, h } = openOn();
+  await ringGit(h, (one) => one.after === 0);
+  assert.equal(gitExecs().length, 0, "no git read while the window is hidden");
+  win = { platform: "macos", visible: true, active: true };
+  await ringGit(h, (one) => one.every === 1000);
+  assert.ok(gitExecs().length > 0, "read once it shows");
+  assert.equal(textOf(find(bar.render(h.cx), "status-item-branch")[0]), "main");
+}
+
+// A git write elsewhere tells every screen with its repository's `changed` on the bus, as the
+// VCS widget block hears it: the Git items are read again at once, with no timer rung. A
+// `changed` for another repository reads nothing. A space of another machine has no watch on
+// the git folder, so only the bus or the POLL brings a commit made outside.
+{
+  const heard = join(tmp, "heard");
+  raw(tmp, ["clone", "-q", origin, heard]);
+  commit(heard, "h1");
+  const { bar, h } = open();
+  bar.where = () => ({ folder: heard, on: "m2", space: "s1" });
+  await ringGit(h, (one) => one.after === 0);
+  const ahead = () => textOf(find(bar.render(h.cx), "status-item-sync")[0]);
+  const count = () => raw(heard, ["rev-list", "--count", "@{u}..HEAD"]);
+  assert.equal(ahead(), count());
+  commit(heard, "h2");
+  execs = [];
+  bar.event({ type: "changed", root: repo }, h.cx);
+  await h.settle();
+  assert.equal(gitExecs().length, 0, "another repository's changed reads nothing");
+  bar.event({ type: "changed", root: heard, by: "commit" }, h.cx);
+  await h.settle();
+  assert.ok(gitExecs().length > 0, "its repository's changed reads git");
+  assert.equal(ahead(), count(), "the commit made outside shows");
+}
+
+// The pr item. A clone whose remote is on GitHub; gh is stood in (status-pr.test.mjs checks
+// what it is asked and answers), here answering one open pull request with passing checks.
+const ghRepo = join(tmp, "gh-repo");
+raw(tmp, ["clone", "-q", origin, ghRepo]);
+raw(ghRepo, ["remote", "set-url", "origin", "https://github.com/octo-home/demo.git"]);
+const ghAsked = (one) => one[0] === "sh" && one[1][0] === "-c" && one[1].includes("api");
+const ghAnswer = async (cmd, args) => {
+  if (cmd === "open") return { code: 0, stdout: "", stderr: "" };
+  if (cmd !== "sh") return { code: 0, stdout: BUNDLE, stderr: "" };
+  const path = args[args.indexOf("--include") + 1];
+  const http = (data) => ({ code: 0, stdout: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(data)}\n`, stderr: "" });
+  if (path.includes("/pulls?")) return http([{ number: 12, state: "open", draft: false, merged: false, url: "https://github.com/octo-home/demo/pull/12", sha: "b".repeat(40) }]);
+  if (path.endsWith("/check-runs?per_page=100")) return http({ total: 1, runs: [["completed", "success"]] });
+  if (path.endsWith("/status")) return http({ state: "pending", total: 0 });
+  return { code: 1, stdout: "", stderr: "unexpected" };
+};
+
+// Not read from init nor before the repository's branch is known; then from a timer, once, on
+// this computer; drawn as its number, its icon in the open state's color and the checks' badge.
+// Within PR_MS nothing reads it again; another branch reads at once, asking for that branch.
+// A press opens the pull request in the browser (macOS: `open`, on this computer).
+{
+  execs = [];
+  answer = ghAnswer;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  await h.settle();
+  assert.equal(execs.filter(ghAsked).length, 0, "no read from init");
+  await ringGit(h, (one) => one.after === 0);
+  bar.render(h.cx); // the branch is known: render asks for the read, in a timer
+  await ringGit(h, (one) => one.after === 0);
+  const asked = execs.filter(ghAsked);
+  assert.equal(asked.length, 3, "the pull requests, then the checks' two");
+  assert.ok(asked.every((one) => one[2]?.on === undefined), "gh runs on this computer");
+  assert.ok(asked[0][1].some((a) => a.startsWith("repos/octo-home/demo/pulls?head=octo-home%3Amain&")));
+  const pr = find(bar.render(h.cx), "status-item-pr")[0];
+  assert.equal(textOf(pr), "#12");
+  const icons = kindsOf(pr, "svg");
+  assert.deepEqual(icons.map((s) => s.arg.split("/").at(-1)), ["git-pull-request.svg", "check-circle.svg"]);
+  assert.deepEqual(icons.map((s) => s.calls.text_color[0]), [COLORS.done, COLORS.done]);
+  assert.equal(pr.calls.tooltip?.[0], "Pull request #12 · open · checks passed");
+  // It fills the bar as the other items do: its top is the bar's.
+  const prBox = barBoxes(view(bar.render(h.cx))).find((b) => b.id === "status-item-pr");
+  assert.deepEqual([prBox.top, prBox.height], [0, BAR_H]);
+  const order = items(bar, h).map((n) => idOf(n)).filter((id) => /branch|sync|pr$/.test(id));
+  assert.deepEqual(order, ["status-item-branch", "status-item-pr"], "after the Git items, in the table's order");
+
+  await ringGit(h, (one) => one.every === FAST_MS);
+  assert.equal(execs.filter(ghAsked).length, 3, "not again within PR_MS");
+
+  execs = [];
+  pr.calls.on_mouse_down[1]({ position: { x: 300, y: 880 } }, h.cx);
+  await h.settle();
+  assert.deepEqual(execs.filter((one) => one[0] === "open").map((one) => one[1]), [["https://github.com/octo-home/demo/pull/12"]]);
+
+  raw(ghRepo, ["checkout", "-q", "-b", "next"]);
+  execs = [];
+  await ringGit(h, (one) => one.every === 10000);
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  const again = execs.filter(ghAsked);
+  assert.ok(again.length > 0, "another branch reads at once");
+  assert.ok(again[0][1].some((a) => a.startsWith("repos/octo-home/demo/pulls?head=octo-home%3Anext&")));
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// The branch has no pull request: the pr item hides, and the Settings popup says why on its row.
+{
+  answer = async (cmd, args) => {
+    if (cmd === "sh" && args[args.indexOf("--include") + 1]?.includes("/pulls?")) return { code: 0, stdout: "HTTP/2.0 200 OK\nContent-Type: application/json\n\n[]\n", stderr: "" };
+    return ghAnswer(cmd, args);
+  };
+  const { bar, h } = open();
+  bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  await ringGit(h, (one) => one.after === 0);
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  assert.deepEqual(items(bar, h).map(idOf).filter((id) => id === "status-item-pr"), []);
+  bar.bus = { wait: () => new Promise(() => {}) };
+  overlays = [];
+  const PRESS = { position: { x: 1892, y: 880 }, local_position: { x: 4, y: 6 }, bounds: { width: 12, height: 26 } };
+  find(bar.render(h.cx), "status-settings").find((n) => idOf(n) === "status-settings").calls.on_mouse_down[1](PRESS, h.cx);
+  assert.equal(overlays.length, 1);
+  for (const [lang, words] of [["en", "No pull request from next"], ["ko", "next 브랜치의 풀 리퀘스트가 없습니다"]]) {
+    const ph = host();
+    const popup = new StatusSettings();
+    Object.assign(popup, { t: translator(lang), lang, bus: bar.bus });
+    popup.init({ ...overlays[0].props, overlay: "overlay-1" }, ph.cx);
+    const drawn = popup.render(ph.cx);
+    assert.deepEqual(find(drawn, "status-settings-why-").map((n) => [idOf(n), textOf(n)]), [["status-settings-why-pr", words]]);
+  }
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// Items turned off are not read: with the pr item off no gh runs; with every Git item off, once
+// the choices are read (here by another copy), no git runs either, until one is turned on again.
+{
+  const SAVED = join(HOME, "workbench/settings.json");
+  files = { [SAVED]: JSON.stringify({ statusItems: { pr: false } }) };
+  execs = [];
+  answer = ghAnswer;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  await ringGit(h, (one) => one.after === 0);
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  assert.ok(gitExecs().length > 0, "the Git items still read");
+  assert.equal(execs.filter(ghAsked).length, 0, "no gh with the pr item off");
+
+  files = { [SAVED]: JSON.stringify({ statusItems: { branch: false, sync: false, operation: false, pr: false } }) };
+  await loadChoices();
+  execs = [];
+  const quiet = open();
+  quiet.bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  await ringGit(quiet.h, (one) => one.after === 0);
+  await ringGit(quiet.h, (one) => one.every === 10000);
+  await ringGit(quiet.h, (one) => one.every === 1000);
+  assert.equal(gitExecs().length, 0, "no git with every Git item off");
+
+  files = {};
+  quiet.bar.event({ type: CHOICES_EVENT }, quiet.h.cx);
+  await quiet.h.settle();
+  await ringGit(quiet.h, (one) => one.every === 1000);
+  assert.ok(gitExecs().length > 0, "read once an item is on again");
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// The choices are read before any Section: with every Git item off in the file, no git and no gh
+// run at all. While the read of the choices hasn't answered, none run either; a copy whose two
+// reads of them never answer reads by the choices it has (here every item on) at LAST_LOOK.
+{
+  const SAVED = join(HOME, "workbench/settings.json");
+  files = {};
+  await loadChoices();
+  files = { [SAVED]: JSON.stringify({ statusItems: { branch: false, sync: false, operation: false, pr: false } }) };
+  execs = [];
+  answer = ghAnswer;
+  const off = open();
+  off.bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  await ringGit(off.h, (one) => one.after === 0);
+  off.bar.render(off.h.cx);
+  await ringGit(off.h, (one) => one.after === 0);
+  await ringGit(off.h, (one) => "every" in one);
+  assert.equal(gitExecs().length, 0, "no git with every Git item off");
+  assert.equal(execs.filter(ghAsked).length, 0, "no gh with the pr item off");
+
+  files = {};
+  await loadChoices();
+  execs = [];
+  holdReads = true;
+  heldReads.splice(0);
+  const { bar, h } = open();
+  bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((go) => setTimeout(go, 0)); };
+  const ringNow = async (which) => { for (const one of h.timers.filter(which)) one.fn(h.cx); await flush(); h.tasks = []; };
+  await ringNow((one) => one.after === 0);
+  bar.render(h.cx);
+  await ringNow((one) => one.after === 0);
+  await ringNow((one) => "every" in one);
+  await ringNow((one) => one.after === FIRST_LOOK);
+  assert.ok(heldReads.length >= 2, "the choices read twice");
+  assert.equal(gitExecs().length, 0, "no git before the choices");
+  assert.equal(execs.filter(ghAsked).length, 0, "no gh before the choices");
+  holdReads = false;
+  await ringGit(h, (one) => one.after > FIRST_LOOK);
+  await ringGit(h, (one) => one.after === 0);
+  assert.ok(gitExecs().length > 0, "git read at the last look");
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  assert.ok(execs.filter(ghAsked).length > 0, "gh read at the last look");
+  heldReads.splice(0);
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// The host refuses the pull request read's task: the refusal is thrown, and the next look reads
+// rather than wait out the stuck time as though a read were going.
+{
+  files = {};
+  await loadChoices();
+  execs = [];
+  answer = ghAnswer;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: ghRepo, on: "m2", space: "s1" });
+  await ringGit(h, (one) => one.after === 0);
+  assert.equal(execs.filter(ghAsked).length, 0, "nothing asked yet");
+  h.refuse = true;
+  assert.throws(() => bar.prTick(h.cx), /too many host tasks/);
+  bar.prTick(h.cx);
+  await h.settle();
+  assert.ok(execs.filter(ghAsked).length > 0, "read on the next look");
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// A folder that is no repository: no Git item.
+{
+  const { bar, h } = open();
+  bar.where = () => ({ folder: tmp, on: null, space: "s1" });
+  await ringGit(h, (one) => one.after === 0);
+  assert.deepEqual(items(bar, h).filter((n) => /branch|sync|operation/.test(idOf(n))), []);
 }
 
 // The Agent Section for a Claude Code agent in a space of another machine: one exec there (on

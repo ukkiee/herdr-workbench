@@ -6,8 +6,10 @@
 //
 // Two places draw it. On macOS the Workbench layout has a block of its own left of the
 // Git button (layout.mjs, props.view "vcs-widget"): the default export below. Elsewhere
-// the Log panel draws it at the left end of the Commit list's toolbar (view-log.js).
-// Both make a VcsWidget part with a host:
+// the Log panel draws it at the left end of the Commit list's toolbar (view-log.js). The
+// Status bar's Git Section shows what a widget of its own reads, and opens its popup
+// (view-status-bar.js; it and the block are WidgetHosts, below).
+// Each makes a VcsWidget part with a host:
 //   where() → { folder, on, loading? }  the folder it follows (ui.js location); loading: none
 //                                 yet because Herdr is still reading the layout it would come from
 //   bus, lang, t, locks           as main.js sets them on a screen
@@ -16,6 +18,8 @@
 //   popupRight(origin)?           the rightmost window px the popup may reach (origin: the
 //                                 widget's top left), or undefined
 //   popupSide()?                  where a branch's menu opens beside the popup: "right" (default) or "left"
+//   popupAt(e)?                   where the popup opens for the press e ({ x, y }, or undefined:
+//                                 where Herdr last saw the pointer), in place of under the widget
 //   holdRead(cx, ask?)? → bool    true when the widget is not to read now: under a peek, or
 //                                 once it closed with reads put off; the host reads then,
 //                                 the widget included (later.js peekHold). ask: "widget"
@@ -359,14 +363,18 @@ export class VcsWidget {
 
   // ---- the popup
 
-  // e: the press on the widget. The popup opens right under the widget, not over it,
-  // held left of the host's right limit (host.popupRight, when it has one). Without a
-  // press (a menu item opened it) it opens where Herdr last saw the pointer, as the VCS
-  // Operations popup does.
+  // A press on what shows the widget (its button, a Git item of the Status bar): opens the
+  // popup, or is the press that closes it (popup-press.js).
+  press(e, cx) { if (this.presses.opens()) this.open(e, cx); }
+
+  // e: the press on the widget. The popup opens where the host puts it (host.popupAt, given
+  // the press), else right under the widget, not over it, held left of the host's right
+  // limit (host.popupRight, when it has one). Without a press (a menu item opened it) it
+  // opens where Herdr last saw the pointer, as the VCS Operations popup does.
   open(e, cx) {
     const host = this.host, repo = this.repo;
     if (!repo) return;
-    const at = pressSpot(e, { width: POPUP_WIDTH, right: (origin) => host.popupRight?.(origin) });
+    const at = host.popupAt ? host.popupAt(e) : pressSpot(e, { width: POPUP_WIDTH, right: (origin) => host.popupRight?.(origin) });
     cx.spawn(async (cx) => {
       // The answer arrives in this copy's own call (ui.js), so what the pick starts is
       // this copy's work and outlives the popup.
@@ -420,7 +428,7 @@ export class VcsWidget {
     const dark = darkLook(background ?? t.background);
     let main = h_flex().id("vcs-widget").h(26).px(8).gap(5).min_w(0).items_center().rounded(6).text_size(12).text_color(t.foreground)
       .hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (this.presses.opens()) this.open(e, cx); });
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(e, cx); });
     if (face.kind === "progress") {
       main = main.child(div().flex_none().text_color(t.ansi3).child("⚠"))
         .child(div().min_w(0).truncate().child(tr(face.name.key, face.name.args)));
@@ -445,15 +453,18 @@ export class VcsWidget {
   }
 }
 
-// The block left of the Git button (the Workbench layout on macOS). It follows the focused pane like
-// the panels, and serves the dialogs its widget opens.
-export default class VcsWidgetBlock {
-  init(_p, cx) {
+// A screen that shows a VcsWidget it reads itself, and serves the dialogs the widget opens
+// with it as owner: the block below, and the Status bar's Git Section (view-status-bar.js).
+// Both follow the focused pane like the panels (ui.js location). The screen's bus, lang, t,
+// locks and wait (main.js) are the widget's host's.
+export class WidgetHost {
+  // From the screen's init. quiet() → true while the widget is not to read (default: under a
+  // peek): its reads wait (holdRead) and are made once quiet() turns false (later.js peekHold).
+  hostWidget(cx, { quiet = peeking } = {}) {
     this.busy = null; // the work of this copy's git write (ui.js takeWrite)
     this.held = null;
-    // The widget's read under a peek waits for it to close (holdRead): a first look then
-    // stands for it when it reads.
-    this.peek = peekHold(peeking, (cx, asks) => {
+    // The widget's read held back waits: a first look then stands for it when it reads.
+    this.peek = peekHold(quiet, (cx, asks) => {
       if (asks.has("widget-look") && this.widget.firstLook(cx)) return;
       if (asks.has("widget")) this.widget.refresh(cx);
     });
@@ -471,13 +482,6 @@ export default class VcsWidgetBlock {
   where() { return location(); }
   holdRead(cx, ask = "widget") { return this.peek.hold(cx, ask); }
 
-  // The block is the window's top right corner, so its popup keeps inside the block's right
-  // edge and a branch's menu opens on the popup's left. origin: the widget's top left,
-  // which sits PAD in from the block's left edge. The block's width is the one fit() gave it:
-  // a size watch on the strip would make it a press target and stop the window drag.
-  popupRight(origin) { return this.fitted ? origin.x - PAD + this.fitted : undefined; }
-  popupSide() { return "left"; }
-
   setBusy(work, cx, repo = this.repo) {
     let ok = true;
     if (work) ok = takeWrite(this, repo, work);
@@ -486,7 +490,7 @@ export default class VcsWidgetBlock {
     return ok;
   }
 
-  // A dialog's write that failed (ui.js serveRequest): the block has no room for a strip.
+  // A dialog's write that failed (ui.js serveRequest): neither screen has room for a strip.
   // A notification's title is cut to one line, so git's words go in its body.
   writeFailed(said) { if (said) notify({ title: this.t("ui.gitFailed"), body: said, level: "error" }, this.t); }
 
@@ -496,6 +500,20 @@ export default class VcsWidgetBlock {
     if (e.action === "push") { servePush(this, e, cx); return true; }
     return serveBranch(this, e, cx) || serveAction(this, e, cx);
   }
+}
+
+// The block left of the Git button (the Workbench layout on macOS).
+export default class VcsWidgetBlock extends WidgetHost {
+  init(_p, cx) {
+    this.hostWidget(cx);
+  }
+
+  // The block is the window's top right corner, so its popup keeps inside the block's right
+  // edge and a branch's menu opens on the popup's left. origin: the widget's top left,
+  // which sits PAD in from the block's left edge. The block's width is the one fit() gave it:
+  // a size watch on the strip would make it a press target and stop the window drag.
+  popupRight(origin) { return this.fitted ? origin.x - PAD + this.fitted : undefined; }
+  popupSide() { return "left"; }
 
   render(cx) {
     const t = theme();

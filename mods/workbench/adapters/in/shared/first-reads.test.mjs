@@ -219,12 +219,33 @@ export function panelProblems(classText) {
   assert.deepEqual(panelProblems(screenClass(`\n${heldNow}\n`)), ["init reads directly"]);
 }
 
+// A panel that hosts a VCS widget (view-vcs-widget.js WidgetHost: the widget block, the Status
+// bar) starts the widget's reads in hostWidget, called from its init: its init is read with
+// that call replaced by hostWidget's body.
+export function withHost(classText, hostBody) {
+  const init = initBody(classText);
+  const call = init.match(/^\s*this\.hostWidget\(cx[^;]*;\s*$/m);
+  return call ? classText.replace(init, init.replace(call[0], hostBody)) : classText;
+}
+{
+  const host = "    cx.timer.after(0, (cx) => this.widget.refresh(cx));";
+  const panel = "export default class P {\n  init(p, cx) {\n    this.x = 1;\n    this.hostWidget(cx, { quiet });\n  }\n}";
+  assert.deepEqual(panelProblems(withHost(panel, host)), []);
+  assert.deepEqual(panelProblems(withHost(panel, "    this.widget.refresh(cx);")), ["init reads directly", "no first read at timer 0"]);
+  assert.equal(withHost(panel.replace("this.hostWidget(cx, { quiet });", ""), host).includes("refresh"), false);
+}
+const widgetText = readFileSync(modFiles.get("view-vcs-widget.js"), "utf8");
+const hostFrom = widgetText.indexOf("\n  hostWidget(cx");
+assert.ok(hostFrom >= 0, "view-vcs-widget.js has WidgetHost.hostWidget");
+const hostBody = widgetText.slice(widgetText.indexOf("\n", hostFrom + 1) + 1, widgetText.indexOf("\n  }", hostFrom + 1));
+const panelText = (name) => withHost(screenClass(readFileSync(modFiles.get(name), "utf8")), hostBody);
+
 // The panels: every view-*.js in adapters/in/panels/.
 const panels = modPaths.filter((p) => /(^|\/)panels\/view-[^/]+\.js$/.test(p)).map((p) => basename(p)).sort();
-const reading = panels.filter((name) => panelReads(lines(initBody(screenClass(readFileSync(modFiles.get(name), "utf8")))).join("\n")));
-// Four today (Log, Commit, Files, the VCS widget block); none may slip out unseen.
-assert.ok(reading.length >= 4, `panels that read as they open: ${reading}`);
-const panelErrors = panels.flatMap((name) => panelProblems(screenClass(readFileSync(modFiles.get(name), "utf8"))).map((p) => `${name}: ${p}`));
+const reading = panels.filter((name) => panelReads(lines(initBody(panelText(name))).join("\n")));
+// Five today (Log, Commit, Files, the VCS widget block, the Status bar); none may slip out unseen.
+assert.ok(reading.length >= 5, `panels that read as they open: ${reading}`);
+const panelErrors = panels.flatMap((name) => panelProblems(panelText(name)).map((p) => `${name}: ${p}`));
 assert.deepEqual(panelErrors, []);
 
 console.log(`first-reads: ok (${files.length} space tab screens, ${reading.length} panels)`);
