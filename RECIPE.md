@@ -4105,6 +4105,7 @@ repositories):
 | `edit-handoff.js` | `afterHandoff(edits, file, handed)` (a view's edits once `handed` went to a new tab: without it while it is still the view's entry, as they were when typed in since) |
 | `markdown-blocks.js` | `parseMarkdown` (markdown → blocks), `literalStart` (a heading or cell that starts like a list stays one line of text), `withFootnoteMarks` |
 | `find-query.js` | `queryOf`, `matchesFrom`, `replacementOf`, `replacedText`, `replaceAllSpan`, `spanPieces`, `spanOf` (the find bar's rules: a query with its options, its matches, a replacement and the one span of replace all, made at once or a part at a time) |
+| `line-changes.js` | `sameRuns(a, b)` → `[[x, y, length]]` or null (the line diff, under `DIFF_STEPS`), `lineChanges(base, text)` → `{ ranges }` or null (`{ kind, start, end, baseStart, baseEnd }`, kind `added`, `deleted`, `modified` or `whitespace`; line ends and the last newline not compared), `nextChange(ranges, line)`, `prevChange(ranges, line)` (no going round), `rollbackEdit(base, text, ranges, from, to)` → `{ from, to, text }` or null (base lines in the text's own line end) |
 | `checkbox.js` | `toggleCheckbox` (turning over a task line's first `[ ]`, `[x]` or `[X]`) |
 | `editor-tabs.js` | `noTabs` (a pane's tabs `{ tabs: [{ id, file, pinned }], active, next }`; `pinned: false` is the preview tab, at most one), `tabOf`, `previewTab`, `openPreview(pane, file, held)` (an open file becomes active; else the file takes the preview tab's place under a new id, or a new preview tab at the end; a preview tab `held` says has unsaved edits is pinned where it stands instead), `openPinned` (an open file is pinned where it stands; else a new pinned tab at the end), `pin`, `activate`, `CLOSE_KINDS` (`["this", "others", "right", "all"]`), `closePlan(pane, kind, id, unsaved)` → `{ close, ask }` (an unknown kind throws), `closeTabs` (the next active tab: the nearest to the right, else to the left), `restoreText`, `readRestore` (another version, shape or kind: no tabs) |
 | `props-order.js` | `sortedKeys(value)` (a copy whose plain objects, nested ones included, have their keys in code-unit order; arrays keep theirs), `withSortedProps(args)` (a `tab.new` or `pane.split`'s arguments with `props` so sorted: Herdr gives a pane or tab its props back sorted after a restart and names its localStorage by the props' text, so every `tab.new` and `pane.split` of the mod passes through it, which `props-order.test.mjs` checks) |
@@ -6416,7 +6417,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (195 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (196 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
