@@ -173,17 +173,27 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
     { label: "Claude · ~/.claude", cells: ["$4.50", "$30.00", "$70.00", "$99.00"], limits: "7d 74% · Max plan · as of 3h ago" },
     { label: "Claude · /elsewhere/.claude-x", cells: ["–", "–", "–", "–"], limits: "No usage file for this account: /elsewhere/.claude-x/.claude.json" },
     { label: "Codex · ~/.codex", cells: ["47K tok", "47K tok", "47K tok", "47K tok"], limits: "7d 24% · prolite plan · as of 2m ago" },
-    { label: "Claude · removed · ~/.claude-old", cells: ["–", "–", "$8.00", "$8.00"], limits: null },
-    { label: "Claude · removed · ~/.claude-work", cells: ["–", "–", "–", "$2.00"], limits: null },
+    { label: "Claude · unlisted · ~/.claude-old", cells: ["–", "–", "$8.00", "$8.00"], limits: null },
+    { label: "Claude · unlisted · ~/.claude-work", cells: ["–", "–", "–", "$2.00"], limits: null },
     { label: "Codex · another account", cells: ["–", "–", "5 tok", "5 tok"], limits: null },
     { label: "Codex · Unassigned", cells: ["–", "–", "–", "9M tok"], limits: null },
   ]);
   assert.deepEqual(accountsModel({ usage: kept(), limits, home: "/home/someone" }, translator("ko"), NOW).rows.slice(3, 6).map((row) => row.label),
-    ["Claude · 뺌 · ~/.claude-old", "Claude · 뺌 · ~/.claude-work", "Codex · 다른 계정"]);
+    ["Claude · 목록 밖 · ~/.claude-old", "Claude · 목록 밖 · ~/.claude-work", "Codex · 다른 계정"]);
   const started = new Date(USAGE.started);
   const date = started.getFullYear() + "-" + String(started.getMonth() + 1).padStart(2, "0") + "-" + String(started.getDate()).padStart(2, "0");
   assert.deepEqual(m.foot, ["Counted since " + date + "; records from before then count while they were on disk (from 2026-10-22)", "Dollar sums leave out models without a list price"]);
   const more = accountsModel({ usage: kept({ usage: { ...USAGE, skipped: 3, unreadable: 1, accounts: [USAGE.accounts[0]] } }), limits: null, home: "/home/someone" }, translator("ko"), NOW);
   assert.deepEqual(more.foot.slice(2), ["압축된 Codex 기록 3개를 건너뜀: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"]);
   assert.equal(more.rows[0].limits, null, "no limits read yet");
+}
+
+// A Claude folder off the list may be unticked in the Settings popup or still ticked and gone
+// from disk (its folder renamed, its disk ejected): its name says it is off the list and never
+// that it was removed.
+for (const lang of ["en", "ko"]) {
+  const tr = translator(lang);
+  const label = accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, tr, NOW).rows.find((row) => row.label.endsWith("~/.claude-old")).label;
+  assert.equal(label.includes(tr("status.folders.removed")), false, lang + ": " + label);
+  assert.equal(label, tr("status.usage.unlistedClaude", { folder: "~/.claude-old" }));
 }

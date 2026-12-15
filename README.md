@@ -1132,9 +1132,9 @@ nothing.
     session and by project, 6 of each.
   - **Accounts**: per account, today, 7 days, 30 days and all, with the account's usage
     limits under it. A Codex account no folder is signed in to shows as
-    `Codex · another account`, a Claude Code account folder taken off the list as
-    `Claude · removed · <folder>` with what was counted before, and sessions of no known account
-    as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
+    `Codex · another account`, a Claude Code account folder the list no longer has
+    (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
+    before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
     the rows scroll under the header.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the

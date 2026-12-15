@@ -331,9 +331,8 @@ export default class Budget extends View {
 `;
 
 // The Agent popup's Today and Accounts tabs at their fullest: TODAY_ROWS sessions and projects
-// with how many more, the index behind; and thirteen account rows, more than the tab is tall: eight
-// Claude folders and two Codex ones with limits, a Claude folder taken off the list, a Codex
-// account no folder holds and Unassigned, with every note.
+// with how many more, the index behind; and more account rows than the tab is tall, among them a
+// Claude folder off the list, with every note.
 const usagePopupHarness = (tab) => () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";

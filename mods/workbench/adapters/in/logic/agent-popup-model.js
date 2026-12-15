@@ -242,13 +242,14 @@ export function todayModel(view, t) {
 export const USAGE_SPANS = ["today", "week", "month", "all"];
 const SPAN_WORDS = { today: "status.usage.today", week: "status.usage.week", month: "status.usage.month", all: "status.usage.all" };
 
-// An account's name: its kind and folder, the home folder written ~. A Claude folder taken off
-// the list says so before its folder, which a long path's cut end would hide.
+// An account's name: its kind and folder, the home folder written ~. A Claude folder the last
+// read of the account folders didn't list says so before its folder, which a long path's cut end
+// would hide. The name doesn't say why: the folder may be unticked or still ticked and gone.
 function accountWords(one, home, t) {
   if (one.unassigned) return t(one.kind === "codex" ? "status.usage.unassignedCodex" : "status.usage.unassignedClaude");
   if (!one.path) return t("status.usage.otherCodex");
   const folder = home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
-  if (one.other) return t("status.usage.otherClaude", { folder });
+  if (one.other) return t("status.usage.unlistedClaude", { folder });
   return t(one.kind === "codex" ? "status.usage.codex" : "status.usage.claude", { folder });
 }
 
