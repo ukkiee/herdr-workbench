@@ -180,6 +180,7 @@ const flat = (text) => text.replace(/\s+/g, " ").trim();
     "view-apply-patch.js": "Apply Patch's patch file",
     "view-conflicts.js": "the Conflicts dialog's working-tree file",
     "view-file.js": "the File tab's file",
+    "view-status-bar.js": "the Status bar's Claude Code `sessions/<pid>.json`",
   };
   const readers = Object.entries(code)
     .filter(([, text]) => [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"herdr"/g)].some((m) => /\breadTextFile\b/.test(m[1])))

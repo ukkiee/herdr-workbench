@@ -69,6 +69,8 @@ const FAKES = {
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
     exec: (...args) => answer(...args), window: () => win, theme: () => COLORS, settings: () => appSettings,
+    // No space or focus: the bar's Agent Section follows no session.
+    spaces: () => [], focused: () => null,
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
     openOverlay: (spec) => { overlays.push(spec); return `overlay-${overlays.length}`; }, closeOverlay: (id) => { closed.push(id); },
   },
@@ -176,13 +178,17 @@ const cells = (popup, h) => find(popup.render(h.cx), "system-cell-");
   await h.settle();
 }
 
-// Another Section's item has no press that opens the popup; a System item has.
+// A press on a System item opens the System popup, one on an Agent item the Agent popup.
 {
   const face = { id: "model", icon: "robot.svg", text: "Opus", cells: null, tone: null, dim: false, tip: "Model" };
-  const drawn = statusBarElement(COLORS, [{ section: "agent", face }, { section: "system", face: { ...face, id: "cpu" } }], "Mono", () => {});
+  const opened = [];
+  const sections = [{ section: "agent", face }, { section: "system", face: { ...face, id: "cpu" } }];
+  const drawn = statusBarElement(COLORS, sections, "Mono", { system: () => opened.push("system"), agent: () => opened.push("agent") });
   const [agent, system] = find(drawn, "status-item-");
-  assert.equal(agent.calls.on_mouse_down, undefined);
-  assert.equal(system.calls.on_mouse_down[0], "left");
+  const h = host();
+  system.calls.on_mouse_down[1](PRESS, h.cx);
+  agent.calls.on_mouse_down[1](PRESS, h.cx);
+  assert.deepEqual(opened, ["system", "agent"]);
 }
 
 // The popup: a header naming the Mac and its memory, a cell per System item with its value

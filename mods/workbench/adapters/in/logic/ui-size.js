@@ -168,10 +168,10 @@ export function zoomOf(settings) {
 // pressAbove(e, { width, height, edge, zoom }) → { x, y }: where a popup of that size opens right
 // over the element pressed (a mouse press e: its position, local_position and bounds), 2 px above
 // it: the Status bar runs along the window's bottom. edge "right" (default): the popup's right
-// edge on the element's, for the System Section at the bar's right end; "press": its right edge
-// at the press, for a right press on the bar, where the element is the whole bar. Before the
-// element is measured that edge goes at the pointer. Kept inside the window's left and top
-// edges; undefined without a press.
+// edge on the element's, for the System Section at the bar's right end; "left": its left edge on
+// the element's, for the Sections at the left; "press": its right edge at the press, for a right
+// press on the bar, where the element is the whole bar. Before the element is measured that edge
+// goes at the pointer. Kept inside the window's left and top edges; undefined without a press.
 //   width, height: the popup's size as openOverlay is given it, in layout px. zoom: Herdr's
 //   (zoomOf). The press and the spot are window px, and Herdr draws the popup zoom times its
 //   size, so the size is turned into window px before it is taken off.
@@ -179,9 +179,10 @@ export function pressAbove(e, { width = 0, height = 0, edge = "right", zoom = 1 
   if (!e?.position) return undefined;
   const local = e.local_position;
   const left = e.position.x - (local?.x ?? 0);
-  const right = edge === "press" ? e.position.x : left + (local ? e.bounds?.width ?? 0 : 0);
   const top = e.position.y - (local?.y ?? 0);
-  return { x: Math.max(0, Math.round(right - width * zoom)), y: Math.max(0, Math.round(top - height * zoom - 2)) };
+  const right = edge === "press" ? e.position.x : left + (local ? e.bounds?.width ?? 0 : 0);
+  const x = edge === "left" ? left : right - width * zoom;
+  return { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(top - height * zoom - 2)) };
 }
 
 // Dialogs built around a list or panes: they need the room they were opened with, since

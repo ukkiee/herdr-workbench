@@ -1,0 +1,274 @@
+// Agent popup: where the Active session's tokens went, in three tabs, This session, Today and
+// Accounts, under a header naming the agent (props.view "agent-popup"). A press on an Agent item
+// of the Status bar opens it right over the item (view-status-bar.js openPopup); Esc or a press
+// outside closes it, as Herdr closes a popup. agent-popup-model.js decides what each part shows.
+//
+// This session runs the session helper (session-helper.js) on the session the bar followed when
+// it opened (props.target), only while that tab shows: first from a timer, then again every
+// REREAD_MS while the popup is open, one run at a time; a run answering after the popup closed is
+// dropped. Today and Accounts run the usage index helper (usage-index.js) on this computer's
+// account folders (agent-accounts.js, with the person's choices) only while one of them shows:
+// again at once while the index is behind, then every USAGE_MS; Accounts also reads each Claude
+// account's limits. When node can't run on this computer every tab is off and says why; the bar
+// goes on without it.
+// props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
+
+import { div, svg, image } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { exec, home, theme, window, settings, closeOverlay } from "herdr";
+import { statusPort } from "../../../core/ports/status-port.js";
+import { readSummary } from "../../../core/app/session-helper.js";
+import { checkNode } from "../../../core/app/node-helper.js";
+import { readAccounts } from "../../../core/app/agent-accounts.js";
+import { readUsage, accountLimits } from "../../../core/app/usage-index.js";
+import { usageIndexFile } from "../../out/app-files.js";
+import { statusFolders } from "../panels/view-status-bar.js";
+import { AGENT_POPUP, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun } from "../logic/agent-popup-model.js";
+import { STATUS_ICONS } from "../logic/status-face.js";
+import { answerMenu } from "../shared/ui.js";
+import { spawnOrUndo } from "../logic/later.js";
+
+// How often the popup looks whether a run is due, ms.
+const TICK_MS = 1000;
+// The parts' heights, px: a popup's height follows what it draws (docs/design.md 5).
+const HEAD_H = 36, TABS_H = 30, CHART_H = 52, MIX_H = 8, ROW_H = 16;
+// The Accounts tab's columns of sums, px; the account's name takes the rest.
+const SPAN_W = 78;
+const BODY_H = AGENT_POPUP.height - HEAD_H - TABS_H;
+const PAD = 14;
+// The colors of the token mix (agent-popup-model.js MIX), and of a bar after a compaction.
+const MIX_COLORS = { input: "ansi4", write: "ansi3", read: "ansi2", output: "ansi5" };
+const MARK_COLOR = "ansi3";
+
+export default class AgentPopup {
+  init(p, cx) {
+    this.key = p.key;
+    this.overlay = p.overlay;
+    this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
+    this.head = p.head ?? null;
+    this.tab = "session";
+    this.kept = null;
+    // The Today and Accounts tabs': the index's last answer, the account folders it was run on and
+    // the Claude accounts' limits.
+    this.usage = null;
+    this.accounts = null;
+    this.limits = null;
+    this.home = home();
+    this.running = false;
+    this.noNode = null;
+    this.nodeKnown = false;
+    this.closed = false;
+    // this.wait: the copy's clock (main.js), the deadline of a helper's run.
+    this.port = statusPort({ snapshot: window, exec, now: Date.now, settings: () => null, home: () => this.home, wait: this.wait ?? null });
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    cx.timer.after(0, (cx) => this.tick(cx));
+    cx.timer.every(TICK_MS, (cx) => this.tick(cx));
+  }
+
+  tick(cx) {
+    if (this.closed) return;
+    const run = nextRun(this, this.port.now());
+    if (run === "node") this.spawn(cx, () => this.learnNode());
+    else if (run === "summary") this.spawn(cx, () => this.summarize());
+    else if (run === "usage") this.spawn(cx, () => this.index());
+    else if (run === "limits") this.spawn(cx, () => this.readLimits());
+  }
+
+  // One run at a time; a task the host refuses leaves nothing running, and the next tick asks again.
+  spawn(cx, work) {
+    this.running = true;
+    try {
+      spawnOrUndo(cx, () => { this.running = false; }, async (cx) => {
+        try { await work(); } finally { this.running = false; }
+        if (!this.closed) cx.notify();
+      });
+    } catch { /* refused: nothing runs, and the next tick asks again */ }
+  }
+
+  async learnNode() {
+    const ran = await checkNode(this.port);
+    if (this.closed || ran.why === "busy") return;
+    this.nodeKnown = true;
+    if (ran.why === "noNode") this.noNode = ran.msg;
+  }
+
+  async summarize() {
+    const next = await readSummary(this.port, this.target, this.kept);
+    if (this.closed) return;
+    this.kept = next;
+    if (!this.target.on) {
+      this.nodeKnown = true;
+      if (next.why === "noNode") this.noNode = next.fail;
+    }
+  }
+
+  // One run of the index helper, after the account folders when this popup hasn't listed them;
+  // then the Claude accounts' limits when the Accounts tab shows.
+  async index() {
+    if (!this.accounts) {
+      const read = await readAccounts(this.port, this.home, statusFolders().folders);
+      if (this.closed) return;
+      if (!read.ok) { this.usage = { at: this.port.now(), usage: this.usage?.usage ?? null, fail: read.msg, why: "failed" }; return; }
+      this.accounts = read.accounts;
+    }
+    const next = await readUsage(this.port, usageIndexFile(), this.accounts, this.usage);
+    if (this.closed) return;
+    this.usage = next;
+    this.nodeKnown = true;
+    if (next.why === "noNode") { this.noNode = next.fail; return; }
+    if (this.tab === "accounts") await this.readLimits();
+  }
+
+  async readLimits() {
+    const limits = await accountLimits(this.port, this.home, this.accounts, this.limits, this.port.now());
+    if (!this.closed) this.limits = limits;
+  }
+
+  pick(id, cx) {
+    if (this.noNode || id === this.tab) return;
+    this.tab = id;
+    cx.notify();
+    this.tick(cx);
+  }
+
+  close() {
+    this.closed = true;
+    answerMenu(this.bus, this.key, null);
+    this.kept = null;
+    this.usage = null;
+    this.accounts = null;
+    this.limits = null;
+  }
+
+  render() {
+    const t = this.t;
+    const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept }, t)
+      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: this.usage }, t)
+        : accountsModel({ noNode: this.noNode, usage: this.usage, limits: this.limits, home: this.home }, t, this.port.now());
+    const model = { head: popupHead(this.head, this.kept?.summary ?? null, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body };
+    return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx))
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        closeOverlay(this.overlay);
+        cx.stop_propagation();
+      });
+  }
+}
+
+// The popup for a model ({ head, icon, tabs, body }: agent-popup-model.js popupHead, agentTabs,
+// and sessionModel, todayModel or accountsModel; icon the bar's head, for the agent's icon). pick(id, cx): a press on a tab that
+// is not off.
+export function agentPopupElement(t, model, font, pick) {
+  return v_flex().id("agent-popup").w(AGENT_POPUP.width).h(AGENT_POPUP.height).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
+    .child(headElement(t, model.head, model.icon, font))
+    .child(tabsElement(t, model.tabs, pick))
+    .child(bodyElement(t, model.body, font));
+}
+
+function headElement(t, head, icon, font) {
+  const own = icon?.icon;
+  const mark = own && !icon.tint ? image(own).size(14).flex_none() : svg(own ?? STATUS_ICONS.model).size(14).flex_none().text_color(t.ansi5 ?? t.muted);
+  return h_flex().id("agent-popup-head").h(HEAD_H).flex_none().px(PAD).gap(8).items_center().border_b(1).border_color(t.border)
+    .child(mark)
+    .child(div().flex_none().font_semibold().child(head.title))
+    .when(Boolean(head.detail), (el) => el.child(div().flex_none().text_color(t.muted).child(head.detail)))
+    .child(div().flex_1())
+    .when(Boolean(head.total), (el) => el.child(div().id("agent-popup-total").flex_none().font_family(font ?? "JetBrains Mono").child(head.total)));
+}
+
+function tabsElement(t, tabs, pick) {
+  return h_flex().id("agent-popup-tabs").h(TABS_H).flex_none().px(PAD - 6).gap(2).items_end().border_b(1).border_color(t.border)
+    .children(tabs.map((tab) => h_flex().id("agent-tab-" + tab.id).h(TABS_H).px(8).items_center().flex_none()
+      .text_color(tab.on ? t.foreground : t.muted)
+      .when(tab.on, (el) => el.border_b(2).border_color(t.accent))
+      .when(tab.off, (el) => el.opacity(0.5))
+      .when(!tab.off && !tab.on, (el) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); pick(tab.id, cx); }))
+      .child(tab.label)));
+}
+
+function bodyElement(t, body, font) {
+  if (body.kind === "line") {
+    return v_flex().id("agent-popup-line").h(BODY_H).flex_none().px(PAD).items_center().justify_center().text_color(t.muted)
+      .when(body.dim, (el) => el.opacity(0.8))
+      .child(div().text_center().child(body.text));
+  }
+  if (body.kind === "today") return todayElement(t, body, font);
+  if (body.kind === "accounts") return accountsElement(t, body, font);
+  return v_flex().id("agent-popup-body").h(BODY_H).flex_none().px(PAD).py(10).gap(10).overflow_hidden()
+    .child(chartElement(t, body.chart))
+    .child(mixElement(t, body.mix))
+    .child(h_flex().id("agent-popup-lists").flex_none().gap(16).items_start()
+      .child(listElement(t, "agent-top", body.top, font))
+      .child(listElement(t, "agent-tools", body.tools, font)))
+    .child(v_flex().flex_none().gap(2).text_color(t.muted)
+      .child(div().id("agent-sub").h(ROW_H).truncate().child(body.sub))
+      .child(div().id("agent-compactions").h(ROW_H).truncate().child(body.compactions)))
+    .child(v_flex().id("agent-hints").flex_none().gap(2)
+      .child(div().h(ROW_H).text_color(t.muted).child(body.hints.title))
+      .children(body.hints.lines.map((line, i) => div().id("agent-hint-" + i).h(ROW_H).truncate().text_color(body.hints.none ? t.muted : t.foreground).child(line))))
+    .when(Boolean(body.note), (el) => el.child(div().id("agent-note").h(ROW_H).truncate().text_color(t.muted).child(body.note)));
+}
+
+function noteElement(t, id, note) {
+  return div().id(id).h(ROW_H).flex_none().truncate().text_color(t.muted).child(note);
+}
+
+function todayElement(t, body, font) {
+  return v_flex().id("agent-today").h(BODY_H).flex_none().px(PAD).py(10).gap(10).overflow_hidden()
+    .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-usage-note", body.note)))
+    .child(div().id("agent-today-total").h(ROW_H).flex_none().font_semibold().child(body.total))
+    .child(listElement(t, "agent-sessions", body.sessions, font))
+    .child(listElement(t, "agent-projects", body.projects, font));
+}
+
+// One row of the Accounts tab: the name, then a cell a span, numbers right-aligned.
+function spanRow(t, id, label, cells, font, muted) {
+  return h_flex().id(id).h(ROW_H).flex_none().gap(8).items_center().min_w(0)
+    .when(muted, (el) => el.text_color(t.muted))
+    .child(div().flex_1().min_w(0).truncate().child(label))
+    .children(cells.map((cell) => div().w(SPAN_W).flex_none().text_right().font_family(font ?? "JetBrains Mono").child(cell)));
+}
+
+function accountsElement(t, body, font) {
+  return v_flex().id("agent-accounts").h(BODY_H).flex_none().px(PAD).py(10).gap(8).overflow_hidden()
+    .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-usage-note", body.note)))
+    .child(spanRow(t, "agent-accounts-head", body.heads[0], body.heads.slice(1), null, true))
+    .children(body.rows.map((row, i) => v_flex().id("agent-account-" + i).flex_none().gap(2)
+      .child(spanRow(t, "agent-account-sums-" + i, row.label, row.cells, font, false))
+      .when(Boolean(row.limits), (el) => el.child(noteElement(t, "agent-account-limits-" + i, row.limits)))))
+    .child(div().flex_1())
+    .children(body.foot.map((line, i) => noteElement(t, "agent-accounts-foot-" + i, line)));
+}
+
+function sectionTitle(t, title, note) {
+  return h_flex().h(ROW_H).flex_none().gap(8).items_center()
+    .child(div().flex_none().text_color(t.muted).child(title))
+    .when(Boolean(note), (el) => el.child(div().flex_none().text_color(t.muted).text_size(11.5).child(note)));
+}
+
+// One bar per run of requests, as tall as its share of the tallest (at least 1 px).
+function chartElement(t, chart) {
+  return v_flex().id("agent-chart").flex_none().gap(4)
+    .child(sectionTitle(t, chart.title, chart.note))
+    .child(h_flex().id("agent-bars").h(CHART_H).flex_none().gap(1).items_end()
+      .children(chart.bars.map((bar) => div().flex_1().h(Math.max(1, Math.round(bar.share * CHART_H))).rounded(1).bg(bar.marked ? t[MARK_COLOR] ?? t.accent : t.accent))));
+}
+
+function mixElement(t, mix) {
+  const width = AGENT_POPUP.width - 2 * PAD;
+  return v_flex().id("agent-mix").flex_none().gap(4)
+    .child(sectionTitle(t, mix.title, null))
+    .child(h_flex().h(MIX_H).w(width).flex_none().rounded(2).overflow_hidden().bg(t.border)
+      .children(mix.parts.filter((part) => part.share > 0).map((part) => div().h(MIX_H).w(Math.max(1, Math.round(part.share * width))).bg(t[MIX_COLORS[part.kind]] ?? t.accent))))
+    .child(div().id("agent-mix-words").h(ROW_H).text_color(t.muted).truncate().child(mix.words));
+}
+
+function listElement(t, id, list, font) {
+  return v_flex().id(id).flex_1().min_w(0).gap(2)
+    .child(sectionTitle(t, list.title, list.note ?? null))
+    .children(list.rows.map((row, i) => h_flex().id(id + "-" + i).h(ROW_H).gap(8).items_center().min_w(0)
+      .child(div().flex_1().min_w(0).truncate().child(row.left))
+      .child(div().flex_none().font_family(font ?? "JetBrains Mono").child(row.right))));
+}

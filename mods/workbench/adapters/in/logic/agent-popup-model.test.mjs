@@ -1,0 +1,182 @@
+// bun agent-popup-model.test.mjs: what the Agent popup draws from the bar's items and the session
+// summary and the usage index, and what it runs next.
+import "../../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { agentHead, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS } from "./agent-popup-model.js";
+import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
+import { translator } from "../../../core/i18n/i18n.js";
+import { REREAD_MS } from "../../../core/app/session-helper.js";
+
+const t = translator("en");
+
+// The header: the bar's model item, failed or not, with its version and tokens; none without a
+// model value.
+{
+  const items = [
+    { id: "model", state: "failed", msg: { key: "status.recordFailed", args: {} }, last: { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true } },
+    { id: "tokens", state: "stale", value: { tokens: 12000, cost: 0.5 }, age: 90000 },
+    { id: "version", state: "none" },
+  ];
+  assert.deepEqual(agentHead(items), { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: null, tokens: 12000, cost: 0.5 });
+  assert.equal(agentHead([{ id: "model", state: "none" }]), null);
+  assert.deepEqual(popupHead(agentHead(items), null, t), { title: "Opus 5.5 · high", detail: "Claude Code", total: "12K tokens · $0.50" });
+  assert.equal(popupHead(null, { totals: { tokens: 5, cost: null } }, t).total, "5 tokens");
+}
+
+// Money under a cent doesn't read as free.
+assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01", "$0.01", "$0.00", "$12.35"]);
+
+// The tabs: in their order, the shown one on, all off without node.
+{
+  assert.deepEqual(AGENT_TABS, ["session", "today", "accounts"]);
+  assert.deepEqual(agentTabs("today", null, t).map((tab) => [tab.id, tab.on, tab.off]), [["session", false, false], ["today", true, false], ["accounts", false, false]]);
+  assert.ok(agentTabs("session", { key: "status.agent.noNode", args: {} }, t).every((tab) => tab.off));
+}
+
+// What runs next: the summary while This session shows and its record is due; first a node check
+// when the tab has no record of this computer to run on; nothing while a run goes or without node.
+{
+  const target = { path: "/r.jsonl", on: null, address: "t1" };
+  const base = { tab: "session", target, kept: null, noNode: null, nodeKnown: false, running: false };
+  assert.equal(nextRun(base, 0), "summary");
+  assert.equal(nextRun({ ...base, running: true }, 0), null);
+  // Today and Accounts: the index when due, whatever the record; nothing without node.
+  assert.equal(nextRun({ ...base, tab: "today" }, 0), "usage");
+  assert.equal(nextRun({ ...base, tab: "accounts", target: { none: {} } }, 0), "usage");
+  assert.equal(nextRun({ ...base, tab: "today", usage: { at: 0, usage: { done: true }, fail: null, why: null } }, USAGE_MS - 1), null);
+  assert.equal(nextRun({ ...base, tab: "today", usage: { at: 0, usage: { done: false }, fail: null, why: null } }, BEHIND_MS), "usage");
+  assert.equal(nextRun({ ...base, tab: "accounts", noNode: { key: "status.agent.noNode", args: {} } }, 0), null);
+  assert.equal(nextRun({ ...base, tab: "today", running: true }, 0), null);
+  const indexed = { at: 0, usage: { done: true }, fail: null, why: null };
+  assert.equal(nextRun({ ...base, tab: "accounts", usage: indexed, accounts: [] }, 1), "limits", "Accounts opened after Today's run");
+  assert.equal(nextRun({ ...base, tab: "accounts", usage: indexed, accounts: [], limits: {} }, 1), null);
+  assert.equal(nextRun({ ...base, tab: "today", usage: indexed, accounts: [] }, 1), null);
+  assert.equal(nextRun({ ...base, kept: { target, at: 0, why: null } }, REREAD_MS - 1), null);
+  assert.equal(nextRun({ ...base, kept: { target, at: 0, why: null } }, REREAD_MS), "summary");
+  assert.equal(nextRun({ ...base, target: { none: { key: "status.agent.codexSession", args: {} } } }, 0), "node");
+  assert.equal(nextRun({ ...base, target: { none: {} }, nodeKnown: true }, 0), null);
+  assert.equal(nextRun({ ...base, target: { ...target, on: "far" } }, 0), "node", "a remote record says nothing of node here");
+  assert.equal(nextRun({ ...base, target: { ...target, on: "far" }, nodeKnown: true }, 0), "summary");
+  assert.equal(nextRun({ ...base, noNode: { key: "status.agent.noNode", args: {} }, nodeKnown: true }, 0), null);
+}
+
+// The tab's line before a summary: node missing, no record, a failure, a record not written yet,
+// reading.
+{
+  const line = (view) => sessionModel(view, t);
+  assert.deepEqual(line({ noNode: { key: "status.agent.noNode", args: {} } }), { kind: "line", text: t("status.agent.noNode"), dim: true });
+  assert.equal(line({ none: { key: "status.agent.noSession", args: {} } }).text, "No Claude Code session record for this agent");
+  assert.equal(line({ kept: { summary: null, fail: { key: "status.agent.slow", args: { seconds: 20 } } } }).text, "The session summary took over 20 s");
+  assert.equal(line({ kept: { summary: null, fail: null, missing: true } }).text, "The session has no record yet");
+  assert.deepEqual(line({ kept: null }), { kind: "line", text: "Reading the session record…", dim: false });
+}
+
+// A summary in tokens (a model without a price): the chart and the list go by tokens, the cold
+// cache without money, a failure after it said under the summary.
+{
+  const summary = {
+    requests: 2, priced: false, unit: "tokens", per: 1, bars: [10, 40],
+    totals: { input: 25, write5m: 25, write1h: 0, read: 50, output: 0, tokens: 100, cost: null }, main: { tokens: 100, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+    top: [{ n: 2, at: null, model: "x", cost: null, tokens: 40, write: 0, read: 0, output: 0 }], tools: [], compactions: [], compacted: 0,
+    hints: { cold: { count: 1, tokens: 25, cost: null }, repeated: [] }, model: "x",
+  };
+  const m = sessionModel({ kept: { summary, fail: { key: "status.agent.busy", args: {} } } }, t);
+  assert.equal(m.chart.title, "Tokens per request");
+  assert.deepEqual(m.chart.bars, [{ share: 0.25, marked: false }, { share: 1, marked: false }]);
+  assert.equal(m.chart.note, "2 requests");
+  assert.equal(m.mix.words, "input 25% · cache write 25% · cache read 50% · output 0%");
+  assert.deepEqual(m.top, { title: "Largest requests", rows: [{ left: "#2", right: "40" }] });
+  assert.equal(m.sub, "No sub-agents");
+  assert.equal(m.compactions, "No compactions");
+  assert.deepEqual(m.hints.lines, ["The cache went cold 1 times: 25 tokens written again"]);
+  assert.equal(m.note, "Showing the last summary. Another summary is still running");
+  const none = sessionModel({ kept: { summary: { ...summary, hints: { cold: null, repeated: [] } }, fail: null } }, t);
+  assert.deepEqual([none.hints.lines, none.hints.none, none.note], [["Nothing in the record points to a saving"], true, null]);
+}
+
+console.log("ok");
+
+// The usage tabs. Sums are [tokens, dollars, tokens without a list price].
+const NOW = Date.parse("2026-12-01T12:00:00.000Z");
+const T = NOW - 3600000;
+const sum = (tokens, cost, unpriced = 0) => [tokens, cost, unpriced];
+const USAGE = {
+  done: true, started: Date.parse("2026-11-20T09:00:00.000Z"), since: "2026-10-22", today: "2026-12-01", total: sum(1250000, 4.5, 3000),
+  progress: { files: 40, bytes: 9e9, left: 0 }, skipped: 0, unreadable: 0, size: 5e6,
+  sessions: [
+    { kind: "claude", project: "/home/someone/work/app", start: T, account: "/home/someone/.claude", tokens: 1200000, cost: 4.5, unpriced: 0 },
+    { kind: "claude", project: null, start: null, account: null, tokens: 3000, cost: 0, unpriced: 3000 },
+    { kind: "codex", project: "/home/someone/work/tool", start: T, account: "/home/someone/.codex", tokens: 47000, cost: 0, unpriced: 47000 },
+  ], moreSessions: 2,
+  projects: [{ project: "/home/someone/work/app", sessions: 2, tokens: 1203000, cost: 4.5, unpriced: 3000 }], moreProjects: 0,
+  accounts: [
+    { kind: "claude", path: "/home/someone/.claude", other: false, unassigned: false, today: sum(1200000, 4.5), week: sum(9e6, 30, 3000), month: sum(2e7, 70), all: sum(3e7, 99), limits: null },
+    { kind: "claude", path: "/elsewhere/.claude-x", other: false, unassigned: false, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(0, 0), limits: null },
+    { kind: "codex", path: "/home/someone/.codex", other: false, unassigned: false, today: sum(47000, 0, 47000), week: sum(47000, 0, 47000), month: sum(47000, 0, 47000), all: sum(47000, 0, 47000),
+      limits: { at: NOW - 120000, raw: { primary: { used_percent: 24, window_minutes: 10080, resets_at: null }, secondary: null, plan_type: "prolite" } } },
+    { kind: "codex", path: null, other: true, unassigned: false, today: sum(0, 0), week: sum(0, 0), month: sum(5, 0, 5), all: sum(5, 0, 5), limits: null },
+    { kind: "codex", path: null, other: false, unassigned: true, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(9e6, 0, 9e6), limits: null },
+  ],
+};
+const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...over });
+
+// Before sums: node missing, a failure, reading; a busy run reads on.
+{
+  const noNode = { key: "status.agent.noNode", args: {} };
+  assert.deepEqual(todayModel({ noNode, usage: null }, t), { kind: "line", text: t("status.agent.noNode"), dim: true });
+  assert.deepEqual(accountsModel({ noNode, usage: kept() }, t, NOW).kind, "line");
+  const fail = { key: "status.usage.broken", args: { file: "/app/workbench/usage-index.json" } };
+  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail, why: "broken" } }, t), { kind: "line", text: t("status.usage.broken", fail.args), dim: true });
+  assert.deepEqual(todayModel({ usage: null }, t), { kind: "line", text: "Reading the usage index…", dim: false });
+  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail: { key: "status.agent.busy", args: {} }, why: "busy" } }, t).text, "Reading the usage index…");
+}
+
+// Today: the day's sum, sessions and projects with how many more; tokens alone without a price.
+{
+  const m = todayModel({ usage: kept() }, t);
+  assert.equal(m.kind, "today");
+  assert.equal(m.note, null);
+  assert.equal(m.total, "Today 1.3M · $4.50");
+  assert.deepEqual([m.sessions.title, m.sessions.note], ["Sessions today", "2 more"]);
+  const at = new Date(T).toTimeString().slice(0, 5);
+  assert.deepEqual(m.sessions.rows, [
+    { left: "work/app · " + at, right: "1.2M · $4.50" },
+    { left: "(no folder) · –", right: "3K" },
+    { left: "work/tool · " + at + " · Codex", right: "47K" },
+  ]);
+  assert.deepEqual([m.projects.note, m.projects.rows], [null, [{ left: "work/app · 2 sessions", right: "1.2M · $4.50" }]]);
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, total: sum(0, 0) } }) }, t).total, "No agent used tokens today");
+}
+
+// Behind: how much is left, at most 99%; a failure after sums: the last ones and why.
+{
+  const behind = { ...USAGE, done: false, progress: { files: 40, bytes: 2e10, left: 7.5e9 } };
+  assert.equal(todayModel({ usage: kept({ usage: behind }) }, t).note, "Indexing the agents' records: 62% · 7.5 GB left");
+  assert.equal(todayModel({ usage: kept({ usage: { ...behind, progress: { files: 1, bytes: 1e9, left: 1 } } }) }, t).note.startsWith("Indexing the agents' records: 99% · "), true);
+  const fail = { key: "status.usage.slow", args: { seconds: 20 } };
+  assert.equal(accountsModel({ usage: kept({ fail, why: "slow" }) }, t, NOW).note, "Showing the last index. Indexing took over 20 s");
+  assert.deepEqual([bytesWords(2e10), bytesWords(5.12e8), bytesWords(64000), bytesWords(10)], ["20.0 GB", "512 MB", "64 KB", "1 KB"]);
+}
+
+// Accounts: a row an account, dollars where there is a price, tokens where there is none, a dash
+// for nothing; limits for Claude from their reads, for Codex from the index; the start of the
+// count and the notes.
+{
+  const limits = { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.744, resetsAt: null }], plan: "Max", fetchedAt: NOW - 3 * 3600000 }, fail: null },
+    "/elsewhere/.claude-x": { at: NOW, limits: null, fail: { key: "status.limitsNoFile", args: { file: "/elsewhere/.claude-x/.claude.json" } } } };
+  const m = accountsModel({ usage: kept(), limits, home: "/home/someone" }, t, NOW);
+  assert.deepEqual(m.heads, ["Account", "Today", "7 days", "30 days", "All"]);
+  assert.deepEqual(m.rows, [
+    { label: "Claude · ~/.claude", cells: ["$4.50", "$30.00", "$70.00", "$99.00"], limits: "7d 74% · Max plan · as of 3h ago" },
+    { label: "Claude · /elsewhere/.claude-x", cells: ["–", "–", "–", "–"], limits: "No usage file for this account: /elsewhere/.claude-x/.claude.json" },
+    { label: "Codex · ~/.codex", cells: ["47K tok", "47K tok", "47K tok", "47K tok"], limits: "7d 24% · prolite plan · as of 2m ago" },
+    { label: "Codex · another account", cells: ["–", "–", "5 tok", "5 tok"], limits: null },
+    { label: "Codex · Unassigned", cells: ["–", "–", "–", "9M tok"], limits: null },
+  ]);
+  const started = new Date(USAGE.started);
+  const date = started.getFullYear() + "-" + String(started.getMonth() + 1).padStart(2, "0") + "-" + String(started.getDate()).padStart(2, "0");
+  assert.deepEqual(m.foot, ["Counted since " + date + "; records from before then count while they were on disk (from 2026-10-22)", "Dollar sums leave out models without a list price"]);
+  const more = accountsModel({ usage: kept({ usage: { ...USAGE, skipped: 3, unreadable: 1, accounts: [USAGE.accounts[0]] } }), limits: null, home: "/home/someone" }, translator("ko"), NOW);
+  assert.deepEqual(more.foot.slice(2), ["압축된 Codex 기록 3개를 건너뜀: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"]);
+  assert.equal(more.rows[0].limits, null, "no limits read yet");
+}
