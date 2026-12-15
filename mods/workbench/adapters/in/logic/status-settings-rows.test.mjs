@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { settingsModel, foldersModel, SETTINGS_COLUMNS, SETTINGS_POPUP, FOLDERS_COLUMN } from "./status-settings-rows.js";
 import { SECTIONS, STATUS_ITEMS } from "../../../core/domain/status-items.js";
 import { DRAWN_SECTIONS } from "../../../core/app/status-read.js";
+import { PR_REASONS } from "../../../core/app/status-pr.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
 const en = translator("en"), ko = translator("ko");
@@ -43,10 +44,25 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
 }
 
 // An item's reader saying why it is hidden: that line under its row, in the copy's language.
+// The pr item's reasons (status-pr.js prReason), each with its words filled in.
 {
-  const items = none.map((item) => (item.id === "pr" ? { ...item, why: { key: "status.settings.saveFailed", args: { err: "gh" } } } : item));
-  const rows = settingsModel(items, null, en, SECTIONS).columns.flat().flatMap((s) => s.rows);
-  assert.deepEqual(rows.filter((r) => r.why).map((r) => [r.id, r.why]), [["pr", "Couldn't save the choice: gh"]]);
+  const whyOf = (why, t) => {
+    const items = none.map((item) => (item.id === "pr" ? { ...item, why } : item));
+    const rows = settingsModel(items, null, t, SECTIONS).columns.flat().flatMap((s) => s.rows);
+    const lines = rows.filter((r) => r.why);
+    assert.deepEqual(lines.map((r) => r.id), ["pr"]);
+    return lines[0].why;
+  };
+  const reasons = [
+    [{ key: PR_REASONS.noGh, args: {} }, "Install gh, the GitHub CLI, to see the pull request", "풀 리퀘스트를 보려면 gh(GitHub CLI)를 설치하세요"],
+    [{ key: PR_REASONS.signedOut, args: {} }, "Sign in to gh (gh auth login) to see the pull request", "풀 리퀘스트를 보려면 gh에 로그인하세요(gh auth login)"],
+    [{ key: PR_REASONS.noAccess, args: { repo: "octo-home/demo" } }, "No signed-in gh account can read octo-home/demo", "octo-home/demo 저장소를 읽을 수 있는 gh 계정이 없습니다"],
+    [{ key: PR_REASONS.notGithub, args: {} }, "The branch's remote isn't on GitHub", "브랜치의 원격이 GitHub에 있지 않습니다"],
+    [{ key: PR_REASONS.noPr, args: { branch: "feat/bar" } }, "No pull request from feat/bar", "feat/bar 브랜치의 풀 리퀘스트가 없습니다"],
+    [{ key: PR_REASONS.noBranch, args: {} }, "HEAD is detached: no branch to find a pull request from", "분리된 HEAD라 풀 리퀘스트를 찾을 브랜치가 없습니다"],
+  ];
+  assert.deepEqual(reasons.map(([why]) => why.key).sort(), Object.values(PR_REASONS).sort(), "every reason told");
+  for (const [why, english, korean] of reasons) assert.deepEqual([whyOf(why, en), whyOf(why, ko)], [english, korean]);
 }
 
 // The account folders: under the Agent Section, a row per folder with its path from the home as
@@ -99,7 +115,9 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
 {
   const listed = settingsModel(none, null, en).columns.flat().map((s) => s.id);
   assert.deepEqual(listed, SETTINGS_COLUMNS.flat().filter((id) => DRAWN_SECTIONS.includes(id)));
-  assert.ok(listed.length > 0);
+  // Every Section has its reader: all three listed, the fourteen items counted.
+  assert.deepEqual(listed, ["agent", "git", "system"]);
+  assert.equal(settingsModel(none, null, en).head.detail, "14 of 14 shown");
   // The view puts the account folders under the column at FOLDERS_COLUMN of these columns.
   assert.deepEqual(settingsModel(none, null, en).columns[FOLDERS_COLUMN]?.map((s) => s.id), ["agent"]);
 }

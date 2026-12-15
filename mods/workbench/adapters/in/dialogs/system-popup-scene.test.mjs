@@ -69,8 +69,8 @@ const FAKES = {
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
     exec: (...args) => answer(...args), window: () => win, theme: () => COLORS, settings: () => appSettings,
-    // No space or focus: the bar's Agent Section follows no session.
-    spaces: () => [], focused: () => null,
+    // No space or focus: the bar's Git Section follows no folder and reads no git.
+    spaces: () => [], focused: () => null, panes: () => [], machines: () => [], layout: () => null,
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
     openOverlay: (spec) => { overlays.push(spec); return `overlay-${overlays.length}`; }, closeOverlay: (id) => { closed.push(id); },
   },
@@ -178,13 +178,15 @@ const cells = (popup, h) => find(popup.render(h.cx), "system-cell-");
   await h.settle();
 }
 
-// A press on a System item opens the System popup, one on an Agent item the Agent popup.
+// A press on a System item opens the System popup, one on an Agent item the Agent popup; a Git
+// item has no press.
 {
   const face = { id: "model", icon: "robot.svg", text: "Opus", cells: null, tone: null, dim: false, tip: "Model" };
   const opened = [];
-  const sections = [{ section: "agent", face }, { section: "system", face: { ...face, id: "cpu" } }];
+  const sections = [{ section: "agent", face }, { section: "git", face: { ...face, id: "branch" } }, { section: "system", face: { ...face, id: "cpu" } }];
   const drawn = statusBarElement(COLORS, sections, "Mono", { system: () => opened.push("system"), agent: () => opened.push("agent") });
-  const [agent, system] = find(drawn, "status-item-");
+  const [agent, git, system] = find(drawn, "status-item-");
+  assert.equal(git.calls.on_mouse_down, undefined);
   const h = host();
   system.calls.on_mouse_down[1](PRESS, h.cx);
   agent.calls.on_mouse_down[1](PRESS, h.cx);

@@ -9,8 +9,8 @@
 //            value read before, drawn dim, or null
 //   stale    { value, age }: read longer ago than STALE_MS, drawn dim with its age
 // The System Section's items are read by status-system.js, the Agent Section's by
-// status-agent.js for the Active session; the Git Section's items have no reader yet, so they are
-// none.
+// status-agent.js for the Active session; the Git Section's states come from the bar's VCS
+// widget (status-git.js).
 // DRAWN_SECTIONS names the Sections with a reader, and sectionsOn those whose reader runs on this
 // platform, for statusItems and the Settings popup alike.
 
@@ -36,7 +36,7 @@ const EARLY_MS = 1000;
 // The Sections the Status bar draws: an item of any other Section is none, and the Settings popup
 // lists only these Sections' items (status-settings-rows.js), so a Section given a reader is added
 // here and both follow.
-export const DRAWN_SECTIONS = ["agent", "system"];
+export const DRAWN_SECTIONS = ["agent", "git", "system"];
 
 const isMac = (snapshot) => snapshot?.platform === "macos";
 
@@ -95,14 +95,17 @@ export async function readStatus(port, kept) {
   return next;
 }
 
-// statusItems(kept, port) → every item of the table, in its order:
-// { id, section, state, value?, msg?, last?, age? }.
-export function statusItems(kept, port) {
+// statusItems(kept, port, git?) → every item of the table, in its order:
+// { id, section, state, value?, msg?, last?, age?, why? }. git: the Git Section's states by item
+// id (status-git.js gitStates, the pr item's status-pr.js prState), or null. why: the reason a
+// hidden item that is on is hidden ({ key, args }), for the Settings popup's row.
+export function statusItems(kept, port, git = null) {
   const saved = port.settings(), drawn = sectionsOn(port.snapshot()), now = port.now();
   const agent = agentItems(kept, port, now);
   return STATUS_ITEMS.map((item) => {
     const base = { id: item.id, section: item.section };
     if (!itemShown(item, saved) || !drawn.includes(item.section)) return { ...base, state: "none" };
+    if (item.section === "git") return { ...base, ...(git?.[item.id] ?? { state: "none" }) };
     if (item.section === "agent") return { ...base, ...agent(item.id) };
     const last = kept?.last?.[item.id] ?? null, fail = kept?.fail?.[item.id];
     if (fail) return { ...base, state: "failed", msg: fail, last: last?.value ?? null };
@@ -114,9 +117,10 @@ export function statusItems(kept, port) {
 
 // ages(items) → whether statusItems' items can draw otherwise as time goes with nothing read: a
 // System or Agent value shown or stale turns stale, its age goes on, and an Agent value counts
-// from now (the cache's idle time, the limits' age) even when drawn dim after a failed read.
-export const ages = (items) => items.some((item) => item.state === "shown" || item.state === "stale"
-  || (item.section === "agent" && item.state === "failed" && item.last != null));
+// from now (the cache's idle time, the limits' age) even when drawn dim after a failed read. The
+// Git Section's states change only with a read.
+export const ages = (items) => items.some((item) => item.section !== "git"
+  && (item.state === "shown" || item.state === "stale" || (item.section === "agent" && item.state === "failed" && item.last != null)));
 
 // The Agent items' states for the Active session, by id: none while no agent is followed or its
 // values aren't read yet; a failure before anything was read shows on the model item alone.

@@ -100,8 +100,8 @@ const FAKES = {
     },
     home: () => USER, pickFolder: async () => { pickCalls++; return picks.shift() ?? null; },
     window: () => win, theme: () => COLORS, settings: () => appSettings,
-    // No space or focus: the bar's Agent Section follows no session.
-    spaces: () => [], focused: () => null,
+    // No space or focus: the bar's Git Section follows no folder and reads no git.
+    spaces: () => [], focused: () => null, panes: () => [], machines: () => [], layout: () => null,
     appHome: () => HOME,
     readTextFile: async (path) => {
       if (holdReads) await new Promise((go) => heldReads.push(go));
@@ -237,10 +237,12 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   assert.equal(overlays[1].props.view, "status-settings");
   // The popup: every item the bar can draw, all on, under its Section; no note.
   const { popup: p2, h: ph } = await openPopup(StatusSettings, overlays[1]);
-  const ROWS = ["model", "context", "cache", "tokens", "limits", "version", "cpu", "memory", "pressure", "disk"];
+  const ROWS = ["model", "context", "cache", "tokens", "limits", "version", "branch", "sync", "operation", "pr", "cpu", "memory", "pressure", "disk"];
   assert.deepEqual(rows(p2, ph).map(idOf), ROWS.map((id) => `status-settings-row-${id}`));
-  assert.equal(textOf(find(p2.render(ph.cx), "status-settings-count")[0]), "10 of 10 shown");
-  assert.deepEqual(find(p2.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent", "status-settings-section-system"]);
+  assert.equal(textOf(find(p2.render(ph.cx), "status-settings-count")[0]), "14 of 14 shown");
+  assert.deepEqual(find(p2.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent", "status-settings-section-git", "status-settings-section-system"]);
+  // No pull request read yet: no reason line.
+  assert.deepEqual(find(p2.render(ph.cx), "status-settings-why-"), []);
   assert.deepEqual(notes(p2, ph), []);
   p2.close();
   await h.settle();
@@ -282,7 +284,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   await settleAll(bar, h, [ph], seen);
   assert.deepEqual(JSON.parse(files.get(SETTINGS)), { statusItems: { cpu: false } });
   assert.ok(posted().includes("status-choices"));
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "9 of 10 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "13 of 14 shown");
   popup.close();
   await h.settle();
   bar.event({ type: "status-choices" }, h.cx);
@@ -328,8 +330,8 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   await h.settle();
 }
 
-// Choices saved for items the bar doesn't draw stay in the file: the popup leaves them out and
-// a choice made in it keeps them.
+// A choice made in the popup keeps the file's other keys and the choices saved before, a Git
+// item's among them, which the count takes in.
 {
   files.set(SETTINGS, JSON.stringify({ theme: "x", statusItems: { branch: false, pr: true, disk: false } }));
   const { bar, h } = await openBar();
@@ -337,7 +339,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "9 of 10 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "12 of 14 shown");
   const seen = lastSeq();
   rows(popup, ph).find((n) => idOf(n) === "status-settings-row-cpu").calls.on_mouse_down[1](PRESS, ph.cx);
   await settleAll(bar, h, [ph], seen);
@@ -625,7 +627,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
 }
 
 // On a computer the System Section isn't read on (not a Mac): the popup lists and counts only the
-// Agent Section's items, with no note.
+// Agent and Git Sections' items, with no note.
 {
   files.delete(SETTINGS);
   win = { platform: "linux", visible: true, active: true };
@@ -634,9 +636,9 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
-  assert.deepEqual(find(popup.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent"]);
+  assert.deepEqual(find(popup.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent", "status-settings-section-git"]);
   assert.equal(rows(popup, ph).filter((n) => ["cpu", "memory", "pressure", "disk"].includes(idOf(n).slice("status-settings-row-".length))).length, 0);
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "6 of 6 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "10 of 10 shown");
   assert.deepEqual(notes(popup, ph), []);
   popup.close();
   await h.settle();

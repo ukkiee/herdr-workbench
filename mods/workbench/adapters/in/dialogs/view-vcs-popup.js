@@ -125,7 +125,7 @@ const SKELETON = {
 const FIRST_LOOK = 6000; // ms after the popup opens: a first read still unanswered then is made again once
 const newKey = (what) => `${what}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-export const POPUP_WIDTH = WIDTH;
+export const POPUP_WIDTH = WIDTH, POPUP_HEIGHT = HEIGHT;
 
 // openVcsPopup(bus, { root, on, lang, at, side, op }) → resolves in the opener's copy with the
 // pick ({ id, run? }, or { id, target } from a branch's menu), or null when the popup

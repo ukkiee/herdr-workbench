@@ -63,10 +63,13 @@ const source = (name) => readFileSync(join(here, name), "utf8");
   assert.equal(p.opens(), false, "the newer popup is still open");
 }
 
-// The widget asks before it opens the popup, and tells it what was opened and closed.
+// The widget asks before it opens the popup, and tells it what was opened and closed. Its
+// button and the Status bar's Git items press through press(), which asks.
 {
   const widget = source("../panels/view-vcs-widget.js");
-  assert.match(widget, /on_mouse_down\("left", \(e, cx\) => \{ cx\.stop_propagation\(\); if \(this\.presses\.opens\(\)\) this\.open\(e, cx\); \}\)/);
+  assert.match(widget, /press\(e, cx\) \{ if \(this\.presses\.opens\(\)\) this\.open\(e, cx\); \}/);
+  assert.match(widget, /on_mouse_down\("left", \(e, cx\) => \{ cx\.stop_propagation\(\); this\.press\(e, cx\); \}\)/);
+  assert.match(source("../panels/view-status-bar.js"), /\(e, cx\) => this\.widget\.press\(e, cx\)/);
   assert.match(widget, /this\.presses\.opened\(\)/);
   assert.match(widget, /this\.presses\.closed\(/);
 }

@@ -201,9 +201,17 @@ const AGENT_ITEMS = {
   { id: "version", section: "agent", state: "stale", value: { version: "2.1.345", agent: "Claude Code" }, age: 70000 },`,
 };
 
+// The Git Section's four items: a long branch name, commits to push and to pull, an operation in
+// progress and a pull request with its checks.
+const GIT_ITEMS = `
+  { id: "branch", section: "git", state: "shown", value: { name: "feature/".concat("status-bar-".repeat(8)), detached: false } },
+  { id: "sync", section: "git", state: "shown", value: { ahead: 12, behind: 345 } },
+  { id: "operation", section: "git", state: "shown", value: { name: { key: "ops.rebasing", args: { name: "main" } } } },
+  { id: "pr", section: "git", state: "shown", value: { number: 12345, state: "draft", ci: "pending", url: "https://github.com/o/r/pull/12345" } },`;
+
 // The Status bar with every item it can show drawn: the Agent Section's six for one agent
-// (AGENT_ITEMS) and the System Section's four, each with a value, two of them in their warning
-// colors.
+// (AGENT_ITEMS), the Git Section's four (GIT_ITEMS) and the System Section's four, each with a
+// value, two of them in their warning colors.
 const statusHarness = (agent) => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { statusBarElement } from "./adapters/in/panels/view-status-bar.js";
@@ -211,7 +219,7 @@ import { faceOf } from "./adapters/in/logic/status-face.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const GiB = 2 ** 30;
-const ITEMS = [${AGENT_ITEMS[agent]}
+const ITEMS = [${AGENT_ITEMS[agent]}${GIT_ITEMS}
   { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
   { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
   { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
@@ -225,7 +233,7 @@ export default class Budget extends View {
     const start = Date.now();
     // As the bar does: a hidden item has no face.
     const faces = ITEMS.map((item) => ({ section: item.section, face: faceOf(item, tr) })).filter((one) => one.face);
-    statusBarElement(t, faces, "JetBrains Mono", { system: () => {}, agent: () => {} });
+    statusBarElement(t, faces, "JetBrains Mono", { system: () => {}, agent: () => {}, git: () => {}, pr: () => {} });
     throw new Error(\`[budget] \${Date.now() - start} ms, \${faces.length} items\`);
   }
 }
@@ -262,7 +270,7 @@ export default class Budget extends View {
 `;
 
 // The Settings popup with every Section listed, the most it can hold: every item of the table,
-// two of them off, one with its reason line, and both notes; under the Agent Section twelve
+// two of them off, the pull request with its longest reason line, and both notes; under the Agent Section twelve
 // account folders of every kind, two of their notes.
 const statusSettingsHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
@@ -272,7 +280,7 @@ import { STATUS_ITEMS, SECTIONS } from "./core/domain/status-items.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const ITEMS = STATUS_ITEMS.map((item) => ({ id: item.id, section: item.section, state: "none",
-  ...(item.id === "pr" ? { why: { key: "status.settings.saveFailed", args: { err: "no pull request" } } } : {}) }));
+  ...(item.id === "pr" ? { why: { key: "status.prNone", args: { branch: "feature/".concat("status-bar-".repeat(8)) } } } : {}) }));
 const CHOICES = { cpu: false, version: false };
 const HOWS = ["found", "added", "removed"];
 const FOLDERS = { ok: true, rows: Array.from({ length: 12 }, (_, i) => ({

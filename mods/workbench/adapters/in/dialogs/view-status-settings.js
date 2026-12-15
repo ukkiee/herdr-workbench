@@ -23,12 +23,14 @@
 // be taken off the list. Saved and told like the items' choices, under their own key, by the
 // same bar; that bar also opens the picker and checks the folder (FOLDER_EVENT), as the popup
 // may close while the picker is open. This computer's only.
+// A row's reason line comes from the bar's reads: the pr item's from what a bar's Git Section drew
+// last (view-status-bar.js latestGitStates), as the popup draws.
 // props: { key, lang, overlay, owner }. The popup answers key with null when it closes.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { theme, closeOverlay, home } from "herdr";
-import { statusHere, latestKept, statusChoices, statusFolders, loadChoices, pickChoice, pickFolders, saveFailure, folderNotice, forgetFailure, CHOICES_EVENT, SAVE_EVENT, FOLDER_EVENT } from "../panels/view-status-bar.js";
+import { statusHere, latestKept, latestGitStates, statusChoices, statusFolders, loadChoices, pickChoice, pickFolders, saveFailure, folderNotice, forgetFailure, CHOICES_EVENT, SAVE_EVENT, FOLDER_EVENT } from "../panels/view-status-bar.js";
 import { statusItems, keepReading, sectionsOn } from "../../../core/app/status-read.js";
 import { withFolder, withoutFolder, forgotFolder } from "../../../core/app/status-settings.js";
 import { listFolders } from "../../../core/app/agent-accounts.js";
@@ -127,7 +129,7 @@ export default class StatusSettings {
     const chosen = statusChoices(), failed = saveFailure(), note = folderNotice();
     this.shown = { failure: failed, note };
     const drawn = sectionsOn(this.port.snapshot());
-    const model = settingsModel(statusItems(latestKept() ?? keepReading(null, null), this.port), chosen.choices, this.t, drawn);
+    const model = settingsModel(statusItems(latestKept() ?? keepReading(null, null), this.port, latestGitStates()), chosen.choices, this.t, drawn);
     const notes = [
       drawn.length ? null : this.t("status.settings.nothing"),
       chosen.reason ? this.t(chosen.reason.key, chosen.reason.args ?? {}) : null,

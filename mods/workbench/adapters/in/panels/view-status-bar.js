@@ -1,4 +1,4 @@
-// Status bar: one row of Status items along the window, the Agent Section at its left and the
+// Status bar: one row of Status items along the window, Agent and Git at its left and the
 // System Section at its right (props.view "status-bar"). status-read.js decides what each
 // item shows and when to read again; status-face.js how it reads on screen; this file only
 // draws and keeps the copy's one timer.
@@ -17,6 +17,21 @@
 // A press on a System item opens the System popup (view-system-popup.js) right over it. The
 // popup draws this copy's reads: the System Section's part of what was kept goes with it as it
 // opens, and each read after is left in latestKept for the popup to take while it is open.
+//
+// The Git Section shows what a VCS widget of the copy's own reads (view-vcs-widget.js, the
+// copy is its WidgetHost): the repository the focused pane is in, on its machine, read and
+// watched as the widget block does, and only while the window shows. status-git.js turns the
+// widget's reads into the items' states with the widget's own widgetFace, so the bar and the
+// widget say the same. A press on a Git item opens the widget's popup right over the item.
+//
+// The pr item reads the pull request of the branch the widget shows (status-pr.js), with gh on
+// this computer: from a timer, every PR_MS while the window shows, and at once when the
+// repository or the branch changes (render sees it). One read at a time. A press on it opens the
+// pull request in the browser. What the Git Section drew last is left in latestGitStates, where
+// the Settings popup finds why the pr item hides.
+//
+// An item turned off is not read: no gh while the pr item is off (nor before this copy read the
+// choices), no git while every Git item is off.
 //
 // The settings button at the right end, or a right press anywhere on the bar, opens the
 // Settings popup (view-status-settings.js) over it.
@@ -37,6 +52,11 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, theme, window, settings, focused, agents, spaces, terminals, home, readTextFile, openOverlay, pickFolder } from "herdr";
+import { WidgetHost } from "./view-vcs-widget.js";
+import { POPUP_WIDTH, POPUP_HEIGHT } from "../dialogs/view-vcs-popup.js";
+import { gitStates } from "../../../core/app/status-git.js";
+import { readPr, keepPr, prDue, prState, prKey } from "../../../core/app/status-pr.js";
+import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
 import { statusItems, keepReading, readStatus, dueRead, systemKept, activeState, ages, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
@@ -52,11 +72,16 @@ import { AGENT_POPUP, agentHead } from "../logic/agent-popup-model.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressAbove, zoomOf } from "../logic/ui-size.js";
 import { oneTimer, spawnOrUndo, each } from "../logic/later.js";
-import { tip, broadcast } from "../shared/ui.js";
+import { tip, peeking, notify, broadcast } from "../shared/ui.js";
+import { STATUS_ITEMS, itemShown } from "../../../core/domain/status-items.js";
 
 // The bar's height, its icons' and its text's size, and a meter cell's size and gap.
 export const BAR_HEIGHT = 26;
 const ICON = 12, TEXT = 12, CELL_W = 3, CELL_H = 8, CELL_GAP = 2;
+// The widest an item's text gets, in px, past which its end is cut with an ellipsis (the
+// tooltip keeps it whole): about 33 characters of the bar's monospaced 12 px type, more than a
+// common branch name takes and about twice the widest other item's text ("5h 82% · 7d 41%").
+const TEXT_MAX = 240;
 // A Section's icons in one color of the theme: the Agent Section's magenta and the System
 // Section's cyan; the Git Section's branch in the accent.
 const SECTION_COLORS = { agent: "ansi5", git: "accent", system: "ansi6" };
@@ -261,6 +286,14 @@ export const statusHere = () => statusPort(SYSTEM_PORT);
 // The last read any Status bar copy kept, or null. Module state: the copies share the module.
 let latest = null;
 export const latestKept = () => latest;
+// The Git Section's states any copy drew last (gitItems), or null: the Settings popup's reason
+// lines come from them.
+let latestGit = null;
+export const latestGitStates = () => latestGit;
+
+// Whether one of the items is on, by the choices every copy goes by: an item turned off is not read.
+const anyShown = (ids) => STATUS_ITEMS.some((item) => ids.includes(item.id) && itemShown(item, saved));
+const GIT_IDS = STATUS_ITEMS.filter((item) => item.section === "git").map((item) => item.id);
 
 // spotAbove(e, size, edge) → where a popup of size ({ width, height }, layout px) opens over the
 // press e, at Herdr's zoom (ui-size.js pressAbove): every popup the bar opens takes its spot here.
@@ -268,7 +301,7 @@ const spotAbove = (e, size, edge) => pressAbove(e, { width: size.width, height: 
 
 const popupKey = (view) => `${view}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-export default class StatusBar {
+export default class StatusBar extends WidgetHost {
   init(_props, cx) {
     // this.wait: the copy's clock (main.js), the deadline of a read on another machine.
     this.port = statusPort({ ...SYSTEM_PORT, readFile: readTextFile, workspace, home, wait: this.wait ?? null });
@@ -287,6 +320,62 @@ export default class StatusBar {
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx));
     cx.timer.every(FAST_MS, (cx) => this.tick(cx));
+    this.gitKept = null; // { context, last }: what status-git.js kept of the widget's folder
+    this.pr = null; // what status-pr.js keepPr kept of the pr item's reads
+    this.prBusy = null; // when the pr read going started, or null
+    this.prAsks = 0;
+    this.prSoon = oneTimer();
+    // A Git Section turned off reads nothing, by the choices every copy goes by, and nothing is
+    // read before this copy read them.
+    this.hostWidget(cx, { quiet: () => peeking() || !this.port.snapshot()?.visible || !this.choicesRead || !anyShown(GIT_IDS) });
+  }
+
+  // The VCS widget's popup right over the Git item pressed, its left edge on the item's.
+  popupAt(e) { return spotAbove(e, { width: POPUP_WIDTH, height: POPUP_HEIGHT }, "left"); }
+
+  // The Git Section's states from the widget's last read. What a failed read keeps is the
+  // folder's: another folder starts without it.
+  gitItems() {
+    const widget = this.widget;
+    const kept = this.gitKept?.context === widget.context ? this.gitKept.last : null;
+    const { states, last } = gitStates(widget.heads, widget.op, kept);
+    this.gitKept = { context: widget.context, last };
+    latestGit = { ...states, pr: prState(this.pr, prKey(widget)) };
+    return latestGit;
+  }
+
+  // Whether the pull request is due a read (status-pr.js prDue): only while the window shows and
+  // the pr item is on, once this copy read the choices.
+  prWanted(key, busySince) {
+    return Boolean(key) && this.port.snapshot()?.visible && this.choicesRead && anyShown(["pr"]) && prDue(this.pr, key, this.port.now(), busySince);
+  }
+
+  // Reads the pull request when due (prWanted). A read for a key the widget has left since is
+  // kept for that key: the next tick reads the new one.
+  prTick(cx) {
+    const key = prKey(this.widget), repo = this.widget.repo, now = this.port.now();
+    if (!repo || !this.prWanted(key, this.prBusy)) return;
+    const ask = ++this.prAsks;
+    this.prBusy = now;
+    spawnOrUndo(cx, () => { this.prBusy = null; }, async (cx) => {
+      const result = await readPr({ exec: this.port.exec, git: repo.git, root: repo.root }, this.pr?.accounts ?? null);
+      if (ask !== this.prAsks) return;
+      this.prBusy = null;
+      this.pr = keepPr(this.pr, key, result, this.port.now());
+      cx.notify();
+    });
+  }
+
+  // e: the press on the pr item; opens the pull request it shows in the browser, in the click
+  // (cx.open_url wants it there), and says so when that fails.
+  openPr(_e, cx) {
+    const state = prState(this.pr, prKey(this.widget));
+    const url = (state.value ?? state.last)?.url;
+    const way = url ? systemOpen("address", url, this.port.snapshot()?.platform ?? null) : null;
+    if (!way) return;
+    runOpening(way, { exec: this.port.exec, openUrl: (address) => cx.open_url(address) }).then((result) => {
+      if (!result.ok) notify(openFailedNotice("address", result, this.t), this.t);
+    });
   }
 
   // A read started straight from init, when the layout is switched back to, has been seen to
@@ -306,17 +395,18 @@ export default class StatusBar {
   lastLook(cx) {
     if (this.choicesRead) return;
     this.choicesRead = true;
-    this.tick(cx);
+    this.startReads(cx);
     cx.notify();
   }
 
-  // Reads when due; else draws again while a value on screen changes
+  // Reads when due (the pr item's read too); else draws again while a value on screen changes
   // with time (status-read.js ages), so one read too long ago turns stale and an age goes on.
   // With none (every such item off or hidden) nothing changes on screen, so nothing is drawn.
   tick(cx) {
     // Presses whose save the copy that opened the popup never started (it closed first).
     saveChoices(cx);
     if (!this.choicesRead) return;
+    this.prTick(cx);
     if (!dueRead(this.kept, this.port, this.busySince)) {
       if (this.port.snapshot()?.visible && ages(statusItems(this.kept, this.port))) cx.notify();
       return;
@@ -341,9 +431,16 @@ export default class StatusBar {
       await loadChoices();
       const first = !this.choicesRead;
       this.choicesRead = true;
-      if (first) this.tick(cx);
+      if (first) this.startReads(cx);
       cx.notify();
     });
+  }
+
+  // The choices are known (or no longer waited for): each Section's first read, and the Git
+  // Section's reads held until now (hostWidget's quiet) taken up from a 0 ms timer.
+  startReads(cx) {
+    this.tick(cx);
+    this.peek.hold(cx);
   }
 
   // A folder to add, asked by the Settings popup this copy opened: picked with the system's
@@ -376,11 +473,13 @@ export default class StatusBar {
   }
 
   // Another copy saved the choices: read them again. A Settings popup this copy opened was
-  // pressed: save the presses, or pick a folder to add.
+  // pressed: save the presses, or pick a folder to add. Any other event is the VCS widget's
+  // (WidgetHost), a repository's `changed` among them; the bar's own never reach it.
   event(e, cx) {
     if (e?.type === CHOICES_EVENT) this.readChoices(cx);
-    else if (e?.type === SAVE_EVENT && e.owner === this.bus?.id) saveChoices(cx);
-    else if (e?.type === FOLDER_EVENT && e.owner === this.bus?.id) this.addFolder(cx);
+    else if (e?.type === SAVE_EVENT) { if (e.owner === this.bus?.id) saveChoices(cx); }
+    else if (e?.type === FOLDER_EVENT) { if (e.owner === this.bus?.id) this.addFolder(cx); }
+    else super.event(e, cx);
   }
 
   // e: the press that opens the popup. size: SYSTEM_POPUP, AGENT_POPUP or SETTINGS_POPUP. edge:
@@ -395,14 +494,19 @@ export default class StatusBar {
   }
 
   render(cx) {
+    // Another folder to follow, taken up in a timer (render may start no work).
+    this.widget.catchUp(cx);
     const t = theme();
     this.kept = noteFocus(this.kept, this.port);
     if (this.choicesRead && this.busySince === null && dueRead(this.kept, this.port, null)) this.soon.after(cx, 0, (cx) => this.tick(cx));
-    const items = statusItems(this.kept, this.port);
+    if (this.prBusy === null && this.prWanted(prKey(this.widget), null)) this.prSoon.after(cx, 0, (cx) => this.prTick(cx));
+    const items = statusItems(this.kept, this.port, this.gitItems());
     const faces = items.map((item) => ({ section: item.section, face: faceOf(item, this.t) })).filter((one) => one.face);
     return statusBarElement(t, faces, settings()?.font_family, {
       system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
       agent: (e) => this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(activeState(this.kept, this.port)), head: agentHead(items) }, "left"),
+      git: (e, cx) => this.widget.press(e, cx),
+      pr: (e, cx) => this.openPr(e, cx),
     }, {
       press: (e, edge) => this.openPopup(e, SETTINGS_POPUP, { view: "status-settings", owner: this.bus?.id ?? null }, edge),
       tip: this.t("status.settings.open"),
@@ -412,8 +516,8 @@ export default class StatusBar {
 
 // The bar for the faces to draw ({ section, face }, in the table's order), the settings button
 // at its right end. A zone with no face takes no room: the System Section keeps the right end.
-// open: what a press does, by item id or else by Section ({ system(e), agent(e) }); an item with
-// neither has no press. settings: { press(e, edge), tip }, what a press
+// open: what a press does, by item id or else by Section ({ system(e), agent(e), git(e, cx),
+// pr(e, cx) }); an item with neither has no press. settings: { press(e, edge), tip }, what a press
 // on the settings button or a right press on the bar does (edge "press" for the right press: the
 // bar is the element pressed, so the popup goes at the press) and the button's tooltip; without it
 // the button is drawn but does nothing.
@@ -423,7 +527,7 @@ export function statusBarElement(t, faces, font, open, settings) {
   return h_flex().id("status-bar").w_full().h(BAR_HEIGHT).min_w(0).px(8).gap(12).items_center().overflow_hidden()
     .bg(t.chrome).text_color(t.muted).text_size(TEXT)
     .when(Boolean(settings?.press), (el) => el.on_mouse_down("right", (e, cx) => { cx.stop_propagation(); settings.press(e, "press"); }))
-    .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font, open)))
+    .when(left.length > 0, (el) => el.child(zone(t, "status-left", left, font, open, true)))
     .child(div().flex_1())
     .when(right.length > 0, (el) => el.child(zone(t, "status-right", right, font, open)))
     .child(settingsButton(t, settings));
@@ -438,21 +542,30 @@ function settingsButton(t, settings) {
   return tip(el, settings?.tip, "status-settings");
 }
 
-function zone(t, id, faces, font, open) {
-  return h_flex().id(id).flex_none().h_full().gap(10).items_center().children(faces.map((one) => itemElement(t, one.section, one.face, font, open?.[one.face.id] ?? open?.[one.section])));
+// shrink: the zone gives way when the bar is too narrow for every item, its items cut at its
+// right edge, so the zones and the button after it keep their width.
+function zone(t, id, faces, font, open, shrink = false) {
+  const el = h_flex().id(id);
+  return (shrink ? el.flex_shrink(1).min_w(0).overflow_hidden() : el.flex_none()).h_full().gap(10).items_center()
+    .children(faces.map((one) => itemElement(t, one.section, one.face, font, open?.[one.face.id] ?? open?.[one.section])));
 }
 
 function itemElement(t, section, face, font, press) {
-  const tint = t[SECTION_COLORS[section]] ?? t.muted;
+  const tint = t[face.iconColor ?? SECTION_COLORS[section]] ?? t.muted;
   // A warning with no cell lit (memory pressure with no swap used) shows in the value's color:
   // lit cells would draw swap that isn't used.
   const value = face.tone && face.cells === 0 ? t[TONE_COLORS[face.tone]] ?? t.foreground : t.foreground;
-  const text = (words) => div().flex_none().whitespace_nowrap().text_color(value).font_family(font ?? "JetBrains Mono").child(words);
+  const text = (words) => div().flex_none().max_w(TEXT_MAX).truncate().text_color(value).font_family(font ?? "JetBrains Mono").child(words);
   const icon = (path) => svg(path).size(ICON).flex_none().text_color(tint);
-  const el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
+  let el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
     .when(face.dim, (el) => el.opacity(DIM))
-    .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e, cx); }))
-    .child(face.image ? image(face.icon).size(ICON).flex_none() : icon(face.icon)).when(face.cells !== null, (el) => el.child(meter(t, face))).child(text(face.text));
+    .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e, cx); }));
+  if (face.parts) {
+    for (const part of face.parts) el = el.child(icon(part.icon)).child(text(part.text));
+  } else {
+    el = el.child(face.image ? image(face.icon).size(ICON).flex_none() : icon(face.icon)).when(face.cells !== null, (el) => el.child(meter(t, face))).child(text(face.text))
+      .when(Boolean(face.badge), (el) => el.child(svg(face.badge.icon).size(ICON).flex_none().text_color(t[face.badge.color] ?? t.muted)));
+  }
   return tip(el, face.tip, `status-item-${face.id}`);
 }
 

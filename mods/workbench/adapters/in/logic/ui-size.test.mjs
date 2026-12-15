@@ -81,7 +81,7 @@ import { textWidth, menuWidth, menuChecks, menuStates, MENU_CHECK, MENU_GAP, bel
   assert.deepEqual(pressAbove({ position: { x: 1420, y: 880 } }, { width: 620, height: 330 }), { x: 800, y: 548 });
   // No press: no spot.
   assert.equal(pressAbove(undefined, { width: 620, height: 330 }), undefined);
-  // edge "left" (an Agent item, at the bar's left): the popup's left edge on the item's; not
+  // edge "left" (a Git item, at the bar's left): the popup's left edge on the item's; not
   // measured yet, at the pointer.
   assert.deepEqual(pressAbove(press, { width: 380, height: 520, edge: "left" }), { x: 1400, y: 874 - 520 - 2 });
   assert.deepEqual(pressAbove({ position: { x: 300, y: 880 } }, { width: 380, height: 520, edge: "left" }), { x: 300, y: 358 });

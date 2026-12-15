@@ -10,6 +10,10 @@ import { ASSETS } from "../../../core/ports/mod-name.js";
 const PHOSPHOR = `${ASSETS}icons/phosphor/regular/`;
 
 export const STATUS_ICONS = {
+  branch: `${PHOSPHOR}git-branch.svg`,
+  sync: `${PHOSPHOR}arrow-up.svg`, // the commits to push; the ones to pull after BEHIND_ICON
+  operation: `${PHOSPHOR}warning.svg`,
+  pr: `${PHOSPHOR}git-pull-request.svg`, // open, draft and closed; a merged one draws MERGED_ICON
   model: `${PHOSPHOR}robot.svg`,
   context: `${PHOSPHOR}stack.svg`,
   cache: `${PHOSPHOR}timer.svg`,
@@ -21,6 +25,20 @@ export const STATUS_ICONS = {
   pressure: `${PHOSPHOR}pulse.svg`,
   disk: `${PHOSPHOR}database.svg`,
 };
+export const BEHIND_ICON = `${PHOSPHOR}arrow-down.svg`;
+export const MERGED_ICON = `${PHOSPHOR}git-merge.svg`;
+// The badge after a pull request's number: its checks (status-pr.js ciOf), each icon in a theme color.
+export const CI_ICONS = {
+  pass: `${PHOSPHOR}check-circle.svg`,
+  fail: `${PHOSPHOR}x-circle.svg`,
+  pending: `${PHOSPHOR}circle-notch.svg`,
+  none: `${PHOSPHOR}circle-dashed.svg`,
+};
+const CI_COLORS = { pass: "done", fail: "ansi1", pending: "blocked", none: "dim" };
+const CI_WORDS = { pass: "status.ciPass", fail: "status.ciFail", pending: "status.ciPending", none: "status.ciNone" };
+// A pull request's icon color by its state: draft and closed share the open one's icon.
+const PR_COLORS = { open: "done", draft: "dim", merged: "ansi5", closed: "ansi1" };
+const PR_WORDS = { open: "status.prOpen", draft: "status.prDraft", merged: "status.prMerged", closed: "status.prClosed" };
 
 // The Status bar's settings button at its right end, which opens the Settings popup.
 export const SETTINGS_ICON = `${PHOSPHOR}sliders-horizontal.svg`;
@@ -77,8 +95,24 @@ const left = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m` : ms > 0 ? `${M
 const ago = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}h` : ms >= 60000 ? `${Math.floor(ms / 60000)}m` : `${Math.floor(ms / 1000)}s`);
 
 // Per item: the text, the share its meter shows (null: no meter), its warning color, and the
-// tooltip; aged: the tooltip already says how old the value is.
+// tooltip; aged: the tooltip already says how old the value is. A Git item may name its icon's
+// theme color (iconColor) and draw icon-and-text parts in place of one icon and text (parts);
+// the pr item names its icon (icon) and a badge after its text (badge). named: the tooltip holds
+// the whole value, which the text may cut, so a failed read keeps it before the reason.
 const FACES = {
+  branch: (v, t) => ({ text: v.name, share: null, tone: null, named: true, tip: v.detached ? t("status.detached", { hash: v.name }) : t("status.branch", { name: v.name }) }),
+  sync: (v, t) => ({
+    text: "", share: null, tone: null,
+    parts: [...(v.ahead > 0 ? [{ icon: STATUS_ICONS.sync, text: String(v.ahead) }] : []), ...(v.behind > 0 ? [{ icon: BEHIND_ICON, text: String(v.behind) }] : [])],
+    tip: [...(v.ahead > 0 ? [t("status.ahead", { n: v.ahead })] : []), ...(v.behind > 0 ? [t("status.behind", { n: v.behind })] : [])].join(" · "),
+  }),
+  operation: (v, t) => ({ text: t(v.name.key, v.name.args), share: null, tone: null, iconColor: "ansi3", named: true, tip: t(v.name.key, v.name.args) }),
+  pr: (v, t) => ({
+    text: `#${v.number}`, share: null, tone: null,
+    icon: v.state === "merged" ? MERGED_ICON : STATUS_ICONS.pr, iconColor: PR_COLORS[v.state],
+    ...(v.ci ? { badge: { icon: CI_ICONS[v.ci], color: CI_COLORS[v.ci] } } : {}),
+    tip: `${t("status.pr", { number: v.number, state: t(PR_WORDS[v.state]) })} · ${t(v.ci ? CI_WORDS[v.ci] : "status.ciUnknown")}`,
+  }),
   model: (v, t) => ({
     text: v.effort ? `${v.name} · ${v.effort}` : v.name, share: null, tone: null,
     tip: v.effort ? t("status.model", { agent: v.agent, name: v.name, model: v.model, effort: v.effort }) : t("status.modelOnly", { agent: v.agent, name: v.name, model: v.model }),
@@ -134,9 +168,12 @@ export function ageWords(ms, t) {
   return seconds < 120 ? t("status.seconds", { n: seconds }) : t("status.minutes", { n: Math.floor(seconds / 60) });
 }
 
-// faceOf(item, t) → { id, icon, image?, text, cells, tone, dim, tip }, or null for a hidden item.
-// cells: null when there is no value to measure. tone: null | "warn" | "bad". image: true when the
-// icon is Herdr's icon for the agent's program in its own colors (Herdr's Program.tint false).
+// faceOf(item, t) → { id, icon, image?, iconColor?, parts?, badge?, text, cells, tone, dim, tip }, or null
+// for a hidden item. cells: null when there is no value to measure. tone: null | "warn" | "bad".
+// image: true when the icon is Herdr's icon for the agent's program in its own colors (Herdr's
+// Program.tint false). iconColor: the theme color the icon is drawn in, when not its Section's.
+// parts: [{ icon, text }] drawn in place of icon and text. badge: { icon, color } drawn after the
+// text in its own theme color.
 export function faceOf(item, t) {
   const face = FACES[item.id];
   if (item.state === "none" || !face) return null;
@@ -144,7 +181,11 @@ export function faceOf(item, t) {
   const own = item.id === "model" && value?.icon;
   const base = { id: item.id, icon: own ? value.icon : STATUS_ICONS[item.id], ...(own && !value.tint ? { image: true } : {}) };
   if (!value) return { ...base, text: "—", cells: null, tone: null, dim: true, tip: t(item.msg.key, item.msg.args) };
-  const { text, share, tone, tip, aged } = face(value, t);
-  const words = item.state === "failed" ? t(item.msg.key, item.msg.args) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
-  return { ...base, text, cells: share === null ? null : cellsOf(share), tone, dim: item.state !== "shown", tip: words };
+  const { text, share, tone, tip, aged, named, iconColor, parts, icon, badge } = face(value, t);
+  const failure = item.state === "failed" ? t(item.msg.key, item.msg.args) : null;
+  const words = failure !== null ? (named ? `${tip} · ${failure}` : failure) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
+  return {
+    ...base, ...(icon ? { icon } : {}), ...(iconColor ? { iconColor } : {}), ...(parts ? { parts } : {}), ...(badge ? { badge } : {}),
+    text, cells: share === null ? null : cellsOf(share), tone, dim: item.state !== "shown", tip: words,
+  };
 }

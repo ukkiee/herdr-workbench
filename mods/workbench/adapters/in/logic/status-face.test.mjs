@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { faceOf, STATUS_ICONS, SETTINGS_ICON, CELLS } from "./status-face.js";
+import { faceOf, STATUS_ICONS, SETTINGS_ICON, BEHIND_ICON, MERGED_ICON, CI_ICONS, CELLS } from "./status-face.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
 const en = translator("en"), ko = translator("ko");
@@ -55,14 +55,63 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   assert.deepEqual([bare.text, bare.cells, bare.dim, bare.tip], ["—", null, true, "iostat의 답이 없습니다"]);
 }
 
+// The Git Section: no meter. The commits to push and to pull each after its arrow, only those
+// that aren't 0; an operation in progress named as the VCS widget names it, its icon in the
+// warning color (the others take their Section's, view-status-bar.js).
+{
+  const git = (id, state, rest) => ({ id, section: "git", state, ...rest });
+  assert.deepEqual(faceOf(git("branch", "shown", { value: { name: "feat/bar", detached: false } }), en),
+    { id: "branch", icon: STATUS_ICONS.branch, text: "feat/bar", cells: null, tone: null, dim: false, tip: "Branch feat/bar" });
+  assert.equal(faceOf(git("branch", "shown", { value: { name: "1a2b3c4", detached: true } }), ko).tip, "1a2b3c4 커밋에 분리된 HEAD");
+  const sync = faceOf(git("sync", "shown", { value: { ahead: 2, behind: 1 } }), en);
+  assert.deepEqual([sync.parts, sync.cells, sync.tip], [[{ icon: STATUS_ICONS.sync, text: "2" }, { icon: BEHIND_ICON, text: "1" }], null, "2 commits to push · 1 commit to pull"]);
+  const behind = faceOf(git("sync", "shown", { value: { ahead: 0, behind: 3 } }), ko);
+  assert.deepEqual([behind.parts, behind.tip], [[{ icon: BEHIND_ICON, text: "3" }], "받을 커밋 3개"]);
+  const op = faceOf(git("operation", "shown", { value: { name: { key: "ops.merging", args: { name: "main" } } } }), en);
+  assert.deepEqual([op.icon, op.iconColor, op.text, op.cells, op.tone], [STATUS_ICONS.operation, "ansi3", en("ops.merging", { name: "main" }), null, null]);
+  // A failed read: the branch read before, dim, its whole name and git's reason in the tooltip
+  // (the text may be cut short); nothing read before, a dash and the reason.
+  const msg = { key: "status.gitFailed", args: { detail: "fatal: bad object HEAD" } };
+  const failed = faceOf(git("branch", "failed", { msg, last: { name: "main", detached: false } }), en);
+  assert.deepEqual([failed.text, failed.dim, failed.tip], ["main", true, "Branch main · Couldn't read git: fatal: bad object HEAD"]);
+  const opFailed = faceOf(git("operation", "failed", { msg, last: { name: { key: "ops.merging", args: { name: "main" } } } }), ko);
+  assert.deepEqual([opFailed.dim, opFailed.tip], [true, `${ko("ops.merging", { name: "main" })} · ${ko("status.gitFailed", { detail: "fatal: bad object HEAD" })}`]);
+  assert.deepEqual(faceOf(git("branch", "failed", { msg, last: null }), en).tip, "Couldn't read git: fatal: bad object HEAD");
+  assert.deepEqual(faceOf(git("branch", "failed", { msg, last: null }), ko).text, "—");
+}
+
+// The pr item: its number, its icon in its state's color (draft and closed the open one's icon,
+// a merged one the merge icon), its checks as a badge in their own color; checks that couldn't
+// be read draw no badge. A failed read: the pull request read before, dim, or a dash.
+{
+  const pr = (value, state = "shown", rest = {}) => ({ id: "pr", section: "git", state, value, ...rest });
+  const open = faceOf(pr({ number: 12, state: "open", ci: "pass", url: "https://github.com/o/r/pull/12" }), en);
+  assert.deepEqual(open, {
+    id: "pr", icon: STATUS_ICONS.pr, iconColor: "done", badge: { icon: CI_ICONS.pass, color: "done" },
+    text: "#12", cells: null, tone: null, dim: false, tip: "Pull request #12 · open · checks passed",
+  });
+  const looks = (state, ci) => {
+    const face = faceOf(pr({ number: 7, state, ci, url: "u" }), ko);
+    return [face.icon, face.iconColor, face.badge ?? null, face.tip];
+  };
+  assert.deepEqual(looks("draft", "pending"), [STATUS_ICONS.pr, "dim", { icon: CI_ICONS.pending, color: "blocked" }, "풀 리퀘스트 #7 · 초안 · 검사 진행 중"]);
+  assert.deepEqual(looks("merged", "fail"), [MERGED_ICON, "ansi5", { icon: CI_ICONS.fail, color: "ansi1" }, "풀 리퀘스트 #7 · 병합됨 · 검사 실패"]);
+  assert.deepEqual(looks("closed", "none"), [STATUS_ICONS.pr, "ansi1", { icon: CI_ICONS.none, color: "dim" }, "풀 리퀘스트 #7 · 닫힘 · 검사 없음"]);
+  assert.deepEqual(looks("open", null), [STATUS_ICONS.pr, "done", null, "풀 리퀘스트 #7 · 열림 · 검사 결과를 읽지 못함"]);
+  const msg = { key: "status.prFailed", args: { detail: "dial tcp: no such host" } };
+  const failed = faceOf(pr(undefined, "failed", { msg, last: { number: 12, state: "open", ci: "pass", url: "u" } }), en);
+  assert.deepEqual([failed.text, failed.dim, failed.tip], ["#12", true, "Couldn't read the pull request: dial tcp: no such host"]);
+  assert.deepEqual([faceOf(pr(undefined, "failed", { msg, last: null }), en).text, faceOf(pr(undefined, "none"), en)], ["—", null]);
+}
+
 // The icons: Phosphor regular files under icons/phosphor/, each drawn by an item or the settings
 // button, every file there in use, with the source's license and where they came from beside them.
 {
   const here = dirname(fileURLToPath(import.meta.url));
   const home = join(here, "../../../../..");
   const folder = join(home, "mods/workbench/icons/phosphor");
-  assert.deepEqual(Object.keys(STATUS_ICONS).sort(), ["cache", "context", "cpu", "disk", "limits", "memory", "model", "pressure", "tokens", "version"]);
-  const drawn = [...Object.values(STATUS_ICONS), SETTINGS_ICON];
+  assert.deepEqual(Object.keys(STATUS_ICONS).sort(), ["branch", "cache", "context", "cpu", "disk", "limits", "memory", "model", "operation", "pr", "pressure", "sync", "tokens", "version"]);
+  const drawn = [...Object.values(STATUS_ICONS), SETTINGS_ICON, BEHIND_ICON, MERGED_ICON, ...Object.values(CI_ICONS)];
   for (const path of drawn) assert.ok(existsSync(join(home, path)), path);
   const files = readdirSync(join(folder, "regular")).map((name) => `mods/workbench/icons/phosphor/regular/${name}`).sort();
   assert.deepEqual(files, drawn.sort());
