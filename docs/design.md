@@ -388,7 +388,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 항목·설정 단추·우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지를(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 낡을 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지, 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, 항목·설정 단추·우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지를(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지, 팝업이 곧바로 닫혀도 연 막대가 저장하는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 객체가 아닌 `statusItems`에 쓰지 않는지, macOS가 아니면 줄을 세지 않는지를).
 
 ### 사본과 상태
 
@@ -811,7 +811,10 @@ Herdr의 내장 `main` 레이아웃은 구조 변경을 받지 않는다. 그래
   column `status-root`(크기 조절 없음)의 첫 자식으로 넣고 그 아래에 26px 블록 `status-bar`를 둔다. 그래서 줄이 사이드바
   아래까지 창 폭 전체를 차지한다. Herdr가 루트에서만 읽는 키(`titlebar`, `traffic_lights`, `options`, `link_handlers`,
   `cloned_from`, `theme`·`terminal_padding` 같은 모습, 뒤의 Herdr가 더할 키까지)는 새 루트로 옮기고, 옛 루트는 id와 어느
-  노드나 가질 수 있는 키(`layout.mjs`의 `NODE_KEYS`)를 지킨다. 새 루트에도 `background`를 복사한다. 노드 id가 모두
+  노드나 가질 수 있는 키(`layout.mjs`의 `NODE_KEYS`)를 지킨다. 칠(`border`, `radius`, `shadow`, `focus`)도 그 키라 옛 루트에
+  남는다: 새 루트로 가면 테두리가 막대까지 감싸고, 그 노드를 고치는 옵션이 칠을 찾지 못한다. 새 루트에도 `background`를 복사한다.
+  입력에 이미 `status-root`나 `status-bar` id의 노드가 있으면 거절한다: Herdr의 노드 id는 하나여야 명령과 저장한 상태가 노드를
+  가른다(제 출력의 두 노드는 그 전에 벗겨 낸다). 노드 id가 모두
   그대로라 Herdr가 id로 저장한 크기와 보임(`layouts/.state/`)이 이어진다. 창 버튼과 겹치지 않으므로 모든 OS와 공용판에
   넣는다. 제 출력에서는 `status-root` 안의 루트를 꺼내(옮긴 키를 되돌려) 같은 것을 다시 만들고, 옛 파일과 견줄 때도 옮기기만
   한 키는 빠진 것으로 세지 않는다.
@@ -1807,8 +1810,10 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 
 - **항목 표 하나를 Status bar와 Settings popup이 함께 읽는다**(`status-items.js`의 `STATUS_ITEMS`). 항목마다 id,
   Section, 처음 보임이 있고 표의 순서가 그리는 순서다. 표에는 Agent·Git·System 세 Section의 항목 14개가 다 있다.
-- **그리는 Section도 한 곳에서 정한다**(`status-read.js`의 `DRAWN_SECTIONS`, 지금은 System뿐). `statusItems`는 이
-  Section 밖의 항목을 늘 none으로 두고, Settings popup(`status-settings-rows.js`)은 이 Section의 줄만 나열한다. 그래서
+- **그리는 Section도 한 곳에서 정한다**(`status-read.js`의 `DRAWN_SECTIONS`, 지금은 System뿐). 그 가운데 이 플랫폼에서
+  읽기가 도는 것은 `sectionsOn`이 Herdr의 `window()` 플랫폼으로 가린다(System은 macOS만). `statusItems`는 그 밖의 항목을
+  늘 none으로 두고, Settings popup(`status-settings-rows.js`)은 그 Section의 줄만 나열하고 센다. 지금 보이는지가 아니라 플랫폼으로
+  가르므로 macOS에서 꺼 둔 항목도 다시 켤 수 있고, 다른 OS에서는 켜도 보일 수 없는 줄을 보이지 않는다(줄이 없다는 알림 한 줄). 그래서
   Section에 읽기를 붙일 때 여기에 더하면 Status bar와 Settings popup이 함께 따르고, 그리지 않는 항목이 체크박스로만
   남지 않는다. 저장 파일의 다른 Section 항목 키는 읽고 쓸 때 그대로 둔다(`status-settings.js`의 `choose`).
 - **항목 상태는 넷이고 core가 정한다**(`status-read.js`의 `statusItems`). none은 그리지 않는다: 꺼 두었거나, 아직 읽은
@@ -1816,6 +1821,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   값(있으면 그 값을, 없으면 `—`를 흐리게), stale은 `STALE_MS`(65초)보다 오래 전에 읽은 값과 경과 시간(흐리게)이다.
   화면(`view-status-bar.js`)은 상태를 `status-face.js`의 `faceOf`로 모양(글자, 미터의 켠 칸, 경고색, 흐림, 툴팁)으로
   바꿔 그리기만 한다. 경고색은 CPU 85% 이상, 디스크 90% 넘음, 메모리 압력 warning이 `ansi3`, critical이 `ansi1`이다.
+  경고색은 미터의 켠 칸에 칠하고, 켠 칸이 없으면(스왑을 쓰지 않거나 1/12보다 덜 쓴 메모리 압력 경고) 값을 그 색으로 그린다:
+  칸을 켜면 쓰지 않은 스왑을 쓴 것처럼 보인다.
   System popup도 같은 `faceOf`에서 경고색과 흐림을 받아 줄과 팝업이 다르게 말하지 않는다.
 - **읽기는 포트 하나로 바깥에 닿는다**(`status-port.js`). 포트는 `snapshot`(Herdr의 `window()`: 플랫폼, 보이는지,
   앞인지), `exec`, `readFile`(지금은 파일을 읽는 읽기가 없어 null), `now`, `settings`(고른 것)를 가진 객체 하나다.
@@ -1833,12 +1840,15 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   꺼져 있어도 읽지 않는다. CPU·메모리는 초마다 바뀌지만 몇 초마다 보면 충분하고, 읽기 한 번이 프로세스 넷을 1초 남짓
   돌리기 때문이다. 사본의 `FAST_MS` 타이머 하나가 울릴 때마다 `dueRead`에 묻고, 타이머가 몇백 ms 일찍 울려도 읽도록
   1초를 봐준다. 사본은 한 번에 하나만 읽고, `STUCK_MS`(30초) 동안 답이 없는 읽기는 버린 뒤 그 늦은 답을 쓰지 않는다:
-  Herdr의 `exec`가 끝내 답하지 않은 적이 있다. 읽지 않는 틱에도 창이 보이면 다시 그려, 오래된 값이 제때 stale로
-  바뀐다. stale 기준 65초는 느린 주기 두 번과 틱 하나다.
+  Herdr의 `exec`가 끝내 답하지 않은 적이 있다. 읽지 않는 틱에도 창이 보이고 막대에 값(shown이나 stale)이 있으면 다시
+  그려, 오래된 값이 제때 stale로 바뀌고 경과 시간이 늘어난다. 낡을 값이 없으면(macOS가 아님, System 항목이 모두 꺼짐)
+  다시 그리지 않는다: 화면에 바뀔 것이 없다. stale 기준 65초는 느린 주기 두 번과 틱 하나다. 읽기 작업을 Herdr가 거절하면
+  (호스트 작업 한도) `spawnOrUndo`로 `busySince`를 되돌려, 다음 틱이 `STUCK_MS`를 기다리지 않고 읽는다.
 - **첫 읽기는 `init`이 아니라 타이머에서 시작한다.** 레이아웃을 바꿔 돌아올 때 `init`에서 곧바로 시작한 읽기는 답도
   거절도 없이 멈춘 적이 있고([플랫폼](herdr-mod-platform.md)), 그 읽기가 도는 것으로 세는 동안(`STUCK_MS`) 다른 읽기가
-  시작하지 않는다. 그래서 `init`이 `cx.timer.after(0)`에서 설정 파일 읽기와 첫 System 읽기를 시작하고, `FIRST_LOOK`(6초)까지
-  한 번도 답이 없으면 그 읽기를 버리고 한 번 다시 한다. 그때까지 끝나지 않은 설정 파일 읽기도 다시 한다.
+  시작하지 않는다. 그래서 `init`이 `cx.timer.after(0)`에서 설정 파일 읽기를 시작하고, 첫 System 읽기는 그 읽기가 답한 뒤에
+  시작한다: 저장된 선택을 알기 전에 읽으면 System 항목을 모두 꺼 두었어도 명령을 한 번 돌린다. `FIRST_LOOK`(6초)까지
+  한 번도 답이 없는 System 읽기는 버리고 한 번 다시 하고, 그때까지 끝나지 않은 설정 파일 읽기도 다시 한다.
 - **System popup은 스스로 읽지 않고 Status bar의 읽기를 그린다**(`view-system-popup.js`). 열 때 Status bar 사본이 지닌
   읽기(`kept`)를 props로 받고, 열린 동안 1초마다 사본들이 남긴 가장 새 읽기(`latestKept`, 모듈 상태)를 가져와 다시
   그린다. 그래서 값은 Status bar의 주기로 바뀌고, 같은 값을 얻으려 `exec`를 두 번 돌리지 않는다. 1초 틱은 stale로
@@ -1864,13 +1874,22 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `options`는 옮기지 않고([ADR 0013](adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)), 어느 레이아웃의 Status bar든 같은 항목을 보여야 하기 때문이다. 파일
   읽기(`app-files.js`의 `readAppSettings`)는 missing(파일 없음: 모두 처음 보임), ok(그 키의 값), broken(JSON 객체 하나가
   아님: 처음 보임과 Settings popup 머리줄 아래의 이유 한 줄), error(읽지 못함: 전에 쓰던 것 그대로) 넷을 가르고,
-  `takeSettings`가 넷을 저마다 받는다. 키의 값이 객체가 아니어도 broken으로 받고, 넷 밖의 값은 던진다. broken인 파일은
-  그대로 두고 저장하지 않는다(다른 설정과 같다).
-- **고르면 먼저 보이고 그다음 저장한다.** Settings popup의 줄을 누르면 모듈 상태의 고른 것을 곧바로 바꿔(`useChoices`)
-  모든 Status bar 사본과 System popup이 다음 그림부터 따른다. 저장은 `changeAppSetting`이 쓰는 순간의 파일이 가진
-  `statusItems` 위에서 그 항목 하나만 바꿔, 다른 사본이 그사이 저장한 항목을 지우지 않는다. 저장 뒤 `status-choices`
-  이벤트(`broadcast`)를 받은 사본들이 파일을 다시 읽는다. 저장이 실패하면 파일을 다시 읽어 줄이 파일대로 돌아가고
-  머리줄 아래에 이유를 보인다. 고를 때마다 차례 수를 올려, 그 전에 시작한 파일 읽기의 늦은 답은 버린다.
+  `takeSettings`가 넷을 저마다 받는다. 키의 값이 객체가 아니어도(`[false]`, `null`) broken으로 받되 이유 줄에 파일과 키
+  이름을 함께 적고(`status.settings.keyBroken`), 넷 밖의 값은 던진다. broken인 파일은 그대로 두고 저장하지 않는다(다른 설정과
+  같다). 키만 깨졌으면 쓰는 순간에 다시 보고(`savedWith`가 null, `changeAppSetting`에 `LEAVE`) 파일을 건드리지 않은 채
+  실패로 알린다: 그 파일의 다른 설정은 멀쩡할 수 있다.
+- **고르면 먼저 보이고, 저장은 팝업을 연 막대가 한다.** 모듈 상태는 둘로 나뉜다: 파일에서 마지막으로 확인한 선택
+  (`chosen`, 읽었거나 쓴 것)과 아직 저장하지 않은 누름(`pending`, 항목마다 마지막 누름). 보이는 것은 앞의 것 위에 뒤의 것을
+  얹은 것이라(`withPending`), Settings popup의 줄을 누르면(`pickChoice`) 모든 Status bar 사본과 System popup이 다음
+  그림부터 따른다. 팝업은 저장하지 않고 `status-save` 이벤트에 자기를 연 막대의 버스 id(`props.owner`)를 실어 보낸다.
+  팝업은 저장 중에도 Esc나 바깥 누름으로 닫히고 닫힌 사본은 다음 `await` 뒤를 실행하지 않으므로, "창의 쓰기"처럼 오래 사는
+  쪽이 맡는다. 사본끼리는 약속이나 콜백 없이 공유 모듈 상태와 이벤트만 오간다. 막대(`saveChoices`)는 한 번에 하나만
+  저장하고(모듈 상태 `savingSince`, `STUCK_MS`보다 오래된 표시는 무시), 저장이 도는 동안 온 누름은 그 저장이 끝난 뒤
+  이어서 저장해 마지막 누름이 이긴다. 한 번의 저장은 `changeAppSetting`이 쓰는 순간의 파일이 가진 `statusItems` 위에 보낸
+  누름만 얹어, 다른 사본이 그사이 저장한 항목을 지우지 않는다. 연 막대가 이벤트를 받기 전에 사라졌으면 어느 막대든 다음
+  틱이 남은 누름을 저장한다. 저장이 끝나면 `status-choices` 이벤트(`broadcast`)를 받은 사본들이 파일을 다시 읽는다. 저장이
+  실패하면 보낸 누름을 버리고 파일을 다시 읽어 줄이 파일대로 돌아가고 머리줄 아래에 이유를 보인다. 그 읽기마저 실패하면
+  마지막으로 확인한 선택으로 돌아간다. 저장이 쓸 때마다 차례 수를 올려, 그 전에 시작한 파일 읽기의 늦은 답은 버린다.
 - **지킨 힙 규칙.** 모든 mod가 힙 하나(256 MB)를 함께 쓰고 순환 쓰레기와 다시 불러오기의 비용은 앱을 다시 시작할
   때까지 남으므로([플랫폼](herdr-mod-platform.md), 5절), 늘 도는 Status bar는 쥐는 것을 고정된 크기로 둔다. 사본이
   지니는 것은 항목마다 마지막 값과 실패, 차트마다 숫자 24개뿐이다(`keepReading`). 읽기는 사본마다 하나이고 버린 읽기의

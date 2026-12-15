@@ -1199,7 +1199,9 @@ that much into the bar.
 - **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells
   (3×8px, 1px corners, 2px apart) lit from the left for the item's share in the accent, or in
   `ansi3` (warning) or `ansi1` (critical), unlit in `border`; 4px, then the value in
-  `foreground` in the font Herdr's settings name (`JetBrains Mono` when none). In order:
+  `foreground` in the font Herdr's settings name (`JetBrains Mono` when none); a warning with
+  no cell lit (memory pressure with no swap, or less than 1/12 of it, in use) draws the value in
+  its warning color instead, the cells left unlit. In order:
   - CPU (`cpu.svg`): `<n>%`, the share of CPU time not idle; `ansi3` from 85%.
   - Memory (`memory.svg`): `<n.n>G`, the memory in use in GiB with one decimal; the meter is
     its share of the RAM.
@@ -1255,14 +1257,21 @@ above the bar, kept inside the window's left edge. `popover` background, text 12
 
 - **Header**, 40px, 14px side padding, a line under it: the sliders icon at 14px in `muted`,
   `Status bar` semibold, and at its right end `{shown} of {total} shown` in `muted`.
-- **Notes**, a line each under the header, 12px in `ansi3`: a `settings.json` that isn't one
-  JSON object (`{file} isn't one JSON object, so every item shows as it does by default. Fix or
-  remove it to save your choices again.`), and a save that failed
-  (`Couldn't save the choice: {err}`).
+- **Notes**, a line each under the header, 12px in `ansi3`: on a computer the bar reads
+  nothing on (`Nothing the Status bar shows can be read on this computer.`), a `settings.json`
+  that isn't one JSON object (`{file} isn't one JSON object, so every item shows as it does by
+  default. Fix or remove it to save your choices again.`) or whose `statusItems` isn't an object
+  (`statusItems in {file} isn't an object of item names, so every item shows as it does by
+  default. Fix or remove it to save your choices again.`), and a save that failed
+  (`Couldn't save the choice: {err}`; over such a `statusItems`, `{err}` is `statusItems in
+  {file} isn't an object of item names, so the file was left as it is. Fix or remove it to save
+  your choices again.`).
 - **Columns**, 10px padding and gap, scrolling when taller, holding only the Sections the bar
-  draws (`status-read.js` `DRAWN_SECTIONS`): Agent at the left, Git then System at the right,
-  a column with none of them left out. This build draws the System Section alone, so the popup
-  has one column, System, and the header counts its four items. A Section is a card (8px
+  draws on this computer (`status-read.js` `sectionsOn`: those of `DRAWN_SECTIONS` whose reader
+  runs on the platform `window()` reports): Agent at the left, Git then System at the right,
+  a column with none of them left out. This build draws the System Section alone, on macOS, so
+  there the popup has one column, System, and the header counts its four items, those turned
+  off too; on any other OS it lists none and the header says `0 of 0 shown`. A Section is a card (8px
   corners, a 1px `border` line) with its name at 11.5px in `muted` (`Agent`, `Git`,
   `System`) and a row per item of it in the table: a 14px checkbox drawn as the Commit panel's,
   8px, the item's name (`Model`, `Context`, `Cache`, `Tokens`, `Usage limits`, `Version`;
@@ -2052,15 +2061,18 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
 The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
 
 - **When it reads.** On macOS only, on this computer (never a space's machine): one `exec`
-  of the four commands (Programs, under Built from). The first read starts from a 0 ms timer
-  after the bar starts; one still unanswered 6 s after the start, before any answer, is dropped
-  and made again once. Then a 5 s timer asks whether to read: 5 s after the last read asked
+  of the four commands (Programs, under Built from). A 0 ms timer after the bar starts reads
+  the settings file, and the first read starts once that file read answers, so with every System
+  item off no command runs; one still unanswered 6 s after the start, before any answer, is
+  dropped and made again once. Then a 5 s timer asks whether to read: 5 s after the last read asked
   while the window is in front (`window().active`), 30 s while it is behind other windows,
   each less 1 s for a timer that rings early; never while the window isn't visible (hidden or
   minimized), while every System item is off, or while the read going is younger than 30 s. A
   read that goes longer is dropped, and its late answer is not used. The `exec` itself gives
-  up after 10 s. A tick that doesn't read draws again while the window shows, so a value turns
-  dim at 65 s.
+  up after 10 s. A read the host refuses (past its limit of outstanding tasks) counts as none
+  going: the next tick reads. A tick that doesn't read draws again while the window shows and the
+  bar has a value on it (fresh or dim), so a value turns dim at 65 s and its age goes on; with
+  none (not macOS, every System item off) it draws nothing.
 - **What a read keeps**: per item the last value and when it was asked, and the last failure
   (the value before stays, drawn dim; the next good read clears the failure); the CPU and
   memory shares of the last 24 good reads, for the System popup's charts.
@@ -2073,12 +2085,19 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   from its first timer (again at 6 s if that read hasn't ended) and when another copy says it
   saved (`status-choices`). The file read is one of four: missing (every item shows), ok, not
   one JSON object (every item shows and the Settings popup's note says why; nothing is
-  saved), or failed (the choices from before stay).
+  saved), or failed (the choices from before stay). A `statusItems` that isn't an object
+  (`[false]`, `null`) is taken as not one JSON object, its note naming the key, and a press is
+  not saved over it: the file and its other settings are left as they are, and the note says why.
 - **A press on a Settings popup row** turns the item on or off at once on every bar and System
-  popup, then saves only that item on what the file holds as the write is made (another copy's
-  choice saved meanwhile stays), then tells the other copies (`status-choices`), which read the
-  file again. A save that fails reads the file again, so the bars go back to it, and the note
-  says why.
+  popup and asks the bar that opened the popup (`status-save`, with that bar's bus id) to save
+  it: the popup may close before a save ends, and a closed copy runs nothing after its next
+  await. That bar saves one at a time, the presses in the order they came, each item's last
+  press on what the file holds as the write is made (another copy's choice saved meanwhile
+  stays); presses that come while a save goes are saved after it, so the last press wins. If
+  that bar is gone first, the next tick of any bar saves them. Then it tells the other copies
+  (`status-choices`), which read the file again. A save that fails reads the file again, so the
+  bars go back to it, and the note says why; when that read fails too, they go back to the
+  choices last read or saved.
 
 ### Errors and limits on screen
 
@@ -2876,8 +2895,11 @@ changes, nothing else:
   `{ "id": "status-bar", "type": "block", "size": { "px": 26 }, "content": { "mod": "workbench", "props": { "view": "status-bar" } } }`,
   so the bar runs the window's whole width, under the sidebar too. On every OS, also with
   `button: false`: it sits clear of the window's own buttons. `main`'s root keeps its id
-  (`root`) and the keys any node may have (`NODE_KEYS` in `layout.mjs`: `background`,
-  `divider`, `gap`, `movable` and the like); every other key of it, the ones Herdr reads only
+  (`root`) and the keys any node may have (`NODE_KEYS` in `layout.mjs`: `background`, the
+  paint `border`, `radius`, `shadow` and `focus`, `divider`, `gap`, `movable` and the like),
+  so a border on it doesn't take in the bar; a layout that already has a node `status-root` or
+  `status-bar` (other than its own output's) is refused, naming the id, as node ids are unique;
+  every other key of it, the ones Herdr reads only
   on the root (`titlebar`, `traffic_lights`, `options`, `link_handlers`, `cloned_from`, the
   look such as `theme` and `terminal_padding`), goes to the new root, a key a later Herdr
   adds too. The new root also gets a copy of `background`. Every node id stays, so the sizes
@@ -3944,8 +3966,8 @@ repositories):
 | `status-items.js` | `STATUS_ITEMS` (the Status bar's item table, in drawing order: each item's `id`, its `section` and whether it is `shown` when nothing is saved; all fourteen shown), `SECTIONS` (`agent`, `git`, `system`), `itemShown(item, saved)` (the saved true or false for the item's id, else its default) |
 | `status-port.js` | `statusPort(given)` → `given` once its members are functions (`snapshot`, `exec`, `now` and `settings`; `readFile` may be null), else a TypeError naming the member (the Status bar's port: what its readers may ask of Herdr) |
 | `status-system.js` | `SYSTEM_SCRIPT` (iostat, vm_stat, sysctl and df in one `sh -c`, each part after a line naming it and before one with its exit code), `readSystem(port)` → `{ at, cpu, memory, pressure, disk }` (one exec, 10 s timeout; an exec that can't start fails all four with `status.cantRun`), `systemOf(stdout)` → the four readings, each `{ ok: true, value }` or `{ ok: false, msg }` (`status.failed`, `status.unreadable` or `status.noAnswer`, naming the command; memory needs vm_stat and sysctl) |
-| `status-read.js` | `DRAWN_SECTIONS` (the Sections the bar draws and the Settings popup lists: `system`), `statusItems(kept, port)` → every item of the table with its state (`none` for an item outside `DRAWN_SECTIONS`) (`none`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `readStatus(port, kept)` (one System read kept), `dueRead(kept, port, busySince)` (only while the window shows, on macOS, with a System item on: every `FAST_MS` in front, `SLOW_MS` behind, never while a read younger than `STUCK_MS` goes), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`) |
-| `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`, or a key that isn't an object: the defaults and `status.settings.broken` naming the file; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws) |
+| `status-read.js` | `DRAWN_SECTIONS` (the Sections with a reader: `system`), `sectionsOn(snapshot)` (those of them the bar draws and the Settings popup lists on the platform of Herdr's `window()`: `system` on macOS only; none with no window), `statusItems(kept, port)` → every item of the table with its state (`none` for an item outside `sectionsOn`) (`none`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `readStatus(port, kept)` (one System read kept), `dueRead(kept, port, busySince)` (only while the window shows, on macOS, with a System item on: every `FAST_MS` in front, `SLOW_MS` behind, never while a read younger than `STUCK_MS` goes), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`) |
+| `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`: the defaults and `status.settings.broken` naming the file; a key that isn't an object: the defaults and `status.settings.keyBroken` naming the file and the key; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws), `savedWith(saved, presses)` (the presses over the choices the file holds, or null when what it holds isn't an object of choices), `withPending(choices, presses)` (what the bar shows: the presses not saved yet over the choices), `unsent(presses, sent)` (the presses a save of `sent` leaves to save: those pressed again to another choice) |
 | `status-face.js` | `faceOf(item, t)` → `{ id, icon, text, cells, tone, dim, tip }` or null for a hidden item (the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk and at warning pressure, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason), `STATUS_ICONS` (each System item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ageWords(ms, t)` (how long ago a value was read: seconds under two minutes, else minutes) |
 | `system-cells.js` | `systemCells(items, series, t)` → `{ head: { title, detail }, cells }` (the System popup: the Mac and its memory once read; a cell per System item the Status bar would draw, `{ id, title, big, detail, lit, tone, chart, dim, note }`: the value large, its detail line, the meter's lit cells of `POPUP_CELLS`, the CPU and memory history as shares, dim with the failed read's reason or a stale value's age; tone and dim from `faceOf`), `POPUP_CELLS` (20), `SYSTEM_POPUP` (620 × 330 px) |
 | `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of the listed items shown; per column its Sections among `drawn` (`DRAWN_SECTIONS` by default), a column with none left out, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px) |
@@ -5700,6 +5722,11 @@ plain strings (`VIEWER_TABLES`).
 - The System popup and the Settings popup share one `popupPress`: a popup opened by the press
   that closed another gets no answer to its first call. The Settings popup reads the file from
   a timer for the same reason.
+- Don't save from the Settings popup: it closes on Esc or a press outside while a save would
+  still wait, and a closed copy runs nothing after its next await. It asks the bar that opened
+  it (`status-save`), with no promise or callback between the copies.
+- Start the first System read only once the settings file has been read: before that the bar
+  doesn't know which items are off.
 - Keep the four commands in one `exec`: Herdr runs at most 16 at once for every screen, and
   the Git screens need theirs.
 - Don't give the System popup a read of its own: it shows the bar's (`latestKept`), so the four
@@ -7867,7 +7894,7 @@ Clean up: `rm -rf ~/workbench-check ~/workbench-conflict.md`.
 ### Status bar, System popup and Settings popup
 
 Each step is one check, done by hand in the app, on a Mac whose first preferred language is
-English (step 9 checks Korean), in the `workbench` layout after `node install.mjs`. Keep the
+English (step 11 checks Korean), in the `workbench` layout after `node install.mjs`. Keep the
 app home's `workbench/settings.json` aside first (`cp` it), and put it back at the end.
 
 1. The window ends in a 26px bar across its whole width, under the sidebar too, and the
@@ -7904,6 +7931,12 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    and the note under the header says the file `isn't one JSON object`. Press a row: its item
    leaves the bar and comes back at once, and a second note says `Couldn't save the choice:`. Put the kept file back
    and open the popup again: no note.
-9. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
+9. Set `"statusItems": [false]` in `workbench/settings.json`, its other settings kept, and open
+   the Settings popup: the note names `statusItems`. Press a row: the item comes back at once, a
+   second note says `Couldn't save the choice: statusItems in …`, and the file is byte for byte
+   as it was. Put the kept file back.
+10. Open the Settings popup, uncheck `Disk` and press Esc at once: the disk item stays off, and
+   `workbench/settings.json` holds `"disk": false`. Open it again and check `Disk`.
+11. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
    Settings popup `Status bar`, `4개 중 4개 보임` and `시스템`.
-10. `herdr-app status` reports no mod error after steps 1–9.
+12. `herdr-app status` reports no mod error after steps 1–11.

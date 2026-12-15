@@ -1080,7 +1080,8 @@ whole width, under the sidebar too. On macOS its right side shows this Mac:
 - **Disk**: the share of the startup disk in use. Its tooltip says how much is free.
 
 Each item is an icon, a meter of 6 cells and the value; point at it for its words. The meter
-turns yellow from 85% CPU, over 90% disk and at warning pressure, and red at critical pressure.
+turns yellow from 85% CPU, over 90% disk and at warning pressure, and red at critical pressure;
+with no swap in use at such pressure, the value takes the color instead.
 A value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
 fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
 
@@ -1089,8 +1090,9 @@ fails, the item is drawn dim with the last value it read (or `—`), and the too
   the last 24 reads (2 minutes while the window is in front). It shows the bar's reads as they
   come. Esc, a click outside it, or pressing the item again closes it.
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
-  the Status bar settings: every item the bar can show, by Section, each with a checkbox. A
-  change shows at once and is saved for every layout.
+  the Status bar settings: every item the bar can show on this computer, by Section, each with
+  a checkbox. A change shows at once and is saved for every layout, even if you close the
+  settings right away; when you change an item twice quickly, the last change is the one kept.
 
 When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
 
@@ -1267,7 +1269,9 @@ no file is open.
     512 KiB) and `settings.json` (Update Project's method, the Pull dialog's branches,
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
     again", which Status bar items show under `statusItems`). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
-    left as it is and settings aren't saved until you fix or remove it.
+    left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
+    isn't an object of item names, the Status bar settings say so and its choices aren't saved
+    until you fix or remove that key; the file is left as it is.
   - In the same folder it briefly keeps a `git-tools-result.*` file while a merge result
     is saved or a patch from the clipboard is applied (for a space on another machine, in
     that machine's temporary folder instead).
@@ -1462,7 +1466,8 @@ no file is open.
 
 - **In a space on another machine nothing watches the files**: a working file's diff and a
   Revision file tab read again every 10 seconds while on screen.
-- **The Status bar reads only on macOS.** Elsewhere it shows only its settings button, and in
+- **The Status bar reads only on macOS.** Elsewhere it shows only its settings button, whose
+  settings list no items, and in
   every OS it is only in the `workbench` layout: `main` and your other layouts don't get it.
 - **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
