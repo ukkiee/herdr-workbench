@@ -74,4 +74,18 @@ for (const m of [null, marks]) {
   assert.equal(renderCode({}, content, { ...marks, current: null }).node.kids.length, 1 + marks.shares.length);
 }
 
+// With change marks: the editor, then the change marks in their kinds' colors, then the find
+// bar's marks over them; with or without a bar over the body.
+{
+  const t = { ansi2: "#0a0", ansi3: "#aa0", ansi4: "#00a", muted: "#888" };
+  const changes = [{ top: 0, height: 0.1, kind: "modified" }, { top: 0.4, height: 0, kind: "deleted" }, { top: 0.6, height: 0.2, kind: "whitespace" }];
+  const bgOf = (kid) => { const calls = kid?.node?.calls ?? []; const at = calls.indexOf("bg"); return at < 0 ? kid?.node?.kind : calls[at + 1]; };
+  for (const bar of [null, element("div").child("Large file")]) {
+    const view = renderCode(t, content, marks, bar, null, changes);
+    const body = bar ? view.node.kids[1] : view;
+    assert.deepEqual(body.node.kids.map(bgOf), ["editor", "#00a", "#888", "#aa0", "#111", "#111", "#222"]);
+  }
+  assert.deepEqual(renderCode(t, content, null, null, null, changes).node.kids.map(bgOf), ["editor", "#00a", "#888", "#aa0"]);
+}
+
 console.log("ok");

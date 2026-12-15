@@ -4133,6 +4133,8 @@ repositories):
 | `trash.js` | `TRASH` (`/usr/bin/trash`), `trashArgs(path)` → `["-s", path]` (an absolute path only, so a name starting with `-` is never an option; anything else throws), `moveToTrash(exec, path)` → `{ ok: true }` or `{ ok: false, reason: "noTrash" \| "unstarted" \| "missing" \| "denied" \| "failed", detail? }` (no `trash` on this Mac, exec refused with its words, trash's `NSCocoaErrorDomain` `Code=4` or `Code=513`, or another nonzero exit with the words its error quotes, else the first line it wrote) |
 | `write-refusal.js` | `NO_PERMISSION`, `refusalOf`, `refusalFailureOf`, `herdrMessageOf` (a refused `writeTextFile` on this computer: changed, permission, large or other) |
 | `find.js` | `MATCH_LIMIT` (10,000), `MARK_SLICES` (500), `matchIndex`, `matchAt`, `seedOf`, `findLabel`, `markShares` (the find bar's matches, steps, seed, count and the marks beside the editor) |
+| `change-marks.js` | `changeMarks(ranges, lines, slices)` → `[{ top, height, kind }]` (the change marks beside the editor, as shares of its height, from `line-changes.js` ranges: a range covers every `MARK_SLICES` slice it touches, a slice holding several kinds is drawn as modified, then added, then whitespace, then deleted, side-by-side slices of one kind are one mark, a deletion is a mark of height 0 never joined; an unknown kind or a range outside `lines` throws) |
+| `change-colors.js` | `CHANGE_COLORS` (added `ansi2`, modified `ansi4`, whitespace `ansi3`, deleted `muted`), `changeColor(t, kind)` (a change mark's theme color; an unknown kind throws) |
 | `find-turns.js` | `TURN_MS` (20 ms), `WATCH_MS` (1000 ms), `SLOW_KEPT` (32), `findTurns({ now, memory })` → `{ find(cx, { source, query, limit, replacement, replacementText }, report), drop() }` (find split into 0 ms timer turns of `TURN_MS`, a new find dropping the one going; `source` a string or an array of strings each searched on its own; with `replacement` and the text it was read from the replace all span is made in the same turns; reports `progress`, `done`, `empty`, `invalid`, `vague`, `slow` and `refused`. Each turn is watched by a `WATCH_MS` timer: a turn Herdr cuts ends the search as `slow`, and `memory` (the host's find memory, shared by its bars) keeps the pattern with its options, or with the replacement as typed when the cut came while making it, the last `SLOW_KEPT` of them, none run again while it lives) |
 | `rendered-text.js` | `visibleOf` (a block's shown text and each character's source span), `labelOf` |
 | `html-entities.js` | `namedEntity` (the HTML named entities it decodes) |
@@ -6417,7 +6419,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (196 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (198 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
