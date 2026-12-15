@@ -306,6 +306,29 @@ const BAR = { id: "status-bar", type: "block", size: { px: 26 }, content: { mod:
 }
 assert.equal(STATUS_BAR_ID, "status-bar");
 
+// The paint any node may have (Herdr's guide: border, radius, shadow, focus) stays on `main`'s
+// root: a border around it doesn't take in the bar, and an option that patches the node still
+// finds it there.
+{
+  const paint = { border: { width: 1, color: "border" }, radius: 6, shadow: "sm", focus: { border: { width: 2, color: "accent" } } };
+  const { layout } = toMainGit({ ...main(), ...paint });
+  for (const [key, value] of Object.entries(paint)) {
+    assert.deepEqual(layout.children[0][key], value, key);
+    assert.equal(key in layout, false, key);
+  }
+  assert.deepEqual(toMainGit(layout).layout, layout);
+}
+
+// A layout that already has a node of an id the transform adds fails and names it: Herdr's node
+// ids are unique, and two nodes of one id can't be told apart.
+for (const id of [STATUS_BAR_ID, STATUS_ROOT_ID]) {
+  const taken = main();
+  taken.children.push({ id, type: "block", content: { mod: "other", props: {} } });
+  const r = toMainGit(taken);
+  assert.equal(r.ok, false, id);
+  assert.match(r.error, new RegExp(`\`${id}\``), id);
+}
+
 // A `main` without an expected node fails and names the node.
 for (const id of ["work", "tabs", "work-body", "sheet", "panel-body", "changes", "files"]) {
   const input = main();

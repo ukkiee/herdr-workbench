@@ -59,7 +59,7 @@ export const STATUS_BAR_HEIGHT = 26;
 // The keys any node may have: they stay on `main`'s root when it moves under the new root.
 // Every other key of that root is one Herdr reads only on the root (the title bar, the
 // options, the look, the clone's note), so it goes up, a key a later Herdr adds too.
-const NODE_KEYS = ["id", "type", "children", "floating", "background", "corners", "padding", "gap", "divider", "resizable", "movable", "window_drag", "size", "min", "max", "hidden"];
+const NODE_KEYS = ["id", "type", "children", "floating", "background", "border", "radius", "shadow", "focus", "corners", "padding", "gap", "divider", "resizable", "movable", "window_drag", "size", "min", "max", "hidden"];
 
 // unwrap(layout) → the layout as `main` has it: on our own output, `main`'s root with the
 // new root's keys back on it; any other layout as it is. Null when the new root holds no
@@ -102,6 +102,10 @@ const fail = (error) => ({ ok: false, error });
 export function toMainGit(main, { button = true, mod = MOD } = {}) {
   const root = unwrap(main);
   if (!root || typeof root !== "object" || !Array.isArray(root.children)) return fail("the layout has no node tree");
+  // Herdr's node ids are unique. On our own output unwrap has already taken these two out.
+  for (const id of [STATUS_ROOT_ID, STATUS_BAR_ID]) {
+    if (nodes(root).some((node) => node.id === id)) return fail(`the layout already has a node \`${id}\`, the id the Status bar's node takes`);
+  }
   const layout = structuredClone(root);
 
   const work = find(layout, "work");
