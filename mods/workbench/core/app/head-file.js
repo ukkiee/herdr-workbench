@@ -33,6 +33,9 @@ export function headMoved(known, read) {
 //                                   git mv, a folder; also a symbolic link or a submodule,
 //                                   whose blob is no text the file's lines can be measured against
 //   { state: "binary", head }       a NUL byte in it
+//   { state: "notUtf8", head }      U+FFFD in it: bytes that aren't UTF-8 come back as that mark,
+//                                   which a blob holding the mark itself can't be told from, so
+//                                   the text may not be what HEAD holds
 //   { state: "large", head }        more than `limit` UTF-16 units (the editor's count). A blob
 //                                   far past it is told by its size, unread, before binary is looked for
 //   { state: "nocommit" }           HEAD names no commit yet
@@ -58,6 +61,7 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   const r = await git.read(root, ["cat-file", "blob", entry.object]);
   if (!r.ok) return { state: "failed", err: r.err };
   if (r.out.includes("\0")) return { state: "binary", head };
+  if (r.out.includes("\uFFFD")) return { state: "notUtf8", head };
   if (r.out.length > limit) return { state: "large", head };
   return { state: "text", text: r.out, head };
 }

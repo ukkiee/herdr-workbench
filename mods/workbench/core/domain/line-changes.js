@@ -127,22 +127,33 @@ export function rollbackEdit(base, text, ranges, from, to = from) {
   if (!picked.length) return null;
   const baseLines = base.split("\n").slice(0, linesOf(base).count).map(bare);
   const end = /\r?\n/.exec(text)?.[0] ?? /\r?\n/.exec(base)?.[0] ?? "\n";
+  // The edit is worked out on the text with a newline after every line, its last one too, so
+  // every piece it puts together ends in one; a missing last newline is dealt with after.
+  const whole = lines.closed ? text : text + end;
+  const raw = linesOf(whole).raw;
   const offsets = [0];
-  for (const line of lines.raw) offsets.push(offsets[offsets.length - 1] + line.length + 1);
-  const at = (line) => Math.min(offsets[line], text.length);
+  for (const line of raw) offsets.push(offsets[offsets.length - 1] + line.length + 1);
   const first = picked[0], final = picked[picked.length - 1];
   let put = "";
   for (let i = 0; i < picked.length; i++) {
     const range = picked[i];
-    if (i > 0) put += text.slice(at(picked[i - 1].end), at(range.start));
+    if (i > 0) put += whole.slice(offsets[picked[i - 1].end], offsets[range.start]);
     for (const line of baseLines.slice(range.baseStart, range.baseEnd)) put += line + end;
   }
-  let start = at(first.start);
+  let start = offsets[first.start], stop = offsets[final.end];
   if (!lines.closed && final.end === lines.count) {
-    // The edit reaches a last line without a newline: what it puts there has none either.
-    if (put.endsWith(end)) put = put.slice(0, -end.length);
-    if (first.start === lines.count) put = end + put;
-    else if (put === "" && start > 0) start -= text[start - 2] === "\r" ? 2 : 1;
+    // The edit reaches a last line without a newline, so the text it leaves has none after its
+    // last line either. That line is the last base line put in, or else the text's line before
+    // the edit. An empty last line keeps its newline: without one it would be no line at all.
+    stop = text.length;
+    if (start > text.length) { start = text.length; put = end + put; }
+    const fromBase = final.baseEnd > final.baseStart;
+    const lastLine = fromBase ? baseLines[final.baseEnd - 1] : final.start > 0 ? raw[final.start - 1] : "";
+    if (bare(lastLine) !== "") {
+      const cut = fromBase ? end.length : lastLine.endsWith("\r") ? 2 : 1;
+      if (put === "") start -= cut;
+      else put = put.slice(0, -cut);
+    }
   }
-  return { from: start, to: at(final.end), text: put };
+  return { from: start, to: stop, text: put };
 }

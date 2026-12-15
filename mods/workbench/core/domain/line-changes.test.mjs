@@ -115,6 +115,92 @@ test("rollback at a last line without a newline keeps it without one", () => {
   assert.deepEqual(rollback("a", "a\nX", 1), { from: 1, to: 3, text: "" }, "an added last line goes with the newline before it");
 });
 
+test("rollback keeps a line end between the lines it leaves and a deletion after a last line without a newline", () => {
+  assert.equal(apply("A\nb", rollback("a\nb\nc", "A\nb", 0, 1)), "a\nb\nc");
+  assert.equal(apply("A\r\nb", rollback("a\nb\nc", "A\r\nb", 0, 1)), "a\r\nb\r\nc");
+});
+
+test("rollback that leaves an empty last line keeps its newline, as without one it is no line", () => {
+  assert.equal(apply("a\nB", rollback("a\n\n", "a\nB", 1)), "a\n\n", "the base's last line is empty");
+  assert.equal(apply("a\n\nX", rollback("a\n\n", "a\n\nX", 2)), "a\n\n", "an added line goes after an empty line");
+  assert.equal(apply("a", rollback("a\n\n", "a", 0)), "a\n\n", "a deleted empty line after the last line");
+});
+
+// A small seeded generator (mulberry32), so a failure names a pair that comes back every run.
+function seeded(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("rollback across texts of short, empty, CRLF and unterminated lines leaves what lineChanges defines", () => {
+  const random = seeded(20261215);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const words = ["a", "b", "c", "", " a", "ab"];
+  const textOf = (lines) => {
+    const crlf = random() < 0.3, mixed = random() < 0.1;
+    const lineEnd = () => (mixed ? pick(["\n", "\r\n"]) : crlf ? "\r\n" : "\n");
+    let text = lines.map((line, i) => (i < lines.length - 1 ? line + lineEnd() : line)).join("");
+    if (lines.length && (random() < 0.5 || lines[lines.length - 1] === "")) text += lineEnd();
+    return text;
+  };
+  // The lines lineChanges compares: cut at "\n", one "\r" off each, no line after the last newline.
+  const linesOf = (text) => {
+    const raw = text.split("\n");
+    if (text === "" || text.endsWith("\n")) raw.pop();
+    return raw.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  };
+  const closed = (text) => text === "" || text.endsWith("\n");
+  let pairs = 0;
+  while (pairs < 2000) {
+    const baseLines = Array.from({ length: Math.floor(random() * 7) }, () => pick(words));
+    const lines = baseLines.slice();
+    for (let edits = Math.floor(random() * 4); edits > 0; edits--) {
+      const at = Math.floor(random() * (lines.length + 1)), op = random();
+      if (op < 0.35) lines.splice(at, 0, pick(words));
+      else if (op < 0.7) lines.splice(at, 1);
+      else if (at < lines.length) lines[at] = pick(words);
+    }
+    const base = textOf(baseLines), text = textOf(lines);
+    pairs += 1;
+    const label = JSON.stringify({ base, text });
+    const before = ranges(base, text);
+    const all = rollbackEdit(base, text, before, 0, lines.length + 1);
+    if (!before.length) { assert.equal(all, null, label); continue; }
+    const back = apply(text, all);
+    assert.deepEqual(ranges(base, back), [], `every change rolled back: ${label} → ${JSON.stringify(back)}`);
+    const was = linesOf(text), count = was.length;
+    for (const [k, range] of before.entries()) {
+      // The ranges on the line: a deletion sits on the line after it, and one after a last line
+      // without a newline also on that last line.
+      const line = range.start;
+      const held = before.filter((r) => (r.start === r.end ? r.start === line || (!closed(text) && r.start === count && line === count - 1) : r.start <= line && line < r.end));
+      const edit = rollbackEdit(base, text, before, line);
+      const after = apply(text, edit);
+      const where = `range ${k} of ${label} → ${JSON.stringify(after)}`;
+      const expected = [];
+      let next = 0;
+      for (const r of held) { expected.push(...was.slice(next, r.start), ...linesOf(base).slice(r.baseStart, r.baseEnd)); next = r.end; }
+      expected.push(...was.slice(next));
+      assert.deepEqual(linesOf(after), expected, where);
+      // The diff may line the rest up anew and join ranges, so the count can fall by more than
+      // one; the lines put in and taken out fall by at least the rolled back range's.
+      const size = (list) => list.reduce((sum, r) => sum + (r.end - r.start) + (r.baseEnd - r.baseStart), 0);
+      const left = ranges(base, after);
+      assert.ok(left.length < before.length, where);
+      assert.ok(size(left) <= size(before) - size(held), where);
+      // A text keeps having, or not having, its last newline, unless it ends up empty or its
+      // last line is then an empty one, which needs the newline to be a line.
+      const last = linesOf(after).at(-1);
+      if (after !== "" && last !== "") assert.equal(closed(after), closed(text), where);
+    }
+  }
+  assert.equal(pairs, 2000);
+});
+
 test("rollback with an empty text or an empty base", () => {
   assert.deepEqual(rollback("a\nb\n", "", 0), { from: 0, to: 0, text: "a\nb\n" });
   assert.deepEqual(rollback("", "x\ny\n", 1), { from: 0, to: 4, text: "" });

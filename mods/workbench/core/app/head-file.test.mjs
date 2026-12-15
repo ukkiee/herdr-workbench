@@ -81,6 +81,19 @@ const commit = (repo) => { sh(repo, "git add -A && git commit -q -m c"); return 
   assert.deepEqual(await readHeadFile(git, repo, "b.bin"), { state: "binary", head });
 }
 
+// notUtf8: bytes that aren't UTF-8 come back from git as U+FFFD, so the text is not what HEAD
+// holds; a blob that holds the mark itself can't be told from that, so it reads the same.
+{
+  const repo = init("not-utf8");
+  put(repo, "latin1.txt", Buffer.from([99, 97, 102, 0xe9, 10])); // "café\n" in Latin-1
+  put(repo, "mark.txt", "a\uFFFDb\n");
+  put(repo, "ok.txt", "café\n");
+  const head = commit(repo);
+  assert.deepEqual(await readHeadFile(git, repo, "latin1.txt"), { state: "notUtf8", head });
+  assert.deepEqual(await readHeadFile(git, repo, "mark.txt"), { state: "notUtf8", head });
+  assert.deepEqual(await readHeadFile(git, repo, "ok.txt"), { state: "text", text: "café\n", head });
+}
+
 // nocommit: a repository whose HEAD names no commit yet, the file there or not.
 {
   const repo = init("nocommit");
