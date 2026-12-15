@@ -2704,7 +2704,9 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   모두를 편집 하나 `{ from, to, text }`로 만들고, 넣는 base 줄의 줄 끝은 지금 글의 첫 줄 끝을 따른다: CRLF 글에
   LF base를 그대로 넣으면 줄 끝이 섞이고, 편집기는 `\r\n`을 바꾸지 않는다(`herdr-mod-platform.md`). 편집이 줄바꿈 없는
   마지막 줄에 닿으면 결과도 마지막 줄바꿈이 없다. 다만 결과의 마지막 줄이 빈 줄이면 줄바꿈을 남긴다: 줄바꿈 없는 빈
-  마지막 줄은 줄이 아니다.
+  마지막 줄은 줄이 아니다. 줄 끝에서 떼는 `\r`은 하나뿐이라, 끝에 `\r`이 글자로 붙은 줄(`x\r\r\n`)은 넣거나 남길 때
+  그 `\r` 뒤에 줄 끝을 하나 더 둔다: LF 글에서도 그 줄은 `\r\n`으로 넣는다. 빈 글은 지킬 마지막 줄바꿈이 없어 base의
+  것을 따른다.
 - **HEAD의 글은 상태로 가른다**(`core/app/head-file.js` `readHeadFile`). `text`, `none`(HEAD에 그 경로가 없음:
   새 파일, `git mv`의 새 이름, 폴더, 심볼릭 링크, submodule), `converted`(그 경로에 `ident`, `filter`(Git LFS 포함), `working-tree-encoding` 속성이
   있다: checkout이 blob과 다른 글을 쓰므로 blob은 견줄 base도 롤백할 글도 아니다. smudge 필터를 돌려 보는 길은
@@ -2739,9 +2741,9 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   읽지 않는다"와 같은 꼴을 따른다: pane의 `render`가 `drawn(cx)`로 그려졌다고 알리고, 마지막 타이머 뒤 그려지지
   않은 감시의 타이머는 읽지 않고 멈춘다. 다시 그려지면 0 ms 타이머에서 한 번 읽고 타이머가 다시 돈다. 타이머의
   읽기는 `cx.notify()`로 끝나, 보이는 pane은 다음 타이머 전에 다시 그려진다. 감시와 눈금의 타이머·작업은 모두 그것을
-  원하는 호출의 cx로 건다(Herdr 안내: cx는 제 콜백 안에서만 쓴다). bus는 pane의 `event`에 cx를 주지 않으므로, 그
-  poke는 pane이 init에서 띄운 자기 작업(`editor-pane.js` `pokeHeads`)이 그 작업의 cx로 한다. Herdr가 그 작업을
-  거절하면 poke는 다음 그리기나 타이머까지 기다린다.
+  원하는 호출의 cx로 건다(Herdr 안내: cx는 제 콜백 안에서만 쓴다). bus의 poke는 사본마다 bus를
+  받는 작업(`main.js` `withBus`)이 pane의 `event`에 넘기는 그 작업의 cx로 한다. 그 작업은 사본이 사는 동안 끝나지 않는
+  작업이라, poke를 위해 사본마다 작업 자리(runtime 하나에 1,024개, 모든 mod가 함께 씀)를 하나 더 쥐지 않는다.
 - **git이 디스크의 보통 파일로 아는 파일에만 눈금이 있다**(`file-git.js` `workTreeFile`). HEAD에는 보통 파일이고
   디스크에서 링크로 바뀐 파일은 편집기가 링크 대상의 글을 보이므로, HEAD 글과 견주면 상관없는 줄을 바꾼 줄로
   보이고 롤백은 대상 파일에 HEAD 글을 넣는다. `git diff-index`는 git이 추적하는 것을 말할 뿐 디스크의 경로를 직접
@@ -2779,10 +2781,13 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `rollbackEdit`로 한 편집에 담아 `set_selected_range` 뒤 `replace` 한 번이라 되돌리기 한 번으로 돌아온다. 선택이
   줄 맨 앞에서 끝나면 그 줄은 빼고 센다(줄 단위로 고른 선택이 다음 줄까지 되돌리지 않게). 편집하지 않는 보기, 팝업,
   눈금이 없는 파일, 편집기가 없는 줄 보기와 렌더링에서는 아무것도 하지 않는다.
-- **줄 롤백은 넣기 전에 HEAD를 다시 읽는다**(`change-track.js` `current`). 눈금은 다음 HEAD 읽기까지 옛 커밋에
+- **줄 롤백은 넣기 전에 파일 종류와 변환 속성을 읽고, HEAD를 마지막에 읽는다**(`change-track.js` `current`). 눈금은 다음 HEAD 읽기까지 옛 커밋에
   견줘도 되지만, 롤백은 글을 바꾼다: 터미널에서 커밋한 직후 누르면 새 커밋에서는 깨끗한 줄을 옛 커밋의 글로 되돌린다.
-  그래서 `rev-parse HEAD`와 디스크의 파일 종류를 읽고, HEAD가 base를 읽은 커밋이 아니거나 보통 파일이 아니면 base를
-  다시 읽고 이번 키는 아무것도 하지 않는다. base는 한 기계의 것이라, space가 보이는 기계가 base를 읽은 기계(`on`)와
+  그래서 디스크의 파일 종류(`ls-files`, base 커밋에 대한 `diff-index`)와 변환 속성(`head-file.js` `checkoutConverts`,
+  `readHeadFile`의 `converted`와 같은 판정)을 먼저 읽고 `rev-parse HEAD`를 마지막에 읽는다. HEAD를 먼저 읽으면 뒤의
+  읽기를 기다리는 사이 들어온 커밋을 못 보고 막 커밋한 줄을 옛 글로 덮는다. `.gitattributes`는 HEAD·바이트·모드가
+  그대로여도 바뀔 수 있어 누를 때마다 다시 본다. HEAD가 base를 읽은 커밋이 아니거나, 보통 파일이 아니거나, 변환되는
+  파일이면 base를 다시 읽고(변환되면 눈금이 꺼진다) 이번 키는 아무것도 하지 않는다. base는 한 기계의 것이라, space가 보이는 기계가 base를 읽은 기계(`on`)와
   다르거나 목록에 없으면 키를 받을 때(`changesNow`)와 HEAD를 읽은 뒤 모두 거절하고, 눈금이 그 기계를 따른다(같은 글이라
   디스크 다시 읽기가 편집기를 그대로 두어도 `checkPlace`가 다시 센다). 다시 읽은 base로 바로 넣지 않는 것은 사람이 보지 못한 눈금으로 글을 바꾸지 않으려는
   것이다. 읽는 동안 글·선택·편집기·base가 바뀌었어도 넣지 않는다. 넣을 때는 찾기 막대의 바꾸기(`put`)처럼 다음
@@ -3242,7 +3247,7 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   `tempDir`의 실제 저장소로 상태 아홉과 autocrlf를, `head-watch.test.mjs`는 가짜 타이머와 git으로 저장소마다 하나인
   감시, 보이고 그려지는 동안만 도는 주기(그려지지 않은 사본은 읽지 않고 다시 그려지면 한 번 읽음), 겹친 읽기,
   `retry`와 `pokeRoot`, 콜백이 끝난 cx를 쓰지 않음(가짜 cx가 끝난 뒤 쓰이면 기록)을 본다. `new-tab-draft.test.mjs`는
-  bus의 poke를 pane 자신의 작업이 그 cx로 하는지 본다. `file-git.test.mjs`는 실제 저장소로
+  bus의 poke가 `event`가 받은 cx로 가는지 본다. `file-git.test.mjs`는 실제 저장소로
   디스크의 링크(스테이징 여부)를 본다. `change-wiring.test.mjs`는 가짜 git으로 롤백 전 HEAD 다시 읽기, 그사이 바뀐
   글·선택, 거절된 타이머, 링크, 다시 찾기, 실패한 HEAD 글 다시 읽기, 상한 넘은 글을 본다. `change-marks.test.mjs`는 구간 묶기·우선 순서·삭제의 자리를 본다.
   눈금이 스크롤바 위에 보이는지, 끌기가 되는지, 키가 편집기에 오는지는 실제 창에서만 본다(RECIPE Done when).

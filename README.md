@@ -1009,10 +1009,12 @@ the left half of the strip the find marks use.
     last commit has them, every change the selection touches, or with no selection the change on
     the cursor's line. A selection that ends at the start of a line leaves that line out. One
     undo (cmd+Z, ctrl+Z) brings your lines back. In a view that doesn't edit, it does nothing.
-    It reads the last commit again first: when a commit came in since the marks were counted
-    (one made in a terminal shows only within 10 seconds), the text or the selection changed
-    meanwhile, or the space now shows another machine than the marks were counted on, it puts
-    nothing back and the marks catch up. Press it again then.
+    It reads the file and the last commit again first, the last commit last: when a commit came in
+    since the marks were counted or while it reads (one made in a terminal shows only within 10
+    seconds), the file got an attribute that makes Git convert it on checkout (`ident`, `filter`,
+    `working-tree-encoding`; its marks then go), the text or the selection changed meanwhile, or
+    the space now shows another machine than the marks were counted on, it puts nothing back and
+    the marks catch up. Press it again then.
   - Both count your typing at once, without waiting for it to stop.
   - The rows of a large file's preview have no keys.
 
@@ -1951,7 +1953,8 @@ no file is open.
 - **When Herdr turns a task down, the marks can stay on the old commit.** Past Herdr's limit of
   tasks running at once, the read a new commit starts may be refused; the marks then stay against
   the commit before until HEAD moves again or you open the file again. Rollback Lines reads the
-  last commit first, so it puts nothing back then and catches the marks up.
+  last commit again before it puts anything back, so it puts nothing back then and catches the
+  marks up.
 - **A find mark hides the change mark under it**, while the find bar is open.
 
 ## Icons and size

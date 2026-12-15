@@ -166,7 +166,6 @@ export default class EditorPane {
       return runners.get(key);
     };
     this.heads = makeHeadWatches({ gitOf: this.gitOf });
-    this.pokeHeads(cx);
     this.sync(cx, noTabs());
     if (begin.handoff) this.receive(begin.handoff, cx);
     this.listen(cx);
@@ -859,10 +858,6 @@ export default class EditorPane {
     this.menuLook?.cancel();
     this.menuLook = null;
     this.heads?.close();
-    if (this.pokes) {
-      this.pokes.closed = true;
-      this.pokes.wake?.();
-    }
     this.clock?.close();
     this.bus?.stop();
     const writes = [...this.views.values()].map((view) => view.flushDraft()).filter(Boolean);
@@ -880,46 +875,12 @@ export default class EditorPane {
   // An event of the bus (main.js withBus): a git write of Workbench's may have moved HEAD, so
   // the HEAD watches read it now (head-watch.js): those of the repository the "changed" names,
   // on any machine, as it names no machine; every one for a "changed" without a root, which
-  // stands for events that went unseen. An event comes with no cx (main.js withBus), so the
-  // pane's own task (pokeHeads) pokes; without that task the read waits for the pane's next
-  // drawing or HEAD timer (head-watch.js poke).
-  event(e) {
+  // stands for events that went unseen. cx is the bus's task's, which lives as long as the copy.
+  event(e, cx) {
     if (e?.type !== "changed") return;
     const root = typeof e.root === "string" && e.root !== "" ? e.root : null;
-    const pokes = this.pokes;
-    if (!pokes) {
-      if (root) this.heads?.pokeRoot(root);
-      else this.heads?.poke();
-      return;
-    }
-    if (root) pokes.roots.add(root);
-    else pokes.all = true;
-    pokes.wake?.();
-  }
-
-  // The task that makes the bus's pokes (event) with a cx of its own, for as long as the copy
-  // lives. One Herdr refuses leaves the pokes to the next drawing.
-  pokeHeads(cx) {
-    const pokes = { roots: new Set(), all: false, wake: null, closed: false };
-    this.pokes = pokes;
-    try {
-      cx.spawn(async (cx) => {
-        while (!pokes.closed) {
-          if (!pokes.all && pokes.roots.size === 0) {
-            await new Promise((go) => { pokes.wake = go; });
-            pokes.wake = null;
-            continue;
-          }
-          const all = pokes.all, roots = [...pokes.roots];
-          pokes.all = false;
-          pokes.roots.clear();
-          if (all) this.heads.poke(null, cx);
-          else for (const root of roots) this.heads.pokeRoot(root, cx);
-        }
-      });
-    } catch {
-      this.pokes = null;
-    }
+    if (root) this.heads?.pokeRoot(root, cx);
+    else this.heads?.poke(null, cx);
   }
 
   // What the tab row draws and where its presses go (tab-strip.js).
