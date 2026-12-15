@@ -72,10 +72,9 @@ const RUNS_JQ = "{total: .total_count, runs: [.check_runs[] | [.status, .conclus
 const STATUS_JQ = "{state, total: .total_count}";
 // A check run that ended in one of these fails the checks.
 const FAILED_RUNS = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"];
-// GitHub hands at most 100 check runs a page. A commit with more has its later pages read too,
-// RUN_PAGES pages in all at most: one more call per page each PR_MS, for the rare commit with
-// that many. Runs past them leave the checks unknown (ciOf).
-const RUNS_PER_PAGE = 100, RUN_PAGES = 5;
+// GitHub hands at most 100 check runs a page, and only the first page is read: runs past it leave
+// the checks unknown unless one read failed (ciOf).
+const RUNS_PER_PAGE = 100;
 
 const firstLine = (text) => String(text ?? "").trim().split("\n")[0].trim();
 const none = (reason, args = {}) => ({ kind: "none", reason, args });
@@ -207,24 +206,6 @@ export function ciOf(runs, status) {
   return list.length || statuses ? "pass" : "none";
 }
 
-// The commit's check runs, page after page → { ok, data: { total, runs } } with what was read, or
-// the first page's failure. A later page that fails ends the reading: ciOf sees the runs short.
-// Past a page with a failed run nothing changes the answer, so nothing more is read.
-async function runsOf(exec, login, path) {
-  const page = (n) => api(exec, login, `${path}?per_page=${RUNS_PER_PAGE}${n > 1 ? `&page=${n}` : ""}`, RUNS_JQ);
-  const first = await page(1);
-  if (!first.ok) return first;
-  const total = Number(first.data?.total);
-  const runs = Array.isArray(first.data?.runs) ? [...first.data.runs] : [];
-  const pages = runs.some((one) => FAILED_RUNS.includes(one?.[1])) ? 1 : Math.min(RUN_PAGES, Math.ceil((Number.isFinite(total) ? total : 0) / RUNS_PER_PAGE));
-  const later = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page(i + 2)));
-  for (const more of later) {
-    if (!more.ok || !Array.isArray(more.data?.runs)) break;
-    runs.push(...more.data.runs);
-  }
-  return { ok: true, data: { total, runs } };
-}
-
 export async function readPr({ exec, git, root }, accounts = null) {
   let tracking;
   try {
@@ -271,7 +252,7 @@ export async function readPr({ exec, git, root }, accounts = null) {
   let ci = null;
   if (pr.sha) {
     const [runs, status] = await Promise.all([
-      runsOf(exec, login, `repos/${name}/commits/${pr.sha}/check-runs`),
+      api(exec, login, `repos/${name}/commits/${pr.sha}/check-runs?per_page=${RUNS_PER_PAGE}`, RUNS_JQ),
       api(exec, login, `repos/${name}/commits/${pr.sha}/status`, STATUS_JQ),
     ]);
     if (runs.ok && status.ok) ci = ciOf(runs.data, status.data);

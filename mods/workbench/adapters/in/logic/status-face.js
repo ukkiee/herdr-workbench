@@ -97,15 +97,16 @@ const ago = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}h` : ms >= 6000
 // Per item: the text, the share its meter shows (null: no meter), its warning color, and the
 // tooltip; aged: the tooltip already says how old the value is. A Git item may name its icon's
 // theme color (iconColor) and draw icon-and-text parts in place of one icon and text (parts);
-// the pr item names its icon (icon) and a badge after its text (badge).
+// the pr item names its icon (icon) and a badge after its text (badge). named: the tooltip holds
+// the whole value, which the text may cut, so a failed read keeps it before the reason.
 const FACES = {
-  branch: (v, t) => ({ text: v.name, share: null, tone: null, tip: v.detached ? t("status.detached", { hash: v.name }) : t("status.branch", { name: v.name }) }),
+  branch: (v, t) => ({ text: v.name, share: null, tone: null, named: true, tip: v.detached ? t("status.detached", { hash: v.name }) : t("status.branch", { name: v.name }) }),
   sync: (v, t) => ({
     text: "", share: null, tone: null,
     parts: [...(v.ahead > 0 ? [{ icon: STATUS_ICONS.sync, text: String(v.ahead) }] : []), ...(v.behind > 0 ? [{ icon: BEHIND_ICON, text: String(v.behind) }] : [])],
     tip: [...(v.ahead > 0 ? [t("status.ahead", { n: v.ahead })] : []), ...(v.behind > 0 ? [t("status.behind", { n: v.behind })] : [])].join(" · "),
   }),
-  operation: (v, t) => ({ text: t(v.name.key, v.name.args), share: null, tone: null, iconColor: "ansi3", tip: t(v.name.key, v.name.args) }),
+  operation: (v, t) => ({ text: t(v.name.key, v.name.args), share: null, tone: null, iconColor: "ansi3", named: true, tip: t(v.name.key, v.name.args) }),
   pr: (v, t) => ({
     text: `#${v.number}`, share: null, tone: null,
     icon: v.state === "merged" ? MERGED_ICON : STATUS_ICONS.pr, iconColor: PR_COLORS[v.state],
@@ -180,8 +181,9 @@ export function faceOf(item, t) {
   const own = item.id === "model" && value?.icon;
   const base = { id: item.id, icon: own ? value.icon : STATUS_ICONS[item.id], ...(own && !value.tint ? { image: true } : {}) };
   if (!value) return { ...base, text: "—", cells: null, tone: null, dim: true, tip: t(item.msg.key, item.msg.args) };
-  const { text, share, tone, tip, aged, iconColor, parts, icon, badge } = face(value, t);
-  const words = item.state === "failed" ? t(item.msg.key, item.msg.args) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
+  const { text, share, tone, tip, aged, named, iconColor, parts, icon, badge } = face(value, t);
+  const failure = item.state === "failed" ? t(item.msg.key, item.msg.args) : null;
+  const words = failure !== null ? (named ? `${tip} · ${failure}` : failure) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
   return {
     ...base, ...(icon ? { icon } : {}), ...(iconColor ? { iconColor } : {}), ...(parts ? { parts } : {}), ...(badge ? { badge } : {}),
     text, cells: share === null ? null : cellsOf(share), tone, dim: item.state !== "shown", tip: words,

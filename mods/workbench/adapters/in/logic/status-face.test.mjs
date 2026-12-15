@@ -69,10 +69,14 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   assert.deepEqual([behind.parts, behind.tip], [[{ icon: BEHIND_ICON, text: "3" }], "받을 커밋 3개"]);
   const op = faceOf(git("operation", "shown", { value: { name: { key: "ops.merging", args: { name: "main" } } } }), en);
   assert.deepEqual([op.icon, op.iconColor, op.text, op.cells, op.tone], [STATUS_ICONS.operation, "ansi3", en("ops.merging", { name: "main" }), null, null]);
-  // A failed read: the branch read before, dim, git's reason; nothing read before, a dash.
+  // A failed read: the branch read before, dim, its whole name and git's reason in the tooltip
+  // (the text may be cut short); nothing read before, a dash and the reason.
   const msg = { key: "status.gitFailed", args: { detail: "fatal: bad object HEAD" } };
   const failed = faceOf(git("branch", "failed", { msg, last: { name: "main", detached: false } }), en);
-  assert.deepEqual([failed.text, failed.dim, failed.tip], ["main", true, "Couldn't read git: fatal: bad object HEAD"]);
+  assert.deepEqual([failed.text, failed.dim, failed.tip], ["main", true, "Branch main · Couldn't read git: fatal: bad object HEAD"]);
+  const opFailed = faceOf(git("operation", "failed", { msg, last: { name: { key: "ops.merging", args: { name: "main" } } } }), ko);
+  assert.deepEqual([opFailed.dim, opFailed.tip], [true, `${ko("ops.merging", { name: "main" })} · ${ko("status.gitFailed", { detail: "fatal: bad object HEAD" })}`]);
+  assert.deepEqual(faceOf(git("branch", "failed", { msg, last: null }), en).tip, "Couldn't read git: fatal: bad object HEAD");
   assert.deepEqual(faceOf(git("branch", "failed", { msg, last: null }), ko).text, "—");
 }
 

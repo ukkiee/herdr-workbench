@@ -280,32 +280,30 @@ const noToken = () => {
   scenario({ api: { active: { "repos/octo-home/demo/pulls": ok([pull(12, "open", { url: "https://github.com/Octo-Home/Demo-fork/pull/12" })]) } } });
   assert.deepEqual(await read(tracked), { kind: "none", reason: "noPr", args: { branch: "feat/bar-remote" } });
 }
-// More check runs than one page holds: the later pages are read too, and a failure there fails
-// the checks. Runs that couldn't all be read never pass: unknown, unless one read failed.
+// GitHub hands at most 100 check runs a page, and only the first page is read: with more runs
+// than that and no failure among the first 100, the checks are unknown, never passed or running.
 {
   const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", base = `repos/octo-home/demo/commits/${sha}/check-runs?per_page=100`;
   const done = (n, end = "success") => Array.from({ length: n }, () => ["completed", end]);
-  const pages = (total, ...list) => Object.fromEntries([
-    [base, ok({ total, runs: list[0] })],
-    ...list.slice(1).map((runs, i) => [`${base}&page=${i + 2}`, ok({ total, runs })]),
-    [`repos/octo-home/demo/commits/${sha}/status`, ok({ state: "pending", total: 0 })],
-  ]);
-  const ciWith = async (answers) => {
-    scenario({ api: { active: { "repos/octo-home/demo/pulls": ok([pull(12, "open")]), ...answers } } });
+  // The second page holds a failure: reading it would fail the checks.
+  const ciWith = async (total, runs) => {
+    scenario({ api: { active: {
+      "repos/octo-home/demo/pulls": ok([pull(12, "open")]),
+      [base]: ok({ total, runs }),
+      [`${base}&page=2`]: ok({ total, runs: [...done(49), ["completed", "failure"]] }),
+      [`repos/octo-home/demo/commits/${sha}/status`]: ok({ state: "pending", total: 0 }),
+    } } });
     return (await read(tracked)).pr.ci;
   };
-  assert.equal(await ciWith(pages(150, done(100), [...done(49), ["completed", "failure"]])), "fail", "a failure on the second page");
-  assert.deepEqual(apiCalls().map(pathOf).filter((p) => p.includes("check-runs")).sort(), [base, `${base}&page=2`]);
-  assert.equal(await ciWith(pages(150, done(100), done(50))), "pass", "every run read and passed");
-  assert.equal(await ciWith(pages(150, done(100), [...done(49), ["in_progress", null]])), "pending");
-  // The second page not read: unknown, not passed.
-  assert.equal(await ciWith({ ...pages(150, done(100)), [`${base}&page=2`]: OFFLINE }), null);
-  // More runs than the pages read: unknown, unless one read failed.
-  const many = Array.from({ length: 4 }, () => done(100));
-  assert.equal(await ciWith(pages(900, done(100), ...many)), null, "runs past the last page read");
-  assert.equal(apiCalls().map(pathOf).filter((p) => p.includes("check-runs")).length, 5, "five pages at most");
-  assert.equal(await ciWith(pages(900, done(100, "failure"), ...many)), "fail");
-  // One page whose count is more than it holds, as a page cut short: never passed.
+  const runCalls = () => apiCalls().map(pathOf).filter((p) => p.includes("check-runs"));
+  assert.equal(await ciWith(150, done(100)), null, "more runs than the first page, none failed");
+  assert.deepEqual(runCalls(), [base], "only the first page is read");
+  assert.equal(await ciWith(150, [...done(99), ["queued", null]]), null, "unknown, not running");
+  assert.equal(await ciWith(150, [...done(99), ["completed", "failure"]]), "fail", "a failure on the first page");
+  assert.deepEqual(runCalls(), [base]);
+  assert.equal(await ciWith(100, done(100)), "pass", "every run on the first page");
+  assert.equal(await ciWith(100, [...done(99), ["in_progress", null]]), "pending");
+  // A count more than the runs given, as a page cut short: never passed.
   assert.equal(ciOf({ total: 150, runs: done(100) }, { state: "pending", total: 0 }), null);
   assert.equal(ciOf({ total: 150, runs: [...done(99), ["queued", null]] }, { state: "pending", total: 0 }), null);
 }

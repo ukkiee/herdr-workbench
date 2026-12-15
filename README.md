@@ -1165,7 +1165,7 @@ It reads git every 10 seconds while the Herdr window shows, behind other windows
 once when a terminal's git moves a branch or HEAD or starts or ends an operation in a repository
 on this computer. A folder outside any repository, or a machine that can't be reached, shows no
 Git items. When a read fails, the items go dim with the values read before and git's first line
-in the tooltip.
+in the tooltip, after the branch's or the operation's whole name.
 
 - **Press a Git item** to open the VCS widget's popup right above it, its left edge on the
   item's.
@@ -1174,9 +1174,10 @@ in the tooltip.
 The pull request is read with `gh`, the GitHub CLI, on this computer, also for a repository on
 another machine: only the address of its remote is read there. It is a pull request from the
 branch, under the name the branch has on the remote it tracks (else on `origin`): an open one,
-else the newest. The owner and repository names match in any case, as on GitHub. A commit's
-check runs are read 100 a page, up to 5 pages: with more runs than that and no failure among
-those read, the badge is left off and the tooltip says the checks couldn't be read. gh's active account asks first; when GitHub turns it away, each other account
+else the newest. The owner and repository names match in any case, as on GitHub. Only the first
+100 of a commit's check runs are read: with more runs than that and no failure among those
+100, the badge is left off and the tooltip says the checks couldn't be read, even when every run
+passed. gh's active account asks first; when GitHub turns it away, each other account
 gh is signed in to on github.com asks once, and the one that answers asks first for that owner
 next time. gh's active account is never switched. It reads every 60 seconds while the window
 shows, and at once when the repository or the branch changes.
@@ -1309,7 +1310,7 @@ no file is open.
   - The Status bar's Pull request item runs `gh` on this computer, each call in one `sh -c`
     that first checks `command -v gh` and gives up after 20 seconds. A read is
     `gh api --hostname github.com --include` GET requests: the branch's pull requests
-    (`repos/<owner>/<name>/pulls`), then the pull request's check runs (up to 5 pages of 100)
+    (`repos/<owner>/<name>/pulls`), then the pull request's check runs (the first 100)
     and commit status. Every gh call names github.com, so a `GH_HOST` in Herdr's environment
     doesn't send it to another server. When GitHub turns an account away, it runs
     `gh auth status --hostname github.com --json hosts` and, for each other
@@ -1712,8 +1713,9 @@ no file is open.
   tab says how many.
 - **The pull request is github.com's only.** A remote on GitHub Enterprise or any other host
   counts as not on GitHub. A pull request from a fork to the repository it came from isn't
-  found: only the repository of the branch's own remote is asked. Of a commit's check runs, the
-  first 500 are read: with more and no failure among them, the checks show as unknown.
+  found: only the repository of the branch's own remote is asked. Of a commit's check runs, only the
+  first 100 are read: with more and no failure among them, the checks show as unknown, also when
+  every run passed.
 - **The Pull request row's reason is what a bar read last when the popup drew.** It doesn't
   change by itself while the popup stays open: close it and open it again.
 - **Another gh account's token is in gh's environment** while that gh runs, never in its
