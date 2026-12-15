@@ -677,6 +677,25 @@ for (const meanwhile of ["typed", "moved"]) {
   outside.showChanges(true, cx);
   assert.equal(queued(POLL), 0, "outside a repository: no second lookup");
   outside.dispose(cx, false);
+
+  // A tab closed while its lookup is paced holds nothing of it: its tracker keeps no handle (a
+  // tracker → handle → callback → tracker cycle Herdr's runtime never collects), and a drawing
+  // after it asks git nothing.
+  reset();
+  const lost = fakeRepo();
+  lost.fail.toplevel = 3;
+  const lostHost = paneHost(lost);
+  const closed = await open(lostHost, "/repo/a.js", "a\n");
+  closed.showChanges(true, cx);
+  await ring(POLL);
+  assert.equal(reads(lost, "toplevel"), 2, "paced lookup made");
+  const track = closed.changes;
+  closed.dispose(cx, false);
+  assert.equal(track.lookup, null, "closed: the tracker holds no paced lookup");
+  lostHost.heads.drawn(cx);
+  await ring(0);
+  await ring(POLL);
+  assert.equal(reads(lost, "toplevel"), 2, "closed: a drawing asks nothing");
 }
 
 // HEAD moved and its file failed to read: the next read of HEAD that works, though it names the

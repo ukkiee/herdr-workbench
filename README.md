@@ -1962,6 +1962,11 @@ no file is open.
   the commit before until HEAD moves again or you open the file again. Rollback Lines reads the
   last commit again before it puts anything back, so it puts nothing back then and catches the
   marks up.
+- **Rollback Lines right after the space moves to another machine can mix the two machines'
+  text.** Until the file from the new machine has been read, the editor still holds the text read
+  on the machine before, and Rollback Lines puts the new machine's last-commit lines into it. The
+  result shows as unsaved edits; when the new machine's file differs from it, the status says
+  `Changed on disk`, and `Reload` drops the mixed text and shows that machine's file.
 - **A find mark hides the change mark under it**, while the find bar is open.
 - **Rollback Lines works from the find and replace fields too.** With the cursor in either field,
   it puts back the changes the file's selection, or the file's cursor line, touches.

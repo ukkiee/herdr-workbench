@@ -216,7 +216,10 @@ export class ChangeTrack {
     this.listener = null;
     this.settle?.cancel();
     this.settle = null;
+    // Let go of, not only cancelled: its callback holds this tracker, and Herdr's runtime never
+    // collects a cycle (docs/herdr-mod-platform.md).
     this.lookup?.cancel();
+    this.lookup = null;
     this.lost = false;
     this.file = null;
     this.on = null;
