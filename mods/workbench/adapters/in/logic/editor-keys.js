@@ -27,11 +27,14 @@ export const EDITOR_ACTIONS = {
   findPrevious: "workbench_editor_find_previous",
   closeFind: "workbench_editor_close_find",
   save: "workbench_editor_save",
+  nextChange: "workbench_editor_next_change",
+  prevChange: "workbench_editor_previous_change",
+  rollbackLines: "workbench_editor_rollback_lines",
 };
 
-// The find keys by the platform's command modifier, which is its save key's (saveKey): cmd on
-// macOS (and a platform not known), ctrl on Windows and Linux, where cmd is the Windows key.
-// Each action's first key is the one its tooltip names.
+// The find and change keys by the platform's command modifier, which is its save key's
+// (saveKey): cmd on macOS (and a platform not known), ctrl on Windows and Linux, where cmd is
+// the Windows key. Each find action's first key is the one its tooltip names.
 const FIND_KEYS = {
   cmd: {
     find: ["cmd-f"],
@@ -39,6 +42,9 @@ const FIND_KEYS = {
     findNext: ["cmd-g", "f3"],
     findPrevious: ["shift-f3"],
     closeFind: ["escape"],
+    nextChange: ["ctrl-alt-shift-down"],
+    prevChange: ["ctrl-alt-shift-up"],
+    rollbackLines: ["cmd-alt-z"],
   },
   ctrl: {
     find: ["ctrl-f"],
@@ -46,6 +52,9 @@ const FIND_KEYS = {
     findNext: ["f3"],
     findPrevious: ["shift-f3"],
     closeFind: ["escape"],
+    nextChange: ["ctrl-alt-shift-down"],
+    prevChange: ["ctrl-alt-shift-up"],
+    rollbackLines: ["ctrl-alt-z"],
   },
 };
 
@@ -109,6 +118,10 @@ export function findKeyLabels(platform) {
 //   "close-popup"   Esc in a popup with no find bar: the binding took the key from Herdr's own
 //                   popup close
 //   "save"          the save key in a view that edits (nothing to save: nothing)
+//   "next-change"   the next change key outside a popup: the caret to the next changed lines
+//   "prev-change"   the previous change key outside a popup
+//   "rollback-lines" the rollback key in a view that edits, outside a popup: the changed lines
+//                   at the caret or the selection back to the last commit's
 //   "none"          nothing happens
 // findOpen: the find bar is open; popup: the view is a popup's; edits: the view edits. An
 // action that is not one of EDITOR_ACTIONS, or a flag that is not a boolean, throws.
@@ -122,5 +135,8 @@ export function keyStep(action, { findOpen, popup, edits }) {
   if (action === EDITOR_ACTIONS.findPrevious) return "find-previous";
   if (action === EDITOR_ACTIONS.closeFind) return findOpen ? "close-find" : popup ? "close-popup" : "none";
   if (action === EDITOR_ACTIONS.save) return edits ? "save" : "none";
+  if (action === EDITOR_ACTIONS.nextChange) return popup ? "none" : "next-change";
+  if (action === EDITOR_ACTIONS.prevChange) return popup ? "none" : "prev-change";
+  if (action === EDITOR_ACTIONS.rollbackLines) return edits && !popup ? "rollback-lines" : "none";
   throw new Error(`keyStep: action ${JSON.stringify(action)}`);
 }

@@ -1,6 +1,7 @@
 // The change marks of one file view of an editor pane (file-view.js): the file as HEAD has it
 // (head-file.js), read once per file, and the marks beside the editor (change-marks.js) of the
-// editor's text against it. The view counts again whenever its text is put in, once typing has
+// editor's text against it, or beside the code rows of a large preview tab of their text (the
+// disk's: rows don't edit). The view counts again whenever its text is put in, once typing has
 // stopped for SETTLE_MS, and when the editor gives up the keyboard: a letter still being
 // composed (an input method) reaches the editor's value with no change event. The pane's HEAD
 // watch (head-watch.js) tells when HEAD names another commit, and the file is read from HEAD
@@ -8,7 +9,7 @@
 import { fileRepo } from "../../out/file-git.js";
 import { readHeadFile } from "../../../core/app/head-file.js";
 import { lineChanges } from "../../../core/domain/line-changes.js";
-import { changeMarks } from "../logic/change-marks.js";
+import { changeMarks, rangesWithin } from "../logic/change-marks.js";
 import { lineCount } from "../logic/find.js";
 import { EDIT_CHARS } from "../logic/file-edit.js";
 
@@ -90,13 +91,15 @@ export class ChangeTrack {
     } catch { /* refused: see above */ }
   }
 
-  // The marks of `text`, the editor's text now (null: no editor shows the followed file).
-  count(text) {
+  // The marks of `text`, the text shown now (null: no editor or rows show the followed file).
+  // drawn: how many lines the view draws when it draws fewer than the text has (code-rows.js
+  // stops at its limits), else null; the marks are of those lines, the ranges of the whole text.
+  count(text, drawn = null) {
     this.settle?.cancel();
     this.settle = null;
     const r = this.base !== null && typeof text === "string" ? lineChanges(this.base, text) : null;
     this.ranges = r ? r.ranges : null;
-    this.marks = r ? changeMarks(r.ranges, lineCount(text)) : null;
+    this.marks = r ? (drawn === null ? changeMarks(r.ranges, lineCount(text)) : changeMarks(rangesWithin(r.ranges, drawn), drawn)) : null;
   }
 
   // Typing: the view counts again once it has stopped for SETTLE_MS; a timer Herdr refuses

@@ -995,13 +995,15 @@ the left half of the strip the find marks use.
 - **The marks.** The height is split into 500 slices, and a long run of changed lines is one long
   mark. A find mark is drawn over the change mark it meets. A mark can't be clicked: the scrollbar
   under it takes the press and the drag as before.
-- **Keys**, with the keyboard in the file of an editor pane (macOS):
-  - **Next Change** (ctrl+alt+shift+↓) and **Previous Change** (ctrl+alt+shift+↑) put the cursor
-    on the next or previous change. At the last or the first change they do nothing; they don't
-    wrap around.
-  - **Rollback Lines** (cmd+alt+Z) puts back, as the last commit has them, every change the
-    selection touches, or with no selection the change on the cursor's line. One cmd+Z brings
-    your lines back. In a view that doesn't edit, it does nothing.
+- **Keys**, with the keyboard in the file of an editor pane:
+  - **Next Change** (ctrl+alt+shift+↓) and **Previous Change** (ctrl+alt+shift+↑), the same on
+    every platform, put the cursor at the start of the next or previous change. At the last or
+    the first change they do nothing; they don't wrap around.
+  - **Rollback Lines** (cmd+alt+Z on macOS, ctrl+alt+Z on Windows and Linux) puts back, as the
+    last commit has them, every change the selection touches, or with no selection the change on
+    the cursor's line. A selection that ends at the start of a line leaves that line out. One
+    undo (cmd+Z, ctrl+Z) brings your lines back. In a view that doesn't edit, it does nothing.
+  - Both count your typing at once, without waiting for it to stop.
   - The rows of a large file's preview have no keys.
 
 ### Open in a new tab

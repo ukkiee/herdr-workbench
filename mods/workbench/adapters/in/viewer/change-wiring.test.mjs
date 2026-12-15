@@ -68,6 +68,8 @@ const { FileView } = await import("./file-view.js");
 const { featuresOf } = await import("../../../core/app/viewer-popup.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { makeHeadWatches, POLL } = await import("../../out/head-watch.js");
+const { EDITOR_ACTIONS } = await import("../logic/editor-keys.js");
+const { unsaved } = await import("../../../core/domain/edit-state.js");
 
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((go) => setImmediate(go)); };
 
@@ -142,12 +144,24 @@ function fakeRepo() {
 }
 const reads = (repo, word) => repo.calls.filter((c) => c === word).length;
 
-// An editor: its text, and how often its text was read.
+// An editor: its text, how often its text was read, its selection and its replace() calls. A
+// selection outside the text throws, as the editor's does.
 function newEditor(text) {
   return {
-    text, reads: 0, released: false,
+    text, reads: 0, released: false, selection: { start: 0, end: 0 }, replaced: 0,
     value() { this.reads++; return this.text; },
-    selected_range: () => ({ start: 0, end: 0 }), set_selected_range() {}, replace() {}, set_value(v) { this.text = v; },
+    selected_range() { return { ...this.selection }; },
+    set_selected_range(range) {
+      if (!(range.start >= 0 && range.start <= range.end && range.end <= this.text.length)) throw new Error(`outside the text: ${JSON.stringify(range)}`);
+      this.selection = { ...range };
+    },
+    replace(put) {
+      const { start, end } = this.selection;
+      this.text = this.text.slice(0, start) + put + this.text.slice(end);
+      this.selection = { start: start + put.length, end: start + put.length };
+      this.replaced++;
+    },
+    set_value(v) { this.text = v; },
     focus() {}, release() { this.released = true; },
   };
 }
@@ -286,6 +300,177 @@ for (const [file, put, watched] of [["/repo/new.js", null, true], ["/elsewhere/a
   assert.equal(reads(repo, "head") - heads, 1, "one watch for the repository");
   one.dispose(cx, false);
   two.dispose(cx, false);
+}
+
+// A key of the view's bindings, as the root's on_action hears it.
+const press = (view, name) => view.render(cx).node.actions[EDITOR_ACTIONS[name]](null, cx);
+const caret = (view) => view.content.editor.selection;
+const putCaret = (view, start, end = start) => { view.content.editor.selection = { start, end }; };
+
+// Next and previous change: the caret goes before the first line of the next or previous range,
+// and stays where it is past the last one and before the first.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\nc\nd\ne\nf\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nB\nc\nd\nE\nf\n");
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 }, "line 2's start");
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 8, end: 8 }, "line 5's start");
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 8, end: 8 }, "past the last change: the caret stays");
+  press(view, "prevChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 });
+  press(view, "prevChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 }, "before the first change: the caret stays");
+
+  // Typing, then the key before the 300 ms are up: the move counts the text now.
+  const editor = view.content.editor;
+  editor.text = "a\nB\nc\nD\nE\nf\n";
+  view.edited(editor, cx);
+  assert.equal(queued(300), 1, "the count is still put off");
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 6, end: 6 }, "line 4, changed by the typing");
+  // Lines 2 and 4 to 5 of the 7 the editor draws, on the 500 slices: 71 to 143 and 214 to 358.
+  assert.deepEqual(marksOf(view), [{ top: 71 / 500, height: 72 / 500, kind: "modified" }, { top: 214 / 500, height: 144 / 500, kind: "modified" }], "drawn from the same count");
+  view.dispose(cx, false);
+}
+
+// A deletion after a last line without a newline: the caret goes to the end of the text.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\nc";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\nb");
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 3, end: 3 });
+  view.dispose(cx, false);
+}
+
+// Rollback: one replace() puts the base lines back, in the text's own line ends, and the marks
+// are counted at once. A selection ending at a line's start leaves that line out.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\nc\nd\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "a\r\nB\r\nc\r\nD\r\n");
+  const editor = view.content.editor;
+  putCaret(view, 4);
+  press(view, "rollbackLines");
+  assert.equal(editor.text, "a\r\nb\r\nc\r\nD\r\n", "line 2 back, CRLF kept");
+  assert.equal(editor.replaced, 1, "one replace: one undo");
+  assert.deepEqual(marksOf(view), [{ top: 0.6, height: 0.2, kind: "modified" }], "counted again at once");
+  await ring(0);
+  assert.equal(unsaved(view.edits, "/repo/a.js"), true, "the rollback is an unsaved edit of the file");
+
+  // Lines 1 to 3 selected up to line 4's start: line 4 is not in it, and nothing changes.
+  putCaret(view, 0, 9);
+  press(view, "rollbackLines");
+  assert.equal(editor.replaced, 1, "no change on the lines selected: nothing");
+  putCaret(view, 0, 10);
+  press(view, "rollbackLines");
+  assert.equal(editor.text, "a\r\nb\r\nc\r\nd\r\n");
+  assert.equal(editor.replaced, 2);
+  assert.deepEqual(marksOf(view), []);
+  view.dispose(cx, false);
+}
+
+// A view that does not edit moves between changes but never rolls back.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const host = paneHost(repo);
+  host.features = { ...host.features, edit: false };
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  putCaret(view, 2);
+  press(view, "rollbackLines");
+  assert.equal(view.content.editor.text, "a\nB\n");
+  assert.equal(view.content.editor.replaced, 0);
+  putCaret(view, 0);
+  press(view, "nextChange");
+  assert.deepEqual(caret(view), { start: 2, end: 2 });
+  view.dispose(cx, false);
+}
+
+// No marks (a file outside any repository): the three keys do nothing.
+{
+  reset();
+  const repo = fakeRepo();
+  const host = paneHost(repo);
+  const view = await open(host, "/elsewhere/a.js", "a\nb\n");
+  putCaret(view, 2);
+  for (const name of ["nextChange", "prevChange", "rollbackLines"]) press(view, name);
+  assert.deepEqual(caret(view), { start: 2, end: 2 });
+  assert.equal(view.content.editor.replaced, 0);
+  view.dispose(cx, false);
+}
+
+// The editor giving up the keyboard after its tab closed, or with no content, does nothing.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\n";
+  const host = paneHost(repo);
+  const view = await open(host, "/repo/a.js", "b\n");
+  const editor = view.content.editor;
+  view.dispose(cx, false);
+  assert.doesNotThrow(() => view.blurred(editor, cx));
+  view.content = null;
+  assert.doesNotThrow(() => view.blurred(editor, cx));
+}
+
+// A large preview tab's rows: marks of the disk text against HEAD, on the lines the rows draw
+// (20,000 of 20,005: a change past them draws nothing, and nothing throws). Its keys do nothing.
+// Pinned, the rows give way to an editor, whose text is counted with no read of git.
+{
+  reset();
+  const repo = fakeRepo();
+  const lines = Array.from({ length: 20005 }, (_, i) => `line ${i}`);
+  repo.commits.c1["big.js"] = lines.join("\n") + "\n";
+  const disk = lines.map((line, i) => (i === 5 || i === 20003 ? `${line}!` : line)).join("\n") + "\n";
+  const host = paneHost(repo);
+  let previewing = true;
+  host.previewing = () => previewing;
+  const view = new FileView(host, { id: null, file: null }, cx);
+  view.header = () => ({ file: null, tr: translator("en") });
+  view.orphanShown = () => false;
+  view.file = "/repo/big.js";
+  view.showFilled({ state: "code", file: "/repo/big.js", text: disk, language: "js" }, "rows", cx);
+  await settle();
+  assert.ok(view.rowsShown(), "drawn as rows");
+  assert.equal(view.rows.lines.length, 20000, "the rows stop at their line limit");
+  assert.deepEqual(marksOf(view), [{ top: 0, height: 1 / 500, kind: "modified" }], "line 6 only");
+  let drawn = null;
+  view.rows.render = (_t, _cx, _find, changes) => { drawn = changes; return FAKES["gpui-kit"].div(); };
+  view.renderBody(new Proxy({}, { get: () => "#808080" }), translator("en"), cx);
+  assert.deepEqual(drawn, marksOf(view), "the rows draw them");
+  for (const name of ["nextChange", "prevChange", "rollbackLines"]) assert.doesNotThrow(() => press(view, name), name);
+
+  // HEAD names another commit holding the disk text: counted again, no change.
+  repo.commits.c2 = { "big.js": disk };
+  repo.head = "c2";
+  await host.heads.poke();
+  await ring(0);
+  assert.deepEqual(marksOf(view), [], "counted against the new commit");
+
+  const calls = repo.calls.length;
+  repo.commits.c3 = { "big.js": repo.commits.c1["big.js"] };
+  repo.head = "c3";
+  await host.heads.poke();
+  await ring(0);
+  previewing = false;
+  view.repaint(cx);
+  await ring(0);
+  assert.ok(view.content.editor, "pinned: an editor");
+  assert.equal(repo.calls.filter((c) => c === "toplevel").length, 1, "the file is followed once");
+  assert.ok(repo.calls.length > calls, "HEAD read again");
+  assert.equal(marksOf(view).length, 2, "the editor's whole text: both changes");
+  view.dispose(cx, false);
 }
 
 console.log("change-wiring: ok");

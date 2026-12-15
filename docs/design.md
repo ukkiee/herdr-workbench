@@ -247,7 +247,7 @@ mods/workbench/
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js` |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
 | `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
-| `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선)와 종류마다의 테마 색 |
+| `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
 `.oxlintrc.json`이 있고, `tools/`에 아이콘 생성기 `gen-icon-theme.mjs`와 검사 스크립트가 있다. 각 모듈의 책임과 함정은 그 파일의 머리 주석에 있다.
@@ -2727,9 +2727,17 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **세는 때는 입력이 멈춘 뒤다.** 편집기의 `change`는 바뀐 범위를 주지 않고, 조합 중인 한글은 `value()`에
   들어가도 `change`도 blur의 `change`도 오지 않는다(`herdr-mod-platform.md`). 그래서 입력이 300 ms 멈춘 뒤,
   편집기 blur, 디스크에서 다시 읽은 뒤, HEAD 글을 새로 받은 뒤에 글 전체로 다시 센다. `value()`는 400 KB에서도
-  0~2 ms다. 큰 Preview tab의 줄 보기는 고칠 수 없어 디스크 글로 열 때와 HEAD가 바뀔 때만 센다. 키(다음·이전
-  변경, 줄 롤백)는 편집기 문맥에 묶고, 줄 롤백은 `set_selected_range` 뒤 `replace` 한 번이라 cmd+Z 한 번으로
-  돌아온다. 편집하지 않는 보기에서는 아무것도 하지 않는다.
+  0~2 ms다. 큰 Preview tab의 줄 보기는 고칠 수 없어 디스크 글로 열 때와 HEAD가 바뀔 때만 센다. 글 전체로 세되
+  줄 보기가 그리는 줄(`codeLines`의 줄·글자 상한)까지만 긋는다(`change-marks.js` `rangesWithin`): 그 밖의 범위는
+  빼고 걸친 범위는 끝을 자른다. 편집기로 바뀌면(고정) 같은 `ChangeTrack`가 git을 다시 읽지 않고 편집기 글로 센다.
+- **변경 키는 누를 때 지금 글로 다시 센다**(`file-view.js` `changesNow`). 다음·이전 변경(`ctrl-alt-shift-down`·
+  `ctrl-alt-shift-up`, 모든 플랫폼)과 줄 롤백(macOS `cmd-alt-z`, Windows·Linux `ctrl-alt-z`)은 찾기 키와 같은 표
+  (`editor-keys.js` `FIND_KEYS`)로 편집기 문맥에 묶는다. 300 ms 타이머를 기다리면 방금 친 줄을 건너뛰거나 옛 범위를
+  되돌리므로, 키를 받으면 `value()`로 먼저 센다. 다음·이전은 캐럿 줄에서 `nextChange`·`prevChange`의 범위 첫 줄
+  앞에 커서를 두고(마지막 줄 뒤 삭제는 글 끝), 없으면 그대로다. 줄 롤백은 선택의 첫 줄부터 끝 줄까지 닿는 범위를
+  `rollbackEdit`로 한 편집에 담아 `set_selected_range` 뒤 `replace` 한 번이라 되돌리기 한 번으로 돌아온다. 선택이
+  줄 맨 앞에서 끝나면 그 줄은 빼고 센다(줄 단위로 고른 선택이 다음 줄까지 되돌리지 않게). 편집하지 않는 보기, 팝업,
+  눈금이 없는 파일, 편집기가 없는 줄 보기와 렌더링에서는 아무것도 하지 않는다.
 - **비용.** 줄 diff는 앱 엔진(`herdr-app check`)에서 1만 줄(약 448,000자) 글의 바뀐 줄 1·100개에 7·35 ms, 5,000개는
   상한에 걸려 46 ms 뒤 `null`이었다(부하 loadavg 12~14). 눈금은 구간 수까지라 변경 500개와 찾기 501개를 함께 그려도
   실제 창의 `render`가 5~9 ms였고, 렌더 예산 `change-rows` 장면이 같은 수를 잰다. 파일 하나가 HEAD 글을 쥐는 동안

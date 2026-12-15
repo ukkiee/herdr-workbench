@@ -273,7 +273,8 @@ function fakeApp(root) {
   // the app's, so copies under other names bind the same keys under the same context to them.
   const KEY_ACTIONS = new Set([
     "workbench_editor_find", "workbench_editor_replace", "workbench_editor_find_next", "workbench_editor_find_previous",
-    "workbench_editor_close_find", "workbench_editor_save",
+    "workbench_editor_close_find", "workbench_editor_save", "workbench_editor_next_change", "workbench_editor_previous_change",
+    "workbench_editor_rollback_lines",
   ]);
   const KEYS_FILE = join("adapters", "in", "logic", "editor-keys.js");
   // A bare "git-tools": KEPT in mod-name.js.

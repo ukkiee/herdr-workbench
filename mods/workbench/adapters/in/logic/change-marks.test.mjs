@@ -3,7 +3,7 @@
 // of the view's height, on the slices of MARK_SLICES (or the slices a test passes).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changeMarks } from "./change-marks.js";
+import { changeMarks, rangesWithin } from "./change-marks.js";
 import { MARK_SLICES } from "./find.js";
 
 const range = (kind, start, end) => ({ kind, start, end, baseStart: 0, baseEnd: 0 });
@@ -63,4 +63,15 @@ test("an unknown kind, a range outside the lines and lines that are no count are
   assert.throws(() => changeMarks([range("added", -1, 1)], 10), RangeError);
   assert.throws(() => changeMarks([], -1), RangeError);
   assert.throws(() => changeMarks([], 1.5), RangeError);
+});
+
+test("a view that draws fewer lines than the text has keeps the ranges on its lines, cut at its end", () => {
+  const ranges = [range("modified", 1, 2), range("added", 3, 6), range("deleted", 7, 7), range("modified", 8, 9)];
+  // 4 lines drawn: the range over lines 3 to 5 ends at the view's end, and those from line 4 on go.
+  assert.deepEqual(rangesWithin(ranges, 4), [range("modified", 1, 2), range("added", 3, 4)]);
+  // A deletion before the first line not drawn is at the view's end: still drawn.
+  assert.deepEqual(rangesWithin([range("deleted", 4, 4)], 4), [range("deleted", 4, 4)]);
+  assert.deepEqual(rangesWithin(ranges, 0), [], "no lines drawn");
+  assert.deepEqual(rangesWithin(ranges, 9), ranges, "every line drawn: the same ranges");
+  assert.doesNotThrow(() => changeMarks(rangesWithin(ranges, 4), 4));
 });

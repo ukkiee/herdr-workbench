@@ -17,6 +17,14 @@ const FIRST = ["modified", "added", "whitespace", "deleted"];
 //   height of 0 (the drawing gives every mark its least height), and is never joined to the
 //   next slice's deletion.
 // So there are never more marks than slices. No lines, or no ranges, make none.
+// rangesWithin(ranges, lines) → the ranges on the first `lines` lines, for a view that draws
+// fewer lines than its text has (code-rows.js stops at its limits): a range past them goes,
+// one over their end is cut there. A deletion right after the last line drawn stays, at the end.
+export function rangesWithin(ranges, lines) {
+  return ranges.filter((range) => range.start < lines || (range.start === lines && range.end === lines))
+    .map((range) => (range.end > lines ? { ...range, end: lines } : range));
+}
+
 export function changeMarks(ranges, lines, slices = MARK_SLICES) {
   if (!Number.isInteger(lines) || lines < 0) throw new RangeError(`changeMarks: lines ${String(lines)}`);
   if (lines === 0 || !ranges.length) return [];
