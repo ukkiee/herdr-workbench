@@ -2,8 +2,10 @@
 // stale), when the Status bar reads, and what a read keeps. Readings are given as the System
 // read returns them (status-system.js); the clock, the window and the settings are stand-ins.
 import assert from "node:assert/strict";
-import { statusItems, keepReading, readStatus, dueRead, STALE_MS, FAST_MS, SLOW_MS, STUCK_MS, SERIES } from "./status-read.js";
+import { statusItems, keepReading, keepAgent, systemKept, readStatus, dueRead, ages, STALE_MS, FAST_MS, SLOW_MS, STUCK_MS, SERIES } from "./status-read.js";
 import { STATUS_ITEMS } from "../domain/status-items.js";
+import { noteFocus } from "./status-agent.js";
+import { LIMITS_STALE_MS } from "./claude-limits.js";
 
 const MAC = { platform: "macos", visible: true, active: true };
 const portAt = (now, { snapshot = MAC, settings = null, exec } = {}) =>
@@ -95,7 +97,7 @@ const byId = (items) => Object.fromEntries(items.map((item) => [item.id, item]))
 // readStatus reads the System Section once through the port and keeps what it read.
 {
   let calls = 0;
-  const port = portAt(4000, { exec: async () => { calls++; return { code: 0, stdout: "", stderr: "" }; } });
+  const port = portAt(1000 + FAST_MS, { exec: async () => { calls++; return { code: 0, stdout: "", stderr: "" }; } });
   const kept = await readStatus(port, keepReading(null, reading(1000)));
   assert.equal(calls, 1);
   const items = byId(statusItems(kept, port));
@@ -105,7 +107,120 @@ const byId = (items) => Object.fromEntries(items.map((item) => [item.id, item]))
   assert.deepEqual(items.cpu.last, { used: 0.55 });
 }
 
-console.log("ok");
+// The Agent Section: its items show the Active session's values once a read of that agent kept
+// them. The state is what status-agent.js readAgent returns; Herdr's focus and agents are given.
+const T0 = Date.parse("2026-12-01T10:00:00.000Z");
+const claude = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+const ws = (focus) => ({
+  focused: { space: "s1", pane: focus, terminal: null }, spaces: [{ id: "s1", machine: null }], terminals: [],
+  agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program: claude }, { address: "t2", pane: "p2", space: "s1", app: "claude-code", program: claude }],
+});
+const agentPort = (now, focus = "p1", extra = {}) => ({ ...portAt(now, extra), workspace: () => ws(focus), home: () => "/home/x" });
+const LIMITS = { windows: [{ id: "5h", used: 0.42, resetsAt: T0 + 3600000 }, { id: "7d", used: 0.135, resetsAt: null }], plan: "Max", fetchedAt: T0 };
+const limitsRead = (fail = null, account = "/home/x/.claude") => ({ account, at: T0, limits: LIMITS, fail });
+const agentState = (at, fail = null, limits = limitsRead()) => ({
+  address: "t1", accounts: null, pid: 4242, at, fail, limits,
+  session: { account: "/home/x/.claude", sessionId: "s", cwd: "/w", version: "2.1.300", path: "/home/x/.claude/projects/-w/s.jsonl" },
+  record: { inode: "1", offset: 10, tokens: 121302, cost: 0.038008, since: null, whole: true, seen: [], requests: [],
+    last: { model: "claude-opus-5-5", requested: "claude-opus-5-5", effort: "high", version: "2.1.300", at: T0 + 5000, context: 121002, cacheFrom: T0, ttl: "1h" } },
+});
+const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
+{
+  // The bar notes the focus on every draw (noteFocus): the agent focused last stays followed.
+  const kept = noteFocus(keepAgent(keepReading(null, null), agentState(T0 + 60000)), agentPort(T0));
+  const items = byId(statusItems(kept, agentPort(T0 + 60000)));
+  for (const id of agentIds) assert.equal(items[id].state, "shown", id);
+  assert.deepEqual(items.cache.value, { ttl: "1h", until: T0 + 3600000, left: 3540000 });
+  assert.equal(items.model.value.name, "Opus 5.5");
+  // On a shell pane of the same space the same agent's values stay.
+  assert.equal(byId(statusItems(kept, agentPort(T0 + 60000, "shell"))).model.state, "shown");
+  // Another agent focused: its values aren't read yet, so nothing.
+  for (const item of statusItems(kept, agentPort(T0 + 60000, "p2")).filter((one) => one.section === "agent")) assert.equal(item.state, "none", item.id);
+  // Turned off: hidden.
+  assert.equal(byId(statusItems(kept, agentPort(T0 + 60000, "p1", { settings: { tokens: false } }))).tokens.state, "none");
+  // Read longer ago than STALE_MS: stale, with its age.
+  const late = byId(statusItems(kept, agentPort(T0 + 60001 + STALE_MS)));
+  assert.equal(late.tokens.state, "stale");
+  assert.equal(late.tokens.age, STALE_MS + 1);
+}
+// A failed read: each item failed with its reason, the values read before kept to draw dim. A
+// failure before anything was read shows on the model item alone.
+{
+  const msg = { key: "status.recordFailed", args: { detail: "denied" } };
+  const items = byId(statusItems(keepAgent(null, agentState(T0, msg)), agentPort(T0)));
+  for (const id of agentIds.filter((one) => one !== "limits")) assert.equal(items[id].state, "failed", id);
+  assert.equal(items.limits.state, "shown", "the limits have their own read");
+  assert.deepEqual(items.model.msg, msg);
+  assert.equal(items.tokens.last.tokens, 121302);
+  const first = { ...agentState(T0, msg), session: null, record: null };
+  const early = byId(statusItems(keepAgent(null, first), agentPort(T0)));
+  assert.deepEqual([early.model.state, early.model.last, early.context.state], ["failed", null, "none"]);
+}
+// The limits go by their own read and by when Claude Code fetched them: shown, stale past
+// LIMITS_STALE_MS with that age, failed with the value before when their read failed, none
+// when what was read is another account's or nothing was read.
+{
+  const kept = noteFocus(keepAgent(null, agentState(T0)), agentPort(T0));
+  const limitsAt = (state, now) => byId(statusItems(keepAgent(null, state), agentPort(now))).limits;
+  assert.deepEqual(byId(statusItems(kept, agentPort(T0 + 60000))).limits,
+    { id: "limits", section: "agent", state: "shown", value: { ...LIMITS, age: 60000, agent: "Claude Code" } });
+  const old = limitsAt(agentState(T0 + LIMITS_STALE_MS), T0 + LIMITS_STALE_MS + 1);
+  assert.deepEqual([old.state, old.age, old.value.age], ["stale", LIMITS_STALE_MS + 1, LIMITS_STALE_MS + 1]);
+  const msg = { key: "status.limitsNoFile", args: { file: "/home/x/.claude.json" } };
+  const lost = limitsAt(agentState(T0, null, limitsRead(msg)), T0);
+  assert.deepEqual([lost.state, lost.msg, lost.last.plan], ["failed", msg, "Max"]);
+  const never = limitsAt(agentState(T0, null, { ...limitsRead(msg), limits: null }), T0);
+  assert.deepEqual([never.state, never.last], ["failed", null]);
+  assert.equal(limitsAt(agentState(T0, null, limitsRead(null, "/home/x/.claude-work")), T0).state, "none", "another account's");
+  assert.equal(limitsAt(agentState(T0, null, null), T0).state, "none");
+}
+// When to read the agent: at once when the Active session is another than the one read, then
+// on the same periods as the System Section; not at all with every Agent item off or no agent.
+{
+  const read = keepAgent(keepReading(null, reading(T0)), agentState(T0));
+  assert.equal(dueRead(read, agentPort(T0 + 1000, "p2"), null), true, "another agent");
+  assert.equal(dueRead(read, agentPort(T0 + 1000, "p1"), null), false);
+  assert.equal(dueRead(read, agentPort(T0 + FAST_MS, "p1", { snapshot: { ...MAC, platform: "linux" } }), null), true, "the agent is read off macOS too");
+  const off = Object.fromEntries(agentIds.map((id) => [id, false]));
+  assert.equal(dueRead(keepReading(null, reading(T0)), agentPort(T0 + 1000, "p2", { settings: off }), null), false);
+}
+// readStatus reads only what is due: the agent at once on a change, the System Section on its period.
+{
+  const execs = [];
+  const port = { ...agentPort(T0 + 1000, "p2"), exec: async (command, args) => { execs.push(args[1]); throw new Error("no exec here"); } };
+  const kept = await readStatus(port, keepAgent(keepReading(null, reading(T0)), agentState(T0)));
+  assert.equal(execs.length, 1, "the account folders, which then fail");
+  assert.equal(kept.agent.address, "t2");
+  assert.equal(kept.agent.fail.key, "status.accountsFailed");
+  assert.equal(kept.asked, T0, "no System read");
+}
+
+// An agent in a space of another machine: the model, context, cache and version from its last
+// answer, no tokens or limits (claude-remote.js). A failed read there (a machine it can't reach)
+// keeps the values before, drawn dim with the reason. It is read on the same periods, only
+// while the window shows.
+{
+  const farWs = { focused: { space: "far/s3", pane: "far/p3", terminal: null }, spaces: [{ id: "far/s3", machine: "far" }], terminals: [],
+    agents: [{ address: "far/t3", pane: "far/p3", space: "far/s3", app: "claude-code", program: claude }] };
+  const farPort = (now, extra = {}) => ({ ...portAt(now, extra), workspace: () => farWs, home: () => "/home/x" });
+  const local = agentState(T0);
+  const remote = (at, fail = null) => ({ address: "far/t3", machine: "far", accounts: null, pid: 35780, at, fail, limits: null,
+    session: { ...local.session, account: "/home/someone/.claude", path: "/home/someone/.claude/projects/-w/s.jsonl" }, record: { last: local.record.last } });
+  const kept = noteFocus(keepAgent(keepReading(null, reading(T0)), remote(T0)), farPort(T0));
+  const items = byId(statusItems(kept, farPort(T0 + 60000)));
+  assert.deepEqual(agentIds.map((id) => items[id].state), ["shown", "shown", "shown", "none", "none", "shown"]);
+  assert.equal(items.model.value.name, "Opus 5.5");
+  assert.deepEqual(items.cache.value, { ttl: "1h", until: T0 + 3600000, left: 3540000 });
+  const msg = { key: "status.remoteFailed", args: { machine: "far", detail: "far is unreachable: cannot reach far: ssh: timed out" } };
+  const lost = byId(statusItems(noteFocus(keepAgent(null, remote(T0, msg)), farPort(T0)), farPort(T0)));
+  assert.deepEqual(agentIds.map((id) => lost[id].state), ["failed", "failed", "failed", "none", "none", "failed"]);
+  assert.deepEqual([lost.model.msg, lost.model.last.name], [msg, "Opus 5.5"]);
+  assert.equal(dueRead(kept, farPort(T0 + FAST_MS - 1500), null), false);
+  assert.equal(dueRead(kept, farPort(T0 + FAST_MS), null), true);
+  assert.equal(dueRead(kept, farPort(T0 + FAST_MS, { snapshot: { ...MAC, active: false } }), null), false, "behind other windows: SLOW_MS");
+  assert.equal(dueRead(kept, farPort(T0 + SLOW_MS, { snapshot: { ...MAC, active: false } }), null), true);
+  assert.equal(dueRead(kept, farPort(T0 + SLOW_MS, { snapshot: { ...MAC, visible: false } }), null), false, "hidden window");
+}
 
 // Each good read adds its CPU share and memory share to a short history, oldest first, for the
 // System popup's charts: two minutes of reads while the window is in front. A failed reading
@@ -121,3 +236,34 @@ console.log("ok");
   assert.equal(kept.series.cpu[0], 5 / 100);
   assert.equal(kept.series.cpu.at(-1), (SERIES + 4) / 100);
 }
+
+// What the System popup is handed: the System part of what the bar kept, without the agent read
+// or the focus memory, and the popup's System items and charts the same as from the whole.
+{
+  const whole = noteFocus(keepAgent(keepReading(keepReading(null, reading(T0)), reading(T0 + FAST_MS)), agentState(T0)), agentPort(T0));
+  const part = systemKept(whole);
+  assert.deepEqual(Object.keys(part).sort(), ["asked", "fail", "last", "series"]);
+  assert.deepEqual(part.series, whole.series);
+  const systemPort = portAt(T0 + FAST_MS);
+  const system = (items) => items.filter((item) => item.section === "system");
+  assert.deepEqual(system(statusItems(part, systemPort)), system(statusItems(whole, systemPort)));
+  assert.equal(system(statusItems(part, systemPort)).length, 4);
+  // keepAgent keeps the history: an agent read between two System reads loses no chart point.
+  assert.equal(whole.series.cpu.length, 2);
+}
+
+// What can draw otherwise as time goes with nothing read: a System or Agent value shown or stale,
+// and an Agent value drawn dim after a failed read (its idle time and age count from now). Items
+// with nothing, and a System value dim after a failure, don't.
+{
+  const one = (section, state, extra = {}) => [{ id: "x", section, state, ...extra }];
+  assert.equal(ages(one("system", "shown")), true);
+  assert.equal(ages(one("system", "stale")), true);
+  assert.equal(ages(one("agent", "shown")), true);
+  assert.equal(ages(one("agent", "failed", { last: { idle: 1 } })), true);
+  assert.equal(ages(one("agent", "failed", { last: null })), false);
+  assert.equal(ages(one("system", "failed", { last: 1 })), false);
+  assert.equal(ages(one("system", "none")), false);
+}
+
+console.log("ok");

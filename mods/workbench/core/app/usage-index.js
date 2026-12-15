@@ -1,0 +1,504 @@
+// The usage index: how many tokens, and what they would cost at list prices, every Claude Code
+// and Codex session on this computer used, by day, kept in one file of the app's Workbench
+// folder (app-files.js usageIndexFile) so the sums outlive the records the agents delete. A node
+// helper (node-helper.js) makes and grows it and prints only a small summary for the Agent
+// popup's Today and Accounts tabs. Pure but for the port: tested by usage-index.test.mjs, which
+// runs INDEX_SCRIPT with node on account folders made in a temporary folder.
+//
+// Gotchas:
+// - The first index reads every record there is (tens of GB): a run stops after its budget,
+//   saves how far it read each file, and the next run goes on from there. The popup runs it
+//   again at once while the index is behind and shows how much is left.
+// - A file is read from where the last run stopped while it keeps its inode and doesn't shrink.
+//   Claude Code may move a record aside under a new name (<session>.orphaned-…, …superseded-…):
+//   a new path with the inode of a file gone, whose name starts with the same session, goes on
+//   from that file's place. Anything else is read from the start, and the counted-once rules
+//   below keep it from counting twice.
+// - Claude Code writes one response as several lines, and a forked or resumed session copies
+//   lines into another file: a response counts once across every record, by message.id +
+//   requestId, for the session its line names in the record read first (the newest file first).
+//   The index keeps those pairs as 53-bit hashes (8 bytes each). Two pairs of one hash drop one
+//   request; at a million requests the chance that any two share a hash is about 1 in 18,000.
+// - A Codex rollout counts its session's tokens as running totals, and a rollout is compressed
+//   to .jsonl.zst under another inode: a rollout counts what its totals grew past the highest
+//   counted for its session id, so the compressed copy adds nothing.
+// - A Claude session's account is the account folder holding session-env/<session id>; the
+//   agent deletes that folder with the record, so the first verdict found is kept. A session
+//   in none or in several is Unassigned until one holds it alone. A Codex session's account is
+//   its rollout's creator_account_id, matched to a folder by its auth.json; older rollouts have
+//   none and stay Unassigned.
+// - Days are the computer's local days, as node gives them.
+
+import { runHelper } from "./node-helper.js";
+import { priceRules } from "../domain/claude-models.js";
+import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
+
+// The index file's name in the app's Workbench folder.
+export const INDEX_FILE = "usage-index.json";
+// How long one run reads before it saves and answers, ms; the helper's wait leaves room for
+// node to start, load and save the index.
+export const INDEX_BUDGET_MS = 10000;
+export const INDEX_MS = 20000;
+// While a tab shows: the index is grown again this often once it is whole, at once while it is
+// behind, and soon after a run found another out on this computer, ms.
+export const USAGE_MS = 60000;
+export const BEHIND_MS = 500;
+export const BUSY_MS = 2000;
+// How many sessions and projects of today the summary lists at most.
+export const TODAY_ROWS = 6;
+
+// What the helper prices with and how long its lists are: one JSON argument.
+export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS };
+
+// Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
+// account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
+// shape, or { ok: true, broken: true } when the index file is there but isn't one this script
+// wrote (it is left as it is).
+export const INDEX_SCRIPT = String.raw`
+const fs = require("fs");
+const path = require("path");
+const zlib = require("zlib");
+const [file, rulesText, accountsText, budgetText, nowText] = process.argv.slice(1);
+const R = JSON.parse(rulesText);
+const ACCOUNTS = JSON.parse(accountsText);
+const BUDGET = Number(budgetText) > 0 ? Number(budgetText) : 10000;
+const NOW = Number(nowText) > 0 ? Number(nowText) : Date.now();
+const START = Date.now();
+const VERSION = 1;
+const CHUNK = 4 << 20, LINE_MAX = 256 << 20, DAY = 86400000;
+const USAGE = Buffer.from('"usage"'), TOKENS = Buffer.from('"token_count"');
+const MODEL = new RegExp(R.pattern);
+const unzst = typeof zlib.zstdDecompressSync === "function" ? zlib.zstdDecompressSync : null;
+const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
+// A run reads at least one chunk before its budget can stop it, so each run moves on.
+let moved = false;
+const over = () => moved && Date.now() - START > BUDGET;
+const round = (v) => Math.round(v * 1e6) / 1e6;
+function key(model) {
+  const f = MODEL.exec(String(model || ""));
+  return f ? f[1] + "-" + Number(f[2]) + "." + (f[3] === undefined ? 0 : Number(f[3])) : null;
+}
+function priced(model, u) {
+  const split = u.cache_creation;
+  const t = { input: n(u.input_tokens), write5m: split ? n(split.ephemeral_5m_input_tokens) : n(u.cache_creation_input_tokens),
+    write1h: n(split && split.ephemeral_1h_input_tokens), read: n(u.cache_read_input_tokens), output: n(u.output_tokens) };
+  const tokens = t.input + t.write5m + t.write1h + t.read + t.output;
+  const k = key(model);
+  const rate = !k || (u.speed && u.speed !== "standard") ? null
+    : (t.input + t.write5m + t.write1h + t.read > R.longPrompt && R.long[k]) || R.prices[k] || null;
+  if (!rate) return { tokens, cost: null };
+  const cost = (t.input * rate.input + t.write5m * rate.write5m + t.write1h * rate.write1h + t.read * rate.read + t.output * rate.output) / 1e6;
+  return { tokens, cost: u.inference_geo === "us" ? cost * R.usOnly : cost };
+}
+function hash(s) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+const pad = (v) => String(v).padStart(2, "0");
+function dayOf(ms) { const d = new Date(ms); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+function daysBack(count) {
+  const out = [];
+  const d = new Date(NOW);
+  for (let i = 0; i < count; i++) { out.push(dayOf(d.getTime())); d.setDate(d.getDate() - 1); }
+  return out;
+}
+
+let index = null;
+const keys = new Set();
+function load() {
+  let text;
+  try { text = fs.readFileSync(file, "utf8"); } catch (e) { if (e.code === "ENOENT") return { v: VERSION, started: NOW, files: {}, keys: "", codex: {}, sessions: {}, limits: {} }; throw e; }
+  const o = parse(text);
+  const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
+  if (!plain(o) || o.v !== VERSION || !Number.isFinite(o.started) || typeof o.keys !== "string" || ![o.files, o.codex, o.sessions, o.limits].every(plain)) return null;
+  const raw = Buffer.from(o.keys, "base64");
+  const all = new Float64Array(Math.floor(raw.length / 8));
+  Buffer.from(all.buffer).set(raw.subarray(0, all.length * 8));
+  for (const one of all) keys.add(one);
+  return o;
+}
+function sessionOf(id, kind, project, at) {
+  let s = index.sessions[id];
+  if (!s) s = index.sessions[id] = { k: kind, a: null, p: null, s: null, d: {} };
+  if (!s.p && typeof project === "string" && project) s.p = project.slice(0, 400);
+  if (Number.isFinite(at) && (s.s === null || at < s.s)) s.s = at;
+  return s;
+}
+function count(s, at, tokens, cost) {
+  const day = dayOf(at);
+  const b = s.d[day] || (s.d[day] = [0, 0, 0]);
+  b[0] += tokens;
+  if (cost === null) b[2] += tokens; else b[1] = round(b[1] + cost);
+}
+const when = (stamp, ctx) => { const at = Date.parse(stamp); return Number.isFinite(at) ? at : ctx.mtime; };
+
+function claudeLine(line, ctx) {
+  const o = parse(line);
+  const msg = o && o.type === "assistant" ? o.message : null;
+  if (!msg || !msg.usage || msg.model === "<synthetic>") return;
+  const k = hash(msg.id + "|" + o.requestId);
+  if (keys.has(k)) return;
+  keys.add(k);
+  const at = when(o.timestamp, ctx);
+  const id = typeof o.sessionId === "string" && o.sessionId ? o.sessionId : ctx.session;
+  const p = priced(msg.model, msg.usage);
+  count(sessionOf(id, "claude", o.cwd, at), at, p.tokens, p.cost);
+}
+function codexHead(line, ctx, entry) {
+  const o = parse(line);
+  const p = o && o.type === "session_meta" ? o.payload : null;
+  ctx.id = p && typeof p.id === "string" && p.id ? p.id : null;
+  entry[3] = ctx.id;
+  if (!ctx.id) return;
+  const s = sessionOf("x:" + ctx.id, "codex", p.cwd, when(p.timestamp || o.timestamp, ctx));
+  if (!s.a && typeof p.creator_account_id === "string" && p.creator_account_id) s.a = "codex:" + p.creator_account_id;
+}
+function codexLine(line, ctx) {
+  if (!ctx.id) return;
+  const o = parse(line);
+  const p = o && o.payload;
+  if (!p || p.type !== "token_count") return;
+  const at = when(o.timestamp, ctx);
+  const s = index.sessions["x:" + ctx.id];
+  const limits = p.rate_limits;
+  if (limits && typeof limits === "object" && s.a) {
+    const kept = index.limits[s.a];
+    if (!kept || kept.at <= at) index.limits[s.a] = { at, raw: { primary: limits.primary || null, secondary: limits.secondary || null, plan_type: limits.plan_type || null } };
+  }
+  const total = p.info && p.info.total_token_usage;
+  if (!total) return;
+  const now = n(total.total_tokens) || n(total.input_tokens) + n(total.output_tokens);
+  const last = index.codex[ctx.id] || 0;
+  if (now <= last) return;
+  index.codex[ctx.id] = now;
+  count(s, at, now - last, null);
+}
+// Every line of buf between start and stop holding marker, to take.
+function scan(buf, start, stop, marker, take, ctx) {
+  let at = start;
+  while (at < stop) {
+    const i = buf.indexOf(marker, at);
+    if (i < 0 || i >= stop) return;
+    const from = Math.max(start, buf.lastIndexOf(10, i) + 1);
+    let to = buf.indexOf(10, i);
+    if (to < 0 || to > stop) to = stop;
+    take(buf.toString("utf8", from, to), ctx);
+    at = to + 1;
+  }
+}
+const chunk = Buffer.allocUnsafe(CHUNK);
+// Reads the file from its place on, whole lines only, until its end or the budget: true when it
+// reached the end.
+function readPlain(at, f, entry, ctx) {
+  const fd = fs.openSync(at, "r");
+  try {
+    let buf = chunk;
+    for (;;) {
+      if (entry[2] >= f.size) return true;
+      if (over()) return false;
+      const got = fs.readSync(fd, buf, 0, buf.length, entry[2]);
+      if (got === 0) return true;
+      if (f.codex && entry[2] === 0) {
+        const first = buf.indexOf(10);
+        if (first >= 0 && first < got) { codexHead(buf.toString("utf8", 0, first), ctx, entry); entry[2] = first + 1; continue; }
+        if (got < buf.length) return true;
+      }
+      const end = buf.lastIndexOf(10, got - 1);
+      if (end < 0) {
+        if (got < buf.length) return true;
+        if (buf.length < LINE_MAX) { buf = Buffer.allocUnsafe(buf.length * 2); continue; }
+        entry[2] += got;
+        continue;
+      }
+      scan(buf, 0, end, f.codex ? TOKENS : USAGE, f.codex ? codexLine : claudeLine, ctx);
+      entry[2] += end + 1;
+      moved = true;
+      buf = chunk;
+    }
+  } finally { fs.closeSync(fd); }
+}
+function readZst(at, f, entry, ctx) {
+  const buf = unzst(fs.readFileSync(at));
+  const first = buf.indexOf(10);
+  codexHead(buf.toString("utf8", 0, first < 0 ? buf.length : first), ctx, entry);
+  if (first >= 0) scan(buf, first + 1, buf.length, TOKENS, codexLine, ctx);
+  entry[2] = entry[1];
+  moved = true;
+  return true;
+}
+
+let unreadable = 0;
+function entries(dir) {
+  try { return fs.readdirSync(dir, { withFileTypes: true }); }
+  catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") unreadable++; return []; }
+}
+function stat(at) { try { return fs.statSync(at); } catch (e) { if (e.code !== "ENOENT") unreadable++; return null; } }
+function add(found, at, codex) {
+  const st = stat(at);
+  if (st && st.isFile()) found.push({ path: at, codex, zst: at.endsWith(".zst"), ino: st.ino, size: st.size, mtime: st.mtimeMs });
+}
+const CLAUDE_NAME = /\.jsonl$|\.jsonl\.superseded-/;
+const CODEX_NAME = /^rollout-.*\.jsonl(\.zst)?$/;
+function walkCodex(dir, found, depth) {
+  for (const e of entries(dir)) {
+    const at = path.join(dir, e.name);
+    if (e.isDirectory() && depth < 4) walkCodex(at, found, depth + 1);
+    else if (e.isFile() && CODEX_NAME.test(e.name)) add(found, at, true);
+  }
+}
+function realOf(at) { try { return fs.realpathSync(at); } catch { return null; } }
+function list() {
+  const found = [], seen = new Set();
+  for (const a of ACCOUNTS) {
+    if (a.kind === "claude" && a.projects && !seen.has(a.projects)) {
+      seen.add(a.projects);
+      for (const p of entries(a.projects)) {
+        if (!p.isDirectory()) continue;
+        const dir = path.join(a.projects, p.name);
+        for (const e of entries(dir)) {
+          if (e.isFile() && CLAUDE_NAME.test(e.name)) add(found, path.join(dir, e.name), false);
+          else if (e.isDirectory()) for (const s of entries(path.join(dir, e.name, "subagents"))) if (s.isFile() && s.name.endsWith(".jsonl")) add(found, path.join(dir, e.name, "subagents", s.name), false);
+        }
+      }
+    }
+    if (a.kind === "codex") {
+      for (const dir of [a.sessions, realOf(path.join(a.path, "archived_sessions"))]) {
+        if (!dir || seen.has(dir)) continue;
+        seen.add(dir);
+        walkCodex(dir, found, 0);
+      }
+    }
+  }
+  return found;
+}
+// The session a Claude record's file belongs to by its path: <session>.jsonl, a name moved
+// aside from it, or <session>/subagents/<agent>.jsonl.
+function sessionByPath(at) {
+  const parts = at.split(path.sep);
+  if (parts[parts.length - 2] === "subagents") return parts[parts.length - 3];
+  const name = parts[parts.length - 1];
+  return name.slice(0, name.indexOf("."));
+}
+const stem = (at) => { const name = path.basename(at); return name.slice(0, name.indexOf(".")); };
+
+function run() {
+  index = load();
+  if (!index) return { ok: true, broken: true };
+  const found = list();
+  const before = index.files, next = {};
+  const present = new Set(found.map((f) => f.path));
+  const gone = new Map();
+  for (const at of Object.keys(before)) if (!present.has(at)) gone.set(before[at][0], at);
+  const work = [];
+  let total = 0, skipped = 0;
+  for (const f of found) {
+    if (f.zst && !unzst) { skipped++; continue; }
+    let e = before[f.path];
+    if (e && (e[0] !== f.ino || f.size < e[2])) e = null;
+    if (!e && gone.has(f.ino)) {
+      const was = gone.get(f.ino), old = before[was];
+      if (stem(was) === stem(f.path) && f.zst === was.endsWith(".zst") && f.size >= old[2]) { e = old; gone.delete(f.ino); }
+    }
+    e = e ? e.slice() : f.codex ? [f.ino, f.size, 0, null] : [f.ino, f.size, 0];
+    e[0] = f.ino; e[1] = f.size;
+    next[f.path] = e;
+    total += f.size;
+    if (e[2] < f.size) work.push(f);
+  }
+  index.files = next;
+  work.sort((a, b) => b.mtime - a.mtime);
+  let behind = false, left = 0, read = 0;
+  for (const f of work) {
+    const e = next[f.path];
+    if (behind || over()) { behind = true; left += f.size - e[2]; continue; }
+    const from = e[2];
+    const ctx = { mtime: f.mtime, session: f.codex ? null : sessionByPath(f.path), id: f.codex && e[2] > 0 ? e[3] : null };
+    try {
+      const whole = f.zst ? readZst(f.path, f, e, ctx) : readPlain(f.path, f, e, ctx);
+      read += e[2] - from;
+      if (!whole) { behind = true; left += f.size - e[2]; }
+    } catch (err) {
+      if (err && err.code === "ENOENT") { delete next[f.path]; continue; }
+      unreadable++;
+      delete next[f.path];
+    }
+  }
+  const claude = ACCOUNTS.filter((a) => a.kind === "claude");
+  for (const id of Object.keys(index.sessions)) {
+    const s = index.sessions[id];
+    if (s.k !== "claude" || s.a) continue;
+    const holders = claude.filter((a) => stat(path.join(a.path, "session-env", id)) !== null);
+    if (holders.length === 1) s.a = holders[0].path;
+  }
+  const all = new Float64Array(keys.size);
+  let i = 0;
+  for (const k of keys) all[i++] = k;
+  index.keys = Buffer.from(all.buffer).toString("base64");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + ".tmp-" + process.pid;
+  const text = JSON.stringify(index);
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+  return summary({ done: !behind, total, left, read, files: found.length, skipped, size: Buffer.byteLength(text) });
+}
+
+function codexOwners() {
+  const owners = new Map();
+  for (const a of ACCOUNTS) {
+    if (a.kind !== "codex") continue;
+    let id = null;
+    try { const auth = JSON.parse(fs.readFileSync(path.join(a.path, "auth.json"), "utf8")); id = auth && auth.tokens && auth.tokens.account_id; } catch { id = null; }
+    if (typeof id === "string" && id && !owners.has("codex:" + id)) owners.set("codex:" + id, a.path);
+  }
+  return owners;
+}
+const sum = () => [0, 0, 0];
+function plus(b, d) { b[0] += d[0]; b[1] = round(b[1] + d[1]); b[2] += d[2]; }
+function summary(state) {
+  const today = dayOf(NOW);
+  const week = new Set(daysBack(7)), month = new Set(daysBack(30));
+  const owners = codexOwners();
+  const rows = new Map();
+  for (const a of ACCOUNTS) if (!rows.has(a.path)) rows.set(a.path, { kind: a.kind, path: a.path, other: false, unassigned: false, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+  const sessions = [], projects = new Map(), day = sum();
+  let since = null;
+  for (const id of Object.keys(index.sessions)) {
+    const s = index.sessions[id];
+    const owner = s.k === "codex" && s.a ? owners.get(s.a) || s.a : s.a;
+    const at = owner ? owner : "?" + s.k;
+    let row = rows.get(at);
+    if (!row) rows.set(at, row = { kind: s.k, path: null, other: Boolean(owner), unassigned: !owner, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+    for (const d of Object.keys(s.d)) {
+      const b = s.d[d];
+      plus(row.all, b);
+      if (month.has(d)) plus(row.month, b);
+      if (week.has(d)) plus(row.week, b);
+      if (since === null || d < since) since = d;
+    }
+    const t = s.d[today];
+    if (!t) continue;
+    plus(row.today, t);
+    plus(day, t);
+    sessions.push({ kind: s.k, project: s.p, start: s.s, account: row.path, tokens: t[0], cost: t[1], unpriced: t[2] });
+    const p = projects.get(s.p) || { project: s.p, sessions: 0, tokens: 0, cost: 0, unpriced: 0 };
+    p.sessions++; p.tokens += t[0]; p.cost = round(p.cost + t[1]); p.unpriced += t[2];
+    projects.set(s.p, p);
+  }
+  for (const [k, kept] of Object.entries(index.limits)) {
+    const row = rows.get(owners.get(k) || k);
+    if (row && (!row.limits || row.limits.at < kept.at)) row.limits = kept;
+  }
+  const order = (a, b) => b.cost - a.cost || b.tokens - a.tokens;
+  sessions.sort(order);
+  const listed = [...projects.values()].sort(order);
+  const accounts = [...rows.values()].filter((row) => row.path || row.all[0] > 0);
+  const kindOrder = (one) => (one.path ? 0 : one.kind === "claude" ? 0 : 1);
+  accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
+  return {
+    ok: true, done: state.done, started: index.started, since, today, total: day,
+    progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
+    sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
+    projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows), accounts, ms: Date.now() - START,
+  };
+}
+try { process.stdout.write(JSON.stringify(run()) + "\n"); }
+catch (e) { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; }
+`;
+
+// The messages of runHelper's failures (node-helper.js), said of the index rather than of a session.
+const SAID = { "status.agent.failed": "status.usage.failed", "status.agent.slow": "status.usage.slow" };
+const said = (msg) => (SAID[msg.key] ? { key: SAID[msg.key], args: msg.args } : msg);
+
+// readUsage(port, file, accounts, kept) → what the Today and Accounts tabs keep after one run of
+// the index helper on this computer:
+//   { at, usage, fail, why }
+//     usage  takeUsage's, kept from the run before when this one failed
+//     fail   the msg of a run that failed, else null; why: node-helper.js's, or "broken" when the
+//            file is there but isn't an index this script wrote (it is left as it is)
+//   file: the index file (app-files.js usageIndexFile); accounts: agent-accounts.js's
+export async function readUsage(port, file, accounts, kept) {
+  const folders = accounts.map(({ kind, path, sessions, projects }) => ({ kind, path, sessions, projects }));
+  const ran = await runHelper(port, INDEX_SCRIPT, [file, JSON.stringify(INDEX_RULES), JSON.stringify(folders), INDEX_BUDGET_MS], { ms: INDEX_MS });
+  const base = { at: port.now(), usage: kept?.usage ?? null, fail: null, why: null };
+  if (!ran.ok) return { ...base, fail: said(ran.msg), why: ran.why };
+  if (ran.value.broken === true) return { ...base, fail: { key: "status.usage.broken", args: { file } }, why: "broken" };
+  const usage = takeUsage(ran.value);
+  if (!usage) return { ...base, fail: { key: "status.usage.failed", args: { machine: "", detail: "unexpected answer" } }, why: "failed" };
+  return { ...base, usage };
+}
+
+// usageDue(kept, now) → whether to run the index helper now: never run, BEHIND_MS after a run
+// that left the index behind, BUSY_MS after one that found another run out, else USAGE_MS.
+export function usageDue(kept, now) {
+  if (!kept) return true;
+  const wait = kept.why === "busy" ? BUSY_MS : kept.usage && !kept.usage.done && !kept.fail ? BEHIND_MS : USAGE_MS;
+  return now - kept.at >= wait;
+}
+
+const num = (v) => Number.isFinite(v) && v >= 0;
+const numOrNull = (v) => v === null || num(v);
+const textOrNull = (v) => v === null || typeof v === "string";
+const KINDS = new Set(["claude", "codex"]);
+// A sum: [tokens, dollars of the priced ones, tokens without a list price].
+const isSum = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
+const list = (v, max, each) => Array.isArray(v) && v.length <= max && v.every(each);
+// The most account rows an answer may hold: the folders and a few more found in the records.
+const ACCOUNT_ROWS = 64;
+
+// takeUsage(value) → the helper's answer when it has the shape the tabs draw, else null:
+//   done       whether the index has read every record there is
+//   started    when the index was first made, ms; since: the first day it counts, or null
+//   today      this computer's date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
+//              tokens without a list price])
+//   progress   { files, bytes, left, read }: the records, their bytes, the bytes not read yet, and
+//              the bytes this run read
+//   skipped    compressed Codex records this node can't read (no zstd); unreadable: files or
+//              folders that couldn't be read
+//   size       the index file's bytes
+//   sessions   today's sessions, costliest first, at most TODAY_ROWS: [{ kind, project, start,
+//              account, tokens, cost, unpriced }]; moreSessions how many more
+//   projects   today's projects alike: [{ project, sessions, tokens, cost, unpriced }]; moreProjects
+//   accounts   [{ kind, path, other, unassigned, today, week, month, all, limits }]: the account
+//              folders, then Codex accounts no folder is signed in to (other, path null), then
+//              sessions of no account (unassigned); limits: a Codex account's last rate limits,
+//              { at, raw }, else null
+export function takeUsage(value) {
+  if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !textOrNull(value.since)) return null;
+  if (typeof value.today !== "string" || !isSum(value.total)) return null;
+  const { progress } = value;
+  if (!progress || !num(progress.files) || !num(progress.bytes) || !num(progress.left) || !num(progress.read) || !num(value.skipped) || !num(value.unreadable) || !num(value.size)) return null;
+  const session = (one) => KINDS.has(one?.kind) && textOrNull(one.project) && numOrNull(one.start) && textOrNull(one.account) && num(one.tokens) && num(one.cost) && num(one.unpriced);
+  const project = (one) => textOrNull(one?.project) && num(one.sessions) && num(one.tokens) && num(one.cost) && num(one.unpriced);
+  const limits = (v) => v === null || (num(v?.at) && v.raw && typeof v.raw === "object");
+  const account = (one) => KINDS.has(one?.kind) && textOrNull(one.path) && typeof one.other === "boolean" && typeof one.unassigned === "boolean"
+    && ["today", "week", "month", "all"].every((k) => isSum(one[k])) && limits(one.limits);
+  if (!list(value.sessions, TODAY_ROWS, session) || !num(value.moreSessions) || !list(value.projects, TODAY_ROWS, project) || !num(value.moreProjects)) return null;
+  if (!list(value.accounts, ACCOUNT_ROWS, account)) return null;
+  const pick = (one, keys) => Object.fromEntries(keys.map((k) => [k, one[k]]));
+  return {
+    done: value.done, started: value.started, since: value.since, today: value.today, total: value.total,
+    progress: pick(progress, ["files", "bytes", "left", "read"]), skipped: value.skipped, unreadable: value.unreadable, size: value.size,
+    sessions: value.sessions.map((one) => pick(one, ["kind", "project", "start", "account", "tokens", "cost", "unpriced"])), moreSessions: value.moreSessions,
+    projects: value.projects.map((one) => pick(one, ["project", "sessions", "tokens", "cost", "unpriced"])), moreProjects: value.moreProjects,
+    accounts: value.accounts.map((one) => pick(one, ["kind", "path", "other", "unassigned", "today", "week", "month", "all", "limits"])),
+  };
+}
+
+// accountLimits(port, home, accounts, kept, now) → { [path]: { at, limits, fail } } for every
+// Claude account folder: claude-limits.js's, read again LIMITS_MS after the last read; a read that
+// failed keeps the limits before it, with fail its msg.
+export async function accountLimits(port, home, accounts, kept, now) {
+  const out = {};
+  for (const account of accounts) {
+    if (account.kind !== "claude") continue;
+    const before = kept?.[account.path] ?? null;
+    if (before && now - before.at < LIMITS_MS) { out[account.path] = before; continue; }
+    const read = await readLimits(port, usageFile(home, account.path));
+    out[account.path] = read.ok ? { at: now, limits: read.limits, fail: null } : { at: now, limits: before?.limits ?? null, fail: read.msg };
+  }
+  return out;
+}

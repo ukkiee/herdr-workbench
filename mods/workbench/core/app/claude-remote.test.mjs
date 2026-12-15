@@ -1,0 +1,151 @@
+// bun claude-remote.test.mjs: an Active session in a space of another machine, read there with one
+// exec of REMOTE_SCRIPT. The exec stands in for Herdr's: it notes the machine it was asked to run
+// on and runs the script here with HOME set to a temporary folder that plays the other machine's
+// home, so the script's sh is what is tested. The record's lines are made up in the shape Claude
+// Code writes them.
+import "../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
+import { readRemoteAgent, REMOTE_MS } from "./claude-remote.js";
+import { agentValues } from "./status-agent.js";
+
+const far = realpathSync(tempDir("claude-remote-"));
+const T0 = Date.parse("2026-12-01T10:00:00.000Z");
+const iso = (ms) => new Date(ms).toISOString();
+const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
+  cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 } };
+const request = (id, at) => JSON.stringify({ type: "api-request", id, timestamp: iso(at), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] });
+const answer = (model, { id = "m1", ref = "r1", at = T0 + 5000, extra = {} } = {}) => JSON.stringify({ isSidechain: false, type: "assistant",
+  message: { model, id, usage }, requestId: `q-${id}`, requestRef: ref, requestedModel: model, timestamp: iso(at), effort: "high", version: "2.1.345", ...extra });
+// A record whose last usage lines are a sub-agent's and a synthetic one, after the main answer
+// they must not hide, and a user line whose tool result holds the word "usage".
+const RECORD = [
+  request("r0", T0 - 60000), answer("claude-sonnet-5-5", { id: "m0", ref: "r0", at: T0 - 55000 }),
+  request("r1", T0), answer("claude-opus-5-5"),
+  JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", content: "grep '\"usage\"' found 3" }] }, toolUseResult: { usage: { input_tokens: 9 } } }),
+  answer("claude-haiku-5-5", { id: "m2", extra: { isSidechain: true } }),
+  answer("<synthetic>", { id: "m3" }),
+  request("r2", T0 + 9000),
+  "",
+].join("\n");
+
+function session(folder, pid, sessionId, cwd, updatedAt, record = RECORD) {
+  mkdirSync(join(far, folder, "sessions"), { recursive: true });
+  writeFileSync(join(far, folder, "sessions", `${pid}.json`), JSON.stringify({ pid, sessionId, cwd, startedAt: updatedAt - 1000, updatedAt, version: "2.1.345" }));
+  const projects = join(far, folder, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
+  mkdirSync(projects, { recursive: true });
+  if (record !== null) writeFileSync(join(projects, `${sessionId}.jsonl`), record);
+}
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+// Claude Code's settings file sits beside the folders and matches .claude* too.
+writeFileSync(join(far, ".claude.json"), "{}");
+
+let calls = [];
+// held: when set, the exec's answer waits for held.release().
+let held = null;
+const run = (command, args) => {
+  const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: process.env.PATH, HOME: far } });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+let exec = async (command, args, options) => {
+  calls.push({ command, args, options });
+  if (!held) return run(command, args);
+  return new Promise((resolve) => { held.release = () => resolve(run(command, args)); });
+};
+// The clock the bar hands in (clock.js): deadlines rung by hand here.
+let deadlines = [];
+const wait = (ms, ring) => { const one = { ms, ring, stopped: false }; deadlines.push(one); return () => { one.stopped = true; }; };
+const claude = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+const agent = { address: "far/t3", pane: "far/p3", space: "far/s3", app: "claude-code", program: claude };
+let terminals = [{ address: "far/t3", foreground: { pid: 35780, name: "claude" } }];
+let clock = T0 + 60000;
+const port = { exec: (...a) => exec(...a), wait, now: () => clock, home: () => "/Users/me", settings: () => null, snapshot: () => ({ visible: true }),
+  readFile: async () => { throw new Error("a remote read reads no file of this computer"); },
+  workspace: () => ({ terminals }) };
+
+// One exec on the agent's machine, with the pid of its terminal there; the last answer of the
+// main thread gives the model, context, cache (from its request's start) and version. The
+// tokens of a whole session and the account's limits can't be told from one line: none.
+let state = await readRemoteAgent(port, null, agent, "far");
+assert.equal(calls.length, 1);
+assert.equal(calls[0].command, "/bin/sh");
+assert.deepEqual(calls[0].options, { on: "far", timeout: REMOTE_MS });
+assert.ok(calls[0].args.includes("35780"));
+assert.equal(REMOTE_MS, 5000);
+assert.deepEqual([state.machine, state.pid, state.fail, state.session.sessionId, state.session.account], ["far", 35780, null, "aaaa-1111", join(far, ".claude")]);
+let values = agentValues(state, agent, clock);
+assert.deepEqual(values.model, { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false });
+assert.deepEqual(values.context, { used: 121002, window: 1000000, compactAt: 400000 });
+assert.deepEqual(values.cache, { ttl: "1h", until: T0 + 3600000, left: 3600000 - 60000 });
+assert.deepEqual(values.version, { version: "2.1.345", agent: "Claude Code" });
+assert.deepEqual([values.tokens, values.limits], [null, null]);
+assert.ok(deadlines.length === 1 && deadlines[0].ms === REMOTE_MS && deadlines[0].stopped, "the deadline was let go once exec answered");
+// The state holds the last answer alone, not the record's lines.
+assert.deepEqual(Object.keys(state.record), ["last"]);
+
+// Of several account folders whose sessions/ name the pid, the session updated last; a folder
+// linked to another is the same one. The newer session's record has no answer yet: no values
+// past the version, and no failure.
+session(".claude-work", 35780, "bbbb-2222", "/home/someone/한글 폴더", T0 + 1000, [request("r9", T0), ""].join("\n"));
+symlinkSync(join(far, ".claude-work"), join(far, ".claude-zlink"));
+calls = [];
+state = await readRemoteAgent(port, state, agent, "far");
+assert.equal(calls.length, 1);
+assert.deepEqual([state.session.sessionId, state.session.account, state.fail], ["bbbb-2222", join(far, ".claude-work"), null]);
+values = agentValues(state, agent, clock);
+assert.deepEqual([values.model, values.context, values.version], [null, null, { version: "2.1.345", agent: "Claude Code" }]);
+session(".claude-work", 35780, "bbbb-2222", "/home/someone/한글 폴더", T0 - 1000, RECORD);
+state = await readRemoteAgent(port, state, agent, "far");
+assert.equal(state.session.sessionId, "aaaa-1111", "the older one now");
+
+// A pid no account folder names: no session, no failure, nothing to show.
+terminals = [{ address: "far/t3", foreground: { pid: 99999, name: "claude" } }];
+const none = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([none.session, none.fail], [null, null]);
+assert.equal(agentValues(none, agent, clock), null);
+// No foreground process: nothing asked of the machine.
+terminals = [{ address: "far/t3" }];
+calls = [];
+assert.deepEqual([(await readRemoteAgent(port, state, agent, "far")).pid, calls.length], [null, 0]);
+terminals = [{ address: "far/t3", foreground: { pid: 35780, name: "claude" } }];
+
+// A machine it can't reach: failed, with Herdr's reason in one line and the values read before.
+const before = state;
+exec = async () => { throw new Error("`herdr.exec`: far is unreachable: cannot reach far: ssh: connect to host 10.0.0.9 port 22: Operation timed out\nmore"); };
+const lost = await readRemoteAgent(port, before, agent, "far");
+assert.equal(lost.fail.key, "status.remoteFailed");
+assert.deepEqual(lost.fail.args, { machine: "far", detail: "far is unreachable: cannot reach far: ssh: connect to host 10.0.0.9 port 22: Operation timed out" });
+assert.equal(agentValues(lost, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+// A script that fails there: failed with what it printed.
+exec = async () => ({ code: 2, stdout: "", stderr: "sh: tail: not found\n" });
+assert.deepEqual((await readRemoteAgent(port, before, agent, "far")).fail, { key: "status.remoteFailed", args: { machine: "far", detail: "sh: tail: not found" } });
+
+// No answer by REMOTE_MS: failed at the deadline, with the values before. While that exec is
+// still out no other read starts; its late answer is dropped, and once it came the next read
+// runs.
+exec = async (command, args, options) => {
+  calls.push({ command, args, options });
+  return new Promise((resolve) => { held = { release: () => resolve(run(command, args)) }; });
+};
+calls = []; deadlines = [];
+const going = readRemoteAgent(port, before, agent, "far");
+await Promise.resolve();
+assert.equal(deadlines.length, 1);
+deadlines[0].ring();
+const slow = await going;
+assert.deepEqual(slow.fail, { key: "status.remoteSlow", args: { machine: "far", seconds: 5 } });
+assert.equal(agentValues(slow, agent, clock).model.name, "Opus 5.5");
+// Within a second, or the read is waiting on the exec still out.
+const waiting = await Promise.race([readRemoteAgent(port, slow, agent, "far"), new Promise((go) => setTimeout(() => go({ fail: "it waited on the exec still out" }), 1000))]);
+assert.deepEqual([waiting.fail, calls.length], [{ key: "status.remoteBusy", args: { machine: "far" } }, 1]);
+held.release();
+await new Promise((go) => setTimeout(go, 50));
+assert.equal(slow.fail.key, "status.remoteSlow", "the late answer changed nothing");
+exec = async (command, args, options) => { calls.push({ command, args, options }); return run(command, args); };
+held = null;
+const again = await readRemoteAgent(port, slow, agent, "far");
+assert.deepEqual([again.fail, calls.length], [null, 2]);
+console.log("ok");

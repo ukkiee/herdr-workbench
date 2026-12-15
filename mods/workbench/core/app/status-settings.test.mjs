@@ -1,7 +1,7 @@
 // bun status-settings.test.mjs: the four outcomes of reading the settings file and what each
 // leaves the Status bar going by, choosing an item, and the choices reaching the items' states.
 import assert from "node:assert/strict";
-import { STATUS_KEY, NO_CHOICES, choicesOf, takeSettings, choose, savedWith, withPending, unsent } from "./status-settings.js";
+import { STATUS_KEY, NO_CHOICES, choicesOf, takeSettings, choose, savedWith, withPending, unsent, FOLDERS_KEY, NO_FOLDERS, foldersOf, takeFolders, withoutFolder, withFolder, addedFolder, forgotFolder } from "./status-settings.js";
 import { statusItems, keepReading } from "./status-read.js";
 import { STATUS_ITEMS } from "../domain/status-items.js";
 
@@ -75,5 +75,53 @@ assert.equal(states(null).cpu, "shown");
 const off = takeSettings({ state: "ok", file: FILE, value: { [STATUS_KEY]: choose(null, "cpu", false) } }, null);
 assert.deepEqual(states(off.choices), { ...states(null), cpu: "none" });
 assert.equal(STATUS_ITEMS.length, 14);
+
+// The account folders added and removed, under their own key of the same file. Only absolute
+// paths count, each once; a value that isn't one is left out and counted.
+assert.equal(FOLDERS_KEY, "accountFolders");
+assert.notEqual(FOLDERS_KEY, STATUS_KEY);
+assert.deepEqual(foldersOf({ add: ["/Users/me/work-claude", "/Users/me/work-claude"], remove: ["/Users/me/.claude-old"] }),
+  { folders: { add: ["/Users/me/work-claude"], remove: ["/Users/me/.claude-old"] }, dropped: 0 });
+assert.deepEqual(foldersOf({ add: ["relative/x", 3, "/Users/me/a\nb", "/Users/me/ok"], remove: "/Users/me/.codex" }),
+  { folders: { add: ["/Users/me/ok"], remove: [] }, dropped: 4 });
+assert.deepEqual(foldersOf({}), { folders: { add: [], remove: [] }, dropped: 0 });
+assert.equal(foldersOf(["/Users/me/x"]), null);
+assert.equal(foldersOf(null), null);
+
+// The four outcomes of a read, as for the items' choices; the items' key doesn't touch them.
+{
+  const kept = { folders: { add: [], remove: ["/Users/me/.claude"] }, reason: null };
+  const ok = (value) => takeFolders({ state: "ok", file: FILE, value }, kept);
+  assert.deepEqual(takeFolders({ state: "missing", file: FILE }, kept), NO_FOLDERS);
+  assert.deepEqual(takeFolders({ state: "broken", file: FILE }, kept), NO_FOLDERS);
+  assert.equal(takeFolders({ state: "error", file: FILE, err: "EACCES" }, kept), kept);
+  assert.deepEqual(takeFolders({ state: "error", file: FILE, err: "EACCES" }, null), NO_FOLDERS);
+  assert.deepEqual(ok({ [STATUS_KEY]: { cpu: false } }), NO_FOLDERS);
+  assert.deepEqual(ok({ [FOLDERS_KEY]: { remove: ["/Users/me/.claude"] } }), { folders: { add: [], remove: ["/Users/me/.claude"] }, reason: null });
+  assert.deepEqual(ok({ [FOLDERS_KEY]: { add: ["~/x", "/Users/me/y"] } }),
+    { folders: { add: ["/Users/me/y"], remove: [] }, reason: { key: "status.folders.dropped", args: { file: FILE, count: 1 } } });
+  assert.deepEqual(ok({ [FOLDERS_KEY]: "/Users/me/y" }), { folders: null, reason: { key: "status.folders.notObject", args: { file: FILE } } });
+  assert.throws(() => takeFolders({ state: "gone", file: FILE }, kept), TypeError);
+  // A broken items' key leaves the folders alone, and the other way round.
+  assert.deepEqual(ok({ [STATUS_KEY]: [false], [FOLDERS_KEY]: { add: ["/Users/me/y"] } }).folders, { add: ["/Users/me/y"], remove: [] });
+  assert.deepEqual(takeSettings({ state: "ok", file: FILE, value: { [STATUS_KEY]: { cpu: false }, [FOLDERS_KEY]: 7 } }, null), { choices: { cpu: false }, reason: null });
+}
+
+// Removing a folder, putting it back (by its path or its real path), adding one, forgetting one;
+// nothing left to keep: undefined, so the key leaves the file.
+{
+  const row = { path: "/Users/me/.claude-link", real: "/Users/me/.claude" };
+  const off = withoutFolder(null, row);
+  assert.deepEqual(off, { add: [], remove: ["/Users/me/.claude-link"] });
+  assert.deepEqual(withoutFolder(off, row), off);
+  assert.equal(withFolder(off, row), undefined);
+  assert.equal(withFolder({ add: [], remove: ["/Users/me/.claude"] }, row), undefined, "removed by its real path");
+  assert.deepEqual(withFolder({ add: ["/Users/me/w"], remove: ["/Users/me/.claude", "/Users/me/.codex"] }, row), { add: ["/Users/me/w"], remove: ["/Users/me/.codex"] });
+  assert.equal(withFolder({ add: [], remove: ["/Users/me/.claude-alias"] }, { ...row, removedBy: ["/Users/me/.claude-alias"] }), undefined, "removed by another path to it");
+  assert.deepEqual(addedFolder(null, "/Users/me/w"), { add: ["/Users/me/w"], remove: [] });
+  assert.deepEqual(addedFolder({ add: ["/Users/me/w"], remove: ["/Users/me/w"] }, "/Users/me/w"), { add: ["/Users/me/w"], remove: [] });
+  assert.equal(forgotFolder({ add: ["/Users/me/w"], remove: ["/Users/me/w"] }, "/Users/me/w"), undefined);
+  assert.throws(() => addedFolder(null, "relative"), TypeError);
+}
 
 console.log("ok");

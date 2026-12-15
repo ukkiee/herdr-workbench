@@ -20,6 +20,7 @@ const full = { snapshot: fn, exec: fn, readFile: fn, now: fn, settings: fn };
   }
   assert.equal(statusPort({ ...full, readFile: null }).readFile, null);
   assert.throws(() => statusPort({ ...full, readFile: 3 }), /\breadFile\b/);
+  assert.throws(() => statusPort({ ...full, wait: 3 }), /\bwait\b/);
   assert.throws(() => statusPort(null), /port/);
 }
 

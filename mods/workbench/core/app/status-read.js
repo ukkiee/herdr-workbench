@@ -8,12 +8,16 @@
 //   failed   { msg, last }: the last read of it failed (msg: messages-status.js); last is the
 //            value read before, drawn dim, or null
 //   stale    { value, age }: read longer ago than STALE_MS, drawn dim with its age
-// Only the System Section's items have a reader so far (status-system.js); the others are none.
+// The System Section's items are read by status-system.js, the Agent Section's by
+// status-agent.js for the Active session; the Git Section's items have no reader yet, so they are
+// none.
 // DRAWN_SECTIONS names the Sections with a reader, and sectionsOn those whose reader runs on this
 // platform, for statusItems and the Settings popup alike.
 
 import { STATUS_ITEMS, itemShown } from "../domain/status-items.js";
 import { readSystem } from "./status-system.js";
+import { readAgent, agentValues, activeAgent, limitsFailure } from "./status-agent.js";
+import { LIMITS_STALE_MS } from "./claude-limits.js";
 
 // While the window is in front a read every FAST_MS, behind other windows every SLOW_MS
 // (CPU and memory change by the second, a glance every few seconds is enough), none while it
@@ -32,7 +36,7 @@ const EARLY_MS = 1000;
 // The Sections the Status bar draws: an item of any other Section is none, and the Settings popup
 // lists only these Sections' items (status-settings-rows.js), so a Section given a reader is added
 // here and both follow.
-export const DRAWN_SECTIONS = ["system"];
+export const DRAWN_SECTIONS = ["agent", "system"];
 
 const isMac = (snapshot) => snapshot?.platform === "macos";
 
@@ -42,6 +46,8 @@ export const sectionsOn = (snapshot) => DRAWN_SECTIONS.filter((id) => id !== "sy
 
 // The items the System read gives values for: the table's System Section, by the same ids.
 const SYSTEM_IDS = STATUS_ITEMS.filter((item) => item.section === "system").map((item) => item.id);
+// The items the agent read gives values for (status-agent.js agentValues).
+const AGENT_IDS = ["model", "context", "cache", "tokens", "limits", "version"];
 
 // The share each chart follows, of a good reading's value.
 const CHARTS = { cpu: (value) => value.used, memory: (value) => value.used / value.total };
@@ -51,7 +57,7 @@ const CHARTS = { cpu: (value) => value.used, memory: (value) => value.used / val
 // shares of the last SERIES good readings, oldest first. kept: the one before, or null.
 // reading: readSystem's result, or null for nothing read yet.
 export function keepReading(kept, reading) {
-  const next = { asked: kept?.asked ?? null, last: { ...kept?.last }, fail: { ...kept?.fail }, series: {} };
+  const next = { ...kept, asked: kept?.asked ?? null, last: { ...kept?.last }, fail: { ...kept?.fail }, series: {} };
   for (const id of Object.keys(CHARTS)) next.series[id] = kept?.series?.[id] ?? [];
   if (!reading) return next;
   next.asked = reading.at;
@@ -66,18 +72,38 @@ export function keepReading(kept, reading) {
   return next;
 }
 
-// readStatus(port, kept) → kept with one System read (one exec).
+// systemKept(kept) → the System Section's part of kept: what statusItems needs for its System
+// items and keepReading for its charts, without the agent read's state and the focus memory,
+// which can be large (the System popup takes it in its overlay props).
+export function systemKept(kept) {
+  const next = keepReading(kept, null);
+  return { asked: next.asked, last: next.last, fail: next.fail, series: next.series };
+}
+
+// keepAgent(kept, state) → kept with the agent read's state (status-agent.js readAgent).
+export function keepAgent(kept, state) {
+  return { ...keepReading(kept, null), agent: state };
+}
+
+// readStatus(port, kept) → kept with what was due read (dueRead): the Active session's agent,
+// then the System Section (one exec).
 export async function readStatus(port, kept) {
-  return keepReading(kept, await readSystem(port));
+  let next = kept;
+  const agent = agentDue(next, port);
+  if (agent) next = keepAgent(next, await readAgent(port, next?.agent ?? null, agent));
+  if (systemDue(next, port)) next = keepReading(next, await readSystem(port));
+  return next;
 }
 
 // statusItems(kept, port) → every item of the table, in its order:
 // { id, section, state, value?, msg?, last?, age? }.
 export function statusItems(kept, port) {
   const saved = port.settings(), drawn = sectionsOn(port.snapshot()), now = port.now();
+  const agent = agentItems(kept, port, now);
   return STATUS_ITEMS.map((item) => {
     const base = { id: item.id, section: item.section };
     if (!itemShown(item, saved) || !drawn.includes(item.section)) return { ...base, state: "none" };
+    if (item.section === "agent") return { ...base, ...agent(item.id) };
     const last = kept?.last?.[item.id] ?? null, fail = kept?.fail?.[item.id];
     if (fail) return { ...base, state: "failed", msg: fail, last: last?.value ?? null };
     if (!last) return { ...base, state: "none" };
@@ -86,14 +112,73 @@ export function statusItems(kept, port) {
   });
 }
 
-// dueRead(kept, port, busySince) → whether to read now. busySince: when the read still going
-// started, or null.
+// ages(items) → whether statusItems' items can draw otherwise as time goes with nothing read: a
+// System or Agent value shown or stale turns stale, its age goes on, and an Agent value counts
+// from now (the cache's idle time, the limits' age) even when drawn dim after a failed read.
+export const ages = (items) => items.some((item) => item.state === "shown" || item.state === "stale"
+  || (item.section === "agent" && item.state === "failed" && item.last != null));
+
+// The Agent items' states for the Active session, by id: none while no agent is followed or its
+// values aren't read yet; a failure before anything was read shows on the model item alone.
+// The limits go by their own read: failed when it failed, stale by how long ago Claude Code
+// fetched them.
+function agentItems(kept, port, now) {
+  const active = activeAgent(kept, port);
+  const state = activeState(kept, port);
+  const values = state ? agentValues(state, active, now) : null;
+  return (id) => {
+    if (!state || !AGENT_IDS.includes(id)) return { state: "none" };
+    const value = values?.[id] ?? null;
+    if (id === "limits") return limitsItem(value, limitsFailure(state));
+    if (state.fail) return value || id === "model" ? { state: "failed", msg: state.fail, last: value } : { state: "none" };
+    if (!value) return { state: "none" };
+    const age = now - state.at;
+    return age > STALE_MS ? { state: "stale", value, age } : { state: "shown", value };
+  };
+}
+
+// activeState(kept, port) → the agent read's state when it is the Active session's, else null.
+export function activeState(kept, port) {
+  const active = activeAgent(kept, port);
+  return active && kept?.agent?.address === active.address ? kept.agent : null;
+}
+
+function limitsItem(value, fail) {
+  if (fail) return { state: "failed", msg: fail, last: value };
+  if (!value) return { state: "none" };
+  return value.age > LIMITS_STALE_MS ? { state: "stale", value, age: value.age } : { state: "shown", value };
+}
+
+// dueRead(kept, port, busySince) → whether to read now: only while the window shows and no read
+// younger than STUCK_MS goes, when the agent read or the System read is due. busySince: when the
+// read still going started, or null.
 export function dueRead(kept, port, busySince) {
-  const snapshot = port.snapshot(), now = port.now();
-  if (!snapshot?.visible || !isMac(snapshot)) return false;
+  if (!port.snapshot()?.visible) return false;
+  if (busySince !== null && busySince !== undefined && port.now() - busySince < STUCK_MS) return false;
+  return Boolean(agentDue(kept, port)) || systemDue(kept, port);
+}
+
+// Every FAST_MS while the window is in front, SLOW_MS behind others; never before the first.
+function periodOver(asked, port) {
+  if (asked === null || asked === undefined) return true;
+  return port.now() - asked >= (port.snapshot()?.active ? FAST_MS : SLOW_MS) - EARLY_MS;
+}
+
+// The System Section: on macOS, with one of its items on.
+function systemDue(kept, port) {
+  if (!isMac(port.snapshot())) return false;
   const saved = port.settings();
   if (!STATUS_ITEMS.some((item) => item.section === "system" && itemShown(item, saved))) return false;
-  if (busySince !== null && busySince !== undefined && now - busySince < STUCK_MS) return false;
-  if (kept?.asked === null || kept?.asked === undefined) return true;
-  return now - kept.asked >= (snapshot.active ? FAST_MS : SLOW_MS) - EARLY_MS;
+  return periodOver(kept?.asked, port);
+}
+
+// The agent: the Active session to read, when one of its items is on and it wasn't read yet or
+// its period is over; else null.
+function agentDue(kept, port) {
+  const saved = port.settings();
+  if (!STATUS_ITEMS.some((item) => AGENT_IDS.includes(item.id) && itemShown(item, saved))) return null;
+  const active = activeAgent(kept, port);
+  if (!active) return null;
+  if (kept?.agent?.address !== active.address) return active;
+  return periodOver(kept.agent.at, port) ? active : null;
 }
