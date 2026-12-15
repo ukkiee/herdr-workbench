@@ -1890,6 +1890,11 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   커밋 자리에 그것 하나를 보인다. 저장소가 아닌 폴더나 닿지 않는 기계(`repoRoot` 실패)는 위젯과 같이 none이고, 읽기
   실패는 git의 첫 줄과 같은 폴더에서 전에 읽은 값을 흐리게 보인다(그 값은 폴더가 바뀌면 버린다). 위젯의 값은 공유 상태로
   나오지 않아, 블록과 Status bar는 같은 저장소를 따로 읽는다(7절).
+- **긴 글은 줄이고, 좁으면 왼쪽 구역이 먼저 물러난다**(`view-status-bar.js`의 `TEXT_MAX`, `zone`). 항목의 글은
+  240px(막대의 12px 고정폭 글꼴로 약 33자)까지이고 넘으면 끝을 `…`로 줄인다. 흔한 브랜치 이름이 들어가고, 다른 항목의
+  가장 넓은 글(`5h 82% · 7d 41%`)의 약 두 배다. 전체 이름은 툴팁에 남는다. 막대가 모든 항목을 담기에 좁으면 Agent·Git
+  구역(`status-left`)이 줄어들며 오른쪽 끝이 잘리고(`min_w(0)`, `overflow_hidden()`), System 구역과 설정 단추는
+  `flex_none()`이라 폭을 지킨다. 200자 브랜치가 System Section과 설정 단추를 막대 밖으로 밀지 않게 하기 위해서다.
 - **창이 보일 때만 Git을 읽는다.** `hostWidget`의 `quiet`가 peek 중, 창이 보이지 않을 때(`window().visible` 거짓), Git
   항목 넷이 모두 꺼졌을 때 참이고, 그동안 미룬 읽기는 `peekHold`가 `quiet`가 풀리면 한 번 한다. 다른 창 뒤에 있는 것은
   보이는 것으로 친다: Agent·System의 `SLOW_MS`와 달리 위젯 블록과 같은 주기다.
@@ -1899,6 +1904,16 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   물어 포크의 같은 이름 브랜치를 빼고, 열린 것을 먼저, 없으면 가장 새것을 고른다. 한 번 읽기는 목록 GET 하나와 그
   head 커밋의 check run·commit status GET 둘이다(`ciOf`가 fail, pending, pass, none으로 합친다). `gh pr` 대신
   `gh api --include`를 쓰는 것은 결과를 메시지 문자열이 아니라 종료 코드와 HTTP 상태로 가르기 위해서다.
+- **check run은 쪽을 넘겨 읽고, 다 못 읽으면 통과로 보이지 않는다**(`runsOf`, `ciOf`). GitHub은 한 쪽에 100개까지
+  주고 답의 `total_count`에 전체 수를 적는다. 전체가 더 많으면 2~5쪽을 함께 더 읽는다(첫 쪽에 실패가 있으면 답이 이미
+  fail이라 더 읽지 않는다). 읽은 수가 전체보다 적은데(5쪽 넘음, 뒤쪽 읽기 실패) 그 안에 실패가 없으면 `ciOf`는 null(모름)이다.
+  읽지 않은 것 가운데 실패가 있을 수 있어서다. 상한 5쪽은 그런 커밋에서만 60초 주기마다 GET 4번을 더하는 값으로, 한
+  읽기가 많아야 GET 7번(시간당 420번)이라 GitHub의 로그인 계정 한도(시간당 5,000번) 안에 머문다.
+- **gh는 늘 github.com에 묻는다.** 저장소를 github.com 주소로 찾았으니 `gh api`와 `gh auth status`에 모두
+  `--hostname github.com`을 준다. 주지 않으면 Herdr가 물려받은 `GH_HOST`(GitHub Enterprise 등)가 gh를 다른 서버로
+  보낸다(`gh help environment`). 목록의 풀 리퀘스트는 주소가 그 저장소의 것(`https://github.com/<owner>/<name>/pull/`)일
+  때만 고른다. GitHub의 소유자·저장소 이름은 대소문자를 가리지 않아 소문자로 견주니, 원격이 다른 대소문자로 적혀도
+  보인다.
 - **숨은 이유는 코드로 가른다**(`PR_REASONS`). 셸의 127은 gh 없음(`noGh`), gh의 4는 로그인 안 됨(`signedOut`), 모든
   계정이 401·404·403(레이트 한도 403은 빼고)이면 접근 못 함(`noAccess`), github.com이 아닌 주소나 없는 원격은
   `notGithub`, 빈 목록은 `noPr`, 분리된 HEAD는 `noBranch`다. 상태 줄이 없는 답(네트워크 실패)과 레이트 한도는 이유가
@@ -3183,7 +3198,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - Settings popup의 이유 줄은 팝업이 그릴 때의 `latestGitStates`다. 열린 동안 Status bar가 새로 읽어도 팝업이 다시
   그려지기 전에는 바뀌지 않는다. 사본이 여럿이면 마지막으로 그린 사본의 것이다.
 - 풀 리퀘스트 항목은 github.com만 GitHub으로 친다(GitHub Enterprise는 `notGithub`). 브랜치가 추적하는 원격의 저장소에만
-  물어, 포크에서 원래 저장소로 연 풀 리퀘스트는 찾지 못한다. check run은 앞의 100개(`per_page=100`)만 센다. Windows 창은
+  물어, 포크에서 원래 저장소로 연 풀 리퀘스트는 찾지 못한다. check run은 앞의 500개(100개씩 5쪽)까지 읽고, 그보다
+  많으면 그 안에 실패가 없는 한 모름이다. Windows 창은
   `sh`가 없어 gh를 돌리지 못해 failed다(실제 Windows에서는 확인하지 않았다). 다른 계정의 토큰은 그 gh 프로세스의 환경에
   있어, 다른 프로세스의 환경을 읽을 수 있는 같은 사용자의 프로그램은 볼 수 있다. GitHub이 SAML SSO 등으로 주는 403의
   실제 헤더는 보지 않았고, 레이트 한도가 아닌 403은 거절로 친다.
