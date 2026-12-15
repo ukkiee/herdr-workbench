@@ -5,8 +5,9 @@ import { findMark, changeMarksOf } from "../shared/code-rows.js";
 
 // The find bar's marks beside the editor (find.js markShares): one per slice of the text that
 // holds a match, and the current match's over them. They sit on the editor's scrollbar, where
-// its thumb is while that part of the text shows; they have no mouse handlers, so the
-// scrollbar still takes the clicks and drags.
+// its thumb is while that part of the text shows; they have no mouse handlers, so a press goes
+// to the editor under them: its scrollbar while that shows (just after a wheel scroll), else its
+// text, as anywhere in the editor.
 
 // `marks`: { shares, current, tick, currentTick }, or null while the find bar has none here.
 // `changes`: the change marks (change-marks.js changeMarks), or null for none; drawn before the

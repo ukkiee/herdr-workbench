@@ -118,6 +118,7 @@ const queued = (ms) => timers.filter((t) => t.ms === ms && !t.cancelled).length;
 // A timer set again by what one ran (the HEAD watch's next read) waits for the next ring;
 // 0 ms ones run until none is left.
 async function ring(ms) {
+  await settle();
   do {
     for (const timer of timers.filter((t) => t.ms === ms && !t.cancelled)) {
       if (timer.cancelled) continue;
@@ -220,9 +221,8 @@ function paneHost(repo, gitOf = repo.gitOf) {
     typed() {}, previewing: () => false, freeEditor() {}, active: () => null,
     makeEditor: (_view, options) => newEditor(options.value),
     gitOf,
-    later: (fn, ms = 0) => cx.timer.after(ms, fn),
   };
-  host.heads = makeHeadWatches({ gitOf, arm: (ms, fire) => cx.timer.after(ms, () => fire()) });
+  host.heads = makeHeadWatches({ gitOf });
   return host;
 }
 
@@ -298,7 +298,7 @@ async function readDisk(view, text) {
   assert.equal(view.content.editor.text, "a\nB\nc\nd\n");
   repo.commits.c2 = { "a.js": "x\nb\nc\n" };
   repo.head = "c2";
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   assert.equal(reads(repo, "cat-file"), 1, "read in the pane's next step");
   await ring(0);
   assert.equal(reads(repo, "cat-file"), 2, "read again from the new commit");
@@ -308,7 +308,7 @@ async function readDisk(view, text) {
   view.dispose(cx, false);
   assert.equal(marksOf(view), null);
   const heads = reads(repo, "head");
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   assert.equal(reads(repo, "head"), heads, "no watch is left to read HEAD");
 }
 
@@ -321,7 +321,7 @@ for (const [file, put, watched] of [["/repo/new.js", null, true], ["/elsewhere/a
   const view = await open(host, file, "a\n");
   assert.equal(marksOf(view), null, `${file}: no marks`);
   const heads = reads(repo, "head");
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   assert.equal(reads(repo, "head") - heads, watched ? 1 : 0, `${file}: watched ${watched}`);
   view.dispose(cx, false);
 }
@@ -334,7 +334,7 @@ for (const [file, put, watched] of [["/repo/new.js", null, true], ["/elsewhere/a
   const view = await open(host, "/repo/new.js", "a\n");
   assert.equal(marksOf(view), null);
   assert.equal(queued(POLL), 0, "HEAD is not read on its own while the tab is hidden");
-  view.showChanges(true);
+  view.showChanges(true, cx);
   assert.equal(queued(POLL), 1, "but every few seconds while it shows");
   repo.commits.c2 = { "new.js": "a\n" };
   repo.head = "c2";
@@ -354,7 +354,7 @@ for (const [file, put, watched] of [["/repo/new.js", null, true], ["/elsewhere/a
   const one = await open(host, "/repo/a.js", "a\n");
   const two = await open(host, "/repo/b.js", "b\n");
   const heads = reads(repo, "head");
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   assert.equal(reads(repo, "head") - heads, 1, "one watch for the repository");
   one.dispose(cx, false);
   two.dispose(cx, false);
@@ -514,14 +514,14 @@ const rollback = async (view) => { press(view, "rollbackLines"); await settle();
   // HEAD names another commit holding the disk text: counted again, no change.
   repo.commits.c2 = { "big.js": disk };
   repo.head = "c2";
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   await ring(0);
   assert.deepEqual(marksOf(view), [], "counted against the new commit");
 
   const calls = repo.calls.length;
   repo.commits.c3 = { "big.js": repo.commits.c1["big.js"] };
   repo.head = "c3";
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   await ring(0);
   previewing = false;
   view.repaint(cx);
@@ -649,7 +649,7 @@ for (const meanwhile of ["typed", "moved"]) {
   view.blurred(editor, cx);
   assert.equal(reads(repo, "toplevel"), 1, "typing asks git nothing");
   assert.equal(queued(POLL), 0, "hidden: not asked again");
-  view.showChanges(true);
+  view.showChanges(true, cx);
   assert.equal(queued(POLL), 1, "shown: asked again in 10 s");
   await ring(POLL);
   assert.equal(reads(repo, "toplevel"), 2);
@@ -664,7 +664,7 @@ for (const meanwhile of ["typed", "moved"]) {
   reset();
   const plain = fakeRepo();
   const outside = await open(paneHost(plain), "/elsewhere/a.js", "a\n");
-  outside.showChanges(true);
+  outside.showChanges(true, cx);
   assert.equal(queued(POLL), 0, "outside a repository: no second lookup");
   outside.dispose(cx, false);
 }
@@ -680,10 +680,10 @@ for (const meanwhile of ["typed", "moved"]) {
   repo.commits.c2 = { "a.js": "a\nB\n" };
   repo.head = "c2";
   repo.fail["cat-file"] = 1;
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   await ring(0);
   assert.equal(marksOf(view), null, "the read failed: no marks");
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   await ring(0);
   assert.equal(reads(repo, "cat-file"), 3, "read again");
   assert.deepEqual(marksOf(view), [], "counted against the new commit");
@@ -819,7 +819,7 @@ for (const [what, put] of [["out of the index", (r) => { r.modes["a.js"] = "0000
   await ring(0);
   assert.deepEqual(marksOf(view), [], "counted against c2");
   repo.head = "c1";
-  await host.heads.poke();
+  await host.heads.poke(null, cx);
   await ring(0);
   assert.equal(marksOf(view)?.length, 1, "back on c1: counted against it");
   view.dispose(cx, false);
@@ -904,7 +904,7 @@ for (const word of ["ls-files", "diff-index", "check-attr"]) {
   refusingTasks = false;
   assert.equal(marksOf(view), null);
   assert.equal(reads(repo, "toplevel"), 0, "never asked");
-  view.showChanges(true);
+  view.showChanges(true, cx);
   assert.equal(queued(POLL), 1, "shown: asked again in 10 s");
   await ring(POLL);
   assert.equal(marksOf(view)?.length, 1, "found: counted");
@@ -919,7 +919,7 @@ for (const word of ["ls-files", "diff-index", "check-attr"]) {
   repo.commits.c1["a.md"] = "a\nb\n";
   const view = await open(paneHost(repo), "/repo/a.md", "a\nB\n", "markdown");
   assert.ok(view.content.editor, "the source's editor is kept");
-  view.showChanges(true);
+  view.showChanges(true, cx);
   assert.equal(queued(POLL), 0, "the rendering: no HEAD reads");
   view.toggleRaw(cx);
   assert.equal(queued(POLL), 1, "the source: HEAD read every 10 s");

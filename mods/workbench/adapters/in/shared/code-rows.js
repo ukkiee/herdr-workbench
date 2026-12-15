@@ -237,7 +237,8 @@ export function findMark(share, current, color) {
 // One of the change marks (change-marks.js changeMarks) on the left half of the find marks'
 // strip, from `top` for `height` (shares of the height), never shorter than a find mark. The
 // find marks are drawn after the change marks, so they are on top where they meet. No mouse
-// handlers: the scrollbar under the strip takes the presses and drags.
+// handlers, so a press goes to what is under the strip: the editor's scrollbar while it shows
+// (just after a wheel scroll), else the editor's text.
 const CHANGE_WIDTH = MARK_WIDTH / 2;
 export function changeMark(top, height, color) {
   return div().absolute().right(MARK_WIDTH - CHANGE_WIDTH).w(CHANGE_WIDTH)

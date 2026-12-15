@@ -1103,7 +1103,9 @@ Top to bottom:
   2px tall. A slice holding several kinds is drawn as the first of modified `ansi4`, added
   `ansi2`, whitespace only `ansi3` and deleted `muted`; a deletion is a 2px mark at the slice
   of the line after it. Drawn before the find marks, so a find mark covers the change mark it
-  meets. No mouse handlers: the scrollbar under the strip takes presses and drags. Code rows
+  meets. No mouse handlers, so a press goes to the editor under the strip: its scrollbar while
+  that shows (just after a wheel scroll) takes presses and drags and scrolls; once it has faded,
+  a press there selects text, as in the rest of the editor. Code rows
   count their whole text but mark only the lines they draw (change-marks.js `rangesWithin`).
   Keys, counting the editor's text first (file-view.js `changesNow`): Next Change
   ctrl-alt-shift-down and Previous Change ctrl-alt-shift-up put the caret at the start of the
@@ -4096,7 +4098,7 @@ repositories):
 | `clock.js` | `makeClock(arm, now?)` → `{ wait(ms, ring) → stop, close() }` (the copy's one clock for its git runners: one host timer, `arm` = `cx.timer.after`, set for the soonest deadline and cancelled once no call waits; `wait` throws when the host refuses the timer and none is set; `close` drops every deadline and the timer) |
 | `later.js` | `oneTimer()` → `{ after(cx, ms, fn), busy() }` (what render leaves to a timer, one at a time; a refused timer leaves nothing set), `DWELL` (500 ms), `dwell({ now })` → `{ moved, hold(cx, fn), late }` (a followed folder is read once it has stayed `DWELL` ms; `hold` sets one timer for the time left; `late` says a held read lost its timer and the time is up), `GRACE` (300 ms), `grace({ now })` → `{ start(cx, fn), skip, waiting, over, end }` (a wait a screen shows only once it has lasted `GRACE` ms: `start` counts from the first start until `end`, so starting again doesn't push it back, and sets one timer per wait; `skip` makes a wait already shown over at once), `each(...fns)` (calls every fn, also past one whose task or timer the host refuses; the refusal is not thrown on, any other error is once all have run), `spawnOrUndo(cx, undo, body)` (`cx.spawn`; a refused task runs `undo` and is thrown on), `PEEK_LOOK` (1000 ms), `peekHold(peeking, resume)` → `{ hold(cx, ask?), pending }` (asked where a read would start: under a peek the read is put off with its ask, and one timer looks every `PEEK_LOOK` ms, then calls `resume(cx, asks)` once the peek is over; a hold after the peek and before that timer is true too, its ask kept, and resume runs from a 0 ms timer; false with no peek and nothing put off; `pending` says reads are put off: a screen whose own check reads nothing asks `hold` anyway then, so reads left by refused timers are made) |
 | `folder-watch.js` | `SETTLE` (1 s), `watchSettled(watchFolder, dir, { live, wakes, wake, failed, settle, gap }, cx)` → `{ stop }` (wakes after each change and once more `settle` ms later; with `gap` (default 0: none), a wake after another waits until `gap` ms have passed and the changes and second looks of that time make one wake at its end; `stop` cancels the pending `watchFolder` call at once; a refused second look, a refused gap timer (the next wake comes at once) or a wake that throws keeps the watch going) |
-| `head-watch.js` | `POLL` (10 s), `makeHeadWatches({ gitOf, arm, every? })` → `{ listen({ on, root }, { head?, tell, shown? }) → { show, stop, retry, know }, poke(repo?), pokeRoot(root), close() }` (one watch per machine and root, shared by its listeners; reads `rev-parse HEAD` on `poke` and every `every` ms while a listener is shown, none without listeners; `tell(hash)` only when a read that worked names another commit than the listener's `head`, or after `retry()` whatever commit it names; `know(hash)` sets the listener's `head` to the commit its file was read at outside the watch; `pokeRoot` pokes that root's watches on every machine; a poke during a read waits for it and reads once more; a failed read tells nothing) |
+| `head-watch.js` | `POLL` (10 s), `makeHeadWatches({ gitOf, every? })` → `{ listen({ on, root }, { head?, tell, shown? }, cx) → { show(shown, cx), stop, retry, know }, poke(repo?, cx?), pokeRoot(root, cx?), drawn(cx), close() }` (one watch per machine and root, shared by its listeners; reads `rev-parse HEAD` on `poke` and every `every` ms while a listener is shown and the copy was drawn (`drawn`, from its render) since the last timer, none without listeners; a timer finding the copy not drawn reads nothing and sets no timer, and the next `drawn` reads once in a 0 ms timer; a poke with no cx, or a task the host refuses, waits for the next `drawn`; every timer and task is asked of the cx of the call that wants it, and the timer's read ends in `cx.notify()`; `tell(hash, cx)`, cx being the read's task, only when a read that worked names another commit than the listener's `head`, or after `retry()` whatever commit it names; `know(hash)` sets the listener's `head` to the commit its file was read at outside the watch; `pokeRoot` pokes that root's watches on every machine; a poke during a read waits for it and reads once more; a failed read tells nothing) |
 | `mod-name.js` | `SHIPPED` (`"workbench"`), `KEPT` (`"git-tools"`: the name repositories and every installed copy's shared values keep), `TITLE` (`"Workbench"`, the name on screen and `mod.json`'s `title`), `modName(stack)` (the name of the folder that holds `mod-name.js` in an Error's stack, else `SHIPPED`), `MOD` (the installed name, read when the module loads), `ASSETS` (`mods/<name>/`), `appFolder(name)` (`workbench`, else `workbench/installed-as/<name>`), `APP_FOLDER` (this one's), `sharedKey(key)` (`<name>.<key>`) and `commonKey(key)` (`git-tools.<key>`, shared by every installed copy) |
 | `one-at-a-time.js` | `oneAtATime(run)` → `ask(arg)` (at most one `run` going; a newer ask replaces a waiting one, which resolves undefined without running: Commit details' branch walks while arrowing through the log) |
 | `let-go.js` | `letGo(screen)` (a closing copy empties its screen: each field that holds data gets an empty value of its kind, `""` for a string over 1,000 characters, `[]` for an array, a new Map or Set, and for a plain object a copy with its own fields emptied the same way, one level deep; the screen's parts, the objects whose `host` it is, are emptied the same way; numbers, flags, functions and objects of a class stay) |
@@ -6410,7 +6412,11 @@ Change marks:
   after Workbench's own writes (the named repository's watches, every one for a "changed"
   without a root), and every 10 seconds (`POLL`) while a tab of the repository shows a body that
   draws marks (the code view, a source, the code rows; not a markdown or svg rendering, which
-  keeps its source's editor); a new commit id reads each open file's HEAD text again, and a read
+  keeps its source's editor) and the pane is drawn: a pane behind another Herdr tab keeps its
+  timers, but one finding the pane not drawn since the last reads nothing and stops, and the
+  pane's next render reads once (head-watch.js `drawn`). Every timer and task of the watch and
+  the marks is asked of the cx of the call that wants it; the bus hands the pane's `event` no cx,
+  so a task of the pane's own makes those pokes (editor-pane.js `pokeHeads`). A new commit id reads each open file's HEAD text again, and a read
   of it that failed is made again at the next read of HEAD that works. Every read of a file's
   HEAD text, the rollback key's included, tells the watch the commit it was at, so HEAD moving
   back to the commit the watch saw last still tells. A file read from disk and found changed
@@ -8272,8 +8278,8 @@ not here.
 96. Open `README.md`'s source (committed, and under the 400,000 characters past which a file
     gets no change marks), change two lines that hold `popup` and two that don't, and find
     `popup`: the find marks are drawn over the change marks where they meet, and the change
-    marks show between them. Drag the scrollbar over the marks: it scrolls as usual. Close the
-    bar: every change mark shows.
+    marks show between them. Scroll with the wheel and, just after, press the scrollbar on a mark
+    and drag: it scrolls, as it does beside a mark. Close the bar: every change mark shows.
 97. In a space on another machine, open a changed file of a repository there: its marks show,
     and they go within 10 seconds of a commit made in that machine's terminal.
 98. A new file, a file outside any repository, a repository with no commit, a committed file

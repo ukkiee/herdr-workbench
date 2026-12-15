@@ -185,8 +185,7 @@ function keptOf({ marks = false } = {}) {
   };
   if (marks) {
     host.gitOf = () => ({ read: async () => ({ ok: false, code: 128, out: "", err: "fatal: not a git repository (or any of the parent directories): .git" }) });
-    host.heads = makeHeadWatches({ gitOf: host.gitOf, arm: () => ({ cancel() {} }) });
-    host.later = (fn) => cx.timer.after(0, fn);
+    host.heads = makeHeadWatches({ gitOf: host.gitOf });
   }
   const view = new FileView(host, { id: "t1", file: null }, cx);
   view.file = FILE;

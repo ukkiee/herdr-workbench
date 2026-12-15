@@ -239,7 +239,7 @@ mods/workbench/
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
 | `adapters/out` | `system-lang.js`, `file-access.js`, `local-write.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
-| `adapters/out` | `head-watch.js` | 저장소마다 하나인 HEAD 감시: 열 때·bus "changed"·보이는 동안 10초마다 HEAD를 읽어 듣는 쪽에 알림 |
+| `adapters/out` | `head-watch.js` | 저장소마다 하나인 HEAD 감시: 열 때·bus "changed"·보이고 pane이 그려지는 동안 10초마다 HEAD를 읽어 듣는 쪽에 알림 |
 | `adapters/in/viewer` | `editor-pane.js`, `file-view.js`, `file-popup.js`, `editors.js`, `tab-strip.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 편집기 pane 사본(`EditorPane`: 파일 탭, 탭 줄과 메뉴, 닫기와 묻는 띠, 초안과 되살리기, 요청), 파일 하나의 보기(`FileView`: 읽기, 감시, 편집과 저장, 찾기, 탭·셸 명령의 배선), 파일 팝업과 경로 고르기 창의 사본, 편집기를 만드는 곳(`editors.js`), 머리줄, 찾기 막대, 세 보기 |
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
 | `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-log-button.js`, `view-panel-tabs.js`, `view-status-bar.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, Git button, Git panel의 탭 줄, Status bar |
@@ -2735,7 +2735,13 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   한도로 거절하면 "저장소 밖"과 달리 보기가 보이는 동안 10초(`POLL`)마다 다시 찾는다. 입력마다 다시 찾지는 않는다.
   "보인다"는 활성 탭이고 그 몸이 눈금을 그리는 표면(코드 보기, 원문, 줄 보기)일 때다(`file-view.js` `aimChanges`):
   마크다운·svg 렌더링은 원문 편집기를 쥐고 있어도 눈금을 그리지 않으므로 10초 읽기를 멈추고, 원문 ↔ 렌더링 전환에서
-  다시 맞춘다.
+  다시 맞춘다. 활성 탭은 pane 안의 것이라 pane이 다른 Herdr 탭 뒤에 가려져도 그대로다. 그래서 감시도 "가려진 탭은
+  읽지 않는다"와 같은 꼴을 따른다: pane의 `render`가 `drawn(cx)`로 그려졌다고 알리고, 마지막 타이머 뒤 그려지지
+  않은 감시의 타이머는 읽지 않고 멈춘다. 다시 그려지면 0 ms 타이머에서 한 번 읽고 타이머가 다시 돈다. 타이머의
+  읽기는 `cx.notify()`로 끝나, 보이는 pane은 다음 타이머 전에 다시 그려진다. 감시와 눈금의 타이머·작업은 모두 그것을
+  원하는 호출의 cx로 건다(Herdr 안내: cx는 제 콜백 안에서만 쓴다). bus는 pane의 `event`에 cx를 주지 않으므로, 그
+  poke는 pane이 init에서 띄운 자기 작업(`editor-pane.js` `pokeHeads`)이 그 작업의 cx로 한다. Herdr가 그 작업을
+  거절하면 poke는 다음 그리기나 타이머까지 기다린다.
 - **git이 디스크의 보통 파일로 아는 파일에만 눈금이 있다**(`file-git.js` `workTreeFile`). HEAD에는 보통 파일이고
   디스크에서 링크로 바뀐 파일은 편집기가 링크 대상의 글을 보이므로, HEAD 글과 견주면 상관없는 줄을 바꾼 줄로
   보이고 롤백은 대상 파일에 HEAD 글을 넣는다. `git diff-index`는 git이 추적하는 것을 말할 뿐 디스크의 경로를 직접
@@ -2755,7 +2761,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   구간마다 하나가 아니라 긴 눈금 하나다. 한 구간에 여러 종류가 있으면 modified, added, whitespace, deleted 순서의
   첫 것으로 그린다. 삭제는 높이 0이고 그릴 때 최소 높이(2 px)를 받는다. 색은 `CHANGE_COLORS` 한 표(added `ansi2`,
   modified `ansi4`, deleted `muted`는 Git 화면의 파일 상태 색, whitespace `ansi3`)에서만 읽는다. 찾기 눈금이 뒤에
-  그려져 만나는 곳에서 위에 온다. 마우스 처리를 달지 않아 스크롤바의 누르기와 끌기가 그대로다.
+  그려져 만나는 곳에서 위에 온다. 마우스 처리를 달지 않아 누르기는 밑의 편집기가 받는다: 스크롤바가 보이는
+  동안(휠로 스크롤한 직후)은 스크롤바가 받아 끌면 스크롤되고, 사라진 뒤에는 편집기의 다른 곳처럼 글이 선택된다.
 - **세는 때는 입력이 멈춘 뒤다.** 편집기의 `change`는 바뀐 범위를 주지 않고, 조합 중인 한글은 `value()`에
   들어가도 `change`도 blur의 `change`도 오지 않는다(`herdr-mod-platform.md`). 그래서 입력이 300 ms 멈춘 뒤,
   편집기 blur, 디스크에서 다시 읽은 뒤, HEAD 글을 새로 받은 뒤에 글 전체로 다시 센다. `value()`는 400 KB에서도
@@ -3233,7 +3240,9 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   바뀐 줄, 상한의 `null`, 끝에서 멈추는 다음·이전, CRLF 글의 롤백이 CRLF로 남음을 보고, 고정 시드의 글 2,000쌍에서 롤백 결과를
   `lineChanges`의 정의와 대조한다. `head-file.test.mjs`는
   `tempDir`의 실제 저장소로 상태 아홉과 autocrlf를, `head-watch.test.mjs`는 가짜 타이머와 git으로 저장소마다 하나인
-  감시, 보이는 동안만 도는 주기, 겹친 읽기, `retry`와 `pokeRoot`를 본다. `file-git.test.mjs`는 실제 저장소로
+  감시, 보이고 그려지는 동안만 도는 주기(그려지지 않은 사본은 읽지 않고 다시 그려지면 한 번 읽음), 겹친 읽기,
+  `retry`와 `pokeRoot`, 콜백이 끝난 cx를 쓰지 않음(가짜 cx가 끝난 뒤 쓰이면 기록)을 본다. `new-tab-draft.test.mjs`는
+  bus의 poke를 pane 자신의 작업이 그 cx로 하는지 본다. `file-git.test.mjs`는 실제 저장소로
   디스크의 링크(스테이징 여부)를 본다. `change-wiring.test.mjs`는 가짜 git으로 롤백 전 HEAD 다시 읽기, 그사이 바뀐
   글·선택, 거절된 타이머, 링크, 다시 찾기, 실패한 HEAD 글 다시 읽기, 상한 넘은 글을 본다. `change-marks.test.mjs`는 구간 묶기·우선 순서·삭제의 자리를 본다.
   눈금이 스크롤바 위에 보이는지, 끌기가 되는지, 키가 편집기에 오는지는 실제 창에서만 본다(RECIPE Done when).

@@ -353,17 +353,35 @@ try {
   // The change marks' git: one runner per machine for all the pane's tabs, so their reads of
   // HEAD's files wait in one queue (git.js PARALLEL). A "changed" naming a repository reads that
   // repository's HEAD watches; one without a root stands for missed events and reads them all.
+  // The bus hands the event no cx, so the pane's own task pokes, with its cx (pokeHeads), and
+  // ends when the pane closes. With that task refused, the poke goes with no cx.
   {
     const { pane } = paneOn(host());
     assert.equal(pane.gitOf(null), pane.gitOf(null), "this computer's runner is shared");
     assert.equal(pane.gitOf("m"), pane.gitOf("m"), "another machine's too");
     assert.notEqual(pane.gitOf("m"), pane.gitOf(null), "one per machine");
     const pokes = [];
-    pane.heads = { poke: (repo) => pokes.push(["all", repo]), pokeRoot: (root) => pokes.push(["root", root]), close() {} };
+    pane.heads = { poke: (repo, cx) => pokes.push(["all", repo, cx]), pokeRoot: (root, cx) => pokes.push(["root", root, cx]), drawn() {}, close() {} };
+    let loop = null;
+    pane.pokeHeads({ spawn: (fn) => { loop = fn; } });
+    const own = { name: "the poke task's cx" };
+    const running = loop(own);
     pane.event({ type: "changed", root: "/r" });
+    pane.event({ type: "changed", root: "/r" });
+    await new Promise((go) => setImmediate(go));
     pane.event({ type: "changed" });
     pane.event({ type: "menu" });
-    assert.deepEqual(pokes, [["root", "/r"], ["all", undefined]]);
+    await new Promise((go) => setImmediate(go));
+    assert.deepEqual(pokes, [["root", "/r", own], ["all", null, own]]);
+    await pane.close(host().task);
+    assert.equal(await Promise.race([running.then(() => "ended"), new Promise((go) => setImmediate(() => go("running")))]), "ended", "the task ends with the pane");
+
+    const refused = paneOn(host()).pane;
+    refused.pokeHeads({ spawn: () => { throw new Error("cx.spawn(fn) exceeded the per-runtime outstanding host task limit of 1024"); } });
+    const late = [];
+    refused.heads = { poke: (repo, cx) => late.push(["all", repo, cx]), pokeRoot: (root, cx) => late.push(["root", root, cx]), close() {} };
+    refused.event({ type: "changed", root: "/r" });
+    assert.deepEqual(late, [["root", "/r", undefined]]);
   }
 } finally {
   rmSync(home, { recursive: true, force: true });

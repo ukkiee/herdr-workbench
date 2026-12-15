@@ -39,9 +39,9 @@
 //   diffShown(), showDiff(press)            a popup's Diff button, when the host has one
 //   active()                                an editor pane's view shown, its active tab's; a
 //                                            popup has none, as it shows only this view
-//   gitOf(on), heads, later(fn)             an editor pane's git runners, HEAD watches and
-//                                            next step, for the change marks (change-track.js);
-//                                            a popup has none and draws no change marks
+//   gitOf(on), heads                        an editor pane's git runners and HEAD watches, for
+//                                            the change marks (change-track.js); a popup has
+//                                            none and draws no change marks
 //
 // The decisions live in modules without Herdr imports, each with its own tests: document.js,
 // views.js, image-copies.js, svg-preview.js, links.js, edit-state.js, checkbox.js,
@@ -483,7 +483,7 @@ export class FileView {
     const place = this.place();
     if ((content.editor || rows) && content.file && !place.unlisted) track.follow(content.file, place.machine ?? null, cx);
     const followed = content.file === track.file && this.onTrack(track);
-    this.aimChanges();
+    this.aimChanges(cx);
     if (content.editor && followed) track.count(content.editor.value());
     else if (rows && followed && typeof rows.text === "string") track.count(rows.text, rows.lines.length);
     else track.count(null);
@@ -589,18 +589,18 @@ export class FileView {
   }
 
   // Whether this view's tab is the one shown, for the change marks' HEAD reads (aimChanges).
-  showChanges(shown) {
+  showChanges(shown, cx) {
     this.tabShown = Boolean(shown);
-    this.aimChanges();
+    this.aimChanges(cx);
   }
 
   // HEAD is read every few seconds (change-track.js show) only while the marks can be seen: the
   // tab shown, with a body that draws them (the code view, a source, the code rows). A markdown
   // or svg rendering keeps its source's editor but draws none.
-  aimChanges() {
+  aimChanges(cx) {
     const content = this.content;
     if (!this.changes || !content) return;
-    this.changes.show(this.tabShown && (this.findEditor() !== null || Boolean(content.rows && this.rows)));
+    this.changes.show(this.tabShown && (this.findEditor() !== null || Boolean(content.rows && this.rows)), cx);
   }
 
   // The markdown rendering's code cards and pictures follow the text now shown, and the find
@@ -2298,7 +2298,7 @@ export class FileView {
     if (!this.raw && !this.find) this.focus.focus();
     // An svg edited in the source is drawn from its edited text.
     this.ensurePreview(cx);
-    this.aimChanges();
+    this.aimChanges(cx);
     this.redraw(cx);
   }
 

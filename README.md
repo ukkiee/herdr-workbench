@@ -992,12 +992,15 @@ the left half of the strip the find marks use.
   and when the file is read again from disk. A commit or checkout made in Workbench shows at
   once; one made elsewhere, such as in a terminal, within 10 seconds while the file shows with
   its marks (a markdown or svg tab showing its rendering reads nothing until you switch to the
-  source).
+  source). A pane behind another Herdr tab reads nothing either, and catches up as soon as it
+  shows again.
 - **Remote spaces.** The file is compared with the last commit by that machine's git. When git
   can't be asked (the machine is out of reach), it asks again every 10 seconds while the file shows.
 - **The marks.** The height is split into 500 slices, and a long run of changed lines is one long
-  mark. A find mark is drawn over the change mark it meets. A mark can't be clicked: the scrollbar
-  under it takes the press and the drag as before.
+  mark. A find mark is drawn over the change mark it meets. A mark doesn't take the mouse: while
+  the editor's scrollbar shows (just after you scroll with the wheel), pressing and dragging there
+  scrolls, on a mark or beside one. Once the scrollbar has faded, a press there selects text, as
+  anywhere else in the editor.
 - **Keys**, with the keyboard in the file of an editor pane:
   - **Next Change** (ctrl+alt+shift+↓) and **Previous Change** (ctrl+alt+shift+↑), the same on
     every platform, put the cursor at the start of the next or previous change. At the last or
@@ -1934,6 +1937,21 @@ no file is open.
 - **Korean being composed shows late.** A syllable still being composed, with the keyboard in the
   editor, is counted at the next key or when the keyboard leaves the editor.
 - **A commit made outside Workbench shows within 10 seconds**, and the old marks stay until then.
+- **An attribute only the last commit has is not seen.** A file Git changes on checkout gets no
+  marks only while the `.gitattributes` in your working folder gives it `ident`, `filter` or
+  `working-tree-encoding`. Take the rule out there without committing, and the file is compared
+  with the text the last commit stores: the lines Git changed on checkout show as changed, and
+  Rollback Lines puts back the stored text (for a Git LFS file, its pointer).
+- **A file that turns into a symbolic link, or back, with the same text isn't followed.** A file
+  replaced by a link to the same text keeps its marks until you open it again or a commit or
+  checkout moves HEAD; Rollback Lines checks first, puts nothing back and clears them. A link
+  replaced by a file with the same text gets no marks until you open it again or HEAD moves.
+- **On macOS, a file opened under a decomposed name gets no marks**: a name whose accented
+  letters or Korean syllables are written in their separate parts, as some programs write them.
+- **When Herdr turns a task down, the marks can stay on the old commit.** Past Herdr's limit of
+  tasks running at once, the read a new commit starts may be refused; the marks then stay against
+  the commit before until HEAD moves again or you open the file again. Rollback Lines reads the
+  last commit first, so it puts nothing back then and catches the marks up.
 - **A find mark hides the change mark under it**, while the find bar is open.
 
 ## Icons and size

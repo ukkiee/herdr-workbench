@@ -25,10 +25,8 @@ export const SETTLE_MS = 300;
 export const FIND_AGAIN_MS = POLL;
 
 // new ChangeTrack(host, recount)
-//   host: the editor pane's { gitOf(on), heads, later(fn, ms?) }: the git runner of machine `on`
-//   (null: this computer), its HEAD watches (head-watch.js makeHeadWatches), and fn(cx) at the
-//   pane's step `ms` (default 0) from now, for what the HEAD watch tells outside of one and for
-//   a lookup made again; it may throw.
+//   host: the editor pane's { gitOf(on), heads }: the git runner of machine `on` (null: this
+//   computer) and its HEAD watches (head-watch.js makeHeadWatches).
 //   recount(cx): the view counts again with its editor's text (count) and draws.
 // Fields the view reads: file (the file followed, null for none), marks (changeMarks' list,
 // null for no marks: no base, an editor of another file, a text past EDIT_CHARS or with a NUL in
@@ -77,7 +75,7 @@ export class ChangeTrack {
       const where = await fileRepo(this.host.gitOf(this.on), this.file);
       if (turn !== this.reads) return;
       this.lost = !where.ok;
-      if (this.lost) this.lookAgain();
+      if (this.lost) this.lookAgain(cx);
       if (!where.ok || !where.root) return;
       this.repo = { on: this.on, root: where.root };
       this.path = where.path;
@@ -87,18 +85,18 @@ export class ChangeTrack {
       cx.spawn(ask);
     } catch {
       this.lost = true;
-      this.lookAgain();
+      this.lookAgain(cx);
     }
   }
 
   // A refused timer is asked for again when the view shows next.
-  lookAgain() {
+  lookAgain(cx) {
     if (!this.lost || !this.shown || this.lookup) return;
     try {
-      this.lookup = this.host.later((cx) => {
+      this.lookup = cx.timer.after(FIND_AGAIN_MS, (cx) => {
         this.lookup = null;
         if (this.lost && this.file !== null) this.find(++this.reads, cx);
-      }, FIND_AGAIN_MS);
+      });
     } catch {
       this.lookup = null;
     }
@@ -125,9 +123,9 @@ export class ChangeTrack {
     if (!this.listener && read.state !== "outside") {
       this.listener = this.host.heads.listen(this.repo, {
         head: read.head ?? null,
-        tell: () => this.headMoved(),
+        tell: (_hash, cx) => this.headMoved(cx),
         shown: this.shown,
-      });
+      }, cx);
     }
     if (failed) this.listener?.retry();
     else this.listener?.know(read.head ?? null);
@@ -164,16 +162,14 @@ export class ChangeTrack {
     } catch { /* refused: see above */ }
   }
 
-  // HEAD names another commit. Told outside of a step, so the read goes in the pane's next one;
-  // a step Herdr refuses leaves the marks against the commit read before, until the file is
-  // opened again.
-  headMoved() {
+  // HEAD names another commit: told in the HEAD watch's read, whose cx starts the read of the
+  // file. A task Herdr refuses leaves the marks against the commit read before, until HEAD moves
+  // again, the file is opened again or the rollback key reads HEAD (current).
+  headMoved(cx) {
+    if (!this.repo) return;
+    const turn = ++this.reads;
     try {
-      this.host.later((cx) => {
-        if (!this.repo) return;
-        const turn = ++this.reads;
-        cx.spawn((cx) => this.readBase(turn, cx));
-      });
+      cx.spawn((cx) => this.readBase(turn, cx));
     } catch { /* refused: see above */ }
   }
 
@@ -205,12 +201,13 @@ export class ChangeTrack {
     }
   }
 
-  // Whether the view is on screen: its repository's HEAD is read every few seconds only then,
-  // and a failed lookup of the repository made again.
-  show(shown) {
+  // Whether the view is on screen: its repository's HEAD is read every few seconds only then
+  // (and only while the pane is drawn: head-watch.js drawn), and a failed lookup of the
+  // repository made again.
+  show(shown, cx) {
     this.shown = Boolean(shown);
-    this.listener?.show(this.shown);
-    if (this.shown) this.lookAgain();
+    this.listener?.show(this.shown, cx);
+    if (this.shown) this.lookAgain(cx);
     else {
       this.lookup?.cancel();
       this.lookup = null;
