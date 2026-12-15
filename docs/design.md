@@ -77,7 +77,8 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   620×430 팝업. Status bar가 그리는 Section의 항목마다 체크박스를 두고, 왼쪽 Agent, 오른쪽 System 두 단이다. Agent Section 아래에 계정 폴더 목록과 더하기 단추가 있다.
 - **Agent popup** (`view-agent-popup.js`, 내용은 `agent-popup-model.js`): Agent 항목을 누르면 그 위에 뜨는 560×470 팝업.
   머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`, `usage-index.js`)가
-  돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다.
+  돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다. Accounts 탭은 머리 줄 아래의 계정 줄과 발 줄을 스크롤 막대를 겹친
+  스크롤 영역 하나에 둔다. overlay가 처음 높이를 지키므로, 그러지 않으면 몸통보다 긴 계정 목록의 뒤가 잘려 닿을 수 없다.
 - **충돌 창**: Conflicts dialog (`view-conflicts.js`)와 Merge Revisions dialog
   (`view-merge-revisions.js`). 동작이 충돌로 멈추면 그 동작을 연 사본이 Conflicts dialog를 연다.
 - **동작 창**: Smart dialog (`view-smart.js`), Stash와 Unstash (`view-stash.js`, `view-unstash.js`),
@@ -391,7 +392,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 시간으로 바뀌는 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지, 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, System·Agent 항목과 설정 단추, 우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), Active session의 Agent 항목을 이 컴퓨터의 Claude Code 기록, Codex rollout, 다른 기계의 Claude Code 답에서 그리는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지와 계정 폴더를 빼고 되돌리고 더하는지, 계정 폴더가 여섯이어도 모든 폴더 줄이 스크롤 막대를 겹친 하나의 스크롤 영역 안에 있는지, 팝업이 곧바로 닫혀도 연 막대가 항목과 계정 폴더를 저장하는지, 폴더 고르기 창을 팝업이 아니라 연 막대가 여는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, 계정 폴더 저장도 `STUCK_MS`를 넘겨 늦게 답하면 새 저장을 덮지 않는지, 팝업이 그리기 전에 닫혀도 폴더 저장 실패를 다음 팝업이 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`·`accountFolders`에 쓰지 않는지, macOS가 아니면 System 줄을 세지 않는지를, `agent-popup-scene.test.mjs`는 Agent 항목이 Agent popup을 그 위에 열고, 세션 도우미를 타이머에서 This session 탭이 보일 때만 돌려 요약을 그리며, Today·Accounts 탭이 계정 폴더로 색인 도우미를 돌려 합계와 남은 양을 그리고, node가 없으면 모든 탭이 이유와 함께 꺼지며, 닫힌 뒤의 답을 버리는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 시간으로 바뀌는 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지, 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, System·Agent 항목과 설정 단추, 우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), Active session의 Agent 항목을 이 컴퓨터의 Claude Code 기록, Codex rollout, 다른 기계의 Claude Code 답에서 그리는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지와 계정 폴더를 빼고 되돌리고 더하는지, 계정 폴더가 여섯이어도 모든 폴더 줄이 스크롤 막대를 겹친 하나의 스크롤 영역 안에 있는지, 팝업이 곧바로 닫혀도 연 막대가 항목과 계정 폴더를 저장하는지, 폴더 고르기 창을 팝업이 아니라 연 막대가 여는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, 계정 폴더 저장도 `STUCK_MS`를 넘겨 늦게 답하면 새 저장을 덮지 않는지, 팝업이 그리기 전에 닫혀도 폴더 저장 실패를 다음 팝업이 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`·`accountFolders`에 쓰지 않는지, macOS가 아니면 System 줄을 세지 않는지를, `agent-popup-scene.test.mjs`는 Agent 항목이 Agent popup을 그 위에 열고, 세션 도우미를 타이머에서 This session 탭이 보일 때만 돌려 요약을 그리며, Today·Accounts 탭이 계정 폴더로 색인 도우미를 돌려 합계와 남은 양을 그리고, 계정이 탭보다 많아도 머리 줄 밖의 스크롤 영역에 모든 계정 줄과 발 줄이 있는지, node가 없으면 모든 탭이 이유와 함께 꺼지며, 닫힌 뒤의 답을 버리는지를).
 
 ### 사본과 상태
 
@@ -1991,7 +1992,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   둔다(요청 14만 개에 약 1.1 MB). Codex는 세션 id마다 센 누계의 최고값을 두고 그 위로 늘어난 만큼만 세어, 압축본
   `.jsonl.zst`(다른 inode)가 더하는 것이 없다. Claude 세션의 계정은 `session-env/<id>`를 가진 계정 폴더가 하나일 때 정하고
   바꾸지 않으며(에이전트가 기록과 함께 그 폴더를 지운다), Codex는 rollout의 `creator_account_id`를 계정 폴더 `auth.json`의
-  `tokens.account_id`와 맞춘다. 합계는 세션 × 현지 날짜로 두고 기록이 사라져도 지우지 않는다. 날짜는 도우미(node)의
+  `tokens.account_id`와 맞춘다. 정한 Claude 계정은 폴더 경로라서, 그 폴더를 목록에서 빼도 세션은 그 경로를 지키고 Accounts에
+  그 경로를 가진 목록 밖(`other`) 행으로 남는다(빠진 폴더는 읽지 않으므로 한도가 없다). 합계는 세션 × 현지 날짜로 두고 기록이 사라져도 지우지 않는다. 날짜는 도우미(node)의
   현지 시간대다. 파일은 임시 이름에 쓴 뒤 rename하고, 모르는 모양의 파일은 건드리지 않고 이유 한 줄을 보인다.
 - **Agent popup은 열린 탭의 도우미만, 열려 있는 동안만 돌린다**(`view-agent-popup.js`, 판단은 `agent-popup-model.js`의
   `nextRun`). 1초 틱마다 할 일을 묻고 한 번에 하나만 돌린다. This session은 열 때 Status bar가 따르던 세션을 props로 받아

@@ -1132,8 +1132,10 @@ nothing.
     session and by project, 6 of each.
   - **Accounts**: per account, today, 7 days, 30 days and all, with the account's usage
     limits under it. A Codex account no folder is signed in to shows as
-    `Codex · another account`, and sessions of no known account as `Claude · Unassigned` or
-    `Codex · Unassigned`.
+    `Codex · another account`, a Claude Code account folder taken off the list as
+    `Claude · removed · <folder>` with what was counted before, and sessions of no known account
+    as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
+    the rows scroll under the header.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;
@@ -1165,7 +1167,9 @@ record in these, and the usage index counts them. Two folders that are one throu
 count once.
 
 The Status bar settings list them under the Agent Section, each with its kind and whether it
-was found or added. Untick one to leave it out, tick it to put it back. **Add Folder…** opens
+was found or added. Untick one to leave it out, tick it to put it back; what the usage index
+counted for a Claude Code folder you left out stays in the Accounts tab under its folder's name.
+**Add Folder…** opens
 the system's folder picker, and a folder you pick is added even if the settings close meanwhile; a folder that holds no session records (`sessions/` or
 `projects/`), or is already in the list through a link, isn't added, and the line under the list
 says why. An added folder has an × to take it off the list. These choices are this computer's
