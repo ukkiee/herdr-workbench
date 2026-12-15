@@ -242,11 +242,13 @@ export function todayModel(view, t) {
 export const USAGE_SPANS = ["today", "week", "month", "all"];
 const SPAN_WORDS = { today: "status.usage.today", week: "status.usage.week", month: "status.usage.month", all: "status.usage.all" };
 
-// An account's name: its kind and folder, the home folder written ~.
+// An account's name: its kind and folder, the home folder written ~. A Claude folder taken off
+// the list says so before its folder, which a long path's cut end would hide.
 function accountWords(one, home, t) {
   if (one.unassigned) return t(one.kind === "codex" ? "status.usage.unassignedCodex" : "status.usage.unassignedClaude");
   if (!one.path) return t("status.usage.otherCodex");
   const folder = home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
+  if (one.other) return t("status.usage.otherClaude", { folder });
   return t(one.kind === "codex" ? "status.usage.codex" : "status.usage.claude", { folder });
 }
 
@@ -270,7 +272,8 @@ export function accountsModel(view, t, now) {
   if (line) return line;
   const { usage, fail } = view.usage;
   const rows = usage.accounts.map((one) => {
-    const read = one.kind === "claude" && one.path ? view.limits?.[one.path] ?? null : null;
+    // A folder off the list isn't read (agent-accounts.js), so it has no limits.
+    const read = one.kind === "claude" && one.path && !one.other ? view.limits?.[one.path] ?? null : null;
     const limits = one.kind === "codex" ? codexLimits(one.limits) : read?.limits ?? null;
     return { label: accountWords(one, view.home, t), cells: USAGE_SPANS.map((span) => cellWords(one[span], t)), limits: one.unassigned ? null : limitsWords(limits, read?.fail ?? null, now, t) };
   });

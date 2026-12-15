@@ -99,8 +99,8 @@ const zstd = typeof zlib.zstdCompressSync === "function";
 if (zstd) writeFileSync(join(codexA, "sessions", "2026", "05", "04", "rollout-2026-05-04T10-00-00-z.jsonl.zst"), zlib.zstdCompressSync(Buffer.from([meta("z", NOW - 200 * DAY, null), counted(NOW - 200 * DAY, 70)].join("\n") + "\n")));
 
 const indexFile = join(base, "app", "workbench", "usage-index.json");
-function run({ budget = 60000, file = indexFile, now = NOW, preload = null } = {}) {
-  const args = [...(preload ? ["-r", preload] : []), "-e", INDEX_SCRIPT, file, JSON.stringify(INDEX_RULES), folders, String(budget), String(now)];
+function run({ budget = 60000, file = indexFile, now = NOW, preload = null, list = folders } = {}) {
+  const args = [...(preload ? ["-r", preload] : []), "-e", INDEX_SCRIPT, file, JSON.stringify(INDEX_RULES), list, String(budget), String(now)];
   const r = spawnSync("node", args, { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   const value = JSON.parse(r.stdout.trim());
@@ -185,6 +185,20 @@ mkdirSync(join(claudeA, "session-env", "b"), { recursive: true });
 u = run();
 assert.deepEqual(rowOf(u, byPath(claudeB)).today, [3000, 0, 3000]);
 assert.equal(placeOf(fileB), undefined);
+
+// A Claude account folder left out of the list keeps its own row after the folders, with the
+// folder it was, apart from the Codex account no folder holds.
+{
+  const without = JSON.stringify(JSON.parse(folders).filter((one) => one.path !== claudeB));
+  const left = run({ list: without });
+  assert.deepEqual(left.accounts.map((one) => [one.kind, one.path, one.other, one.unassigned]), [
+    ["claude", claudeA, false, false], ["codex", codexA, false, false], ["codex", codexB, false, false],
+    ["claude", claudeB, true, false], ["codex", null, true, false], ["claude", null, false, true], ["codex", null, false, true],
+  ]);
+  assert.deepEqual(rowOf(left, (one) => one.other && one.kind === "claude").today, [3000, 0, 3000]);
+  u = run();
+  assert.equal(rowOf(u, byPath(claudeB)).other, false, "listed again, a folder of the list");
+}
 
 // Renamed records: Claude Code moves c aside under the same inode and goes on writing it; the
 // new name goes on from the old one's place, and only the new response counts.

@@ -371,7 +371,9 @@ function summary(state) {
     const owner = s.k === "codex" && s.a ? owners.get(s.a) || s.a : s.a;
     const at = owner ? owner : "?" + s.k;
     let row = rows.get(at);
-    if (!row) rows.set(at, row = { kind: s.k, path: null, other: Boolean(owner), unassigned: !owner, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+    // A Claude session's account is its folder's path; one not among ACCOUNTS is a folder taken
+    // off the list, and keeps it. A Codex owner left here is an account id no folder holds.
+    if (!row) rows.set(at, row = { kind: s.k, path: s.k === "claude" && owner ? owner : null, other: Boolean(owner), unassigned: !owner, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
     for (const d of Object.keys(s.d)) {
       const b = s.d[d];
       plus(row.all, b);
@@ -463,8 +465,9 @@ const ACCOUNT_ROWS = 64;
 //              account, tokens, cost, unpriced }]; moreSessions how many more
 //   projects   today's projects alike: [{ project, sessions, tokens, cost, unpriced }]; moreProjects
 //   accounts   [{ kind, path, other, unassigned, today, week, month, all, limits }]: the account
-//              folders, then Codex accounts no folder is signed in to (other, path null), then
-//              sessions of no account (unassigned); limits: a Codex account's last rate limits,
+//              folders, then accounts not in the list (other): a Claude folder taken off it, with
+//              its path, and Codex accounts no folder is signed in to, path null; then sessions of
+//              no account (unassigned); limits: a Codex account's last rate limits,
 //              { at, raw }, else null
 export function takeUsage(value) {
   if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !textOrNull(value.since)) return null;
