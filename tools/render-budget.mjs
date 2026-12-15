@@ -331,7 +331,9 @@ export default class Budget extends View {
 `;
 
 // The Agent popup's Today and Accounts tabs at their fullest: TODAY_ROWS sessions and projects
-// with how many more, the index behind; and eight account rows with limits and every note.
+// with how many more, the index behind; and thirteen account rows, more than the tab is tall: eight
+// Claude folders and two Codex ones with limits, a Claude folder taken off the list, a Codex
+// account no folder holds and Unassigned, with every note.
 const usagePopupHarness = (tab) => () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
@@ -346,10 +348,10 @@ const USAGE = {
   progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
   sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
-  accounts: Array.from({ length: 8 }, (_, i) => ({ kind: i < 4 ? "claude" : "codex", path: i < 6 ? "/home/someone/.agent-folder-" + i : null, other: i === 6, unassigned: i === 7,
-    today: sum(i + 1), week: sum(i + 2), month: sum(i + 3), all: sum(i + 40), limits: i >= 4 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),
+  accounts: Array.from({ length: 13 }, (_, i) => ({ kind: i < 9 ? "claude" : "codex", path: i < 11 ? "/home/someone/.agent-folder-" + i : null, other: i === 8 || i === 11, unassigned: i === 12,
+    today: sum(i + 1), week: sum(i + 2), month: sum(i + 3), all: sum(i + 40), limits: i >= 9 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),
 };
-const LIMITS = Object.fromEntries(Array.from({ length: 4 }, (_, i) => ["/home/someone/.agent-folder-" + i, { at: NOW, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }, { id: "7d", used: 0.744, resetsAt: null }], plan: "Max", fetchedAt: NOW - 9000000 }, fail: null }]));
+const LIMITS = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["/home/someone/.agent-folder-" + i, { at: NOW, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }, { id: "7d", used: 0.744, resetsAt: null }], plan: "Max", fetchedAt: NOW - 9000000 }, fail: null }]));
 const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
 
 export default class Budget extends View {

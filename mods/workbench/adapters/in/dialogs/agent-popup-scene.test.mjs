@@ -87,7 +87,7 @@ const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0a
 let closedOverlays = [];
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
-  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
+  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex"), Scrollbar: { vertical: (id) => element("scrollbar", id) } },
   herdr: {
     exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => appSettings,
     focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
@@ -111,7 +111,8 @@ Bun.plugin({
 });
 
 const { default: StatusBar } = await import("../panels/view-status-bar.js");
-const { default: AgentPopup } = await import("./view-agent-popup.js");
+const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
+const { accountsModel, agentTabs, popupHead } = await import("../logic/agent-popup-model.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
 const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
@@ -396,6 +397,27 @@ let spec;
   await h.settle();
   assert.equal(h.notified, notified, "the late answer draws nothing");
   assert.equal(popup.kept, null);
+}
+
+// More accounts than the tab is tall: nine Claude folders, each with a limits line. The rows and
+// the notes under them scroll, with a scrollbar laid over the area; the header row stays above.
+{
+  const folder = (i) => "/home/someone/.claude-" + i;
+  const many = { ...USAGE, accounts: Array.from({ length: 9 }, (_, i) => ({ ...USAGE.accounts[0], path: folder(i) })) };
+  const limits = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [folder(i), { at: clock, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }], plan: "Max", fetchedAt: clock }, fail: null }]));
+  const body = accountsModel({ noNode: null, usage: { at: clock, usage: many, fail: null, why: null }, limits, home: "/home/someone" }, translator("en"), clock);
+  const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, translator("en")), icon: spec.props.head, tabs: agentTabs("accounts", null, translator("en")), body }, null, () => {});
+  const tab = one(drawn, "agent-accounts");
+  const area = one(drawn, "agent-accounts-rows");
+  assert.ok(area, "the rows sit in their own area");
+  assert.deepEqual(area.calls.overflow_y_scroll, []);
+  assert.deepEqual(find(area, "agent-account-sums-").length, 9);
+  assert.equal(textOf(one(area, "agent-account-limits-8")), "5h 20% · Max plan · as of 0s ago");
+  assert.ok(one(area, "agent-accounts-foot-0"), "the notes scroll with the rows");
+  assert.equal(one(area, "agent-accounts-head"), undefined, "the header row stays above the rows");
+  assert.ok(one(tab, "agent-accounts-head"));
+  const bars = find(tab, "").filter((node) => node.kind === "scrollbar");
+  assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
 }
 
 console.log("ok");

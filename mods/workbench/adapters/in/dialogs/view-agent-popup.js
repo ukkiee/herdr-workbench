@@ -14,7 +14,7 @@
 // props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
 
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { exec, home, theme, window, settings, closeOverlay } from "herdr";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { readSummary } from "../../../core/app/session-helper.js";
@@ -34,6 +34,8 @@ const TICK_MS = 1000;
 const HEAD_H = 36, TABS_H = 30, CHART_H = 52, MIX_H = 8, ROW_H = 16;
 // The Accounts tab's columns of sums, px; the account's name takes the rest.
 const SPAN_W = 78;
+// The Accounts tab's scrolling area's id, which its scrollbar shares.
+const ACCOUNTS_ID = "agent-accounts-rows";
 const BODY_H = AGENT_POPUP.height - HEAD_H - TABS_H;
 const PAD = 14;
 // The colors of the token mix (agent-popup-model.js MIX), and of a bar after a compaction.
@@ -231,15 +233,23 @@ function spanRow(t, id, label, cells, font, muted) {
     .children(cells.map((cell) => div().w(SPAN_W).flex_none().text_right().font_family(font ?? "JetBrains Mono").child(cell)));
 }
 
+// The note and the header row stay at the top; the rows and the notes under them scroll when they
+// are taller than the tab, with a scrollbar over them: the overlay keeps the height it opened
+// with, so without it the last rows end cut at the popup's bottom edge. The area is a plain
+// overflow_y_scroll() with the bar laid over it, as ui.js scrollText's is, and runs to the popup's
+// right edge so the bar sits in the padding, off the numbers.
 function accountsElement(t, body, font) {
-  return v_flex().id("agent-accounts").h(BODY_H).flex_none().px(PAD).py(10).gap(8).overflow_hidden()
-    .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-usage-note", body.note)))
-    .child(spanRow(t, "agent-accounts-head", body.heads[0], body.heads.slice(1), null, true))
-    .children(body.rows.map((row, i) => v_flex().id("agent-account-" + i).flex_none().gap(2)
-      .child(spanRow(t, "agent-account-sums-" + i, row.label, row.cells, font, false))
-      .when(Boolean(row.limits), (el) => el.child(noteElement(t, "agent-account-limits-" + i, row.limits)))))
-    .child(div().flex_1())
-    .children(body.foot.map((line, i) => noteElement(t, "agent-accounts-foot-" + i, line)));
+  return v_flex().id("agent-accounts").h(BODY_H).flex_none().py(10).gap(8).overflow_hidden()
+    .when(Boolean(body.note), (el) => el.child(div().flex_none().px(PAD).child(noteElement(t, "agent-usage-note", body.note))))
+    .child(div().flex_none().px(PAD).child(spanRow(t, "agent-accounts-head", body.heads[0], body.heads.slice(1), null, true)))
+    .child(div().relative().flex_1().min_h(0).w_full()
+      .child(v_flex().id(ACCOUNTS_ID).size_full().px(PAD).gap(8).overflow_y_scroll()
+        .children(body.rows.map((row, i) => v_flex().id("agent-account-" + i).flex_none().gap(2)
+          .child(spanRow(t, "agent-account-sums-" + i, row.label, row.cells, font, false))
+          .when(Boolean(row.limits), (el) => el.child(noteElement(t, "agent-account-limits-" + i, row.limits)))))
+        .child(div().flex_1())
+        .children(body.foot.map((line, i) => noteElement(t, "agent-accounts-foot-" + i, line))))
+      .child(Scrollbar.vertical(ACCOUNTS_ID).absolute().inset_0()));
 }
 
 function sectionTitle(t, title, note) {
