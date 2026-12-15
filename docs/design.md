@@ -2706,11 +2706,14 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   마지막 줄에 닿으면 결과도 마지막 줄바꿈이 없다. 다만 결과의 마지막 줄이 빈 줄이면 줄바꿈을 남긴다: 줄바꿈 없는 빈
   마지막 줄은 줄이 아니다.
 - **HEAD의 글은 상태로 가른다**(`core/app/head-file.js` `readHeadFile`). `text`, `none`(HEAD에 그 경로가 없음:
-  새 파일, `git mv`의 새 이름, 폴더, 심볼릭 링크, submodule), `binary`, `notUtf8`(U+FFFD가 있다: UTF-8이 아닌
+  새 파일, `git mv`의 새 이름, 폴더, 심볼릭 링크, submodule), `converted`(그 경로에 `ident`, `filter`(Git LFS 포함), `working-tree-encoding` 속성이
+  있다: checkout이 blob과 다른 글을 쓰므로 blob은 견줄 base도 롤백할 글도 아니다. smudge 필터를 돌려 보는 길은
+  네트워크나 다른 프로그램을 부를 수 있어 쓰지 않고, 이 컴퓨터에 드라이버가 없어도 속성이 있으면 `converted`다.
+  `text`·`eol`은 줄 끝만 바꾸므로 `text`다), `binary`, `notUtf8`(U+FFFD가 있다: UTF-8이 아닌
   바이트가 그 표시로 바뀌어 HEAD의 바이트와 다를 수 있고, 표시 자체를 가진 파일과 가를 수 없다. 디스크 파일의
   `notUtf8`과 같은 규칙), `large`, `nocommit`, `outside`,
   `failed`는 호출자의 다음 동작이 다르므로 서로 다른 값이다. 먼저 `rev-parse HEAD`로 커밋을 읽고, 그 커밋의
-  `ls-tree -z -l`로 항목의 종류와 크기를 본 뒤 blob만 `cat-file`로 읽는다: `HEAD:path`만 물으면 없는 경로를
+  `ls-tree -z -l`로 항목의 종류와 크기를 보고 `check-attr`로 세 속성을 본 뒤 blob만 `cat-file`로 읽는다: `HEAD:path`만 물으면 없는 경로를
   git의 말로만 가를 수 있고, 그 말은 사람의 언어로 번역돼 나온다. 저장소 밖도 같은 까닭으로 `ASK_IN_C`로 가른다.
   상한보다 훨씬 큰 blob은 읽지 않고 크기로 `large`다.
 - **HEAD 감시는 저장소마다 하나이고 폴더 감시를 더하지 않는다**(`adapters/out/head-watch.js`). 편집기 pane에는
@@ -3229,7 +3232,7 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
 - **변경 눈금.** `line-changes.test.mjs`(node:test)는 손으로 쓴 작은 글에서 종류 넷, CRLF와 LF가 같음, 공백만
   바뀐 줄, 상한의 `null`, 끝에서 멈추는 다음·이전, CRLF 글의 롤백이 CRLF로 남음을 보고, 고정 시드의 글 2,000쌍에서 롤백 결과를
   `lineChanges`의 정의와 대조한다. `head-file.test.mjs`는
-  `tempDir`의 실제 저장소로 상태 여덟과 autocrlf를, `head-watch.test.mjs`는 가짜 타이머와 git으로 저장소마다 하나인
+  `tempDir`의 실제 저장소로 상태 아홉과 autocrlf를, `head-watch.test.mjs`는 가짜 타이머와 git으로 저장소마다 하나인
   감시, 보이는 동안만 도는 주기, 겹친 읽기, `retry`와 `pokeRoot`를 본다. `file-git.test.mjs`는 실제 저장소로
   디스크의 링크(스테이징 여부)를 본다. `change-wiring.test.mjs`는 가짜 git으로 롤백 전 HEAD 다시 읽기, 그사이 바뀐
   글·선택, 거절된 타이머, 링크, 다시 찾기, 실패한 HEAD 글 다시 읽기, 상한 넘은 글을 본다. `change-marks.test.mjs`는 구간 묶기·우선 순서·삭제의 자리를 본다.

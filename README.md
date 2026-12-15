@@ -1924,7 +1924,8 @@ no file is open.
   line break added or taken away count as no change. `git diff` still shows them.
 - **Some files get no marks:** a file the last commit doesn't have (a new file, the new name of a
   renamed file), a symbolic link (in the last commit or on disk), a submodule, a binary file (in
-  the last commit or as it is now), a file past the editor's 400,000 characters (in the last
+  the last commit or as it is now), a file Git changes on checkout (one with the `ident`, `filter` or
+  `working-tree-encoding` attribute, Git LFS files among them), a file past the editor's 400,000 characters (in the last
   commit or as it is now), a repository with no commit yet and a file outside any repository.
   So does a file git can't vouch for on disk, whatever is there: one deleted from disk, one taken
   out of the index (`git rm --cached`), and one marked `skip-worktree` or `assume-unchanged`.

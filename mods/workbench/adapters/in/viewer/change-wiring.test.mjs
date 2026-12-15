@@ -163,6 +163,10 @@ function fakeRepo(on = null) {
       const size = typeof text === "number" ? text : Buffer.byteLength(text);
       return ok(`100644 blob ${commit}-${path} ${size}\t${path}\0`);
     }
+    if (args.includes("check-attr")) {
+      const path = args[args.length - 1];
+      return ok(["ident", "filter", "working-tree-encoding"].map((a) => `${path}\0${a}\0unspecified\0`).join(""));
+    }
     const cat = args.indexOf("cat-file");
     if (cat >= 0) {
       const [commit, ...rest] = args[cat + 2].split("-");
@@ -172,7 +176,7 @@ function fakeRepo(on = null) {
   };
   repo.gitOf = (on) => ({
     read: async (cwd, args) => {
-      const word = args.includes("--show-toplevel") ? "toplevel" : args.includes("HEAD^{commit}") ? "head" : args.find((a) => a === "ls-tree" || a === "cat-file" || a === "diff-index" || a === "ls-files") ?? args.join(" ");
+      const word = args.includes("--show-toplevel") ? "toplevel" : args.includes("HEAD^{commit}") ? "head" : args.find((a) => a === "ls-tree" || a === "check-attr" || a === "cat-file" || a === "diff-index" || a === "ls-files") ?? args.join(" ");
       repo.calls.push(word);
       assert.equal(on, repo.on, "the runner of the repository's machine");
       if (repo.gate) await repo.gate;
@@ -252,7 +256,7 @@ async function readDisk(view, text) {
   repo.commits.c1["a.js"] = "a\nb\nc\n";
   const host = paneHost(repo);
   const view = await open(host, "/repo/a.js", "a\nB\nc\n");
-  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "cat-file", "ls-files", "diff-index"], "one read of each");
+  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "check-attr", "cat-file", "ls-files", "diff-index"], "one read of each");
   assert.deepEqual(marksOf(view), [{ top: 0.25, height: 0.25, kind: "modified" }]);
 
   // The editor's body draws them beside the editor, and drawing reads no text.
