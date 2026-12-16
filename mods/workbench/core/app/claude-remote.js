@@ -3,9 +3,11 @@
 // claude-session.js's, run in sh on the machine: the foreground pid of the agent's terminal
 // names <account folder>/sessions/<pid>.json in one of that machine's ~/.claude* folders, the
 // session id there names projects/*/<id>.jsonl, and of that record's last RECORD_MAX bytes only
-// the main thread's last answer and its request come back (about 2 KB, not the 512 KiB); with no
-// answer there, the last LOOK_BACK bytes are looked in. Pure but for the port (status-port.js):
-// tested by claude-remote.test.mjs.
+// the main thread's last answers and their requests come back (some KB, not the 512 KiB), of which
+// the last one JSON.parse takes for a response is read (claude-session.js answerLines). With no
+// such answer there, the last LOOK_BACK bytes are looked in: in the same exec when grep finds no
+// candidate, with a second exec when it finds only lines that aren't one. Pure but for the port
+// (status-port.js): tested by claude-remote.test.mjs.
 //
 // Gotchas:
 // - One line can't say what a whole session cost or which account's limits apply, so a remote
@@ -18,7 +20,7 @@
 //   (port.wait), and while its exec is still out no other remote read starts: the next read
 //   fails at once (status.remoteBusy) until it answers, and that late answer is dropped.
 
-import { pidOf, takeRecord, RECORD_MAX, LOOK_BACK, ANSWER_FILTER } from "./claude-session.js";
+import { pidOf, takeRecord, answerLines, RECORD_MAX, LOOK_BACK, ANSWER_SH } from "./claude-session.js";
 
 // The longest a remote read is waited for, by Herdr's timeout and by the copy's clock.
 export const REMOTE_MS = 5000;
@@ -26,12 +28,14 @@ export const REMOTE_MS = 5000;
 // Run as `sh -c REMOTE_SCRIPT sh <pid> <max> <back>` on the machine. For each account folder whose
 // sessions/<pid>.json exists (one per real path, the first in name order): a line
 // "@@session<TAB><folder><TAB><record or ->", the session file on one line (its first 16 KiB),
-// then the request line the last answer names, and that answer: an assistant line with usage,
-// of the main thread (not a sidechain), not a synthetic one (ANSWER_FILTER), in the record's last
-// <max> bytes, else in its last <back> (a tool result can be larger than <max>).
+// then, for a record found, "@@window <bytes>" and what ANSWER_SH's emit prints of the record's
+// last <max> bytes, else of its last <back> when grep finds no candidate in <max> (a tool result
+// can be larger than <max>).
 export const REMOTE_SCRIPT = [
   "pid=$1; max=$2; back=$3; nl='",
-  "'; seen=$nl",
+  "'; seen=$nl; LC_ALL=C; export LC_ALL",
+  "win() { tail -c \"$w\" \"$j\"; }",
+  ...ANSWER_SH,
   "for d in \"$HOME\"/.claude*; do",
   "  f=$d/sessions/$pid.json",
   "  [ -f \"$f\" ] || continue",
@@ -44,13 +48,10 @@ export const REMOTE_SCRIPT = [
   "  printf '@@session\\t%s\\t%s\\n' \"$d\" \"$j\"",
   "  head -c 16384 \"$f\" | tr -d '\\n'; echo",
   "  [ \"$j\" = - ] && continue",
-  "  w=$max",
-  `  line=$(tail -c "$w" "$j" | ${ANSWER_FILTER} | tail -n 1)`,
-  `  if [ -z "$line" ]; then w=$back; line=$(tail -c "$w" "$j" | ${ANSWER_FILTER} | tail -n 1); fi`,
-  "  [ -n \"$line\" ] || continue",
-  "  ref=$(printf '%s\\n' \"$line\" | sed -n 's/.*\"requestRef\":\"\\([^\"]*\\)\".*/\\1/p')",
-  "  if [ -n \"$ref\" ]; then tail -c \"$w\" \"$j\" | grep '\"type\":\"api-request\"' | grep -F \"\\\"id\\\":\\\"$ref\\\"\" | tail -n 1; fi",
-  "  printf '%s\\n' \"$line\"",
+  "  w=$max; pick",
+  "  if [ -z \"$lines\" ] && [ \"$w\" != \"$back\" ]; then w=$back; pick; fi",
+  "  echo \"@@window $w\"",
+  "  emit",
   "done",
   "exit 0",
 ].join("\n");
@@ -81,17 +82,31 @@ export async function readRemoteAgent(port, state, agent, machine) {
   next.pid = pidOf(port.workspace?.()?.terminals, agent.address);
   if (next.pid === null) return { ...next, session: null, record: null };
   if (out) return { ...next, fail: { key: "status.remoteBusy", args: { machine } } };
-  let answer;
-  try {
-    answer = await deadline(port, port.exec("/bin/sh", ["-c", REMOTE_SCRIPT, "sh", String(next.pid), String(RECORD_MAX), String(LOOK_BACK)], { on: machine, timeout: REMOTE_MS }));
-  } catch (error) {
-    return { ...next, fail: failure(machine, error?.message ?? error) };
+  let read = await readThere(port, machine, next.pid, RECORD_MAX);
+  if (!read.ok) return { ...next, fail: read.fail };
+  let found = sessionOf(read.stdout, next.pid);
+  // grep's candidates in the last RECORD_MAX bytes held no response: the last LOOK_BACK are looked in.
+  if (found?.window === RECORD_MAX && !found.last) {
+    read = await readThere(port, machine, next.pid, LOOK_BACK);
+    if (!read.ok) return { ...next, fail: read.fail };
+    found = sessionOf(read.stdout, next.pid);
   }
-  if (answer === UNANSWERED) return { ...next, fail: { key: "status.remoteSlow", args: { machine, seconds: REMOTE_MS / 1000 } } };
-  if (answer.code !== 0) return { ...next, fail: failure(machine, answer.stderr || answer.stdout || `exit ${answer.code}`) };
-  const found = sessionOf(answer.stdout, next.pid);
   if (!found) return { ...next, session: null, record: null };
   return { ...next, session: found.session, record: { last: found.last } };
+}
+
+// One exec of REMOTE_SCRIPT on machine looking in the record's last `max` bytes first →
+// { ok: true, stdout } or { ok: false, fail } (status.remoteFailed or status.remoteSlow).
+async function readThere(port, machine, pid, max) {
+  let answer;
+  try {
+    answer = await deadline(port, port.exec("/bin/sh", ["-c", REMOTE_SCRIPT, "sh", String(pid), String(max), String(LOOK_BACK)], { on: machine, timeout: REMOTE_MS }));
+  } catch (error) {
+    return { ok: false, fail: failure(machine, error?.message ?? error) };
+  }
+  if (answer === UNANSWERED) return { ok: false, fail: { key: "status.remoteSlow", args: { machine, seconds: REMOTE_MS / 1000 } } };
+  if (answer.code !== 0) return { ok: false, fail: failure(machine, answer.stderr || answer.stdout || `exit ${answer.code}`) };
+  return { ok: true, stdout: answer.stdout };
 }
 
 // The exec's answer, or UNANSWERED once the copy's clock rings first; the exec counts as out
@@ -113,10 +128,11 @@ function deadline(port, running) {
   });
 }
 
-// sessionOf(stdout, pid) → { session, last } from REMOTE_SCRIPT's output for the session file
-// that names pid and was updated last (claude-session.js findSession's rule), or null when none.
+// sessionOf(stdout, pid) → { session, last, window } from REMOTE_SCRIPT's output for the session
+// file that names pid and was updated last (claude-session.js findSession's rule), or null when none.
 //   session: { account, sessionId, cwd, version, path }; path "-" when the record wasn't found
 //   last: takeRecord's last of the lines read with it, or null
+//   window: how many of the record's last bytes were looked in, or null with no record
 function sessionOf(stdout, pid) {
   let best = null;
   for (const part of String(stdout ?? "").split("@@session\t").slice(1)) {
@@ -129,9 +145,10 @@ function sessionOf(stdout, pid) {
     best = { when, lines, session: { account, sessionId: told.sessionId, cwd: told.cwd, version: typeof told.version === "string" ? told.version : null, path } };
   }
   if (!best) return null;
-  const text = best.lines.slice(2).filter(Boolean).join("\n");
+  const mark = /^@@window (\d+)$/.exec(best.lines[2] ?? "");
+  const text = answerLines(best.lines.slice(mark ? 3 : 2).filter(Boolean)).join("\n");
   const record = text ? takeRecord(null, { inode: "-", size: 0, from: 0, text: `${text}\n` }) : null;
-  return { session: best.session, last: record?.last ?? null };
+  return { session: best.session, last: record?.last ?? null, window: mark ? Number(mark[1]) : null };
 }
 
 function parsed(text) {

@@ -109,6 +109,25 @@ values = agentValues(state, agent, clock);
 assert.deepEqual([state.fail, values.model?.name, values.cache?.until], [null, "Opus 5.5", T0 + 3600000]);
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 
+// The last line grep keeps holds an assistant message inside it (a sub-agent's progress): it is
+// no response, and the answer before it is read.
+const progress = JSON.stringify({ type: "progress", data: { message: { type: "assistant", isSidechain: false, message: { model: "claude-haiku-5-5", id: "mp", usage } } }, timestamp: iso(T0 + 8000) });
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress}\n`);
+calls = [];
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 1]);
+// The last RECORD_MAX bytes start inside the last answer: its end alone matches grep but is no
+// line JSON.parse reads, so the last LOOK_BACK bytes are looked in with a second exec, where the
+// answer is whole.
+const cutAnswer = answer("claude-haiku-5-5", { id: "m9", ref: "r2", at: T0 + 9500 }).replace('{"isSidechain"', `{"parentUuid":"${"z".repeat(40 * 1024)}","isSidechain"`);
+const afterCut = `${JSON.stringify({ type: "user", message: { content: "x".repeat(512 * 1024 - 20 * 1024) } })}\n`;
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${cutAnswer}\n${afterCut}`);
+calls = [];
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Haiku 5.5", 2]);
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+state = await readRemoteAgent(port, state, agent, "far");
+
 // A pid no account folder names: no session, no failure, nothing to show.
 terminals = [{ address: "far/t3", foreground: { pid: 99999, name: "claude" } }];
 const none = await readRemoteAgent(port, state, agent, "far");

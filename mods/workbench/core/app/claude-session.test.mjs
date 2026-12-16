@@ -170,7 +170,58 @@ let record;
   assert.deepEqual([kept.record.last?.at, kept.record.tokens, kept.record.since], [T0 + 3000, 0, null]);
   assert.equal((await lookBack(port, long, jumped, { ...back.record, inode: "1" }, { back: 4000 })).record.last, null);
   const cant = await lookBack({ exec: async () => { throw new Error("busy"); } }, long, jumped, back.record);
-  assert.deepEqual(cant, { ok: false, msg: { key: "status.recordFailed", args: { detail: "busy" } } });
+  assert.deepEqual([cant.ok, cant.msg], [false, { key: "status.recordFailed", args: { detail: "busy" } }]);
+  // A look that failed leaves the read before's response for the next look to fall back on.
+  assert.deepEqual([cant.record.last, cant.record.looked, cant.record.fallback?.at], [null, undefined, T0 + 3000]);
+  const retried = await lookBack(port, long, cant.record, cant.record, { back: 4000 });
+  assert.deepEqual([retried.record.last?.at, retried.record.looked, retried.record.fallback], [T0 + 3000, true, null]);
+}
+
+// The bytes looked in end with one line that holds an assistant message inside it (a progress
+// record of a sub-agent): it isn't a response, and the response before it is found.
+{
+  const nested = join(sub.path, "projects", "-work-my-repo-x", "nested.jsonl");
+  const filler = user("x".repeat(400));
+  const progress = JSON.stringify({ type: "progress", data: { message: { type: "assistant", isSidechain: false, message: { model: "claude-haiku-5-5", id: "mp", usage: u1 } } }, timestamp: iso(T0 + 9000) });
+  writeFileSync(nested, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), progress, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk);
+  const back = await lookBack(port, nested, tail, null);
+  assert.deepEqual([back.record.last?.model, back.record.last?.at, back.record.last?.cacheFrom], ["claude-opus-5-5", T0 + 3000, T0]);
+}
+
+// The response just before the first bytes read: looked for in the `back` bytes before where those
+// bytes start, not before where they end, and a response cut by their start is found whole.
+{
+  const near = join(sub.path, "projects", "-work-my-repo-x", "near.jsonl");
+  const head = [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ""].join("\n");
+  const filler = user("x".repeat(400));
+  const fillers = Array.from({ length: 10 }, () => filler).join("\n") + "\n";
+  writeFileSync(near, head + fillers);
+  const size = Buffer.byteLength(head + fillers);
+  const tail = takeRecord(null, (await readRecord(port, near, null, { max: 4000 })).chunk);
+  // The response ends within 4000 bytes of where the read starts, but not of where it ends.
+  assert.ok(tail.last === null && Buffer.byteLength(head) > size - 8000 && Buffer.byteLength(head) < size - 4000);
+  const back = await lookBack(port, near, tail, null, { back: 4000 });
+  assert.equal(back.record.last?.at, T0 + 3000);
+  // Cut by the read's start: its line begins before the bytes looked in.
+  const cut = takeRecord(null, (await readRecord(port, near, null, { max: size - Buffer.byteLength(head) + 200 })).chunk);
+  assert.equal(cut.last, null);
+  assert.equal((await lookBack(port, near, cut, null, { back: 4000 })).record.last?.at, T0 + 3000);
+}
+
+// Cut short in place (the same file, smaller than the read before ended): what the read before
+// found is no longer in it, so it isn't kept.
+{
+  const shrunk = join(sub.path, "projects", "-work-my-repo-x", "shrunk.jsonl");
+  const filler = user("x".repeat(400));
+  const fillers = (n) => Array.from({ length: n }, () => filler);
+  writeFileSync(shrunk, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...fillers(30), ""].join("\n"));
+  const first = await lookBack(port, shrunk, takeRecord(null, (await readRecord(port, shrunk, null, { max: 4000 })).chunk), null);
+  assert.equal(first.record.last?.at, T0 + 3000);
+  writeFileSync(shrunk, [...fillers(20), ""].join("\n"));
+  const after = takeRecord(first.record, (await readRecord(port, shrunk, first.record, { max: 4000 })).chunk);
+  assert.equal(after.inode, first.record.inode, "the same file");
+  assert.equal((await lookBack(port, shrunk, after, first.record, { back: 4000 })).record.last, null);
 }
 
 // Replaced by a new file (Claude Code moves a record aside and starts it again): read afresh.

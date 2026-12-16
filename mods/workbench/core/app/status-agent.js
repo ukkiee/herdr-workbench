@@ -86,7 +86,7 @@ export async function readAgent(port, state, agent) {
   if (!read.ok) return { ...next, record, fail: read.msg };
   const taken = read.chunk ? takeRecord(record, read.chunk) : null;
   const looked = await lookBack(port, found.session.path, taken, record);
-  return looked.ok ? { ...next, record: looked.record } : { ...next, record: taken, fail: looked.msg };
+  return { ...next, record: looked.record, fail: looked.ok ? null : looked.msg };
 }
 
 // readCodex(port, next) → a Codex agent's state after the account folders and the pid: an exec
@@ -129,7 +129,8 @@ async function accountLimits(port, kept, account, now) {
 export function agentValues(state, agent, now) {
   if (!state?.session) return null;
   if (state.kind === "codex") return codexValues(state, agent, now);
-  const last = state.record?.last ?? null;
+  // A failed look before the bytes read leaves the response before as fallback, drawn dim.
+  const last = state.record?.last ?? state.record?.fallback ?? null;
   const program = agent?.program ?? {};
   const who = program.name ?? "Claude Code";
   const version = last?.version ?? state.session.version;

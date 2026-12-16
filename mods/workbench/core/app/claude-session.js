@@ -94,27 +94,42 @@ const RECORD_SCRIPT = [
 ].join("\n");
 
 // The sh filter that keeps, of a record's lines, those that may be a main-thread response:
-// takeLine's rule, as near as grep can say it. A quote of such a line inside another line has its
-// quotes escaped, so it doesn't match.
+// takeLine's rule, as near as grep can say it. It can't tell a response from a line that holds one
+// inside it (a sub-agent's progress) or from the end of one cut by where the bytes start, so the
+// sh prints the last ANSWER_LINES of them and answerLines picks with JSON.parse.
 export const ANSWER_FILTER = "grep '\"type\":\"assistant\"' | grep '\"usage\"' | grep -v '\"isSidechain\":true' | grep -v '\"model\":\"<synthetic>\"'";
+// How many of those lines the sh prints, and the longest one it prints (bytes): one response is a
+// line per content block, each with the response's usage, and a block can be hundreds of KB (a
+// file written whole), so a longer one is left out for a shorter block of the same response, and
+// at most about a MiB comes back.
+const ANSWER_LINES = 16;
+const ANSWER_BYTES = 64 * 1024;
+// sh functions over `win` (a function the script defines, printing the bytes to look in): pick
+// sets $lines to the candidates, emit prints the request lines they name and then them.
+export const ANSWER_SH = [
+  `pick() { lines=$(win | ${ANSWER_FILTER} | awk -v max=${ANSWER_BYTES} 'length($0) <= max' | tail -n ${ANSWER_LINES}); }`,
+  "emit() {",
+  "  [ -n \"$lines\" ] || return 0",
+  "  refs=$(printf '%s\\n' \"$lines\" | sed -n 's/.*\"requestRef\":\"\\([^\"]*\\)\".*/\"id\":\"\\1\"/p')",
+  `  if [ -n "$refs" ]; then win | grep '"type":"api-request"' | grep -F "$refs" | tail -n ${ANSWER_LINES}; fi`,
+  "  printf '%s\\n' \"$lines\"",
+  "}",
+];
 
-// Run as `sh -c BACK_SCRIPT sh <path> <inode> <end> <back>`: "@@moved" when the file is another
-// than inode, else "@@back" and then, of the bytes from <end> - <back> to <end>, the request line
-// the last response names and that response (none when no response is there).
+// Run as `sh -c BACK_SCRIPT sh <path> <inode> <start> <end> <back>`: "@@moved" when the file is
+// another than inode, else "@@back" and then, of the bytes from <start> - <back> to <end>, what
+// ANSWER_SH's emit prints.
 const BACK_SCRIPT = [
-  "src=$1; known=$2; end=$3; back=$4",
-  "set -f",
+  "src=$1; known=$2; first=$3; end=$4; back=$5",
+  "set -f; LC_ALL=C; export LC_ALL",
   "[ -r \"$src\" ] || { echo \"cannot read $src\" >&2; exit 3; }",
   "set -- $(ls -i \"$src\")",
   "[ \"$1\" = \"$known\" ] || { echo \"@@moved\"; exit 0; }",
-  "start=$((end - back)); [ \"$start\" -gt 0 ] || start=0",
+  "start=$((first - back)); [ \"$start\" -gt 0 ] || start=0",
   "echo \"@@back\"",
-  "slice() { tail -c +$((start + 1)) \"$src\" | head -c $((end - start)); }",
-  `line=$(slice | ${ANSWER_FILTER} | tail -n 1)`,
-  "[ -n \"$line\" ] || exit 0",
-  "ref=$(printf '%s\\n' \"$line\" | sed -n 's/.*\"requestRef\":\"\\([^\"]*\\)\".*/\\1/p')",
-  "if [ -n \"$ref\" ]; then slice | grep '\"type\":\"api-request\"' | grep -F \"\\\"id\\\":\\\"$ref\\\"\" | tail -n 1; fi",
-  "printf '%s\\n' \"$line\"",
+  "win() { tail -c +$((start + 1)) \"$src\" | head -c $((end - start)); }",
+  ...ANSWER_SH,
+  "pick; emit",
   "exit 0",
 ].join("\n");
 
@@ -148,15 +163,18 @@ export async function readRecord(port, path, record, { max = RECORD_MAX } = {}) 
 //                   cacheFrom, ttl }, or null before one. context: the tokens it sent;
 //                   cacheFrom: its request's start; ttl: "5m" | "1h"
 //   whole           whether the count starts at the record's start
+//   start           where the first read of this file started: lookBack looks before it
 //   seen, requests  the last responses counted and the last requests' starts, to read on with
 //   looked          lookBack looked before the bytes read (set by it alone)
+//   fallback        the response of the read before, kept by a lookBack that failed for the next
+//                   one to fall back on (set by it alone), else null or missing
 export function takeRecord(record, chunk) {
   if (!chunk) return record;
   const goesOn = Boolean(record) && record.inode === chunk.inode && record.offset === chunk.from;
   if (goesOn && !chunk.text) return record;
   const next = goesOn
     ? { ...record, seen: [...record.seen], requests: [...record.requests] }
-    : { inode: chunk.inode, offset: chunk.from, tokens: 0, cost: 0, since: null, whole: chunk.from === 0, last: null, seen: [], requests: [] };
+    : { inode: chunk.inode, offset: chunk.from, start: chunk.from, tokens: 0, cost: 0, since: null, whole: chunk.from === 0, last: null, seen: [], requests: [] };
   const lines = chunk.text.split("\n");
   const cut = lines.pop();
   // A read that jumped into the middle of the file starts inside a line.
@@ -177,8 +195,8 @@ function takeLine(record, line) {
   }
   if (!line.includes('"type":"assistant"')) return;
   const one = parsed(line);
-  const message = one?.message;
-  if (one?.type !== "assistant" || one.isSidechain || !message?.usage || message.model === "<synthetic>") return;
+  if (!isAnswer(one)) return;
+  const message = one.message;
   const key = `${message.id}|${one.requestId}`;
   if (record.seen.includes(key)) return;
   record.seen.push(key);
@@ -198,6 +216,18 @@ function takeLine(record, line) {
   };
 }
 
+// A main thread's response: an assistant record with usage, not a sub-agent's (sidechain), not a
+// "<synthetic>" one.
+const isAnswer = (one) => one?.type === "assistant" && !one.isSidechain && Boolean(one.message?.usage) && one.message.model !== "<synthetic>";
+
+// answerLines(lines) → of the lines ANSWER_SH's emit printed, those for takeLine: every request
+// line, and of the candidates only the last one that is a response.
+export function answerLines(lines) {
+  let last = -1;
+  for (let i = lines.length - 1; i >= 0 && last < 0; i--) if (lines[i].includes('"type":"assistant"') && isAnswer(parsed(lines[i]))) last = i;
+  return lines.filter((line, i) => i === last || line.includes('"type":"api-request"'));
+}
+
 // The cache's lifetime when the request line isn't read: what the response asked for, else
 // which kind of write it made, else Claude Code's default of five minutes.
 function ttlOf(one, tokens) {
@@ -205,29 +235,32 @@ function ttlOf(one, tokens) {
   return tokens.write1h > 0 ? "1h" : "5m";
 }
 
-// lookBack(port, path, record, before, { back }) → { ok: true, record } or { ok: false, msg }
+// lookBack(port, path, record, before, { back }) → { ok: true, record } or { ok: false, msg, record }
 // (status.recordFailed). record: takeRecord's after a read that didn't start at the record's
 // start and found no response; it comes back with the last response of the `back` bytes before
-// its offset, its counts starting at that response (none was written between it and the bytes
-// read), and looked set so the next reads don't look again. Any other record comes back as it is.
-// When nothing is found, the last response of before (the record of the read before) stays if it
-// is the same file, with no counts. One exec.
+// where its first read started (a response cut by that start included), its counts starting at
+// that response (none was written between it and the bytes read), and looked set so the next
+// reads don't look again. Any other record comes back as it is.
+// When nothing is found, the last response of before (the record of the read before) stays if the
+// file still holds it: the same file, not cut short below where before ended. It stays with no
+// counts. A look that fails comes back with it as fallback, and looked unset. One exec.
 export async function lookBack(port, path, record, before, { back = LOOK_BACK } = {}) {
   if (!record || record.last || record.whole || record.looked) return { ok: true, record };
+  const kept = before?.inode === record.inode && record.offset >= before.offset ? before.last ?? before.fallback ?? null : null;
+  const failed = (detail) => ({ ...failure("status.recordFailed", detail), record: { ...record, fallback: kept } });
   let answer;
   try {
-    answer = await port.exec("/bin/sh", ["-c", BACK_SCRIPT, "sh", path, record.inode, String(record.offset), String(back)], { timeout: TIMEOUT });
+    answer = await port.exec("/bin/sh", ["-c", BACK_SCRIPT, "sh", path, record.inode, String(record.start), String(record.offset), String(back)], { timeout: TIMEOUT });
   } catch (error) {
-    return failure("status.recordFailed", error?.message ?? error);
+    return failed(error?.message ?? error);
   }
-  if (answer.code !== 0) return failure("status.recordFailed", answer.stderr || answer.stdout || `exit ${answer.code}`);
+  if (answer.code !== 0) return failed(answer.stderr || answer.stdout || `exit ${answer.code}`);
   const out = String(answer.stdout ?? "");
-  const kept = before?.inode === record.inode ? before.last ?? null : null;
-  if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true } };
-  if (!out.startsWith("@@back")) return failure("status.recordFailed", out);
-  const next = { ...record, seen: [], requests: [], looked: true };
-  for (const line of out.split("\n").slice(1)) takeLine(next, line);
-  if (!next.last) return { ok: true, record: { ...record, looked: true, last: kept } };
+  if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true, fallback: null } };
+  if (!out.startsWith("@@back")) return failed(out);
+  const next = { ...record, seen: [], requests: [], looked: true, fallback: null };
+  for (const line of answerLines(out.split("\n").slice(1))) takeLine(next, line);
+  if (!next.last) return { ok: true, record: { ...record, looked: true, fallback: null, last: kept } };
   next.requests = [...next.requests, ...record.requests].slice(-REQUESTS_MAX);
   return { ok: true, record: next };
 }

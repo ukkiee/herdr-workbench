@@ -2045,9 +2045,16 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `sh`의 `tail`로 처음엔 마지막 `RECORD_MAX`(512 KiB), 그다음엔 inode와 읽은 위치에서 늘어난 바이트만 받는다. 파일이 바뀌거나
   줄면 처음부터, 두 읽기 사이에 `RECORD_MAX`보다 많이 늘면 마지막 `RECORD_MAX`부터 다시 센다. 기록의 처음부터가 아닌 읽기가
   응답을 하나도 찾지 못하면(툴 결과 한 줄이 수 MB일 수 있고, 두 응답 사이에 약 8 MB가 쓰인 기록이 있었다) `lookBack`이 그
-  바이트 앞 `LOOK_BACK`(16 MiB)에서 `grep`으로 마지막 응답과 그 요청 줄만 한 번 받아, 모델·컨텍스트·캐시를 그 응답에서 잇고
-  토큰은 그 응답부터 센다(그 사이에 쓰인 응답이 없으므로 `since`가 맞다). 거기에도 없으면 같은 파일에서 앞서 읽은 응답을
-  두고 토큰은 숨긴다. 이것이 없으면 다른 에이전트를 보고 돌아오거나(`kept.agent`가 한 칸이라 기록을 새로 읽는다) 한 턴이 큰
+  파일을 처음 읽기 시작한 곳(`start`) 앞 `LOOK_BACK`(16 MiB)부터 읽은 끝까지에서 응답 후보와 그 요청 줄만 한 번 받아, 모델·
+  컨텍스트·캐시를 그 응답에서 잇고 토큰은 그 응답부터 센다(그 사이에 쓰인 응답이 없으므로 `since`가 맞다). 끝에서 재면 이미
+  읽은 꼬리가 16 MiB를 갉아먹고, 시작에서 재면 꼬리 경계에 걸친 응답도 한 줄로 받는다. 후보는 `grep`이 고른 마지막
+  `ANSWER_LINES`(16)줄이고, 그 가운데 `JSON.parse`가 본 흐름의 응답으로 읽는 마지막 줄을 JS가 고른다(`answerLines`).
+  `grep`은 안에 응답을 품은 줄(하위 에이전트의 progress)과 창 시작에 잘린 응답의 끝을 가리지 못한다. 한 줄은
+  `ANSWER_BYTES`(64 KiB)까지만 받아 답이 1 MiB 남짓을 넘지 않는다. 한 응답은 블록마다 같은 usage의 줄이라 긴 블록을 건너뛰어도
+  같은 응답의 짧은 블록이 남는다. 거기에도 없으면 같은 파일에서 앞서 읽은 응답을 두고 토큰은 숨긴다. 다만 파일이 제자리에서
+  앞서 읽은 끝보다 작아졌으면(같은 inode) 그 응답은 기록에 없어 두지 않는다. `lookBack`의 `exec`가 실패하면 그 응답을
+  `fallback`으로 남겨 실패한 읽기는 흐리게 그리고, 다음 읽기의 찾기가 그것으로 돌아간다. 남기지 않으면 다음 찾기는 창 밖의
+  그 응답을 되살리지 못한다. 이것이 없으면 다른 에이전트를 보고 돌아오거나(`kept.agent`가 한 칸이라 기록을 새로 읽는다) 한 턴이 큰
   결과를 쓰는 동안 모델·컨텍스트·캐시·토큰이 사라진다. 한 응답은 content 블록마다
   같은 message id·request id·usage로 여러 줄이라 한 번만 세고(최근 64개 id를 기억), `<synthetic>` 줄과 sidechain 줄은 세지
   않는다. 캐시는 응답이 쓰인 때가 아니라 그 응답의 `requestRef`가 가리키는 api-request 줄의 시각부터 산다. 창 크기·자동 압축
@@ -2068,10 +2075,11 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   첫 줄(버전)과 마지막 `turn_context`(모델·effort)는 새 rollout을 처음 볼 때 한 번 읽고 나머지는 Claude 기록처럼 꼬리에서
   읽는다. `token_count`가 세션 누계라 꼬리만으로 세션 전체 토큰을 안다. 캐시 수명이 기록에 없어 캐시 항목은 마지막 응답 뒤
   지난 시간이고, 한도는 마지막 `rate_limits`다.
-- **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
-  기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾아, 꼬리 512 KiB(없으면 꼬리
-  `LOOK_BACK`) 가운데 본 흐름의 마지막 답과 그 요청 줄만(약 2 KB) 돌려준다. 답을 고르는 `grep`은 `claude-session.js`의
-  `ANSWER_FILTER` 하나다. 폴더 이름을 cwd로 만들지 않는 것은 ASCII가 아닌 cwd에서 `sh`가 Claude Code와
+- **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번(드물게 두 번)으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
+  기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾아, 꼬리 512 KiB(`grep`이 후보를
+  못 찾으면 같은 `exec`에서 꼬리 `LOOK_BACK`) 가운데 답 후보와 그 요청 줄만 돌려준다. 후보를 고르고 내는 `sh`는
+  `claude-session.js`의 `ANSWER_SH` 하나이고, 답은 `answerLines`가 `JSON.parse`로 고른다. 512 KiB의 후보가 모두 답이 아니면
+  꼬리 `LOOK_BACK`으로 `exec`를 한 번 더 한다. 셸은 JSON을 읽지 못해 이 판정을 그 자리에서 할 수 없다. 폴더 이름을 cwd로 만들지 않는 것은 ASCII가 아닌 cwd에서 `sh`가 Claude Code와
   같은 이름을 만들 수 없기 때문이다. 한 줄로는 세션 전체 토큰도 계정도 알 수 없어 토큰과 한도는 없다. 다른 기계의 `exec`가
   몇 분 답하지 않은 적이 있고 Herdr는 동시 `exec`를 16개로 막으므로, Herdr의 timeout과 사본의 시계(`port.wait`)로
   `REMOTE_MS`(5초)에 포기하고(`status.remoteSlow`), 그 `exec`가 아직 돌아오지 않았으면 다음 원격 읽기를 시작하지 않고

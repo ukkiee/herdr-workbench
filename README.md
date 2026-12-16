@@ -1358,7 +1358,7 @@ no file is open.
     - for a Claude Code agent, it reads `sessions/<pid>.json` in the account folders (`<pid>`
       the agent's foreground process, as Herdr gives it), then with one `sh` and `tail` the
       bytes its session record grew by, at most the last 512 KiB, and when those hold no answer,
-      once, the last answer in the 16 MiB before them (`tail`, `head`, `grep`, `sed`); every 60 seconds, with
+      once, the last answer in the 16 MiB before them (`tail`, `head`, `grep`, `awk`, `sed`); every 60 seconds, with
       `awk`, it prints only the `cachedUsageUtilization` and `oauthAccount` keys of the
       account's `.claude.json` (`~/.claude.json` for `~/.claude`);
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
@@ -1396,9 +1396,11 @@ no file is open.
 - **Programs on another machine**: in a remote space the editor pane runs, on that machine
   through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
   files there.
-  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `tail`,
+  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `awk`, `tail`,
     `head`, `tr`) that finds the session under that machine's `~/.claude*` folders and sends
-    back only its last answer, about 2 KB, found in the record's last 512 KiB, else its last 16 MiB. It waits at most 5 seconds and starts no other read
+    back only its last answer lines and their requests, some KB and at most about 1 MiB, found in
+    the record's last 512 KiB, else its last 16 MiB (a second `sh` when the 512 KiB hold only lines
+    that aren't an answer). It waits at most 5 seconds for each and starts no other read
     of another machine until that one answers. The Agent popup's This session tab runs
     `node -e` there.
   - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on

@@ -285,4 +285,26 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   assert.ok(skipped.record.offset > first.record.offset);
   assert.deepEqual([skipped.fail, agentValues(skipped, one, clock).model?.name], [null, "Opus 5.5"]);
 }
+// The look before the new bytes fails once, after more than LOOK_BACK was added past the last
+// response: that read fails with the response before drawn dim, and the next one, which can't reach
+// it any more, still has it.
+{
+  ws = { focused: { space: "s1", pane: "p1", terminal: "t1" }, agents: [agent("t1", "p1", "s1")], spaces, terminals };
+  writeFileSync(record, lines("claude-opus-5-5"));
+  const one = activeAgent(noteFocus({}, port), port);
+  const first = await readAgent(port, null, one);
+  assert.equal(agentValues(first, one, clock).model?.name, "Opus 5.5");
+  const mib = `${JSON.stringify({ type: "user", message: { content: "x".repeat(1024 * 1024) } })}\n`;
+  appendFileSync(record, mib.repeat(17 + 1));
+  let refused = 0;
+  const refusing = { ...port, exec: async (command, args, options) => {
+    if (String(args[1]).startsWith("src=$1") && refused++ === 0) throw new Error("too many execs");
+    return exec(command, args, options);
+  } };
+  const failed = await readAgent(refusing, first, one);
+  assert.deepEqual([failed.fail?.key, agentValues(failed, one, clock).model?.name], ["status.recordFailed", "Opus 5.5"]);
+  const retried = await readAgent(refusing, failed, one);
+  assert.deepEqual([refused, retried.fail, agentValues(retried, one, clock).model?.name], [2, null, "Opus 5.5"]);
+  writeFileSync(record, lines("claude-opus-5-5"));
+}
 console.log("ok");
