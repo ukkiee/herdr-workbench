@@ -867,6 +867,9 @@ const ghAnswer = async (cmd, args) => {
   const printed = [
     "@@session\t/home/far/.claude\t/home/far/.claude/projects/-home-far-app/aaaa-1111.jsonl",
     JSON.stringify({ pid: 35780, sessionId: "aaaa-1111", cwd: "/home/far/app", updatedAt: T0, version: "2.1.345" }),
+    // The window looked in and one candidate with its request line, as ANSWER_SH's batch prints them.
+    "@@window 77 0 2000 524288",
+    "@@cand 400 300",
     JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
     JSON.stringify({ isSidechain: false, type: "assistant", message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
       timestamp: iso(T0 + 5000), effort: "high", version: "2.1.345" }),
@@ -1163,8 +1166,8 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   answer = async (_command, args) => {
     const script = args[1];
     if (script.startsWith("home=")) return { code: 0, stdout: `found\t${acc}\t${acc}\t${acc}/sessions\t${acc}/projects\n`, stderr: "" };
+    if (script.startsWith("set -f") || script.startsWith("f=$1; known=")) return sh(args);
     if (script.startsWith("f=$1")) return { code: 0, stdout: `@@usage\n${LIMITS}\n`, stderr: "" };
-    if (script.startsWith("set -f") || script.startsWith("src=$1")) return sh(args);
     return { code: 0, stdout: BUNDLE, stderr: "" };
   };
   onA();

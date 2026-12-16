@@ -93,43 +93,59 @@ const RECORD_SCRIPT = [
   "exit 0",
 ].join("\n");
 
-// The sh filter that keeps, of a record's lines, those that may be a main-thread response:
-// takeLine's rule, as near as grep can say it. It can't tell a response from a line that holds one
-// inside it (a sub-agent's progress) or from the end of one cut by where the bytes start, so the
-// sh prints the last ANSWER_LINES of them and answerLines picks with JSON.parse.
-export const ANSWER_FILTER = "grep '\"type\":\"assistant\"' | grep '\"usage\"' | grep -v '\"isSidechain\":true' | grep -v '\"model\":\"<synthetic>\"'";
-// How many of those lines the sh prints, and the longest one it prints (bytes): one response is a
-// line per content block, each with the response's usage, and a block can be hundreds of KB (a
-// file written whole), so a longer one is left out for a shorter block of the same response, and
-// at most about a MiB comes back.
-const ANSWER_LINES = 16;
-const ANSWER_BYTES = 64 * 1024;
-// sh functions over `win` (a function the script defines, printing the bytes to look in): pick
-// sets $lines to the candidates, emit prints the request lines they name and then them.
+// What the sh keeps of a record's lines as a candidate main-thread response: takeLine's rule, as
+// near as a byte match can say it. It can't tell a response from a line that holds one inside it
+// (a sub-agent's progress) or from the end of one cut by where the bytes start, so the sh only
+// says where candidates are, newest first, and hands their lines over a batch at a time for
+// answerOf to try with JSON.parse.
+// How many candidates one exec hands over, and how many bytes: the first one goes whatever its
+// size up to ANSWER_LINE, the others while the batch stays within ANSWER_BYTES.
+export const ANSWER_BATCH = 16;
+export const ANSWER_BYTES = 1024 * 1024;
+// The longest candidate handed over (bytes). Claude Code writes one line per content block, and a
+// block can be hundreds of KB (a file written whole). A longer one is never read, so whatever is
+// older than it can't be told to be the last response.
+export const ANSWER_LINE = 1024 * 1024;
+// The most execs one look makes for its batches. Candidates still unread past them, like one
+// longer than ANSWER_LINE, leave the last response unknown: never the one before shown as it.
+export const ANSWER_EXECS = 3;
+// awk over the window (base: its first byte's offset in the file): for the candidates beginning
+// before upto, newest first, at most n + 1 lines "<offset> <length> <request offset> <request
+// length>" (the request line the candidate's requestRef names, "- -" when the window has none).
+const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\") && !index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { if (base + off < upto) { c++; o[c] = base + off; l[c] = length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i >= c - n; i--) print o[i], l[i], r[i] }";
+// sh over $f, the window $start to $end and $upto: win prints the window, pick sets $cands, batch
+// prints "@@cand <offset> <length>", the request line (empty without one) and the candidate for
+// each one it hands over, then "@@next <offset> <length>" for the newest one it didn't.
 export const ANSWER_SH = [
-  `pick() { lines=$(win | ${ANSWER_FILTER} | awk -v max=${ANSWER_BYTES} 'length($0) <= max' | tail -n ${ANSWER_LINES}); }`,
-  "emit() {",
-  "  [ -n \"$lines\" ] || return 0",
-  "  refs=$(printf '%s\\n' \"$lines\" | sed -n 's/.*\"requestRef\":\"\\([^\"]*\\)\".*/\"id\":\"\\1\"/p')",
-  `  if [ -n "$refs" ]; then win | grep '"type":"api-request"' | grep -F "$refs" | tail -n ${ANSWER_LINES}; fi`,
-  "  printf '%s\\n' \"$lines\"",
+  "win() { tail -c +$((start + 1)) \"$f\" | head -c $((end - start)); }",
+  `pick() { cands=$(win | awk -v base="$start" -v upto="$upto" -v n=${ANSWER_BATCH} '${CANDIDATES_AWK}'); }`,
+  "batch() {",
+  "  [ -n \"$cands\" ] || return 0",
+  "  count=0; total=0",
+  "  printf '%s\\n' \"$cands\" | while read -r o l qo ql; do",
+  `    if [ "$count" -ge ${ANSWER_BATCH} ] || [ "$l" -gt ${ANSWER_LINE} ] || { [ "$count" -gt 0 ] && [ $((total + l)) -gt ${ANSWER_BYTES} ]; }; then echo "@@next $o $l"; break; fi`,
+  "    count=$((count + 1)); total=$((total + l))",
+  "    echo \"@@cand $o $l\"",
+  `    if [ "$qo" != - ] && [ "$ql" -le ${ANSWER_LINE} ]; then tail -c +$((qo + 1)) "$f" | head -c "$ql"; fi`,
+  "    echo",
+  "    tail -c +$((o + 1)) \"$f\" | head -c \"$l\"",
+  "    echo",
+  "  done",
   "}",
 ];
 
-// Run as `sh -c BACK_SCRIPT sh <path> <inode> <start> <end> <back>`: "@@moved" when the file is
-// another than inode, else "@@back" and then, of the bytes from <start> - <back> to <end>, what
-// ANSWER_SH's emit prints.
-const BACK_SCRIPT = [
-  "src=$1; known=$2; first=$3; end=$4; back=$5",
+// Run as `sh -c BATCH_SCRIPT sh <path> <inode> <start> <end> <upto>`: "@@moved" when the file is
+// another than inode, else "@@batch" and what ANSWER_SH's batch prints of the bytes from <start> to
+// <end> for the candidates beginning before <upto>. Here and on another machine (claude-remote.js).
+export const BATCH_SCRIPT = [
+  "f=$1; known=$2; start=$3; end=$4; upto=$5",
   "set -f; LC_ALL=C; export LC_ALL",
-  "[ -r \"$src\" ] || { echo \"cannot read $src\" >&2; exit 3; }",
-  "set -- $(ls -i \"$src\")",
+  "[ -r \"$f\" ] || { echo \"cannot read $f\" >&2; exit 3; }",
+  "set -- $(ls -i \"$f\")",
   "[ \"$1\" = \"$known\" ] || { echo \"@@moved\"; exit 0; }",
-  "start=$((first - back)); [ \"$start\" -gt 0 ] || start=0",
-  "echo \"@@back\"",
-  "win() { tail -c +$((start + 1)) \"$src\" | head -c $((end - start)); }",
+  "echo \"@@batch\"",
   ...ANSWER_SH,
-  "pick; emit",
+  "pick; batch",
   "exit 0",
 ].join("\n");
 
@@ -220,13 +236,29 @@ function takeLine(record, line) {
 // "<synthetic>" one.
 const isAnswer = (one) => one?.type === "assistant" && !one.isSidechain && Boolean(one.message?.usage) && one.message.model !== "<synthetic>";
 
-// answerLines(lines) → of the lines ANSWER_SH's emit printed, those for takeLine: every request
-// line, and of the candidates only the last one that is a response.
-export function answerLines(lines) {
-  let last = -1;
-  for (let i = lines.length - 1; i >= 0 && last < 0; i--) if (lines[i].includes('"type":"assistant"') && isAnswer(parsed(lines[i]))) last = i;
-  return lines.filter((line, i) => i === last || line.includes('"type":"api-request"'));
+// answerOf(lines) → what one batch (ANSWER_SH's, the lines after its header) says, newest first:
+//   { lines }        the newest candidate JSON.parse takes for a response, after its request line
+//                    when one came: for takeLine
+//   { next }         none of those handed over is one, and the newest left is { offset, length }
+//   { done: true }   none of them is one, and no candidate is left
+export function answerOf(lines) {
+  let next = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^@@cand \d+ \d+$/.test(lines[i])) {
+      const request = lines[i + 1] ?? "", line = lines[i + 2] ?? "";
+      i += 2;
+      if (line.includes('"type":"assistant"') && isAnswer(parsed(line))) return { lines: request ? [request, line] : [line] };
+      continue;
+    }
+    const more = /^@@next (\d+) (\d+)$/.exec(lines[i]);
+    if (more) next = { offset: Number(more[1]), length: Number(more[2]) };
+  }
+  return next ? { next } : { done: true };
 }
+
+// nextBatch(said, execs) → where the next batch starts (its upto), or null when the look ends:
+// said is answerOf's, execs how many the look made.
+export const nextBatch = (said, execs) => (said.next && said.next.length <= ANSWER_LINE && execs < ANSWER_EXECS ? said.next.offset + 1 : null);
 
 // The cache's lifetime when the request line isn't read: what the response asked for, else
 // which kind of write it made, else Claude Code's default of five minutes.
@@ -241,28 +273,40 @@ function ttlOf(one, tokens) {
 // where its first read started (a response cut by that start included), its counts starting at
 // that response (none was written between it and the bytes read), and looked set so the next
 // reads don't look again. Any other record comes back as it is.
-// When nothing is found, the last response of before (the record of the read before) stays if the
-// file still holds it: the same file, not cut short below where before ended. It stays with no
-// counts. A look that fails comes back with it as fallback, and looked unset. One exec.
+// When no response is there, the last response of before (the record of the read before) stays if
+// the file still holds it: the same file, not cut short below where before ended. It stays with no
+// counts. When the look can't tell (a candidate longer than ANSWER_LINE, or more than ANSWER_EXECS
+// batches), none stays: the response before may not be the last one. A look that fails comes back
+// with it as fallback, and looked unset. Up to ANSWER_EXECS execs.
 export async function lookBack(port, path, record, before, { back = LOOK_BACK } = {}) {
   if (!record || record.last || record.whole || record.looked) return { ok: true, record };
   const kept = before?.inode === record.inode && record.offset >= before.offset ? before.last ?? before.fallback ?? null : null;
   const failed = (detail) => ({ ...failure("status.recordFailed", detail), record: { ...record, fallback: kept } });
-  let answer;
-  try {
-    answer = await port.exec("/bin/sh", ["-c", BACK_SCRIPT, "sh", path, record.inode, String(record.start), String(record.offset), String(back)], { timeout: TIMEOUT });
-  } catch (error) {
-    return failed(error?.message ?? error);
+  const start = Math.max(0, record.start - back);
+  let upto = record.offset;
+  for (let execs = 1; ; execs++) {
+    let answer;
+    try {
+      answer = await port.exec("/bin/sh", ["-c", BATCH_SCRIPT, "sh", path, record.inode, String(start), String(record.offset), String(upto)], { timeout: TIMEOUT });
+    } catch (error) {
+      return failed(error?.message ?? error);
+    }
+    if (answer.code !== 0) return failed(answer.stderr || answer.stdout || `exit ${answer.code}`);
+    const out = String(answer.stdout ?? "");
+    if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true, fallback: null } };
+    if (!out.startsWith("@@batch")) return failed(out);
+    const said = answerOf(out.split("\n").slice(1));
+    if (said.lines) {
+      const next = { ...record, seen: [], requests: [], looked: true, fallback: null };
+      for (const line of said.lines) takeLine(next, line);
+      next.requests = [...next.requests, ...record.requests].slice(-REQUESTS_MAX);
+      return { ok: true, record: next };
+    }
+    if (said.done) return { ok: true, record: { ...record, looked: true, fallback: null, last: kept } };
+    const more = nextBatch(said, execs);
+    if (more === null) return { ok: true, record: { ...record, looked: true, fallback: null, last: null } };
+    upto = more;
   }
-  if (answer.code !== 0) return failed(answer.stderr || answer.stdout || `exit ${answer.code}`);
-  const out = String(answer.stdout ?? "");
-  if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true, fallback: null } };
-  if (!out.startsWith("@@back")) return failed(out);
-  const next = { ...record, seen: [], requests: [], looked: true, fallback: null };
-  for (const line of answerLines(out.split("\n").slice(1))) takeLine(next, line);
-  if (!next.last) return { ok: true, record: { ...record, looked: true, fallback: null, last: kept } };
-  next.requests = [...next.requests, ...record.requests].slice(-REQUESTS_MAX);
-  return { ok: true, record: next };
 }
 
 // utf8Length(text) → the bytes a text takes in UTF-8: what a record's offset counts in.

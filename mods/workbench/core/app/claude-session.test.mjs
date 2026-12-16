@@ -187,6 +187,25 @@ let record;
   const tail = takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk);
   const back = await lookBack(port, nested, tail, null);
   assert.deepEqual([back.record.last?.model, back.record.last?.at, back.record.last?.cacheFrom], ["claude-opus-5-5", T0 + 3000, T0]);
+  // Twenty of them, more than one exec looks at: found with a further one. Eighty, more than a
+  // look's execs reach: no response, and not the read before's either.
+  const many = (n) => [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: n }, () => progress), ...Array.from({ length: 20 }, () => filler), ""].join("\n");
+  writeFileSync(nested, many(20));
+  const twenty = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), null);
+  assert.equal(twenty.record.last?.at, T0 + 3000);
+  writeFileSync(nested, many(80));
+  const eighty = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), twenty.record);
+  assert.deepEqual([eighty.ok, eighty.record.last], [true, null]);
+}
+
+// The last response is one block of 80 KiB: it is found, not the response before it.
+{
+  const big = join(sub.path, "projects", "-work-my-repo-x", "big.jsonl");
+  const filler = user("x".repeat(400));
+  const blocks = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1 }).replace('{"isSidechain"', `{"pad":"${"y".repeat(80 * 1024)}","isSidechain"`);
+  writeFileSync(big, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), blocks, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const back = await lookBack(port, big, takeRecord(null, (await readRecord(port, big, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
 }
 
 // The response just before the first bytes read: looked for in the `back` bytes before where those

@@ -128,6 +128,29 @@ assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, call
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 state = await readRemoteAgent(port, state, agent, "far");
 
+// The last response is one block of 80 KiB: it is the one read, not the response before it.
+const bigAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 9500, extra: { pad: "y".repeat(80 * 1024) } });
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${bigAnswer}\n`);
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name], [null, "Haiku 5.5"]);
+// Twenty progress records after the last response, more than one exec looks at: the response is
+// still found, with a further exec.
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${Array.from({ length: 20 }, () => progress).join("\n")}\n`);
+calls = [];
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 2]);
+// More progress records than the read's execs look at, or a newer candidate longer than a line is
+// taken: the response before them isn't shown as the last one.
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${Array.from({ length: 80 }, () => progress).join("\n")}\n`);
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
+const hugeAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 9500, extra: { pad: "y".repeat(1100 * 1024) } });
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${hugeAnswer}\n`);
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+state = await readRemoteAgent(port, state, agent, "far");
+
 // A pid no account folder names: no session, no failure, nothing to show.
 terminals = [{ address: "far/t3", foreground: { pid: 99999, name: "claude" } }];
 const none = await readRemoteAgent(port, state, agent, "far");

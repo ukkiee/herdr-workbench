@@ -298,7 +298,7 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   appendFileSync(record, mib.repeat(17 + 1));
   let refused = 0;
   const refusing = { ...port, exec: async (command, args, options) => {
-    if (String(args[1]).startsWith("src=$1") && refused++ === 0) throw new Error("too many execs");
+    if (String(args[1]).startsWith("f=$1; known=") && refused++ === 0) throw new Error("too many execs");
     return exec(command, args, options);
   } };
   const failed = await readAgent(refusing, first, one);
