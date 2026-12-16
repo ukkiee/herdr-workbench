@@ -1180,7 +1180,8 @@ nothing.
     context now with the compactions; under them the requests, what one costs on average, the
     last compaction's size before and after, and the sub-agents. The cost per request as at most
     60 bars, with the tallest bar's sum and the first and the last request's times, the bars right
-    after a compaction in yellow, named by a legend at the chart's title; the pointer on a bar
+    after a compaction in yellow, named by a legend at the chart's title, with how many requests a
+    bar holds beside the title; the pointer on a bar
     reads out its times, requests and amount. The money spent on input, cache write, cache read
     and output, with what the cache gone cold wrote again as a share of the total and a tool
     result that came back the same; the 3 costliest requests with their time and why they cost
@@ -1197,7 +1198,7 @@ nothing.
     passed, the exact time in the tooltip) and the pace, the share used against the share of the
     window gone (`Fast pace`, `On pace`, `Easy pace`; none in the window's first 10%). The bar
     and the share turn yellow from 75% and red from 90%, as on the Status bar. Under them, per
-    account, today, 7 days, 30 days and all. A Codex account no folder is signed in to shows as
+    account, today, 7 days, 30 days and all, large token counts in short units (`9.2B`). A Codex account no folder is signed in to shows as
     `Codex · another account`, a Claude Code account folder the list no longer has
     (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
     before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,

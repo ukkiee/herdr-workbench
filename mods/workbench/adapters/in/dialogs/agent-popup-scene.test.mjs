@@ -291,9 +291,14 @@ let spec;
   // The legend sits in the chart's title row, a square of the marked bar's color with its words,
   // so the color doesn't carry the meaning alone; the axis under the bars holds the two times only.
   const head = one(drawn, "agent-chart-head");
-  assert.equal(textOf(head), "Cost per requestafter a compaction1 bar = 2 requests");
+  // How many requests a bar holds goes by the title, the legend's words on the right stand alone:
+  // the two don't read as one phrase.
+  assert.equal(textOf(head), "Cost per request2 requests a barafter a compaction");
   const legend = one(head, "agent-chart-legend");
   assert.equal(textOf(legend), "after a compaction");
+  const heads = head.children.map(view).filter(Boolean);
+  assert.ok(heads.findIndex((n) => textOf(n) === "2 requests a bar") < heads.findIndex((n) => n === legend), "the bar's size before the legend");
+  assert.ok(heads.findIndex((n) => textOf(n) === "2 requests a bar") === heads.findIndex((n) => textOf(n) === "Cost per request") + 1, "the bar's size right after the title");
   assert.equal(one(legend, "agent-legend-mark").calls.bg[0], COLORS.ansi3, "the legend's square is the marked bar's color");
   assert.equal(find(drawn, "agent-chart-legend").length, 1, "one legend, in the title row");
   assert.deepEqual(["agent-chart-scale", "agent-chart-axis-from", "agent-chart-axis-to"].map((id) => textOf(one(drawn, id))), ["$1.20", at, end]);
@@ -578,7 +583,7 @@ let spec;
   assert.equal(one(area, "agent-limit-head-8").calls.tooltip[0], "Claude · ~/.claude-8 · Max plan · as of 0s ago", "the whole line, which a long name cuts");
   assert.ok(one(area, "agent-accounts-foot-0"), "the notes scroll with the rows");
   const order = area.children.map(view).map((node) => node?.calls.id?.[0]);
-  assert.deepEqual(order.slice(0, 2), ["agent-limits", "agent-accounts-head"], "the limits above the sums");
+  assert.deepEqual(order.slice(0, 2), ["agent-limits", "agent-accounts-table"], "the limits above the sums");
   const bars = find(tab, "").filter((node) => node.kind === "scrollbar");
   assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
 }
@@ -774,7 +779,8 @@ function heightOf(node, own = true) {
   const BODY = 470 - 36 - 30;
   const rows = (n, make) => Array.from({ length: n }, (_, i) => make(i));
   // A summary at its fullest: five costly requests and tool results, the cold cache and two
-  // repeated results, and a failure after it, so the note comes first.
+  // repeated results. With a failure after it the note comes first; that fits with one repeated
+  // result, and with two the tools' row, last, is what the body's bottom edge cuts.
   const FULL = {
     ...SUMMARY, top: rows(5, (i) => ({ ...SUMMARY.top[0], n: 21 + i })), tools: rows(5, (i) => ({ ...SUMMARY.tools[0], name: "Tool" + i })),
     hints: { ...SUMMARY.hints, repeated: rows(2, (i) => ({ name: "Read" + i, chars: 45000, count: 3 })) },
@@ -783,7 +789,8 @@ function heightOf(node, own = true) {
   const draw = (body, tab, tr) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs(tab, null, tr), body }, null, () => {});
   for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
-    for (const [kept, what] of [[{ summary: FULL, fail }, "the fullest summary with a note"], [{ summary: { ...SUMMARY, tools: [], top: [], hints: { cold: null, repeated: [] } }, fail: null }, "an empty one"]]) {
+    const lessSaved = { ...FULL, hints: { ...SUMMARY.hints, repeated: rows(1, (i) => ({ name: "Read" + i, chars: 45000, count: 3 })) } };
+    for (const [kept, what] of [[{ summary: FULL, fail: null }, "the fullest summary"], [{ summary: lessSaved, fail }, "two savings with a note"], [{ summary: { ...SUMMARY, tools: [], top: [], hints: { cold: null, repeated: [] } }, fail: null }, "an empty one"]]) {
       const body = one(draw(sessionModel({ kept }, tr, clock), "session", tr), "agent-popup-body");
       assert.ok(heightOf(body, false) <= BODY, lang + ", " + what + ": " + heightOf(body, false) + " px in " + BODY);
     }
@@ -791,17 +798,97 @@ function heightOf(node, own = true) {
       fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" } }, tr), "today", tr), "agent-today");
     assert.ok(heightOf(today, false) <= BODY, lang + ", Today at its fullest with a note: " + heightOf(today, false));
   }
-  // The skeleton holds each part's place at the part's height: nothing moves when the answer
-  // comes, whatever the summary holds.
+  // The skeleton holds each part's place at the part's height in the common summary (one line of
+  // savings, three costly requests, a tool result): nothing moves when that answer comes. A
+  // summary with more lines pushes the parts under them down.
   const tr = translator("en");
   const parts = (el, id) => one(el, id).children.map((c) => heightOf(view(c)));
   const skeleton = parts(draw(sessionModel({ kept: null }, tr, clock), "session", tr), "agent-popup-skeleton");
-  for (const kept of [{ summary: FULL, fail: null }, { summary: { ...SUMMARY, tools: [], top: [], hints: { cold: null, repeated: [] } }, fail: null }]) {
-    assert.deepEqual(parts(draw(sessionModel({ kept }, tr, clock), "session", tr), "agent-popup-body"), skeleton);
-  }
+  const common = { ...SUMMARY, top: rows(3, (i) => ({ ...SUMMARY.top[0], n: 21 + i })), hints: { ...SUMMARY.hints, repeated: [] } };
+  assert.deepEqual(parts(draw(sessionModel({ kept: { summary: common, fail: null } }, tr, clock), "session", tr), "agent-popup-body"), skeleton);
+  assert.equal(one(draw(sessionModel({ kept: null }, tr, clock), "session", tr), "agent-popup-skeleton").calls.gap[0], one(draw(sessionModel({ kept: { summary: common, fail: null } }, tr, clock), "session", tr), "agent-popup-body").calls.gap[0], "the skeleton's gap is the parts'");
   const usage = { at: clock, usage: USAGE, fail: null, why: null };
-  assert.deepEqual(parts(draw(todayModel({ usage }, tr), "today", tr), "agent-today").slice(0, 2), parts(draw(todayModel({ usage: null }, tr), "today", tr), "agent-popup-skeleton").slice(0, 2),
+  assert.deepEqual(parts(draw(todayModel({ usage }, tr), "today", tr), "agent-today").slice(0, 1), parts(draw(todayModel({ usage: null }, tr), "today", tr), "agent-popup-skeleton").slice(0, 1),
     "the line and the days' chart");
+}
+
+// Spacing: one gap between the blocks of every tab, and a smaller one under a block's title. A
+// line a summary doesn't have leaves no place: the cold cache's line is the block's last, and the
+// costly requests' title follows it at the gap.
+// boxOf(node, id) → [top, bottom] of the first element whose id starts with id, laid out as
+// heightOf measures (a row's children at its top).
+function boxOf(node, id, y = 0) {
+  const own = node.calls.id?.[0];
+  if (typeof own === "string" && own.startsWith(id)) return [y, y + heightOf(node)];
+  let at = y + (node.calls.py?.[0] ?? 0) + (node.calls.pt?.[0] ?? 0);
+  for (const child of node.children.map(view)) {
+    if (!child) continue;
+    const found = boxOf(child, id, at);
+    if (found) return found;
+    if (node.kind === "v_flex") at += heightOf(child) + (node.calls.gap?.[0] ?? 0);
+  }
+  return null;
+}
+{
+  const { sessionModel, todayModel } = await import("../logic/agent-popup-model.js");
+  const tr = translator("en");
+  const draw = (body, tab) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs(tab, null, tr), body }, null, () => {});
+  const after = (el, above, below) => boxOf(el, below)[0] - boxOf(el, above)[1];
+  const lean = { ...SUMMARY, top: [0, 1, 2].map((i) => ({ ...SUMMARY.top[0], n: 21 + i })), tools: [], hints: { ...SUMMARY.hints, repeated: [] } };
+  const session = one(draw(sessionModel({ kept: { summary: lean, fail: null } }, tr, clock), "session"), "agent-popup-body");
+  const gap = session.calls.gap[0];
+  assert.ok(gap >= 10 && gap <= 14, "a gap of about 12 px: " + gap);
+  assert.equal(find(session, "agent-saving-").length, 1);
+  assert.equal(find(session, "agent-tools").length, 0, "no tools' row without a tool result");
+  assert.deepEqual([after(session, "agent-summary", "agent-chart"), after(session, "agent-chart-axis", "agent-mix"), after(session, "agent-saving-0", "agent-top"), after(session, "agent-top-0", "agent-top-1") < gap],
+    [gap, gap, gap, true], "the gap between the blocks, the small line's included; rows closer");
+  const title = after(session, "agent-chart-head", "agent-bars");
+  assert.ok(title > 0 && title < gap, "the title's gap is smaller: " + title);
+  assert.equal(after(session, "agent-stats-values", "agent-summary"), title, "the numbers' small line sits at the title's gap");
+  assert.equal(boxOf(session, "agent-top~title")[0], boxOf(session, "agent-top")[0], "the title is the block's top");
+  assert.equal(after(session, "agent-top~title", "agent-top-0"), title);
+  const today = one(draw(todayModel({ usage: { at: clock, usage: USAGE, fail: null, why: null } }, tr), "today"), "agent-today");
+  assert.equal(today.calls.gap[0], gap, "Today's blocks at the same gap");
+  assert.equal(after(today, "agent-today-total", "agent-days"), title, "the day's line titles the chart");
+  assert.equal(after(today, "agent-sessions~title", "agent-sessions-0"), title);
+  const folder = "/home/someone/.claude";
+  const accounts = draw(accountsModel({ noNode: null, usage: { at: clock, usage: USAGE, fail: null, why: null }, limits: { [folder]: { at: clock, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }], plan: "Max", fetchedAt: clock }, fail: null } }, home: "/home/someone" }, tr, clock), "accounts");
+  const area = one(accounts, "agent-accounts-rows");
+  assert.equal(area.calls.gap[0], gap, "Accounts' blocks at the same gap");
+  assert.equal(one(accounts, "agent-accounts").calls.gap[0], gap);
+  assert.equal(after(area, "agent-limits", "agent-accounts-head"), gap);
+  assert.equal(after(area, "agent-account-sums-" + (USAGE.accounts.length - 1), "agent-accounts-foot-0"), gap, "the notes follow the table; the rest of the height is under them");
+  assert.equal(after(area, "agent-limits~title", "agent-limit-account-0"), title);
+}
+
+// Accounts: a cell never breaks its line, and a long sum of tokens fits its column in en and ko;
+// the limits' columns stand at the same places in every account's rows.
+{
+  const { compact } = await import("../logic/status-face.js");
+  const folder = (i) => "/home/someone/.claude-" + i;
+  for (const lang of ["en", "ko"]) {
+    const tr = translator(lang);
+    const big = { ...USAGE.accounts[1], unassigned: false, path: "/home/someone/.codex", kind: "codex", month: [9242.6e6, 0, 9242.6e6], all: [999.94e12, 0, 999.94e12] };
+    const many = { ...USAGE, accounts: [...Array.from({ length: 2 }, (_, i) => ({ ...USAGE.accounts[0], path: folder(i) })), big] };
+    const limits = { [folder(0)]: { at: clock, limits: { windows: [{ id: "5h", used: 0.04, resetsAt: clock + 60000 }, { id: "7d", used: 1, resetsAt: clock + 3600000 }], plan: "Max", fetchedAt: clock }, fail: null },
+      [folder(1)]: { at: clock, limits: { windows: [{ id: "7d", used: 0.49, resetsAt: clock + 86400000 * 3 }], plan: null, fetchedAt: clock }, fail: null } };
+    const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body: accountsModel({ noNode: null, usage: { at: clock, usage: many, fail: null, why: null }, limits, home: "/home/someone" }, tr, clock) }, null, () => {});
+    const sumRows = [one(drawn, "agent-accounts-head"), ...find(drawn, "agent-account-sums-")];
+    const cells = sumRows.flatMap((row) => row.children.map(view));
+    assert.ok(cells.every((cell) => cell.calls.truncate), lang + ": no cell breaks its line");
+    const longest = tr("status.usage.tokens", { tokens: compact(999.94e12) });
+    const span = sumRows[1].children.map(view)[1].calls.w[0];
+    assert.ok(textWidth(longest, 12.8) <= span, lang + ": " + longest + " is " + textWidth(longest, 12.8) + " px in " + span);
+    assert.equal(textOf(one(drawn, "agent-account-sums-2")).includes(tr("status.usage.tokens", { tokens: "9.2B" })), true, lang + ": " + textOf(one(drawn, "agent-account-sums-2")));
+    const columns = (row) => row.children.map(view).slice(0, 3).map((part) => [part.calls.w?.[0], Boolean(part.calls.text_right)]);
+    const limitRows = find(drawn, "agent-limit-").filter((n) => /^agent-limit-\d+-\d+$/.test(n.calls.id[0]));
+    assert.equal(limitRows.length, 3);
+    assert.ok(limitRows.every((row) => JSON.stringify(columns(row)) === JSON.stringify(columns(limitRows[0])) && row.calls.gap[0] === limitRows[0].calls.gap[0]), lang + ": the same columns in every row");
+    const [, , pct] = limitRows[0].children.map(view);
+    assert.ok(!pct.calls.text_right, "the share starts right after the bar");
+    assert.ok(textWidth("100%", 12.8) <= pct.calls.w[0], "the widest share fits its column");
+    assert.ok(limitRows[0].calls.gap[0] <= 10, "the share about 8 px after the bar");
+  }
 }
 
 console.log("ok");

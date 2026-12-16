@@ -1430,14 +1430,18 @@ background, text 12.8px.
 - **Before a tab's first answer**, when no earlier popup left what the tab may show (a summary
   of the same session; sums for the same folders and day): the tab's parts at their sizes as still blocks
   in `border` (8px bars in the text rows, 20px blocks for the four numbers, the chart, the mix bar,
-  the savings' and the costliest requests' places and the tools' row on This session; the line, the
+  one line of savings, 3 costliest requests' rows and the tools' row on This session; the line, the
   days' chart and 6 rows a list on Today; on Accounts the limits' title, an account's name and its 2 window rows (bar included), then the header and 3 account rows), each
-  part as tall as the part it stands for, so nothing moves when the answer comes; no pulse, and no
-  words: the tab's first row is an 8px bar too.
+  part as tall as the part it stands for, so nothing moves when the answer comes (on This session,
+  when it has those lines: a summary with more savings lines pushes the parts under them down);
+  no pulse, and no words: the tab's first row is an 8px bar too.
+- **Spacing** on every tab: 10px between blocks, 4px under a block's title (and between This
+  session's numbers and the small line under them), 2px between a list's rows. A line a tab
+  doesn't have takes no place: the height left over gathers at the bottom.
 - **Past times** on every tab, by the local day they fall on as of the draw: `21:26` today,
   `yesterday 21:26`, `2 days ago 21:26`, `3 days ago 21:26` (`어제 21:26`, `그제 21:26`,
   `3일 전 21:26`); never a month or a day of the month.
-- **This session**, 14px side padding, 6px between parts. Four numbers side by side, 20px apart,
+- **This session**, 14px side padding. Four numbers side by side, 20px apart,
   each at 17px semibold in the bar's font over its name at 11.5px in `muted`: the session's
   money (`total`; its tokens when a request had no list price), the main thread's money in the
   hour before now (`{amount}/h`, `last hour`; `$0.00/h` when there was none), the share of the
@@ -1447,10 +1451,10 @@ background, text 12.8px.
   average` (`{tokens} tokens a request on average` without list prices), then `last compaction
   {pre} → {post}` when the last compaction has sizes and `{n} sub-agents {amount}` (`{n} sub-agent
   requests {amount}` when the record has no sub-agent files) when there are any. Then
-  `Cost per request` (`Tokens per request` when a request had no list price) in `muted`, and at
-  its right end at 11.5px, 8px apart: when a bar is marked, the legend, an 8px `ansi3` square and
-  `after a compaction` (cut short first when the row is too narrow); then `1 bar = {n} requests`
-  when a bar holds more than one request. The tallest bar's sum at 11.5px in `muted` in a 48px
+  `Cost per request` (`Tokens per request` when a request had no list price) in `muted`, 8px
+  after it at 11.5px `{n} requests a bar` (`막대마다 요청 {n}개`) when a bar holds more than one
+  request, and at its right end at 11.5px, when a bar is marked, the legend alone: an 8px `ansi3`
+  square and `after a compaction` (cut short first when the row is too narrow). The tallest bar's sum at 11.5px in `muted` in a 48px
   column at the left of the bars; the bars, 52px tall, one per run of requests (at most 60), 1px
   apart, as tall as their share of the tallest, in `accent`, a bar holding a request right after
   a compaction in `ansi3`, nothing over it. Each bar stands in a column as tall as the chart: under
@@ -1462,12 +1466,12 @@ background, text 12.8px.
   `Cost mix` (`Token mix` when a request had no list price), an 8px bar of
   the kinds, largest first: input (`ansi4`), cache write (`ansi3`), cache read (`ansi2`), output
   (`ansi5`); under it a row at 11.5px of an 8px dot in each kind's color and `{name} {amount}
-  {percent}%`, in the same order, each cut short when the row is too narrow. Under it, in a place
-  three rows tall, the savings, no title: `The cache went cold {n} times: {tokens} tokens written
+  {percent}%`, in the same order, each cut short when the row is too narrow. 2px under it the
+  savings, a line each, no title: `The cache went cold {n} times: {tokens} tokens written
   again, {cost} ({percent}% of the total)` (to a tenth of a percent of the session's money; of its
   tokens without prices) and a line per result that came back the same (at most 2), or
   `Nothing in the record points to a saving` in `muted`. Then `Costliest requests` (or `Largest
-  requests`), 3 rows of 16px across the tab in a place three rows tall: the request's time in
+  requests`), up to 3 rows of 16px across the tab: the request's time in
   `muted`, why it cost that much and its amount in the bar's font at the right. No request
   numbers. The reason, from the request's own money by kind (tokens without a
   price): `after a compaction` right after one; else `cache written again {tokens}` when the
@@ -1476,13 +1480,14 @@ background, text 12.8px.
   `context {tokens}` (input, cache write and cache read). Last, one row in `muted`: `Largest tool
   result: {name} {n} chars · {n} more` (`가장 큰 도구 결과 {name} {n}자 외 {n}개`), its tooltip
   the 5 largest, `{name} · {time} · {n} chars` a line (`{name} · sub-agent` for a sub-agent's);
-  the row is empty when the record has none. After a failed rerun, `Showing the last summary.
-  {reason}` comes first; the tab at its fullest still fits under it.
-- **Today**, 8px between parts: a note while the index is behind (`Indexing the agents' records:
+  no row when the record has none. After a failed rerun, `Showing the last summary.
+  {reason}` comes first; under it everything fits but, with all 3 savings lines, the tools' row,
+  which the body's bottom edge cuts.
+- **Today**: a note while the index is behind (`Indexing the agents' records:
   {percent}% · {left} left`) or failed (`Showing the last index. {reason}`); `today {amount} ·
   yesterday {amount} · 7-day average {amount}` semibold (the average of the days before today, at
   most 7, a day with nothing counting as zero; fewer when the index is younger; today alone when
-  it has no day before). Under it a bar a day for the last 30 days the index holds, oldest first,
+  it has no day before), the chart's title. Under it a bar a day for the last 30 days the index holds, oldest first,
   44px tall, 2px apart, in `accent` as tall as their share of the tallest day, today's whole and
   the others at 45% opacity, each in a column as tall as the chart that takes the `hover`
   background under the pointer; under them at 11.5px in `muted` the first day's word at the left
@@ -1498,7 +1503,8 @@ background, text 12.8px.
   name, cut short, with `{plan} plan · as of {age} ago` at the right in 11.5px `muted` (the
   whole line in the tooltip), or the reason there are none (none for an unlisted folder or an
   Unassigned row); under it a 16px row a window: the id in a 24px `muted` column, a 96×6px bar
-  in `border` filled by the share used in `accent`, the share in a 36px right-aligned column,
+  in `border` filled by the share used in `accent`, the share 8px after the bar in a 36px column
+  (left-aligned, so the columns line up in every account's rows),
   the time to the reset (`resets in {d}d {h}h` from a day, `{h}h {m}m` from an hour, else
   `{m}m`, minutes rounded up; `reset` once passed; nothing without a reset time) with the
   Status bar's `{window} limit {percent}% used, resets {time}` as its tooltip, and the pace:
@@ -1507,12 +1513,14 @@ background, text 12.8px.
   under 0.7 `Easy pace`, else `On pace`, both `muted`. From 75% the bar and the share are
   `ansi3`, from 90% `ansi1` (the Status bar's `LIMIT_WARN`, `LIMIT_BAD`). Then a header
   row in `muted`, `Account` then `Today`, `7 days`,
-  `30 days`, `All` in 78px cells, right-aligned; a row per account (`Claude · {folder}`,
+  `30 days`, `All` in 78px cells, right-aligned, a cell's words on one line (cut short, never
+  wrapped); a row per account (`Claude · {folder}`,
   `Codex · {folder}`, `Claude · unlisted · {folder}` for a Claude Code folder the list no
   longer has (unticked, or gone from disk), `Codex · another account`, `Claude · Unassigned`,
   `Codex · Unassigned`)
-  with its sums (dollars when any of its tokens had a list price, else tokens, `—` for none); at
-  the bottom notes: `Counted since {date}; …`, `Dollar sums leave out models without a list
+  with its sums (dollars when any of its tokens had a list price, else tokens, `—` for none;
+  tokens as `950`, `121K`, `1.2M`, `9.2B`, `1.5T`, as on the Status bar, with one decimal
+  from `M` and the next unit where a fourth digit would come); under them the notes: `Counted since {date}; …`, `Dollar sums leave out models without a list
   price`, the compressed records skipped and the files that couldn't be read. The limits, the
   header row, the rows and the notes scroll when they are taller than the tab, with a scrollbar over
   them at the popup's right edge: the overlay keeps the height it opened with.
@@ -4321,7 +4329,7 @@ repositories):
 | `node-helper.js` | `runHelper(port, script, args, { on, ms })` → `{ ok: true, value }` or `{ ok: false, why, msg }` (one exec of `sh -c` that looks for node and runs the script with `node -e`, here or on the machine `on`; `value` the JSON object of the last line printed; `why` `noNode` when sh finds no node, `busy` while a run is still out on that machine, `slow` past `ms` by the copy's clock `port.wait` with Herdr's timeout 2 s later and its late answer dropped, `failed` for a rejected exec, a non-zero exit, no JSON object or more than `OUTPUT_MAX` characters), `checkNode(port, on)` → `{ ok: true }` or the same failure (whether node runs there, 5 s), `helperBusy(on)`, `HELPER_MS` (20 s), `OUTPUT_MAX` (64 KiB), `NO_NODE` |
 | `session-helper.js` | `SESSION_SCRIPT` (the node script: a Claude Code record and its `subagents/*.jsonl` read whole, line by line; each response once by message and request id across them, synthetic lines out; one JSON line back, `missing` without a record, `same` when the records' inode, sizes and times match the stamp given), `SUMMARY_RULES` (`priceRules()` and the lists' sizes, the script's second argument), `REPEATS` (2, how many results that came back the same the summary lists), `summaryTarget(state)` → `{ path, on, address }` or `{ none: msg }` (no session, a record not found, a Codex session), `sameTarget(a, b)` (the same record path on the same machine), `summaryDue(kept, target, now)` (never run, another record, `REREAD_MS` since the last run, `BUSY_MS` after a busy one), `readSummary(port, target, kept)` → `{ target, at, stamp, summary, missing, fail, why }` (one `runHelper` within `SUMMARY_MS`; a failure or unchanged records keep the summary before), `takeSummary(value)` → the summary or null for another shape (`requests`, `priced`, `unit` `cost` or `tokens`, `per` requests a bar and at most `BARS` `bars` with each bar's first and last request time and count (`spans`), `first` and `last` request times, `context` the last request sent, `recent` the main thread's sum a minute for the hour before the run (the script's fourth argument, else node's clock), `totals` by kind, `costs` the money by `COST_KINDS` when every request had a price, `main` and `sub`, the `TOP` costliest requests with their money by kind and whether a compaction came right before, and largest tool results, the last compactions and how many, `hints`: the cache gone cold, a request after its predecessor's lifetime writing more than it reads, with its tokens and the writes' price, and tool results of `BIG_RESULT` characters or more that came back the same), `REREAD_MS` (30 s), `BUSY_MS` (2 s), `SUMMARY_MS` (20 s), `BARS` (60), `TOP` (5), `BIG_RESULT` (10,000), `COST_KINDS` (`input`, `write` both cache lifetimes, `read`, `output`: how the helper splits a request's money, and the mix's kinds) |
 | `usage-index.js` | `INDEX_SCRIPT` (the node script: every Claude Code record under the account folders' `projects/` and every Codex rollout under their `sessions/` and `archived_sessions/`, `.jsonl.zst` too when node has zstd; each file read from where the last run stopped while it keeps its inode and doesn't shrink, a renamed one (same inode, same session in its name) from the old place; a Claude response once across every record by a 53-bit hash of message and request id, a Codex rollout by what its running totals grew past the highest counted for its session id; a Claude session's account the one folder holding `session-env/<id>`, kept once found, a Codex one's by `creator_account_id` matched to a folder's `auth.json`; sums by session and local day kept when the records go; at most `INDEX_BUDGET_MS` of reading a run, at least one chunk; the index written whole under a temporary name and renamed; one JSON line back, `broken` for a file it didn't write, which it leaves), `INDEX_RULES` (`priceRules()`, `TODAY_ROWS` and `USAGE_DAYS`), `USAGE_DAYS` (30, the days the summary sums a day each for Today's chart), `readUsage(port, file, accounts, kept)` → `{ at, usage, fail, why }` (one `runHelper` on this computer within `INDEX_MS`; a failure keeps the sums before; `why` `broken` too), `usageDue(kept, now)` (never run, `BEHIND_MS` while the index is behind, `BUSY_MS` after a busy run, else `USAGE_MS`), `takeUsage(value)` → the sums or null for another shape (`done`, `started`, `since`, `today`, `total`, `days` a sum a day, today last, at most `USAGE_DAYS` and none before the first day counted, without a Claude Code folder off the list, `progress`, `skipped`, `unreadable`, `size`, today's sessions and projects with how many more, the account rows: folders, then accounts not in the list, a Claude folder no longer in it with its path and Codex accounts no folder holds, then Unassigned), `accountLimits(port, home, accounts, kept, now)` (each Claude account's limits by `claude-limits.js`, again after `LIMITS_MS`, a failure keeping the last), `INDEX_FILE`, `INDEX_BUDGET_MS` (10 s), `INDEX_MS` (20 s), `USAGE_MS` (60 s), `BEHIND_MS` (0.5 s), `BUSY_MS` (2 s), `TODAY_ROWS` (6) |
-| `agent-popup-model.js` | `agentHead(items)` → `{ name, effort, agent, icon, tint, version, tokens, cost }` or null (what the popup's header shows of the bar's Agent items, a failed item's last value too), `popupHead(head, summary, t)` → `{ title, detail, total, tip }` (the summary's tokens and money once there is one; tip: the money at API list prices), `agentTabs(tab, noNode, t)` (all off without node), `nextRun(view, now)` → "usage", "limits", "node", "summary" or null (the usage index while Today or Accounts shows and it is due or its sums were read on an earlier local day, the Claude accounts' limits when Accounts opens after Today's run, a node check when no record of this computer tells, the summary only while This session shows and it is due; the summary once, due or not, when `view.recheck.summary`: the popup recalled it at opening), `sessionModel(view, t, now)` → a line (node missing, no record, a failure, no record yet), `{ kind: "skeleton", shape: "session" }` before anything is read, or the summary's parts (the line of requests, average amount, compactions and sub-agents; the four numbers: total, the last hour as of `now`, cache hits, the context now with the compactions; the chart's bars as shares with those after a compaction marked and the one under the pointer (`view.bar`) read out in the axis's place, else the first and last request's times, the tallest bar's sum and the mark's legend; the mix by money, by tokens without prices, largest first, with the savings under it, the cache gone cold as a share of the total; the `TOP_ROWS` (3) costliest requests with their time and reason, and the largest tool result on one line with all of them in its tooltip, without request numbers; a failure after the summary), `pastTime(at, now, t)` and `dayWord(n, t)` (every past time of the popup: the clock today, else the local day's word and the clock, never a month or a day of the month), `todayModel(view, t)` → a line (node missing, the index unreadable), a skeleton (`shape` `"today"`, `"accounts"` for `accountsModel`) before any sums, or the line of today, yesterday and the average of up to 7 days before, a bar a day with today's lit and the one under the pointer read out, sessions and projects (dollars with the tokens when any had a list price) with how far the index is behind, `accountsModel(view, t, now)` → a line or a row an account (`USAGE_SPANS`: today, 7 days, 30 days, all; dollars when any tokens had a price, else tokens, a dash for none; a Claude folder off the list named unlisted, without limits), each account's limits with how old they are, and notes (the count's start, sums leaving out models without a price, compressed records skipped, files unreadable), `bytesWords(n)`, `money(n)` (`<$0.01` under a cent), `AGENT_POPUP` (560 × 470 px), `TOP_ROWS` (3) and `SAVING_ROWS` (the cache gone cold and `REPEATS`: the rows This session keeps for them), `AGENT_TABS`, `MIX`; the memory a popup leaves the next one (module state, plain data only): `rememberSession(kept)` and `recallSession(target)` (readSummary's answer per target, the least recently used past `KEPT_SESSIONS` (8) dropped; only an answer with a summary, kept without a failure after it; one with none forgets its target), `rememberUsage({ folders, accounts, usage, limits })` and `recallUsage()` (Today's and Accounts' last answer with sums and no failure, its limits without failures, one entry), `usageShown(view, folders, now)` → `{ usage, limits }` (this popup's answer, else the recalled one, each only for the folders chosen now and of today; a failed run before any sums shows the recalled ones with its reason), `sameFolders`, `sameAccounts`, `forgetPopupMemory()` (for tests) |
+| `agent-popup-model.js` | `agentHead(items)` → `{ name, effort, agent, icon, tint, version, tokens, cost }` or null (what the popup's header shows of the bar's Agent items, a failed item's last value too), `popupHead(head, summary, t)` → `{ title, detail, total, tip }` (the summary's tokens and money once there is one; tip: the money at API list prices), `agentTabs(tab, noNode, t)` (all off without node), `nextRun(view, now)` → "usage", "limits", "node", "summary" or null (the usage index while Today or Accounts shows and it is due or its sums were read on an earlier local day, the Claude accounts' limits when Accounts opens after Today's run, a node check when no record of this computer tells, the summary only while This session shows and it is due; the summary once, due or not, when `view.recheck.summary`: the popup recalled it at opening), `sessionModel(view, t, now)` → a line (node missing, no record, a failure, no record yet), `{ kind: "skeleton", shape: "session" }` before anything is read, or the summary's parts (the line of requests, average amount, compactions and sub-agents; the four numbers: total, the last hour as of `now`, cache hits, the context now with the compactions; the chart's bars as shares with those after a compaction marked and the one under the pointer (`view.bar`) read out in the axis's place, else the first and last request's times, the tallest bar's sum and the mark's legend; the mix by money, by tokens without prices, largest first, with the savings under it, the cache gone cold as a share of the total; the `TOP_ROWS` (3) costliest requests with their time and reason, and the largest tool result on one line with all of them in its tooltip, without request numbers; a failure after the summary), `pastTime(at, now, t)` and `dayWord(n, t)` (every past time of the popup: the clock today, else the local day's word and the clock, never a month or a day of the month), `todayModel(view, t)` → a line (node missing, the index unreadable), a skeleton (`shape` `"today"`, `"accounts"` for `accountsModel`) before any sums, or the line of today, yesterday and the average of up to 7 days before, a bar a day with today's lit and the one under the pointer read out, sessions and projects (dollars with the tokens when any had a list price) with how far the index is behind, `accountsModel(view, t, now)` → a line or a row an account (`USAGE_SPANS`: today, 7 days, 30 days, all; dollars when any tokens had a price, else tokens, a dash for none; a Claude folder off the list named unlisted, without limits), each account's limits with how old they are, and notes (the count's start, sums leaving out models without a price, compressed records skipped, files unreadable), `bytesWords(n)`, `money(n)` (`<$0.01` under a cent), `AGENT_POPUP` (560 × 470 px), `TOP_ROWS` (3), `AGENT_TABS`, `MIX`; the memory a popup leaves the next one (module state, plain data only): `rememberSession(kept)` and `recallSession(target)` (readSummary's answer per target, the least recently used past `KEPT_SESSIONS` (8) dropped; only an answer with a summary, kept without a failure after it; one with none forgets its target), `rememberUsage({ folders, accounts, usage, limits })` and `recallUsage()` (Today's and Accounts' last answer with sums and no failure, its limits without failures, one entry), `usageShown(view, folders, now)` → `{ usage, limits }` (this popup's answer, else the recalled one, each only for the folders chosen now and of today; a failed run before any sums shows the recalled ones with its reason), `sameFolders`, `sameAccounts`, `forgetPopupMemory()` (for tests) |
 | `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of the listed items shown; per column its Sections among `drawn` (`DRAWN_SECTIONS` by default), a column with none left out, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px), `foldersModel(list, home, t)` → `{ title, local, add, empty, rows }` (the account folders' block: a row `{ id, row, shown, tag, on, forget }` per folder, its path from the home as `~`, what it is and whether found, added or removed, `forget` for an added one; `empty` the line while looking, for none or for a failure; `local`, this computer's only), `FOLDERS_COLUMN` (the left one, below the Agent Section) |
 
 Each of these files' header says what it exports and why.
@@ -8459,9 +8467,12 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     title. Move the pointer along the bars: each bar under it gets a band behind it and the row
     under the chart reads it out (`21:00–21:10 · 2 requests · $2.00`, `· after a compaction` on a
     yellow one); off the bars the two times come back. No time on the tab has a month or a day
-    of the month: a time of an earlier day reads `yesterday 21:26`, `2 days ago 21:26`. `Cost
+    of the month: a time of an earlier day reads `yesterday 21:26`, `2 days ago 21:26`. With
+    more requests than bars, `{n} requests a bar` sits right after the chart's title, apart from
+    the legend. `Cost
     mix` with a dot, amount and share per kind, and under it the cache gone cold with its share
-    of the total, without a title; the three costliest requests with their time and reason and
+    of the total, without a title, and `Costliest requests` right under its last line, at the
+    same gap as between the other blocks; the three costliest requests with their time and reason and
     no request number; one row for the largest tool result whose tooltip lists all five. Open
     `Today`: while the first index runs it says `Indexing the agents' records:` with a
     percentage, then `today <amount> · yesterday <amount> · 7-day average <amount>`, a bar a day
@@ -8469,8 +8480,10 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     and the sessions and projects, and `workbench/usage-index.json` is in the app home. Open
     `Accounts`: the usage limits first, a row a
     window with its bar, share, time to the reset (the exact time in its tooltip) and pace, then
-    a row per account folder with four sums, the notes at the bottom; no row runs past the
-    popup's edge in English or Korean. With more accounts than the tab is tall, the scrollbar
+    a row per account folder with four sums, the notes under them; each limit row's share sits
+    just after its bar, in the same column for every account; a Codex folder with billions of
+    tokens reads `9.2B tok` (`토큰 9.2B`) on one line, no cell wraps onto the row under it; no
+    row runs past the popup's edge in English or Korean. With more accounts than the tab is tall, the scrollbar
     shows at the popup's right edge and the wheel brings the last account and the notes into view. Esc closes it.
     Before This session's first summary, faint blocks stand where its parts go, and the parts
     take their places without moving when it comes. Press the model

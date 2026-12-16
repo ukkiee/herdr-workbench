@@ -4,7 +4,7 @@
 // next one (the memory at the end). No `herdr`, tested by agent-popup-model.test.mjs.
 
 import { compact, grouped, dollars, clock, ago, percent as percentOf, limitTone, windowTip } from "./status-face.js";
-import { summaryDue, sameTarget, COST_KINDS, REPEATS } from "../../../core/app/session-helper.js";
+import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
 import { usageDue } from "../../../core/app/usage-index.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
 
@@ -21,10 +21,8 @@ const MIX_WORDS = { input: "status.agent.input", write: "status.agent.write", re
 export const money = (n) => (n > 0 && n < 0.005 ? "<$0.01" : dollars(n));
 const share = (part, whole) => (whole > 0 ? part / whole : 0);
 const percent = (part, whole) => Math.round(share(part, whole) * 100);
-// How many of the costliest requests the This session tab lists, and how many lines its savings
-// take at most: the cache gone cold and the repeated results the helper lists.
+// How many of the costliest requests the This session tab lists.
 export const TOP_ROWS = 3;
-export const SAVING_ROWS = 1 + REPEATS;
 const HOUR = 3600000, DAY = 86400000;
 
 // ---- Past times, one rule for the whole popup: the clock alone for today, else a word for the

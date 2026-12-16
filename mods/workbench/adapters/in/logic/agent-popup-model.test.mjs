@@ -208,7 +208,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual(m.stats, [{ value: "$4.00", label: "total" }, { value: "$0.75/h", label: "last hour" }, { value: "78%", label: "cache hits" }, { value: "372K", label: "context now · 3 compactions" }],
     "hits: read 700K of 903K sent; the hour: the slots within an hour of now");
   assert.equal(m.line, "8 requests · $0.47 a request on average · last compaction 371K → 42K · 2 sub-agents $0.50");
-  assert.deepEqual([m.chart.title, m.chart.note, m.chart.scale, m.chart.axis], ["Cost per request", "1 bar = 2 requests", "$2.00", { from: "20:50", to: "23:10" }]);
+  assert.deepEqual([m.chart.title, m.chart.note, m.chart.scale, m.chart.axis], ["Cost per request", "2 requests a bar", "$2.00", { from: "20:50", to: "23:10" }]);
   assert.deepEqual(m.chart.bars.map((bar) => [bar.share, bar.marked, bar.on]), [[0.25, false, false], [1, false, false], [0.5, true, false], [0.125, false, false]], "requests 5 and 6 come right after the compaction");
   assert.equal(m.chart.legend, "after a compaction");
   const over = sessionModel({ kept: { summary, fail: null }, bar: 2 }, t, now);
@@ -242,7 +242,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual(k.stats.map((one) => one.label), ["총액", "최근 1시간", "캐시 적중", "지금 컨텍스트 · 압축 3번"]);
   assert.equal(k.stats[1].value, "$0.75/시간");
   assert.equal(k.line, "요청 8개 · 요청당 평균 $0.47 · 하위 에이전트 요청 5개 $0.50");
-  assert.deepEqual([k.chart.title, k.chart.note, k.chart.legend, k.mix.title], ["요청별 금액", "막대 하나 = 요청 2개", "압축 직후", "금액 구성"]);
+  assert.deepEqual([k.chart.title, k.chart.note, k.chart.legend, k.mix.title], ["요청별 금액", "막대마다 요청 2개", "압축 직후", "금액 구성"]);
   assert.deepEqual(k.chart.axis, { text: "22:00–22:30 · 요청 2개 · $1.00 · 압축 직후" });
   assert.deepEqual(k.mix.parts.map((one) => one.words), ["캐시 읽기 $2.40 60%", "캐시 쓰기 $1.20 30%", "출력 $0.39 10%", "입력 $0.01 0%"]);
   assert.equal(k.mix.savings.lines[0], "캐시가 4번 식어 497K 토큰을 다시 썼습니다: $0.15(전체의 3.8%)");
