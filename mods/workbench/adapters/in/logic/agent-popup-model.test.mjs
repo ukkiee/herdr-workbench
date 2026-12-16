@@ -92,7 +92,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   forgetPopupMemory();
   const now = new Date(2026, 11, 2, 9, 0).getTime();
   const chosen = { add: ["/a"], remove: [] };
-  const accounts = [{ kind: "claude", path: "/a" }];
+  const accounts = [{ kind: "claude", path: "/a", real: "/a" }, { kind: "claude", path: "/b", real: "/b" }];
   const tomorrow = new Date(2026, 11, 3).getTime(), midnight = new Date(2026, 11, 2).getTime();
   const answer = (ends, tokens, fail = null) => ({ at: now - 1000, usage: { done: true, today: "2026-12-02", ends, total: [tokens, 0, 0], days: [[tokens, 0, 0]], sessions: [], moreSessions: 0, projects: [], moreProjects: 0 }, fail, why: fail ? "failed" : null });
   const failed = { key: "status.usage.failed", args: { machine: "", detail: "boom" } };
@@ -141,6 +141,14 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   rememberUsage({ folders: chosen, accounts, usage: own, limits: share(0.2, now - 60000) });
   rememberUsage({ folders: chosen, accounts, usage: answer(tomorrow, 7, failed), limits: share(0.9, now) });
   assert.deepEqual(usageShown(view({ recalled: recallUsage() }), chosen, now), { usage: own, limits: share(0.9, now) }, "the good index answer before, the limits read last");
+  forgetPopupMemory();
+
+  // The folder chosen is a link that leads to another account since the limits were read (the
+  // account found has another real path): those limits aren't recalled for the account now.
+  rememberUsage({ folders: chosen, accounts: [{ kind: "claude", path: "/a", real: "/accounts/one" }], usage: own, limits: share(0.4, now) });
+  assert.deepEqual(recallUsage().limits, share(0.4, now));
+  rememberUsage({ folders: chosen, accounts: [{ kind: "claude", path: "/a", real: "/accounts/two" }], usage: answer(tomorrow, 8), limits: null });
+  assert.equal(recallUsage().limits, null, "not the limits of the account the link led to before");
   forgetPopupMemory();
 }
 

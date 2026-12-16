@@ -206,7 +206,7 @@ export default class AgentPopup {
   // keeps them: its reason shows in this popup only (rememberUsage drops it).
   async readLimits() {
     const accounts = this.accounts, folders = this.folders;
-    const before = this.limits ?? keptLimits(this.recalled, folders);
+    const before = this.limits ?? keptLimits(folders, accounts);
     const limits = await accountLimits(this.port, this.home, accounts, before, this.port.now());
     if (this.closed || this.accounts !== accounts) return;
     this.limits = limits;
@@ -231,14 +231,16 @@ export default class AgentPopup {
 
   // The sums drawn are of the day the helper read them on: when that day ends the tab is drawn
   // again, as usageShown no longer draws them as today's, rather than waiting for a run that may
-  // be going still. One timer for the day drawn last.
+  // be going still. One timer for the day drawn last. The timer forgets the day it was set for when
+  // it rings: a clock set back makes it ring before that day ends, and the draw it asks for then
+  // sets it again for the rest.
   dayEnds(cx, usage, now) {
     const ends = usage?.usage?.ends ?? null;
     if (ends === null || ends === this.endsAt) return;
     this.endsAt = ends;
     this.endsTimer?.cancel?.();
     try {
-      this.endsTimer = cx.timer.after(Math.max(0, ends - now), (cx) => { this.endsTimer = null; if (!this.closed) cx.notify(); });
+      this.endsTimer = cx.timer.after(Math.max(0, ends - now), (cx) => { this.endsTimer = null; this.endsAt = null; if (!this.closed) cx.notify(); });
     } catch { this.endsAt = null; this.endsTimer = null; }
   }
 
