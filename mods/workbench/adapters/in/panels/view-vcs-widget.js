@@ -86,6 +86,9 @@ export class VcsWidget {
     // host tells a read started after a point from one before (view-status-bar.js).
     this.asked = 0;
     this.answer = 0;
+    // The newest of those taken whose read asked git for the folder's repository itself, rather
+    // than going on with the one it held: a host sure only of a fresh root waits for it.
+    this.rooted = 0;
     this.since = 0; // this.asked when the widget last moved to another folder
     this.findRoot = false; // the next read asks git for the folder's repository again (refreshRoot)
     this.pending = false; // no folder, while Herdr is still reading the layout one would come from
@@ -110,9 +113,13 @@ export class VcsWidget {
   // left (view-status-bar.js) can't tell what was made there meanwhile, a repository inside the one
   // it read included. Taken by the next read that starts, however late.
   refreshRoot(cx) {
-    this.findRoot = true;
+    this.rootAgain();
     this.refresh(cx);
   }
+
+  // The next read that starts, however late and whoever asks for it, finds the repository again
+  // from the folder. No read starts here.
+  rootAgain() { this.findRoot = true; }
 
   refresh(cx) {
     const { folder, on, loading } = this.host.where(), context = this.contextKey();
@@ -161,11 +168,12 @@ export class VcsWidget {
       try {
         // A recalled folder is asked for its repository again: it may hold another one now.
         let repo = this.recalled || findRoot ? null : this.repo;
+        const rooted = !repo;
         if (!repo) {
           const git = makeGit(exec, on, { wait: this.host.wait });
           const top = await repoRoot(git, folder);
           if (context !== this.context) return;
-          if (!top.ok) { if (this.reads.use(turn)) { this.repo = null; this.heads = null; this.op = null; this.read = true; this.recalled = false; this.answer = asked; } return; }
+          if (!top.ok) { if (this.reads.use(turn)) { this.unwatch(); this.repo = null; this.heads = null; this.op = null; this.read = true; this.recalled = false; this.answer = asked; this.rooted = asked; } return; }
           repo = this.repo?.root === top.root ? this.repo : { git, root: top.root, on };
         }
         // No tags: the widget shows none (widgetFace), and the popup reads its own.
@@ -177,6 +185,7 @@ export class VcsWidget {
         this.read = true;
         this.recalled = false;
         this.answer = asked;
+        if (rooted) this.rooted = asked;
         this.op = op.ok ? op : null;
         this.watch(repo, cx);
       } finally {

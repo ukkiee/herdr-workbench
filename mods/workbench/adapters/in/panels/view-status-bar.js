@@ -78,7 +78,7 @@ import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFold
 import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.js";
-import { keepFaces, heldFaces, heldOf, forgetHeld } from "../logic/status-held.js";
+import { keepFaces, heldFaces, heldOf, forgetHeld, HELD_MAX } from "../logic/status-held.js";
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { AGENT_POPUP, agentHead } from "../logic/agent-popup-model.js";
@@ -308,6 +308,16 @@ export const latestKept = () => latest;
 export function forgetStatusMemory() {
   latest = null;
   forgetHeld();
+  heldPrKeys.clear();
+}
+// Folder key → the pull request key (status-pr.js prKey) of the pr face kept with that folder's held
+// faces, or null: a kept pull request shows only beside the same repository and branch. Shared by
+// the copies, as the held faces are; at most HELD_MAX, the one kept longest ago dropped first.
+const heldPrKeys = new Map();
+function keepPrKey(gitKey, key) {
+  heldPrKeys.delete(gitKey);
+  heldPrKeys.set(gitKey, key);
+  while (heldPrKeys.size > HELD_MAX) heldPrKeys.delete(heldPrKeys.keys().next().value);
 }
 // The Git Section's states any copy drew last (gitItems), or null: the Settings popup's reason
 // lines come from them.
@@ -352,14 +362,15 @@ export default class StatusBar extends WidgetHost {
     // session: what a press on the Agent items may open (sessionOf). mark: how many reads the widget
     // had started when the visit began; asked: the visit asked the widget for a read (gitCatchUp).
     // since: when the visit began; held: the faces drawn until its read shows, own: whether those are
-    // the ones kept for its target rather than the frame before's (heldFor); shown, prShown: its
+    // the ones kept for its target rather than the frame before's (heldFor); heldPr: the pull request
+    // key the pr face among those was kept for (keepPrKey), or null; shown, prShown: its
     // read (the pull request's) shows, for the rest of the visit (shownParts).
     // drawn: each Section's faces of the last frame, held by the next visit that has none kept.
     this.drawn = { agent: [], git: [] };
     this.agentVisit = { key: undefined, id: 0, since: 0, held: [], own: false, shown: false };
     this.agentSeen = -1;
     this.session = null;
-    this.gitVisit = { key: undefined, id: 0, mark: 0, asked: false, since: 0, held: [], own: false, shown: false, prShown: false };
+    this.gitVisit = { key: undefined, id: 0, mark: 0, asked: false, since: 0, held: [], own: false, heldPr: null, shown: false, prShown: false };
     this.swapSoon = oneTimer();
     this.prSeen = -1;
     this.gitSoon = oneTimer();
@@ -371,7 +382,7 @@ export default class StatusBar extends WidgetHost {
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx));
     cx.timer.every(FAST_MS, (cx) => this.tick(cx));
-    this.gitKept = null; // { context, last }: what status-git.js kept of the widget's folder
+    this.gitKept = null; // { key, last }: what status-git.js kept of the widget's folder and repository (gitItems)
     this.pr = null; // what status-pr.js keepPr kept of the pr item's reads
     this.prBusy = null; // when the pr read going started, or null
     this.prAsks = 0;
@@ -385,12 +396,14 @@ export default class StatusBar extends WidgetHost {
   popupAt(e) { return spotAbove(e, { width: POPUP_WIDTH, height: POPUP_HEIGHT }, "left"); }
 
   // The Git Section's states from the widget's last read. What a failed read keeps is the
-  // folder's: another folder starts without it.
+  // repository's as found from that folder on that machine: another folder, or another repository
+  // found from the same one, starts without it.
   gitItems() {
     const widget = this.widget;
-    const kept = this.gitKept?.context === widget.context ? this.gitKept.last : null;
+    const key = JSON.stringify([widget.context, widget.repo?.root ?? null]);
+    const kept = this.gitKept?.key === key ? this.gitKept.last : null;
     const { states, last } = gitStates(widget.heads, widget.op, kept);
-    this.gitKept = { context: widget.context, last };
+    this.gitKept = { key, last };
     latestGit = { ...states, pr: prState(this.pr, prKey(widget)) };
     return latestGit;
   }
@@ -434,18 +447,23 @@ export default class StatusBar extends WidgetHost {
   noteGitVisit() {
     const key = this.gitKeyNow();
     if (key === this.gitVisit.key) return;
+    // Whatever reads next, the visit's timer or a poll or a `changed` before it, finds the
+    // repository again: the widget may never have left the folder, and a repository may have been
+    // made in it meanwhile.
+    this.widget.rootAgain();
     this.gitVisit = { key, id: this.gitVisit.id + 1, mark: this.gitVisit.key === undefined ? 0 : this.widget.asked, asked: false,
-      since: this.port.now(), ...this.heldFor("git", key), shown: false, prShown: false };
+      since: this.port.now(), ...this.heldFor("git", key), heldPr: heldPrKeys.get(key) ?? null, shown: false, prShown: false };
     // The pull request too is read at once (status-pr.js prDue), and drawn only once that answers.
     if (this.pr) this.pr = { ...this.pr, at: null };
   }
 
   // Whether the Git Section draws the widget's read: it follows the visit's folder and a read it
-  // started on this visit answered. Back on a folder before the widget's timer took the move up, the
-  // widget never left it, and what it holds is the visit before's.
+  // started on this visit, one that found the folder's repository again, answered. Back on a folder
+  // before the widget's timer took the move up, the widget never left it, and what it holds is the
+  // visit before's, its repository included.
   gitLive() {
     const visit = this.gitVisit, widget = this.widget;
-    return visit.key !== null && this.gitKeyNow() === visit.key && widget.context === visit.key && !widget.recalled && widget.answer > Math.max(visit.mark, widget.since);
+    return visit.key !== null && this.gitKeyNow() === visit.key && widget.context === visit.key && !widget.recalled && widget.rooted > Math.max(visit.mark, widget.since);
   }
 
   prLive() { return this.gitLive() && this.prSeen === this.gitVisit.id; }
@@ -665,8 +683,9 @@ export default class StatusBar extends WidgetHost {
   // drawnFaces(read, live) → the faces to draw ({ section, face }): a Section's read faces once
   // they show (live, from shownParts: whether each read answered and shows), kept for the visits to
   // come, else what its visit holds, inert. The pull request may show after the Git items: until
-  // it does, the one kept for the folder shows, and none when the visit holds the frame before's,
-  // which is another folder's, or when this visit's read found no repository. The System Section's
+  // it does, the one kept for the folder shows if it was kept for the repository and branch this
+  // visit's read found, and none when the visit holds the frame before's, which is another folder's,
+  // or when this visit's read found no repository or another branch. The System Section's
   // are always the read's.
   drawnFaces(read, live) {
     const of = (section) => read.filter((one) => one.section === section).map((one) => one.face);
@@ -681,10 +700,13 @@ export default class StatusBar extends WidgetHost {
     // No folder: nothing, though the widget may still hold the folder before until its timer.
     else if (gitKey === null) git = [];
     else {
-      // The pull request kept for the folder sits only beside a repository this visit's read found.
-      const keptPr = this.gitVisit.own && this.widget.repo ? held(this.gitVisit, "git").filter((face) => face.id === "pr") : [];
+      // The pull request kept for the folder sits only beside the repository and branch it was kept
+      // for, as this visit's read found them: a branch changed meanwhile leaves the place empty.
+      const visit = this.gitVisit, nowPr = prKey(this.widget);
+      const keptPr = visit.own && visit.heldPr !== null && visit.heldPr === nowPr ? held(visit, "git").filter((face) => face.id === "pr") : [];
       if (!live.pr) git = [...git.filter((face) => face.id !== "pr"), ...keptPr];
       keepFaces("git", gitKey, git);
+      keepPrKey(gitKey, live.pr ? nowPr : keptPr.length ? visit.heldPr : null);
     }
     this.drawn = { agent, git };
     const tag = (section) => (face) => ({ section, face });

@@ -1586,8 +1586,83 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   raw(inner, ["add", "-A"]);
   raw(inner, ["commit", "-q", "-m", "b"]);
   branch();
+  // The widget's poll rings before the visit's own timer: its read finds the repository again too.
+  // Until the pull request's read answers the bar holds what it drew there, inert.
+  ring(h, "every", 10000);
+  await h.settle();
+  assert.deepEqual([branch(), bar.widget.writeRepo()?.root], [[["main", false]], inner]);
   await readGit();
   assert.deepEqual([branch(), bar.widget.writeRepo()?.root], [[["inside", true]], inner]);
+}
+
+// A repository found inside the one read before, whose branches can't be read: the failed read
+// borrows no branch of the repository before.
+{
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  const outer = join(tmp, "outer-refs");
+  raw(tmp, ["clone", "-q", origin, outer]);
+  const inner = join(outer, "inner");
+  mkdirSync(inner);
+  let at = inner;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const branch = () => sectionOf(bar.render(h.cx), GIT_IDS).filter((f) => f.id === "branch").map((f) => [f.text, f.dim]);
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
+  await readGit();
+  assert.deepEqual(branch(), [["main", false]]);
+  at = repo;
+  branch();
+  at = inner;
+  raw(inner, ["init", "-q", "-b", "inside"]);
+  raw(inner, ["commit", "-q", "--allow-empty", "-m", "b"]);
+  writeFileSync(join(inner, ".git", "packed-refs"), "not a ref line\n");
+  branch();
+  await readGit();
+  assert.equal(bar.widget.writeRepo()?.root, inner);
+  assert.ok(!branch().some(([text]) => text === "main"), "no branch of the repository around it");
+}
+
+// Back on a folder whose branch changed meanwhile: the pull request kept for it was another
+// branch's, so none shows beside the new branch until its own read answers.
+{
+  const { SWAP_MS } = await import("./view-status-bar.js");
+  answer = ghAnswer;
+  const moved = join(tmp, "gh-moved");
+  raw(tmp, ["clone", "-q", origin, moved]);
+  raw(moved, ["remote", "set-url", "origin", "https://github.com/octo-home/demo.git"]);
+  let at = moved;
+  const { bar, h } = open();
+  const clock = clocked(bar);
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const gitNow = () => sectionOf(bar.render(h.cx), GIT_IDS);
+  const prOf = (faces) => faces.filter((f) => f.id === "pr").map((f) => [f.text, f.press]);
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
+  await readGit();
+  assert.deepEqual(prOf(gitNow()), [["#12", true]]);
+  at = repo;
+  gitNow();
+  await readGit();
+  raw(moved, ["checkout", "-q", "-b", "elsewhere"]);
+  at = moved;
+  gitNow();
+  // git answers; the pull request read waits until let go.
+  let release = null;
+  answer = (cmd, args) => (cmd === "sh" ? new Promise((done) => { release = () => done({ code: 1, stdout: "", stderr: "held" }); }) : ghAnswer(cmd, args));
+  const reading = readGit();
+  for (let i = 0; i < 400 && !bar.gitLive(); i++) await new Promise((go) => setTimeout(go, 5));
+  assert.ok(bar.gitLive(), "git answered");
+  clock.shift += SWAP_MS;
+  for (const t of h.timers.filter((t) => t.after > 0 && t.after <= SWAP_MS)) t.fn(h.cx);
+  const faces = gitNow();
+  assert.deepEqual(faces.filter((f) => f.id === "branch").map((f) => [f.text, f.press]), [["elsewhere", true]]);
+  assert.deepEqual(prOf(faces), [], "no pull request of the branch before");
+  let over = false;
+  reading.then(() => { over = true; });
+  for (let i = 0; i < 400 && !over; i++) { release?.(); await new Promise((go) => setTimeout(go, 5)); }
+  assert.ok(over, "the held pull request read let go");
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
 }
 
 console.log("ok");
