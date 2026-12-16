@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { statusItems, keepReading, keepAgent, systemKept, readStatus, dueRead, ages, STALE_MS, FAST_MS, SLOW_MS, STUCK_MS, SERIES } from "./status-read.js";
 import { STATUS_ITEMS } from "../domain/status-items.js";
-import { noteFocus } from "./status-agent.js";
+import { noteFocus, readAgent, activeAgent, programOf } from "./status-agent.js";
 import { LIMITS_STALE_MS } from "./claude-limits.js";
 
 const MAC = { platform: "macos", visible: true, active: true };
@@ -130,7 +130,7 @@ const agentPort = (now, focus = "p1", extra = {}) => ({ ...portAt(now, extra), w
 const LIMITS = { windows: [{ id: "5h", used: 0.42, resetsAt: T0 + 3600000 }, { id: "7d", used: 0.135, resetsAt: null }], plan: "Max", fetchedAt: T0 };
 const limitsRead = (fail = null, account = "/home/x/.claude") => ({ account, at: T0, limits: LIMITS, fail });
 const agentState = (at, fail = null, limits = limitsRead()) => ({
-  address: "t1", accounts: null, pid: 4242, at, fail, limits,
+  address: "t1", program: programOf(ws("p1").agents[0]), kind: "claude", accounts: null, pid: 4242, at, fail, limits,
   session: { account: "/home/x/.claude", sessionId: "s", cwd: "/w", version: "2.1.300", path: "/home/x/.claude/projects/-w/s.jsonl" },
   record: { inode: "1", offset: 10, tokens: 121302, cost: 0.038008, since: null, whole: true, seen: [], requests: [],
     last: { model: "claude-opus-5-5", requested: "claude-opus-5-5", effort: "high", version: "2.1.300", at: T0 + 5000, context: 121002, cacheFrom: T0, ttl: "1h" } },
@@ -195,6 +195,23 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
   const off = Object.fromEntries(agentIds.map((id) => [id, false]));
   assert.equal(dueRead(keepReading(null, reading(T0)), agentPort(T0 + 1000, "p2", { settings: off }), null), false);
 }
+// Another program in the terminal read (Pi, then Gemini, neither read, no pid from Herdr): what was
+// read for Pi doesn't show for Gemini, which is read at once. The same for two programs Herdr's
+// table doesn't list, which share its key "program" and differ by what they report.
+{
+  const program = (key, name) => ({ key, name, icon: `icons/${key}.svg`, tint: true, agent: true });
+  const on = (app, one) => ({ ...portAt(T0 + 1000), home: () => "/home/x", workspace: () => ({ focused: { space: "s1", pane: "p1", terminal: null },
+    spaces: [{ id: "s1", machine: null }], terminals: [], agents: [{ address: "t1", pane: "p1", space: "s1", app, program: one }] }) });
+  for (const [first, second, name] of [
+    [on("pi", program("pi", "Pi")), on("gemini", program("gemini", "Gemini")), "Pi"],
+    [on("alpha", program("program", "alpha")), on("beta", program("program", "beta")), "alpha"],
+  ]) {
+    const firstRead = await readAgent(first, null, activeAgent(noteFocus({}, first), first));
+    const kept = noteFocus(keepAgent(keepReading(null, reading(T0 + 1000)), firstRead), first);
+    assert.deepEqual([byId(statusItems(kept, first)).model.value?.name, dueRead(kept, first, null)], [name, false]);
+    assert.deepEqual([byId(statusItems(kept, second)).model.state, dueRead(kept, second, null)], ["none", true], name);
+  }
+}
 // readStatus reads only what is due: the agent at once on a change, the System Section on its period.
 {
   const execs = [];
@@ -215,7 +232,7 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
     agents: [{ address: "far/t3", pane: "far/p3", space: "far/s3", app: "claude-code", program: claude }] };
   const farPort = (now, extra = {}) => ({ ...portAt(now, extra), workspace: () => farWs, home: () => "/home/x" });
   const local = agentState(T0);
-  const remote = (at, fail = null) => ({ address: "far/t3", machine: "far", accounts: null, pid: 35780, at, fail, limits: null,
+  const remote = (at, fail = null) => ({ address: "far/t3", program: programOf(farWs.agents[0]), kind: "claude", machine: "far", accounts: null, pid: 35780, at, fail, limits: null,
     session: { ...local.session, account: "/home/someone/.claude", path: "/home/someone/.claude/projects/-w/s.jsonl" }, record: { last: local.record.last } });
   const kept = noteFocus(keepAgent(keepReading(null, reading(T0)), remote(T0)), farPort(T0));
   const items = byId(statusItems(kept, farPort(T0 + 60000)));

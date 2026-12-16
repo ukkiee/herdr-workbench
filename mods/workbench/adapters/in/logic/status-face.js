@@ -155,7 +155,9 @@ const FACES = {
     ...(v.ci ? { badge: { icon: CI_ICONS[v.ci], color: CI_COLORS[v.ci] } } : {}),
     tip: `${t("status.pr", { number: v.number, state: t(PR_WORDS[v.state]) })} · ${t(v.ci ? CI_WORDS[v.ci] : "status.ciUnknown")}`,
   }),
-  model: (v, t) => ({
+  // An agent whose records aren't read (status-agent.js agentValues) has no model: its name alone,
+  // bright, as it never goes out of date.
+  model: (v, t) => (v.model === null ? { text: v.name, share: null, tone: null, aged: true, bright: true, tip: v.name } : {
     text: v.effort ? `${v.name} · ${v.effort}` : v.name, share: null, tone: null,
     tip: v.effort ? t("status.model", { agent: v.agent, name: v.name, model: v.model, effort: v.effort }) : t("status.modelOnly", { agent: v.agent, name: v.name, model: v.model }),
   }),

@@ -3,10 +3,14 @@
 // version items: a Claude Code agent's session record (claude-session.js) and its account's
 // subscription limits (claude-limits.js), or a Codex agent's rollout (codex-session.js), which
 // holds its limits too. A Claude Code agent in a space of another machine is read there
-// (claude-remote.js), without its tokens and limits; a Codex agent of another machine shows
-// nothing. Pure but for the port (status-port.js): tested by status-agent.test.mjs.
+// (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
+// agent reader table's (agent-readers.js); AGENT_READS holds the reads of each entry. An agent the
+// table doesn't read, or doesn't read on that machine, is followed but runs no command: its model
+// item shows Herdr's name and icon for its program. Pure but for the port (status-port.js): tested
+// by status-agent.test.mjs.
 
 import { followAgent, agentKind } from "../domain/active-session.js";
+import { readerOf, readerByKey } from "../domain/agent-readers.js";
 import { modelName, windowOf, PRICES_AS_OF } from "../domain/claude-models.js";
 import { readAccounts } from "./agent-accounts.js";
 import { pidOf, findSession, readRecord, takeRecord, lookBack } from "./claude-session.js";
@@ -28,51 +32,65 @@ export function noteFocus(kept, port) {
   return memory === kept?.memory ? kept : { ...kept, memory };
 }
 
-// activeAgent(kept, port) → the AgentInfo of the Active session when it is a Claude Code agent
-// in a space Herdr lists or a Codex agent in a space of this computer, else null.
+// activeAgent(kept, port) → the AgentInfo of the Active session in a space Herdr lists, whether
+// its records are read or not (readAgent), else null.
 export function activeAgent(kept, port) {
   const ws = port.workspace?.();
   if (!ws) return null;
   const { agent } = followAgent(kept?.memory, ws);
-  const kind = agentKind(agent);
-  if (!kind) return null;
-  const space = spaceOf(ws, agent);
-  return space && (kind === "claude" || !space.machine) ? agent : null;
+  return agent && spaceOf(ws, agent) ? agent : null;
 }
 
 const spaceOf = (ws, agent) => (ws?.spaces ?? []).find((one) => one.id === agent.space) ?? null;
 
+// programOf(agent) → which program Herdr says the agent's terminal runs: its program's key with what
+// the agent reported, or null with no agent. Agents the table doesn't read all have kind null; this
+// tells them apart. The key alone doesn't: Herdr gives every program its table doesn't list the one
+// key "program" (Program.key in herdr.d.ts), so two such agents differ only by what they report.
+export const programOf = (agent) => (agent ? JSON.stringify([agent.program?.key ?? null, agent.app ?? null]) : null);
+
+// sameAgent(state, agent) → whether a read state is of the agent's terminal and of the program it
+// runs now, as Herdr tells it: what is drawn and what a read is due for go by it.
+export const sameAgent = (state, agent) => Boolean(state && agent) && state.address === agent.address && state.program === programOf(agent);
+
 // readsNow(state, agent, port) → whether a read state is of what the agent's terminal runs now: the
-// same kind of agent and the same foreground pid in Herdr's terminals(). The pid or the program
-// can change between a read and the next with the terminal and its address the same.
-export const readsNow = (state, agent, port) => Boolean(state && agent)
+// same program, the same kind of agent and the same foreground pid in Herdr's terminals(). The pid
+// or the program can change between a read and the next with the terminal and its address the same.
+export const readsNow = (state, agent, port) => sameAgent(state, agent)
   && state.kind === agentKind(agent) && state.pid === pidOf(port.workspace?.()?.terminals, agent.address);
 
 // machineOf(port, agent) → the name of the machine of the agent's space, or null for this computer.
 export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.machine ?? null;
 
 // readAgent(port, state, agent) → the agent's state after one read: at most an exec for the
-// account folders (rarely), a file read of sessions/<pid>.json, an exec for the account's
-// limits (every LIMITS_MS), one exec of the record's new bytes and, when a read past the record's
-// start finds no response, one exec that looks before them (claude-session.js lookBack). The pid
-// is the foreground process's that Herdr's terminals() gives for the agent's terminal.
-// A Codex agent's read is readCodex's. A Claude Code agent of another machine is read with one
-// exec there instead (claude-remote.js readRemoteAgent, its state with machine).
+// account folders (rarely), then its entry's read (AGENT_READS). The pid is the foreground
+// process's that Herdr's terminals() gives for the agent's terminal. An agent of another machine
+// is read there by its entry's remote read (claude-remote.js readRemoteAgent, its state with
+// machine). An agent the table doesn't read, or doesn't read on its machine, gets unreadState's
+// state, with no command run and no file read.
 //   state: the last one (for this or another agent), or null
-//   → { address, kind, accounts, pid, session, record, limits, at, fail }
+//   → { address, program, kind, accounts, pid, session, record, limits, at, fail }
+//     program: programOf(agent) when it was read
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
 //     fail: the msg of a read that failed this time, or null; what was read before stays
 export async function readAgent(port, state, agent) {
-  const kind = agentKind(agent);
+  return { ...await readOnce(port, state, agent), program: programOf(agent) };
+}
+
+async function readOnce(port, state, agent) {
+  const reader = readerOf(agent);
   const machine = machineOf(port, agent);
-  if (machine && kind === "claude") return readRemoteAgent(port, state, agent, machine);
+  if (!reader || (machine && !reader.remote)) return unreadState(port, state, agent, reader, machine);
+  const kind = reader.key;
+  const before = state?.unread ? resumed(state, agent) : state;
+  if (machine) return AGENT_READS[kind].remote(port, before, agent, machine);
   const now = port.now();
   const saved = port.settings()?.accounts ?? null;
   const key = JSON.stringify(saved);
-  const next = state?.address === agent.address && state.kind === kind && !state.machine
-    ? { ...state, fail: null }
-    : { address: agent.address, kind, accounts: state?.accounts ?? null, pid: null, session: null, record: null, limits: kind === "claude" ? state?.limits ?? null : null, at: null, fail: null };
+  const next = before?.address === agent.address && before.kind === kind && !before.machine
+    ? { ...before, fail: null }
+    : { address: agent.address, kind, accounts: before?.accounts ?? null, pid: null, session: null, record: null, limits: reader.limits === "account" ? before?.limits ?? null : null, at: null, fail: null };
   next.at = now;
   if (!next.accounts || next.accounts.key !== key || now - next.accounts.at >= ACCOUNTS_MS) {
     const read = await readAccounts(port, port.home(), saved);
@@ -80,7 +98,35 @@ export async function readAgent(port, state, agent) {
     next.accounts = { key, at: now, list: read.accounts };
   }
   next.pid = pidOf(port.workspace?.()?.terminals, agent.address);
-  if (kind === "codex") return readCodex(port, next);
+  return AGENT_READS[kind].read(port, next, now);
+}
+
+// unreadState(port, state, agent, reader, machine) → the state of an agent whose records aren't
+// read: unread, name Herdr's name for its program, and the pid readsNow checks. kind is the
+// table's key of an agent read elsewhere (a Codex agent of another machine), else null. last: the
+// last read state before it (resumed), which no value, press or failure of this state shows.
+function unreadState(port, state, agent, reader, machine) {
+  const name = agent.program?.name ?? reader?.name ?? agent.app ?? agent.program?.key ?? "";
+  return { address: agent.address, kind: reader?.key ?? null, unread: true, name, machine, accounts: state?.accounts ?? null,
+    pid: pidOf(port.workspace?.()?.terminals, agent.address), session: null, record: null, limits: state?.limits ?? null, at: port.now(), fail: null,
+    last: (state?.unread ? state.last : state) ?? null };
+}
+
+// resumed(state, agent) → what a read after an unread state goes on from: the last read state kept
+// when it is of the agent's terminal, so a Claude Code record is read on from where it stopped and
+// what it counted further back than RECORD_MAX stays counted; else the account folders and limits
+// alone. The read checks the process and the record again before it uses what that state holds:
+// another kind starts afresh, another pid finds another session, another record isn't read on.
+function resumed(state, agent) {
+  const carried = { accounts: state.accounts, limits: state.limits };
+  return state.last?.address === agent.address ? { ...state.last, ...carried } : carried;
+}
+
+// readClaude(port, next, now) → a Claude Code agent's state after the account folders and the
+// pid: a file read of sessions/<pid>.json, an exec for the account's limits (every LIMITS_MS),
+// one exec of the record's new bytes and, when a read past the record's start finds no response,
+// one exec that looks before them (claude-session.js lookBack).
+async function readClaude(port, next, now) {
   if (next.pid === null) return { ...next, session: null, record: null };
   const found = await findSession(port, next.accounts.list, next.pid);
   if (!found.ok) return { ...next, fail: found.msg };
@@ -121,7 +167,9 @@ async function accountLimits(port, kept, account, now) {
 }
 
 // agentValues(state, agent, now) → { model, context, cache, tokens, limits, version }, each a
-// value or null, or null when no session was found:
+// value or null, or null when no session was found. An unread state's values are the model alone,
+// with model, effort and agent null and name Herdr's name for the program: the name is the agent's
+// own, so no second one follows it.
 //   model    { name, model, effort, agent, icon, tint }: icon, tint: Herdr's for the program
 //   context  { used, window, compactAt }: window and compactAt null for a model without a rule
 //   cache    { ttl, until, left }: left 0 once it went cold; a Codex session's codexValues'
@@ -133,12 +181,24 @@ async function accountLimits(port, kept, account, now) {
 //   version  { version, agent }
 // A remote state (machine set) has no tokens and no limits: its read is the last answer alone.
 export function agentValues(state, agent, now) {
+  if (state?.unread) return unreadValues(state, agent);
   if (!state?.session) return null;
-  if (state.kind === "codex") return codexValues(state, agent, now);
+  return AGENT_READS[state.kind]?.values(state, agent, now) ?? null;
+}
+
+function unreadValues(state, agent) {
+  const program = agent?.program ?? {};
+  return {
+    model: { name: state.name, model: null, effort: null, agent: null, icon: program.icon ?? null, tint: program.tint !== false },
+    context: null, cache: null, tokens: null, limits: null, version: null,
+  };
+}
+
+function claudeValues(state, agent, now) {
   // A failed look before the bytes read leaves the response before as fallback, drawn dim.
   const last = state.record?.last ?? state.record?.fallback ?? null;
   const program = agent?.program ?? {};
-  const who = program.name ?? "Claude Code";
+  const who = program.name ?? readerByKey("claude").name;
   const version = last?.version ?? state.session.version;
   const limits = limitsValue(state, who, now);
   if (!last) return { model: null, context: null, cache: null, tokens: null, limits, version: version ? { version, agent: who } : null };
@@ -164,7 +224,7 @@ const counted = (record) => record.whole || record.since !== null;
 // Codex models here), and the limits are those the last response carried.
 function codexValues(state, agent, now) {
   const program = agent?.program ?? {};
-  const who = program.name ?? "Codex";
+  const who = program.name ?? readerByKey("codex").name;
   const { session, record } = state;
   const version = session.version ? { version: session.version, agent: who } : null;
   const turn = record?.turn ?? session.turn;
@@ -189,9 +249,16 @@ function limitsValue(state, who, now) {
 }
 
 // limitsFailure(state) → the msg of the last read of the session's account limits when it
-// failed, else null. A Codex session's limits are in its rollout: the rollout's read's failure.
+// failed, else null. Limits a record carries (a Codex rollout) fail with that record's read.
 export function limitsFailure(state) {
-  if (state?.kind === "codex") return state.session ? state.fail : null;
+  if (readerByKey(state?.kind)?.limits === "record") return state.session ? state.fail : null;
   const kept = state?.limits;
   return state?.session && kept?.account === state.session.account ? kept.fail : null;
 }
+// The reads of each entry of the agent reader table, by key: read after the account folders and
+// the pid, values from its state, remote on another machine for an entry read there.
+// status-agent.test.mjs fails when these and the table's entries differ.
+export const AGENT_READS = Object.freeze({
+  claude: { read: readClaude, remote: readRemoteAgent, values: claudeValues },
+  codex: { read: readCodex, values: codexValues },
+});

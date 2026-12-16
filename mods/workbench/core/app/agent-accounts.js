@@ -1,7 +1,7 @@
 // The account folders: the folders an agent keeps one account's session records in, found under
-// the home folder (.claude* and .codex* that hold records) and changed by the person's own
-// choices. The Active session looks for a Claude session's file in these, and the usage index
-// reads the same list. Pure but for the exec the port hands in: tested by
+// the home folder (the agent reader table's folder names, agent-readers.js, that hold records) and
+// changed by the person's own choices. The Active session looks for a Claude session's file in
+// these, and the usage index reads the same list. Pure but for the exec the port hands in: tested by
 // agent-accounts.test.mjs against real folders.
 //
 // Gotchas:
@@ -11,15 +11,18 @@
 //   first one's, a second Codex account's sessions/ the first one's. Each account carries the
 //   real paths of those folders, so a reader of records counts a shared folder once.
 
+import { AGENT_READERS } from "../domain/agent-readers.js";
+
 // Run as `sh -c ACCOUNTS_SCRIPT sh <home> [+<added>|-<removed>]...`. One line a folder, its fields
 // split by tabs: "found" or "added", the path, its real path, and the real paths of its
 // sessions/ and projects/ ("-" without one); "removed", the path, its real path ("-" when gone).
+// The folders found are those whose names start as an agent reader table entry's folder.
 export const ACCOUNTS_SCRIPT = [
   "home=$1; shift",
   "show() { real=$(cd \"$2\" 2>/dev/null && pwd -P) || return 0; s=-; p=-;"
     + " [ -d \"$2/sessions\" ] && s=$(cd \"$2/sessions\" && pwd -P); [ -d \"$2/projects\" ] && p=$(cd \"$2/projects\" && pwd -P);"
     + " printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$real\" \"$s\" \"$p\"; }",
-  "for d in \"$home\"/.claude* \"$home\"/.codex*; do [ -d \"$d\" ] && show found \"$d\"; done",
+  `for d in ${AGENT_READERS.map((one) => `"$home"/${one.folder}*`).join(" ")}; do [ -d "$d" ] && show found "$d"; done`,
   "for a; do case $a in",
   "  +/*) [ -d \"${a#+}\" ] && show added \"${a#+}\";;",
   "  -/*) r=$(cd \"${a#-}\" 2>/dev/null && pwd -P) || r=-; printf 'removed\\t%s\\t%s\\n' \"${a#-}\" \"$r\";;",
@@ -95,10 +98,10 @@ function goneOf(rows, saved) {
 const failed = (detail) => ({ ok: false, msg: { key: "status.accountsFailed", args: { detail: String(detail).split("\n")[0].trim().slice(0, 200) } } });
 
 // accountsFrom(stdout, saved) → [{ kind, path, real, sessions, projects }] from ACCOUNTS_SCRIPT's
-// lines: kind "claude" | "codex"; sessions, projects: the real paths of those folders, or null.
-// A folder is a Claude account when it holds sessions/ or projects/, a Codex one when it holds
-// sessions/; a found folder's kind is in its name, an added one's in what it holds (projects/ is
-// Claude's). Removed folders go by path or real path; of folders with one real path the first stays.
+// lines: kind an agent reader table key; sessions, projects: the real paths of those folders, or
+// null. A found folder's kind is the entry its name starts as, an added one's the first entry
+// whose holds[0] it has; either is an account folder when it has one of that entry's holds.
+// Removed folders go by path or real path; of folders with one real path the first stays.
 export function accountsFrom(stdout, saved) {
   const rows = linesOf(stdout);
   const gone = goneOf(rows, saved);
@@ -145,11 +148,8 @@ export function folderRows(stdout, saved) {
 }
 
 function kindOf(tag, path, _real, sessionsAt, projectsAt) {
-  const sessions = sessionsAt === "-" ? null : sessionsAt, projects = projectsAt === "-" ? null : projectsAt;
+  const has = { sessions: Boolean(sessionsAt) && sessionsAt !== "-", projects: Boolean(projectsAt) && projectsAt !== "-" };
   const name = path.slice(path.lastIndexOf("/") + 1);
-  const named = name.startsWith(".claude") ? "claude" : name.startsWith(".codex") ? "codex" : null;
-  const kind = tag === "found" ? named : projects ? "claude" : sessions ? "codex" : null;
-  if (kind === "claude") return sessions || projects ? kind : null;
-  if (kind === "codex") return sessions ? kind : null;
-  return null;
+  const reader = tag === "found" ? AGENT_READERS.find((one) => name.startsWith(one.folder)) : AGENT_READERS.find((one) => has[one.holds[0]]);
+  return reader && reader.holds.some((folder) => has[folder]) ? reader.key : null;
 }

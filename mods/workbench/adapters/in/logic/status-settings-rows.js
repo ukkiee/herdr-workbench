@@ -5,6 +5,7 @@
 // (agent-accounts.js listFolders). Pure: no `herdr`, tested by status-settings-rows.test.mjs.
 
 import { STATUS_ITEMS, itemShown } from "../../../core/domain/status-items.js";
+import { readerByKey } from "../../../core/domain/agent-readers.js";
 import { DRAWN_SECTIONS } from "../../../core/app/status-read.js";
 
 // The popup's size, px.
@@ -55,7 +56,7 @@ export function foldersModel(list, home, t) {
 const fromHome = (path, home) => (home && path === home ? "~" : home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
 
 function tagOf(row, t) {
-  const what = row.how === "removed" ? null : row.kind ? t(`status.folders.kind.${row.kind}`) : t("status.folders.noRecords");
+  const what = row.how === "removed" ? null : readerByKey(row.kind)?.name ?? t("status.folders.noRecords");
   const how = !row.on ? t("status.folders.removed") : t(`status.folders.${row.how}`);
   return what ? `${what} · ${how}` : how;
 }

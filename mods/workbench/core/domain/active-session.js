@@ -4,6 +4,8 @@
 // calls this on every draw (focus changes redraw it) and keeps the memory it returns. Pure: no
 // `herdr`, tested by active-session.test.mjs.
 
+import { readerOf } from "./agent-readers.js";
+
 // followAgent(memory, { focused, agents, spaces }) → { memory, agent }
 //   memory: per space id, the address of the agent focused last there ({} at first). The same
 //           object comes back when nothing changed.
@@ -40,11 +42,6 @@ function forgetSpaces(memory, spaces) {
   return kept;
 }
 
-// agentKind(agent) → "claude" | "codex" | null: which agent's records it has, by what the agent
-// reported (AgentInfo.app) or the program Herdr knows it runs.
-export function agentKind(agent) {
-  if (!agent) return null;
-  if (agent.app === "claude-code" || agent.program?.key === "claude") return "claude";
-  if (agent.app === "codex" || agent.program?.key === "codex") return "codex";
-  return null;
-}
+// agentKind(agent) → the key of the agent reader table's entry the agent is read by
+// (agent-readers.js readerOf), or null for an agent the table doesn't read.
+export const agentKind = (agent) => readerOf(agent)?.key ?? null;

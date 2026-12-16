@@ -250,13 +250,16 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(after, { ok: true, value: { fresh: true } });
 }
 
-// The target: a Claude Code session's record, on the machine of its space; none for a Codex
-// session or before a session is found.
+// The target: a Claude Code session's record, on the machine of its space; none before a session
+// is found, and for a Codex session or an agent not read, a line that names the agent.
 {
   const session = { account: "/h/.claude", sessionId: "s1", cwd: "/w", version: "2", path: record };
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session }), { path: record, on: null, address: "t1" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", machine: "far", session }), { path: record, on: "far", address: "t1" });
-  assert.equal(summaryTarget({ address: "t1", kind: "codex", session }).none.key, "status.agent.codexSession");
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session }, "Work Codex"), { none: { key: "status.agent.unread", args: { name: "Work Codex" } } }, "Herdr's name first");
+  assert.deepEqual(summaryTarget({ address: "t1", kind: null, unread: true, name: "Pi", session: null }), { none: { key: "status.agent.unread", args: { name: "Pi" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", machine: "far", unread: true, name: "Codex", session: null }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
   assert.equal(summaryTarget({ address: "t1", kind: "claude", session: null }).none.key, "status.agent.noSession");
   assert.equal(summaryTarget({ address: "t1", kind: "claude", machine: "far", session: { ...session, path: "-" } }).none.key, "status.agent.noSession");
   assert.equal(summaryTarget(null).none.key, "status.agent.noSession");
