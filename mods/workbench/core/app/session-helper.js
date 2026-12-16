@@ -203,14 +203,22 @@ async function run() {
     if (slot >= 0 && slot < R.slots) minutes[slot] += value(one);
   }
   const lastOne = main[main.length - 1];
+  // Whether request i wrote the cache again after it went cold: it came after its predecessor's
+  // cache lifetime and wrote more than it read. The costliest requests' "written again" and the
+  // cold hint both take it from here.
+  const coldAt = (i) => {
+    if (i < 1) return false;
+    const before = main[i - 1], one = main[i], write = one.t.write5m + one.t.write1h;
+    return one.at - before.at > before.ttl && write > 0 && one.t.read < write;
+  };
   const top = main.map((one, i) => ({ one, i })).sort((a, b) => value(b.one) - value(a.one) || a.i - b.i).slice(0, R.top)
-    .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: round(one.cost), parts: roundParts(one.parts), after: after.has(i),
+    .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: round(one.cost), parts: roundParts(one.parts), after: after.has(i), cold: coldAt(i),
       tokens: one.tokens, input: one.t.input, write: one.t.write5m + one.t.write1h, read: one.t.read, output: one.t.output }));
   let cold = null;
   for (let i = 1; i < main.length; i++) {
+    if (!coldAt(i)) continue;
     const before = main[i - 1], one = main[i];
     const gap = one.at - before.at, write = one.t.write5m + one.t.write1h;
-    if (!(gap > before.ttl) || write <= 0 || one.t.read >= write) continue;
     cold = cold || { count: 0, tokens: 0, cost: 0, priced: true, largest: null };
     cold.count++; cold.tokens += write;
     if (one.parts === null) cold.priced = false; else cold.cost += one.parts.write;
@@ -293,9 +301,10 @@ const byKind = (v) => Boolean(v) && COST_KINDS.every((k) => num(v[k]));
 //   costs               { input, write, read, output } dollars of every request (write: both cache
 //                       lifetimes), null unless every request had a price
 //   main, sub           { tokens, cost } of the main thread, and of sub-agents with files and requests
-//   top                 [{ n, at, model, cost, parts, after, tokens, input, write, read, output }]
+//   top                 [{ n, at, model, cost, parts, after, cold, tokens, input, write, read, output }]
 //                       costliest first; parts its dollars by kind as costs (null without a price),
-//                       after whether a compaction came right before it
+//                       after whether a compaction came right before it, cold whether it wrote the
+//                       cache again after it went cold (as hints.cold counts)
 //   tools               [{ name, chars, at, n, sub }] largest first; n null for a sub-agent's
 //   compactions         [{ at, n, trigger, pre, post }] the last ones, compacted how many in all
 //   hints               { cold: { count, tokens, cost, largest } | null, repeated: [{ name, chars, count }] }
@@ -318,7 +327,7 @@ export function takeSummary(value) {
   if (!totals || !["input", "write5m", "write1h", "read", "output", "tokens"].every((k) => num(totals[k])) || !numOrNull(totals.cost)) return null;
   if (!(costs === null || byKind(costs))) return null;
   if (!main || !num(main.tokens) || !numOrNull(main.cost) || !sub || !num(sub.files) || !num(sub.requests) || !num(sub.tokens) || !numOrNull(sub.cost)) return null;
-  if (!arr(top, TOP) || !top.every((one) => num(one?.n) && numOrNull(one.cost) && (one.parts === null || byKind(one.parts)) && typeof one.after === "boolean"
+  if (!arr(top, TOP) || !top.every((one) => num(one?.n) && numOrNull(one.cost) && (one.parts === null || byKind(one.parts)) && typeof one.after === "boolean" && typeof one.cold === "boolean"
     && ["tokens", "input", "write", "read", "output"].every((k) => num(one[k])))) return null;
   if (!arr(tools, TOP) || !tools.every((one) => typeof one?.name === "string" && num(one.chars))) return null;
   if (!arr(compactions, COMPACTIONS) || !compactions.every((one) => num(one?.n)) || !num(compacted)) return null;

@@ -224,14 +224,15 @@ function mixOf(summary, t) {
 
 // Why a costly request cost what it did, from its own numbers, by money when it had a price, else
 // by tokens: right after a compaction; else a cache write of half its amount or more, "written
-// again" when it wrote more than it read (as a cache gone cold does, savingLines); else its output
+// again" when the helper found the cache went cold before it (cold, the hint savingLines counts);
+// else its output
 // when that is the largest kind; else the context it sent. Its own price, not the session's unit:
 // a session with one unpriced request ranks by tokens, yet a priced request's why is its money's.
 function whyOf(one, t) {
   const kinds = one.parts ?? { input: one.input, write: one.write, read: one.read, output: one.output };
   const whole = MIX.reduce((sum, kind) => sum + kinds[kind], 0);
   if (one.after) return t("status.agent.why.compacted");
-  if (whole > 0 && kinds.write * 2 >= whole) return t(one.write > one.read ? "status.agent.why.rewrite" : "status.agent.why.write", { tokens: compact(one.write) });
+  if (whole > 0 && kinds.write * 2 >= whole) return t(one.cold ? "status.agent.why.rewrite" : "status.agent.why.write", { tokens: compact(one.write) });
   if (whole > 0 && MIX.every((kind) => kinds.output >= kinds[kind])) return t("status.agent.why.output", { tokens: compact(one.output) });
   return t("status.agent.why.context", { tokens: compact(one.input + one.write + one.read) });
 }

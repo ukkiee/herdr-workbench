@@ -1476,9 +1476,11 @@ background, text 12.8px.
   `muted`, why it cost that much and its amount in the bar's font at the right. No request
   numbers. The reason, from the request's own money by kind (tokens without a
   price; a priced request goes by its money also when another request's missing price ranks the
-  list by tokens): `after a compaction` right after one; else `cache written again {tokens}` when the
-  cache writes are half its amount or more and it wrote more than it read, `cache write
-  {tokens}` when it read more; else `output {tokens}` when the output costs the most; else
+  list by tokens): `after a compaction` right after one; else, when the cache writes are half
+  its amount or more, `cache written again {tokens}` when the helper found the cache went cold
+  before it (`top`'s `cold`: a request before it, past that one's cache lifetime, and it wrote
+  more than it read, as the cold hint counts), else `cache write {tokens}` (a first request's
+  write too); else `output {tokens}` when the output costs the most; else
   `context {tokens}` (input, cache write and cache read). Last, one row in `muted`: `Largest tool
   result: {name} {n} chars · {n} more` (`가장 큰 도구 결과 {name} {n}자 외 {n}개`), its tooltip
   the 5 largest, `{name} · {time} · {n} chars` a line (`{name} · sub-agent` for a sub-agent's);

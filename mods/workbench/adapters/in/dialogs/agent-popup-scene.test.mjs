@@ -174,7 +174,7 @@ const SUMMARY = {
   totals: { input: 1000, write5m: 0, write1h: 200000, read: 700000, output: 99000, tokens: 1000000, cost: 6.5 },
   costs: { input: 0.01, write: 1.6, read: 3.9, output: 0.99 },
   main: { tokens: 900000, cost: 6 }, sub: { files: 2, requests: 8, tokens: 100000, cost: 0.5 },
-  top: [{ n: 21, at: T0, model: "claude-opus-5-5", cost: 1.2, parts: { input: 0, write: 1.18, read: 0, output: 0.02 }, after: true, tokens: 300000, input: 0, write: 200000, read: 0, output: 1000 }],
+  top: [{ n: 21, at: T0, model: "claude-opus-5-5", cost: 1.2, parts: { input: 0, write: 1.18, read: 0, output: 0.02 }, after: true, cold: false, tokens: 300000, input: 0, write: 200000, read: 0, output: 1000 }],
   tools: [{ name: "Read", chars: 45000, at: T0, n: 12, sub: false }, { name: "Grep", chars: 12000, at: T0, n: null, sub: true }],
   compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 2,
   hints: { cold: { count: 2, tokens: 250000, cost: 2, priced: true, largest: { n: 21, tokens: 200000, gap: 4000000 } }, repeated: [{ name: "Read", chars: 45000, count: 3 }] },

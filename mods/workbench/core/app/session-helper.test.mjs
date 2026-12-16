@@ -77,6 +77,9 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   assert.equal(s.bars.length, 3);
   [0.844, 0.362, 0.4104].forEach((v, i) => near(s.bars[i], v, "bar " + (i + 1)));
   assert.deepEqual(s.top.map((one) => one.n), [1, 3, 2], "costliest first");
+  // Request 3 writes after its predecessor's cache lifetime, as the cold hint counts; request 1
+  // writes as much with no request before it, a first write.
+  assert.deepEqual(s.top.map((one) => one.cold), [false, true, false]);
   near(s.top[0].cost, 0.844, "request 1");
   assert.deepEqual([s.top[0].write, s.top[0].read, s.top[0].output, s.top[0].tokens], [100000, 0, 2000, 103000]);
   near(s.main.cost, 1.6164, "the main thread");

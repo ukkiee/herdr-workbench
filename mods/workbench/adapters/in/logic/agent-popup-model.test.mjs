@@ -186,7 +186,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
 {
   const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();
   const now = at(23, 20);
-  const row = (over) => ({ n: 9, at: at(21, 26), model: "claude-opus-5-5", cost: 1, parts: { input: 0.01, write: 0.1, read: 0.4, output: 0.05 }, after: false, tokens: 0, input: 1000, write: 12000, read: 400000, output: 2500, ...over });
+  const row = (over) => ({ n: 9, at: at(21, 26), model: "claude-opus-5-5", cost: 1, parts: { input: 0.01, write: 0.1, read: 0.4, output: 0.05 }, after: false, cold: false, tokens: 0, input: 1000, write: 12000, read: 400000, output: 2500, ...over });
   // The last hour as of the run, ten minutes before now: slots 50 and up are past now's hour.
   const minutes = Array(60).fill(0);
   minutes[0] = 0.25; minutes[49] = 0.5; minutes[50] = 4;
@@ -198,7 +198,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
     main: { tokens: 990000, cost: 3.75 }, sub: { files: 2, requests: 5, tokens: 10000, cost: 0.5 },
     top: [
       row({ cost: 1.46, after: true, parts: { input: 0, write: 1.4, read: 0, output: 0.06 }, write: 290000, read: 0 }),
-      row({ cost: 0.844, parts: { input: 0.004, write: 0.8, read: 0, output: 0.04 }, write: 100000, read: 0 }),
+      row({ cost: 0.844, parts: { input: 0.004, write: 0.8, read: 0, output: 0.04 }, write: 100000, read: 0, cold: true }),
       row({ cost: 0.362, parts: { input: 0.002, write: 0.32, read: 0.02, output: 0.02 }, write: 40000, read: 100000 }),
       row({ cost: 0.451, parts: { input: 0.001, write: 0.05, read: 0.1, output: 0.3 }, output: 15000 }),
       row({ cost: 0.56 }),
@@ -228,7 +228,10 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
     { time: "21:26", left: "after a compaction", right: "$1.46" },
     { time: "21:26", left: "cache written again 100K", right: "$0.84" },
     { time: "21:26", left: "cache write 40K", right: "$0.36" },
-  ], "the three costliest; after a compaction; else a write of half the cost or more, written again when it outweighs the read");
+  ], "the three costliest; after a compaction; else a write of half the cost or more, written again when the helper says the cache went cold before it");
+  // The same write with no request before it, or one whose cache was still warm: a write.
+  const first = sessionModel({ kept: { summary: { ...summary, top: [{ ...summary.top[1], cold: false }] }, fail: null } }, t, now);
+  assert.equal(first.top.rows[0].left, "cache write 100K");
   assert.deepEqual(m.tools, { line: "Largest tool result: Read 45K chars · 1 more", tip: "Read · 21:26 · 45K chars\nGrep · sub-agent · 21:27 · 12K chars" });
   // The reasons past the three shown, as the helper's top list holds five.
   const rest = sessionModel({ kept: { summary: { ...summary, top: summary.top.slice(3) }, fail: null } }, t, now);
