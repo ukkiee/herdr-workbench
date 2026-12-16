@@ -72,27 +72,86 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual(line({ kept: null }), { kind: "skeleton", shape: "session" }, "nothing kept: the summary's places, faint, with no words");
 }
 
-// A summary in tokens (a model without a price): the chart and the list go by tokens, the cold
-// cache without money, a failure after it said under the summary.
+// A summary in tokens (a model without a price): the line averages tokens, the chart, the mix and
+// the list go by tokens, the cold cache without money, a failure after it said under the summary.
+// No compaction and no sub-agent: the line leaves both out.
 {
+  const at = new Date(2026, 11, 1, 9, 5).getTime();
   const summary = {
-    requests: 2, priced: false, unit: "tokens", per: 1, bars: [10, 40],
-    totals: { input: 25, write5m: 25, write1h: 0, read: 50, output: 0, tokens: 100, cost: null }, main: { tokens: 100, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top: [{ n: 2, at: null, model: "x", cost: null, tokens: 40, write: 0, read: 0, output: 0 }], tools: [], compactions: [], compacted: 0,
+    requests: 2, priced: false, unit: "tokens", per: 1, bars: [10, 40], first: at, last: at + 60000,
+    totals: { input: 25, write5m: 25, write1h: 0, read: 50, output: 0, tokens: 100, cost: null }, costs: null, main: { tokens: 100, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+    top: [{ n: 2, at: null, model: "x", cost: null, parts: null, after: false, tokens: 40, input: 5, write: 0, read: 30, output: 5 }], tools: [], compactions: [], compacted: 0,
     hints: { cold: { count: 1, tokens: 25, cost: null }, repeated: [] }, model: "x",
   };
   const m = sessionModel({ kept: { summary, fail: { key: "status.agent.busy", args: {} } } }, t);
+  assert.equal(m.line, "2 requests · 50 tokens a request on average");
   assert.equal(m.chart.title, "Tokens per request");
   assert.deepEqual(m.chart.bars, [{ share: 0.25, marked: false }, { share: 1, marked: false }]);
-  assert.equal(m.chart.note, "2 requests");
-  assert.equal(m.mix.words, "input 25% · cache write 25% · cache read 50% · output 0%");
-  assert.deepEqual(m.top, { title: "Largest requests", rows: [{ left: "#2", right: "40" }] });
-  assert.equal(m.sub, "No sub-agents");
-  assert.equal(m.compactions, "No compactions");
+  assert.deepEqual([m.chart.note, m.chart.scale, m.chart.from, m.chart.to, m.chart.legend], [null, "40", "09:05", "09:06", null]);
+  assert.equal(m.mix.title, "Token mix");
+  assert.deepEqual(m.mix.parts.map((one) => [one.kind, one.share, one.words]), [["read", 0.5, "cache read 50 50%"], ["input", 0.25, "input 25 25%"], ["write", 0.25, "cache write 25 25%"], ["output", 0, "output 0 0%"]]);
+  assert.deepEqual(m.top, { title: "Largest requests", rows: [{ time: "–", left: "context 35", right: "40" }] });
   assert.deepEqual(m.hints.lines, ["The cache went cold 1 times: 25 tokens written again"]);
   assert.equal(m.note, "Showing the last summary. Another summary is still running");
   const none = sessionModel({ kept: { summary: { ...summary, hints: { cold: null, repeated: [] } }, fail: null } }, t);
   assert.deepEqual([none.hints.lines, none.hints.none, none.note], [["Nothing in the record points to a saving"], true, null]);
+}
+
+// A priced summary: the line with the average cost, the compactions and the sub-agents; the chart's
+// scale is the tallest bar's sum, its ends the first and the last request's times, the bar after
+// a compaction marked and named in the legend with the last compaction's sizes; the mix by money,
+// largest first; each costly request with its time and why it cost what it did, never its number.
+{
+  const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();
+  const row = (over) => ({ n: 9, at: at(21, 26), model: "claude-opus-5-5", cost: 1, parts: { input: 0.01, write: 0.1, read: 0.4, output: 0.05 }, after: false, tokens: 0, input: 1000, write: 12000, read: 400000, output: 2500, ...over });
+  const summary = {
+    requests: 8, priced: true, unit: "cost", per: 2, bars: [0.5, 2, 1, 0.25], first: at(20, 50), last: at(23, 10),
+    totals: { input: 3000, write5m: 0, write1h: 200000, read: 700000, output: 97000, tokens: 1000000, cost: 4 },
+    costs: { input: 0.01, write: 1.2, read: 2.4, output: 0.39 },
+    main: { tokens: 990000, cost: 3.75 }, sub: { files: 2, requests: 5, tokens: 10000, cost: 0.5 },
+    top: [
+      row({ cost: 1.46, after: true, parts: { input: 0, write: 1.4, read: 0, output: 0.06 }, write: 290000, read: 0 }),
+      row({ cost: 0.844, parts: { input: 0.004, write: 0.8, read: 0, output: 0.04 }, write: 100000, read: 0 }),
+      row({ cost: 0.362, parts: { input: 0.002, write: 0.32, read: 0.02, output: 0.02 }, write: 40000, read: 100000 }),
+      row({ cost: 0.451, parts: { input: 0.001, write: 0.05, read: 0.1, output: 0.3 }, output: 15000 }),
+      row({ cost: 0.56 }),
+    ],
+    tools: [{ name: "Read", chars: 45000, at: at(21, 26), n: 12, sub: false }, { name: "Grep", chars: 12000, at: at(21, 27), n: null, sub: true }],
+    compactions: [{ at: at(22, 0), n: 4, trigger: "auto", pre: 371000, post: 42000 }], compacted: 3,
+    hints: { cold: null, repeated: [] }, model: "claude-opus-5-5",
+  };
+  const m = sessionModel({ kept: { summary, fail: null } }, t);
+  assert.equal(m.line, "8 requests · $0.47 a request on average · 3 compactions · 2 sub-agents $0.50");
+  assert.deepEqual([m.chart.title, m.chart.note, m.chart.scale, m.chart.from, m.chart.to], ["Cost per request", "1 bar = 2 requests", "$2.00", "20:50", "23:10"]);
+  assert.deepEqual(m.chart.bars.map((bar) => [bar.share, bar.marked]), [[0.25, false], [1, false], [0.5, true], [0.125, false]], "requests 5 and 6 come right after the compaction");
+  assert.equal(m.chart.legend, "after a compaction · the last 371K → 42K");
+  assert.equal(m.mix.title, "Cost mix");
+  assert.deepEqual(m.mix.parts.map((one) => [one.kind, one.share, one.words]), [["read", 0.6, "cache read $2.40 60%"], ["write", 0.3, "cache write $1.20 30%"], ["output", 0.0975, "output $0.39 10%"], ["input", 0.0025, "input $0.01 0%"]]);
+  assert.equal(m.top.title, "Costliest requests");
+  assert.deepEqual(m.top.rows, [
+    { time: "21:26", left: "after a compaction", right: "$1.46" },
+    { time: "21:26", left: "cache written again 100K", right: "$0.84" },
+    { time: "21:26", left: "cache write 40K", right: "$0.36" },
+    { time: "21:26", left: "output 15K", right: "$0.45" },
+    { time: "21:26", left: "context 413K", right: "$0.56" },
+  ], "after a compaction; else a write of half the cost or more, written again when it outweighs the read; else the output when it costs most; else the context");
+  assert.deepEqual(m.tools.rows, [{ left: "Read · 21:26", right: "45K chars" }, { left: "Grep · sub-agent · 21:27", right: "12K chars" }]);
+  for (const one of [...m.top.rows, ...m.tools.rows]) assert.ok(!(one.time + one.left).includes("#"), "no request number: " + one.left);
+
+  // Over two days every time carries its date.
+  const late = sessionModel({ kept: { summary: { ...summary, first: at(23, 50), last: at(23, 50) + 40 * 60000 }, fail: null } }, t);
+  assert.deepEqual([late.chart.from, late.chart.to, late.top.rows[0].time, late.tools.rows[0].left], ["Dec 1 23:50", "Dec 2 00:30", "Dec 1 21:26", "Read · Dec 1 21:26"]);
+
+  // The same in Korean, a sub-agent's requests only in the main record, a compaction without sizes.
+  const ko = translator("ko");
+  const k = sessionModel({ kept: { summary: { ...summary, sub: { files: 0, requests: 5, tokens: 10000, cost: 0.5 }, compactions: [{ ...summary.compactions[0], pre: 0, post: 0 }] }, fail: null } }, ko);
+  assert.equal(k.line, "요청 8개 · 요청당 평균 $0.47 · 압축 3번 · 하위 에이전트 요청 5개 $0.50");
+  assert.deepEqual([k.chart.title, k.chart.note, k.chart.legend, k.mix.title], ["요청별 금액", "막대 하나 = 요청 2개", "압축 직후", "금액 구성"]);
+  assert.deepEqual(k.mix.parts.map((one) => one.words), ["캐시 읽기 $2.40 60%", "캐시 쓰기 $1.20 30%", "출력 $0.39 10%", "입력 $0.01 0%"]);
+  assert.deepEqual(k.top.rows.map((one) => one.left), ["압축 직후", "캐시 다시 쓰기 100K", "캐시 쓰기 40K", "출력 15K", "컨텍스트 413K"]);
+  assert.deepEqual(k.tools.rows.map((one) => one.left), ["Read · 21:26", "Grep · 하위 에이전트 · 21:27"]);
+  const days = sessionModel({ kept: { summary: { ...summary, first: at(23, 50), last: at(23, 50) + 40 * 60000 }, fail: null } }, ko);
+  assert.deepEqual([days.chart.from, days.chart.to], ["12월 1일 23:50", "12월 2일 00:30"]);
 }
 
 console.log("ok");

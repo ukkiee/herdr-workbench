@@ -328,7 +328,8 @@ export default class Budget extends View {
 `;
 
 // The Agent popup's This session tab at its fullest: BARS bars (a session of thousands of requests
-// summed in runs), a marked bar, the five costliest requests, five tool results and four hints.
+// summed in runs over two days, so every time carries its date), marked bars with the legend, the
+// money mix, the five costliest requests with their reasons, five tool results and four hints.
 const agentPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
@@ -338,10 +339,12 @@ import { translator } from "./core/i18n/i18n.js";
 
 const T0 = 1765000000000;
 const SUMMARY = {
-  requests: 4800, priced: true, unit: "cost", per: 80, bars: Array.from({ length: BARS }, (_, i) => 0.5 + (i % 7) / 3),
+  requests: 4800, priced: true, unit: "cost", per: 80, bars: Array.from({ length: BARS }, (_, i) => 0.5 + (i % 7) / 3), first: T0, last: T0 + 30 * 3600000,
   totals: { input: 120000, write5m: 2000, write1h: 4100000, read: 98000000, output: 1500000, tokens: 103722000, cost: 92.41 },
+  costs: { input: 0.48, write: 32.81, read: 19.6, output: 39.52 },
   main: { tokens: 90000000, cost: 80.1 }, sub: { files: 12, requests: 640, tokens: 13722000, cost: 12.31 },
-  top: Array.from({ length: TOP }, (_, i) => ({ n: 100 * i + 7, at: T0 + i * 60000, model: "claude-opus-5-5", cost: 3 - i / 2, tokens: 400000, write: 380000, read: 0, output: 9000 })),
+  top: Array.from({ length: TOP }, (_, i) => ({ n: 100 * i + 7, at: T0 + i * 60000, model: "claude-opus-5-5", cost: 3 - i / 2, parts: { input: 0.01, write: 2.8 - i / 2, read: 0, output: 0.18 }, after: i === 0,
+    tokens: 400000, input: 1000, write: 380000, read: 0, output: 9000 })),
   tools: Array.from({ length: TOP }, (_, i) => ({ name: i % 2 ? "mcp__a_long_server_name__a_long_tool_name" : "Read", chars: 3500000 - i * 100000, at: T0, n: i % 2 ? null : 40 * i + 3, sub: i % 2 === 1 })),
   compactions: Array.from({ length: 20 }, (_, i) => ({ at: T0, n: 240 * i + 100, trigger: "auto", pre: 390000, post: 32000 })), compacted: 31,
   hints: { cold: { count: 14, tokens: 5200000, cost: 41.6, priced: true, largest: { n: 1201, tokens: 390000, gap: 9000000 } },

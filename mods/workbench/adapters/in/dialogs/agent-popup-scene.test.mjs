@@ -163,11 +163,13 @@ const sayJson = (value) => ({ code: 0, stdout: JSON.stringify(value) + "\n", std
 const SUMMARY = {
   ok: true, stamp: "77:9000:1:0:0:0", requests: 90, priced: true, unit: "cost", per: 2,
   bars: Array.from({ length: 45 }, (_, i) => (i === 10 ? 1.2 : 0.1)),
+  first: T0, last: T0 + 20000,
   totals: { input: 1000, write5m: 0, write1h: 200000, read: 700000, output: 99000, tokens: 1000000, cost: 6.5 },
+  costs: { input: 0.01, write: 1.6, read: 3.9, output: 0.99 },
   main: { tokens: 900000, cost: 6 }, sub: { files: 2, requests: 8, tokens: 100000, cost: 0.5 },
-  top: [{ n: 21, at: T0, model: "claude-opus-5-5", cost: 1.2, tokens: 300000, write: 200000, read: 0, output: 1000 }],
+  top: [{ n: 21, at: T0, model: "claude-opus-5-5", cost: 1.2, parts: { input: 0, write: 1.18, read: 0, output: 0.02 }, after: true, tokens: 300000, input: 0, write: 200000, read: 0, output: 1000 }],
   tools: [{ name: "Read", chars: 45000, at: T0, n: 12, sub: false }, { name: "Grep", chars: 12000, at: T0, n: null, sub: true }],
-  compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 1,
+  compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 2,
   hints: { cold: { count: 2, tokens: 250000, cost: 2, priced: true, largest: { n: 21, tokens: 200000, gap: 4000000 } }, repeated: [{ name: "Read", chars: 45000, count: 3 }] },
   model: "claude-opus-5-5",
 };
@@ -256,16 +258,26 @@ let spec;
   const tabs = find(drawn, "agent-tab-");
   assert.deepEqual(tabs.map((n) => [n.calls.id[0], textOf(n)]), [["agent-tab-session", "This session"], ["agent-tab-today", "Today"], ["agent-tab-accounts", "Accounts"]]);
   assert.equal(tabs[0].calls.on_mouse_down, undefined, "the tab shown has no press");
-  const bars = one(drawn, "agent-bars").children.map(view);
+  const at = new Date(T0).toTimeString().slice(0, 5), end = new Date(T0 + 20000).toTimeString().slice(0, 5);
+  assert.equal(textOf(one(drawn, "agent-summary")), "90 requests · $0.07 a request on average · 2 compactions · 2 sub-agents $0.50");
+  const bars = find(drawn, "agent-bar-");
   assert.equal(bars.length, 45);
   assert.equal(bars[10].calls.h[0], 52, "the tallest bar fills the chart");
-  assert.deepEqual(bars.map((b, i) => [i, b.calls.bg[0]]).filter(([, c]) => c === COLORS.ansi3), [[10, COLORS.ansi3]], "the bar after the compaction is marked");
-  assert.equal(textOf(one(drawn, "agent-chart")).startsWith("Cost per request90 requests · 2 requests a bar"), true);
-  assert.equal(textOf(one(drawn, "agent-mix-words")), "input 0% · cache write 20% · cache read 70% · output 10%");
-  assert.equal(textOf(one(drawn, "agent-top-0")), "#21 · " + new Date(T0).toTimeString().slice(0, 5) + "$1.20");
-  assert.deepEqual(find(drawn, "agent-tools-").map(textOf), ["Read · #1245K chars", "Grep · sub-agent12K chars"]);
-  assert.equal(textOf(one(drawn, "agent-sub")), "Sub-agents: 2 · 8 requests · 10% of tokens");
-  assert.equal(textOf(one(drawn, "agent-compactions")), "Compactions: 1, the last before request #21 (380K → 30K)");
+  assert.deepEqual(bars.map((b, i) => [i, b.calls.bg[0]]).filter(([, c]) => c === COLORS.ansi3), [[10, COLORS.ansi3]], "the bar after the compaction is in the mark's color");
+  assert.deepEqual(find(drawn, "agent-mark-").map((n) => n.calls.id[0]), ["agent-mark-10"], "and has the mark over it, not the color alone");
+  assert.equal(textOf(one(drawn, "agent-chart-head")), "Cost per request1 bar = 2 requests");
+  assert.deepEqual(["agent-chart-scale", "agent-chart-from", "agent-chart-to"].map((id) => textOf(one(drawn, id))), ["$1.20", at, end]);
+  const legend = one(drawn, "agent-chart-legend");
+  assert.equal(textOf(legend), "after a compaction · the last 380K → 30K");
+  assert.ok(one(legend, "agent-legend-mark"), "the legend draws the mark it names");
+  assert.ok(one(drawn, "agent-chart").children.map(view).some((n) => find(n, "agent-chart-legend").length), "the legend is in the chart's area");
+  assert.equal(textOf(one(drawn, "agent-mix")).startsWith("Cost mix"), true);
+  assert.deepEqual(find(drawn, "agent-mix-part-").map(textOf), ["cache read $3.90 60%", "cache write $1.60 25%", "output $0.99 15%", "input $0.01 0%"]);
+  assert.deepEqual(find(drawn, "agent-mix-part-").map((n) => view(n.children[0]).calls.bg[0]), [COLORS.ansi2, COLORS.ansi3, COLORS.ansi5, COLORS.ansi4], "a dot of the band's color before each name");
+  assert.equal(textOf(one(drawn, "agent-top-0")), at + "after a compaction$1.20");
+  assert.deepEqual(find(drawn, "agent-tools-").map(textOf), ["Read · " + at + "45K chars", "Grep · sub-agent · " + at + "12K chars"]);
+  for (const row of [...find(drawn, "agent-top-"), ...find(drawn, "agent-tools-")]) assert.ok(!textOf(row).includes("#"), "no request number in " + textOf(row));
+  assert.deepEqual([find(drawn, "agent-sub").length, find(drawn, "agent-compactions").length], [0, 0], "the sub-agents and compactions are in the summary line");
   assert.deepEqual(find(drawn, "agent-hint-").map(textOf), ["The cache went cold 2 times: 250K tokens written again, $2.00", "Read returned the same 45K characters 3 times"]);
 
   // Within REREAD_MS nothing runs again; after it, a run with the last stamp.

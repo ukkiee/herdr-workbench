@@ -93,6 +93,17 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   assert.equal(s.hints.cold.largest.n, 3);
   assert.deepEqual(s.hints.repeated, [{ name: "Read", chars: 30000, count: 2 }]);
   assert.equal(s.model, "claude-opus-5-5");
+  // The money by kind, every request's (the sub-agent's Haiku request too): input $0.0074, cache
+  // writes $1.52, cache read $0.02, output $0.075. Each sum and the total are rounded to a
+  // millionth, so they add up to the total within five half-millionths.
+  [["input", 0.0074], ["write", 1.52], ["read", 0.02], ["output", 0.075]].forEach(([kind, v]) => near(s.costs[kind], v, "costs." + kind));
+  assert.ok(Math.abs(s.costs.input + s.costs.write + s.costs.read + s.costs.output - s.totals.cost) <= 5e-6, "the kinds add up to the total");
+  assert.deepEqual([s.first, s.last], [T0, T0 + 2 * 3600000], "the main thread's first and last request");
+  // What a costly request's reason needs: its money by kind, its input, and whether a compaction
+  // came right before it (request 3).
+  assert.deepEqual(s.top.map((one) => [one.n, one.after, one.input]), [[1, false, 1000], [3, true, 100], [2, false, 500]]);
+  [["input", 0.004], ["write", 0.8], ["read", 0], ["output", 0.04]].forEach(([kind, v]) => near(s.top[0].parts[kind], v, "request 1 " + kind));
+  [["input", 0.002], ["write", 0.32], ["read", 0.02], ["output", 0.02]].forEach(([kind, v]) => near(s.top[2].parts[kind], v, "request 2 " + kind));
   assert.ok(JSON.stringify(s).length < 4096, "the answer stays small");
   assert.ok(takeSummary(s), "the mod takes the answer");
 
@@ -146,7 +157,10 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(s.unit, "tokens");
   assert.deepEqual(s.bars, [15, 150]);
   assert.equal(s.totals.cost, null);
+  assert.equal(s.costs, null, "no money by kind when a request has no price");
   assert.equal(s.main.cost, null);
+  assert.deepEqual(s.top.map((one) => one.parts === null), [false, true], "a request without a price has no money by kind");
+  assert.deepEqual([s.first, s.last], [T0, T0 + 1000]);
   assert.deepEqual(s.top.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]]);
 }
 
