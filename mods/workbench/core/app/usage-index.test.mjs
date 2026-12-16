@@ -142,6 +142,12 @@ assert.deepEqual(u.accounts.map((one) => [one.kind, one.path, one.other, one.una
   const lostCodex = rowOf(u, (one) => one.unassigned && one.kind === "codex");
   assert.deepEqual([lostCodex.today[0], lostCodex.all[0]], [40, zstd ? 110 : 40], "the compressed rollout is read");
   assert.equal(u.total[0], 7000 + 3000 + 4000 + 250 + 40 + 5);
+  // The last 30 days, oldest first, today last: every session but those of a Claude folder off
+  // the list; a day with nothing is zero.
+  assert.equal(u.days.length, 30);
+  assert.deepEqual(u.days[29], u.total);
+  assert.equal(u.days[19][0], 2000, "ten days ago");
+  assert.deepEqual(u.days[18], [0, 0, 0]);
   assert.equal(u.skipped, 0);
 }
 // Today's sessions and projects, costliest first, then by tokens. A response copied into another
@@ -196,6 +202,7 @@ assert.equal(placeOf(fileB), undefined);
     ["claude", claudeB, true, false], ["codex", null, true, false], ["claude", null, false, true], ["codex", null, false, true],
   ]);
   assert.deepEqual(rowOf(left, (one) => one.other && one.kind === "claude").today, [3000, 0, 3000]);
+  assert.equal(left.days[29][0], u.total[0] - 3000, "a Claude folder off the list counts in no day");
   u = run();
   assert.equal(rowOf(u, byPath(claudeB)).other, false, "listed again, a folder of the list");
 }

@@ -328,13 +328,14 @@ export default class Budget extends View {
 `;
 
 // The Agent popup's This session tab at its fullest: BARS bars (a session of thousands of requests
-// summed in runs over two days, so every time carries its date), marked bars with the legend, the
-// money mix, the five costliest requests with their reasons, five tool results and four hints.
+// summed in runs over two days, so times carry their day's word), marked bars with the legend, the
+// pointer on a marked bar, the money mix, the costliest requests with their reasons, five tool
+// results in one row's tooltip, and the cold cache with the repeated results.
 const agentPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
 import { sessionModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
-import { BARS, TOP } from "./core/app/session-helper.js";
+import { BARS, TOP, REPEATS } from "./core/app/session-helper.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const T0 = 1765000000000;
@@ -348,8 +349,9 @@ const SUMMARY = {
   tools: Array.from({ length: TOP }, (_, i) => ({ name: i % 2 ? "mcp__a_long_server_name__a_long_tool_name" : "Read", chars: 3500000 - i * 100000, at: T0, n: i % 2 ? null : 40 * i + 3, sub: i % 2 === 1 })),
   compactions: Array.from({ length: 20 }, (_, i) => ({ at: T0, n: 240 * i + 100, trigger: "auto", pre: 390000, post: 32000 })), compacted: 31,
   hints: { cold: { count: 14, tokens: 5200000, cost: 41.6, priced: true, largest: { n: 1201, tokens: 390000, gap: 9000000 } },
-    repeated: [{ name: "Read", chars: 45000, count: 9 }, { name: "Grep", chars: 22000, count: 4 }, { name: "mcp__a_long_server_name__a_long_tool_name", chars: 12000, count: 2 }] },
-  model: "claude-opus-5-5",
+    repeated: [{ name: "mcp__a_long_server_name__a_long_tool_name", chars: 45000, count: 9 }, { name: "Grep", chars: 22000, count: 4 }].slice(0, REPEATS) },
+  model: "claude-opus-5-5", context: 372000, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
+  spans: Array.from({ length: BARS }, (_, i) => [T0 + i * 1800000, T0 + i * 1800000 + 1700000, 80]),
 };
 const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
 
@@ -358,21 +360,22 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const body = sessionModel({ noNode: null, none: null, kept: { summary: SUMMARY, fail: null } }, tr);
+    const body = sessionModel({ noNode: null, none: null, kept: { summary: SUMMARY, fail: null }, bar: 20 }, tr, T0 + 31 * 3600000);
+    if (!body.chart.axis.text) throw new Error("the pointer's bar wasn't read out");
     agentPopupElement(t, { head: popupHead(HEAD, SUMMARY, tr), icon: HEAD, tabs: agentTabs("session", null, tr), body }, "JetBrains Mono", () => {});
     throw new Error(\`[budget] \${Date.now() - start} ms, \${body.chart.bars.length} items\`);
   }
 }
 `;
 
-// The Agent popup's Today and Accounts tabs at their fullest: TODAY_ROWS sessions and projects
-// with how many more, the index behind; and more account rows than the tab is tall, among them a
+// The Agent popup's Today and Accounts tabs at their fullest: USAGE_DAYS days with the pointer on
+// one, TODAY_ROWS sessions and projects with how many more, the index behind; and more account rows than the tab is tall, among them a
 // Claude folder off the list, with every note.
 const usagePopupHarness = (tab) => () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
 import { todayModel, accountsModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
-import { TODAY_ROWS } from "./core/app/usage-index.js";
+import { TODAY_ROWS, USAGE_DAYS } from "./core/app/usage-index.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const NOW = 1765000000000;
@@ -381,7 +384,7 @@ const AT = new Date(NOW);
 const TODAY = AT.getFullYear() + "-" + String(AT.getMonth() + 1).padStart(2, "0") + "-" + String(AT.getDate()).padStart(2, "0");
 const sum = (k) => [1234567 * k, 3.21 * k, k % 3 ? 0 : 1000];
 const USAGE = {
-  done: false, started: NOW - 40 * 86400000, since: "2026-05-04", today: TODAY, total: sum(9),
+  done: false, started: NOW - 40 * 86400000, since: "2026-05-04", today: TODAY, total: sum(9), days: Array.from({ length: USAGE_DAYS }, (_, i) => sum(i % 5)),
   progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
   sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
@@ -396,7 +399,7 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const view = { noNode: null, usage: { at: NOW, usage: USAGE, fail: null, why: null }, limits: LIMITS, home: "/home/someone" };
+    const view = { noNode: null, usage: { at: NOW, usage: USAGE, fail: null, why: null }, limits: LIMITS, home: "/home/someone", bar: 12 };
     const body = "${tab}" === "today" ? todayModel(view, tr) : accountsModel(view, tr, NOW);
     if (body.kind !== "${tab}") throw new Error("the ${tab} tab drew " + body.kind + ", not its sums");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs("${tab}", null, tr), body }, "JetBrains Mono", () => {});
@@ -422,7 +425,7 @@ export default class Budget extends View {
     const tr = translator("en");
     const start = Date.now();
     const tab = "${tab}";
-    const body = tab === "session" ? sessionModel({ noNode: null, none: null, kept: null }, tr) : tab === "today" ? todayModel({ noNode: null, usage: null }, tr) : accountsModel({ noNode: null, usage: null }, tr, 0);
+    const body = tab === "session" ? sessionModel({ noNode: null, none: null, kept: null }, tr, 0) : tab === "today" ? todayModel({ noNode: null, usage: null }, tr) : accountsModel({ noNode: null, usage: null }, tr, 0);
     // Another body would measure another scene: no budget line, so the check fails.
     if (body.kind !== "skeleton" || body.shape !== tab) throw new Error("the " + tab + " tab drew " + body.kind + " " + (body.shape ?? "") + ", not its skeleton");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs(tab, null, tr), body }, "JetBrains Mono", () => {});

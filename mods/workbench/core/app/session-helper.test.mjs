@@ -34,8 +34,8 @@ const result = (toolId, text, at) => JSON.stringify({ type: "user", timestamp: i
 const write = (path, lines) => { writeFileSync(path, lines.join("\n") + "\n"); return path; };
 const BIG = "a".repeat(30000);
 
-function summarize(file, stamp = "") {
-  const r = spawnSync("node", ["-e", SESSION_SCRIPT, file, JSON.stringify(SUMMARY_RULES), stamp], { encoding: "utf8" });
+function summarize(file, stamp = "", now = "") {
+  const r = spawnSync("node", ["-e", SESSION_SCRIPT, file, JSON.stringify(SUMMARY_RULES), stamp, String(now)], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim());
 }
@@ -99,6 +99,17 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   [["input", 0.0074], ["write", 1.52], ["read", 0.02], ["output", 0.075]].forEach(([kind, v]) => near(s.costs[kind], v, "costs." + kind));
   assert.ok(Math.abs(s.costs.input + s.costs.write + s.costs.read + s.costs.output - s.totals.cost) <= 5e-6, "the kinds add up to the total");
   assert.deepEqual([s.first, s.last], [T0, T0 + 2 * 3600000], "the main thread's first and last request");
+  // Each bar's first and last request's time and how many requests it holds; the context the
+  // last main-thread request sent (input, cache writes and cache read).
+  assert.deepEqual(s.spans, [[T0, T0, 1], [T0 + 30000, T0 + 30000, 1], [T0 + 2 * 3600000, T0 + 2 * 3600000, 1]]);
+  assert.equal(s.context, 100 + 50000);
+  // The last hour before the run, a minute a slot, newest first: request 3, ten minutes before.
+  const ran = T0 + 2 * 3600000 + 10 * 60000 + 30000;
+  const late = summarize(record, "", ran);
+  assert.equal(late.recent.at, ran);
+  assert.equal(late.recent.minutes.length, 60);
+  near(late.recent.minutes[10], 0.4104, "request 3 in its minute");
+  near(late.recent.minutes.reduce((a, v) => a + v, 0), 0.4104, "requests 1 and 2, two hours before, left out");
   // What a costly request's reason needs: its money by kind, its input, and whether a compaction
   // came right before it (request 3).
   assert.deepEqual(s.top.map((one) => [one.n, one.after, one.input]), [[1, false, 1000], [3, true, 100], [2, false, 500]]);
@@ -145,6 +156,8 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.ok(s.bars.length <= BARS);
   for (const bar of s.bars) near(bar, 0.06, "three requests of $0.02");
   assert.equal(s.top.length, 5);
+  assert.deepEqual(s.spans[1], [T0 + 3000, T0 + 5000, 3], "a bar's times are its first and last request's");
+  assert.equal(s.spans.length, s.bars.length);
 }
 
 // A model with no price: tokens only. The bars and the costliest requests go by tokens.
@@ -156,6 +169,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(s.priced, false);
   assert.equal(s.unit, "tokens");
   assert.deepEqual(s.bars, [15, 150]);
+  assert.equal(s.context, 100, "the context in tokens without a price too");
   assert.equal(s.totals.cost, null);
   assert.equal(s.costs, null, "no money by kind when a request has no price");
   assert.equal(s.main.cost, null);

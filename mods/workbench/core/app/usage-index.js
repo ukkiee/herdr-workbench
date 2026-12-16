@@ -46,9 +46,11 @@ export const BEHIND_MS = 500;
 export const BUSY_MS = 2000;
 // How many sessions and projects of today the summary lists at most.
 export const TODAY_ROWS = 6;
+// How many days, today the last, the summary sums a day each for the Today tab's chart.
+export const USAGE_DAYS = 30;
 
 // What the helper prices with and how long its lists are: one JSON argument.
-export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS };
+export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS };
 
 // Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
 // account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
@@ -365,7 +367,11 @@ function summary(state) {
   const rows = new Map();
   for (const a of ACCOUNTS) if (!rows.has(a.path)) rows.set(a.path, { kind: a.kind, path: a.path, other: false, unassigned: false, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
   const sessions = [], projects = new Map(), day = sum();
-  let since = null;
+  // The days of the chart count the sessions of the folders chosen: a Claude folder off the list
+  // keeps its row in Accounts but adds to no day. A Codex account no folder holds is read from a
+  // folder chosen, so it counts.
+  const byDay = new Map(), chartDays = new Set(daysBack(R.days));
+  let since = null, first = null;
   for (const id of Object.keys(index.sessions)) {
     const s = index.sessions[id];
     const owner = s.k === "codex" && s.a ? owners.get(s.a) || s.a : s.a;
@@ -374,8 +380,16 @@ function summary(state) {
     // A Claude session's account is its folder's path; one not among ACCOUNTS is a folder this
     // run didn't list (unticked, or gone from disk), and keeps it. A Codex owner left here is an account id no folder holds.
     if (!row) rows.set(at, row = { kind: s.k, path: s.k === "claude" && owner ? owner : null, other: Boolean(owner), unassigned: !owner, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+    const charted = !(row.other && row.kind === "claude");
     for (const d of Object.keys(s.d)) {
       const b = s.d[d];
+      if (charted) {
+        if (chartDays.has(d)) {
+          if (!byDay.has(d)) byDay.set(d, sum());
+          plus(byDay.get(d), b);
+        }
+        if (first === null || d < first) first = d;
+      }
       plus(row.all, b);
       if (month.has(d)) plus(row.month, b);
       if (week.has(d)) plus(row.week, b);
@@ -402,6 +416,7 @@ function summary(state) {
   accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
     ok: true, done: state.done, started: index.started, since, today, total: day,
+    days: daysBack(R.days).reverse().filter((d) => d === today || (first !== null && d >= first)).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
     projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows), accounts, ms: Date.now() - START,
@@ -456,6 +471,8 @@ const ACCOUNT_ROWS = 64;
 //   started    when the index was first made, ms; since: the first day it counts, or null
 //   today      this computer's date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
 //              tokens without a list price])
+//   days       a sum a day, oldest first, today last: the last USAGE_DAYS days, from the first
+//              day the index counts when that is later; without a Claude folder off the list
 //   progress   { files, bytes, left, read }: the records, their bytes, the bytes not read yet, and
 //              the bytes this run read
 //   skipped    compressed Codex records this node can't read (no zstd); unreadable: files or
@@ -472,6 +489,7 @@ const ACCOUNT_ROWS = 64;
 export function takeUsage(value) {
   if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !textOrNull(value.since)) return null;
   if (typeof value.today !== "string" || !isSum(value.total)) return null;
+  if (!Array.isArray(value.days) || value.days.length < 1 || value.days.length > USAGE_DAYS || !value.days.every(isSum)) return null;
   const { progress } = value;
   if (!progress || !num(progress.files) || !num(progress.bytes) || !num(progress.left) || !num(progress.read) || !num(value.skipped) || !num(value.unreadable) || !num(value.size)) return null;
   const session = (one) => KINDS.has(one?.kind) && textOrNull(one.project) && numOrNull(one.start) && textOrNull(one.account) && num(one.tokens) && num(one.cost) && num(one.unpriced);
@@ -483,7 +501,7 @@ export function takeUsage(value) {
   if (!list(value.accounts, ACCOUNT_ROWS, account)) return null;
   const pick = (one, keys) => Object.fromEntries(keys.map((k) => [k, one[k]]));
   return {
-    done: value.done, started: value.started, since: value.since, today: value.today, total: value.total,
+    done: value.done, started: value.started, since: value.since, today: value.today, total: value.total, days: value.days,
     progress: pick(progress, ["files", "bytes", "left", "read"]), skipped: value.skipped, unreadable: value.unreadable, size: value.size,
     sessions: value.sessions.map((one) => pick(one, ["kind", "project", "start", "account", "tokens", "cost", "unpriced"])), moreSessions: value.moreSessions,
     projects: value.projects.map((one) => pick(one, ["project", "sessions", "tokens", "cost", "unpriced"])), moreProjects: value.moreProjects,

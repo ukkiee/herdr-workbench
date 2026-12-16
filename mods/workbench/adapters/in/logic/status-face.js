@@ -163,7 +163,7 @@ const FACES = {
     tip: v.left > 0 ? t("status.cache", { ttl: v.ttl, n: Math.max(1, Math.floor(v.left / 60000)) }) : t("status.cacheCold", { ttl: v.ttl }),
   }),
   tokens: (v, t) => {
-    const words = v.cost === null ? t("status.tokensOnly", { tokens: grouped(v.tokens) }) : t("status.tokens", { tokens: grouped(v.tokens), cost: dollars(v.cost), date: v.asOf });
+    const words = v.cost === null ? t("status.tokensOnly", { tokens: grouped(v.tokens) }) : t("status.tokens", { tokens: grouped(v.tokens), priced: t("status.listPriced", { cost: dollars(v.cost) }), date: v.asOf });
     return {
       text: v.cost === null ? compact(v.tokens) : `${compact(v.tokens)} · ${dollars(v.cost)}`, share: null, tone: null,
       tip: v.since === null ? words : `${words} · ${t("status.since", { time: clock(v.since) })}`,

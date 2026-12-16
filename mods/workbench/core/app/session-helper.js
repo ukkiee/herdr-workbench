@@ -37,18 +37,22 @@ export const BARS = 60;
 export const TOP = 5;
 // A tool result this many characters or more counts when it comes back the same again.
 export const BIG_RESULT = 10000;
-// How many compactions and repeated results the summary lists at most.
+// How many compactions and repeated results the summary lists at most: the tab has room for two
+// repeated results under the cache gone cold.
 const COMPACTIONS = 20;
-const REPEATS = 3;
+export const REPEATS = 2;
+// The last hour before a run, in slots of a minute: the tab sums the slots still within an hour
+// of the time it draws, so a summary kept while the record doesn't change still ages.
+const RECENT_SLOTS = 60;
 
 // What the helper prices with and how large its lists are: one JSON argument.
-export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, bigResult: BIG_RESULT, compactions: COMPACTIONS, repeats: REPEATS };
+export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, bigResult: BIG_RESULT, compactions: COMPACTIONS, repeats: REPEATS, slots: RECENT_SLOTS };
 
-// Run as `node -e SESSION_SCRIPT <record> <rules> <stamp or "">`. Prints one JSON line:
+// Run as `node -e SESSION_SCRIPT <record> <rules> <stamp or ""> [<now ms>]`. Prints one JSON line:
 //   { ok: true, missing: true }                 no record at that path
 //   { ok: true, same: true, stamp }             the records didn't change since stamp
-//   { ok: true, stamp, requests, priced, unit, per, bars, first, last, totals, costs, main, sub,
-//     top, tools, compactions, compacted, hints, model }     see takeSummary
+//   { ok: true, stamp, requests, priced, unit, per, bars, spans, first, last, totals, costs, main,
+//     sub, top, tools, compactions, compacted, hints, model, context, recent }     see takeSummary
 export const SESSION_SCRIPT = String.raw`
 const fs = require("fs");
 const path = require("path");
@@ -57,6 +61,7 @@ const crypto = require("crypto");
 const file = process.argv[1];
 const R = JSON.parse(process.argv[2]);
 const known = process.argv[3] || "";
+const NOW = Number(process.argv[4]) > 0 ? Number(process.argv[4]) : Date.now();
 const MODEL = new RegExp(R.pattern);
 const HOUR = 3600000, FIVE = 300000;
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -183,12 +188,20 @@ async function run() {
   const mainPriced = main.every((one) => one.cost !== null);
   const value = (one) => (mainPriced ? one.cost : one.tokens);
   const per = Math.max(1, Math.ceil(main.length / R.bars));
-  const bars = [];
+  const bars = [], spans = [];
   for (let i = 0; i < main.length; i += per) {
+    const end = Math.min(main.length, i + per);
     let sum = 0;
-    for (let j = i; j < Math.min(main.length, i + per); j++) sum += value(main[j]);
+    for (let j = i; j < end; j++) sum += value(main[j]);
     bars.push(mainPriced ? round(sum) : sum);
+    spans.push([timeOf(main[i]), timeOf(main[end - 1]), end - i]);
   }
+  const minutes = new Array(R.slots).fill(0);
+  for (const one of main) {
+    const slot = Math.floor((NOW - one.at) / 60000);
+    if (slot >= 0 && slot < R.slots) minutes[slot] += value(one);
+  }
+  const lastOne = main[main.length - 1];
   const top = main.map((one, i) => ({ one, i })).sort((a, b) => value(b.one) - value(a.one) || a.i - b.i).slice(0, R.top)
     .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: round(one.cost), parts: roundParts(one.parts), after: after.has(i),
       tokens: one.tokens, input: one.t.input, write: one.t.write5m + one.t.write1h, read: one.t.read, output: one.t.output }));
@@ -211,7 +224,9 @@ async function run() {
     costs: priced ? roundParts(costs) : null,
     main: { tokens: mainTokens, cost: mainPriced ? round(main.reduce((s, one) => s + one.cost, 0)) : null },
     sub: { files: sub.files, requests: sub.requests, tokens: sub.tokens, cost: sub.priced ? round(sub.cost) : null },
-    top, tools, compactions, compacted, hints: { cold, repeated }, model: main.length ? main[main.length - 1].model : null,
+    top, tools, compactions, compacted, hints: { cold, repeated }, model: lastOne ? lastOne.model : null, spans,
+    context: lastOne ? lastOne.t.input + lastOne.t.write5m + lastOne.t.write1h + lastOne.t.read : null,
+    recent: { at: NOW, minutes: mainPriced ? minutes.map(round) : minutes },
   };
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
@@ -268,6 +283,8 @@ const byKind = (v) => Boolean(v) && COST_KINDS.every((k) => num(v[k]));
 // takeSummary(value) → the helper's answer when it has the shape the tab draws, else null:
 //   requests, priced    main-thread requests counted, and whether every request had a price
 //   unit, per, bars     "cost" | "tokens", requests per bar, each bar's sum (at most BARS)
+//   spans               [first, last, count] a bar: its first and last request's time (ms or null)
+//                       and how many requests it holds
 //   first, last         the first and the last main-thread request's time, ms, or null
 //   totals              { input, write5m, write1h, read, output, tokens, cost } of every request
 //   costs               { input, write, read, output } dollars of every request (write: both cache
@@ -280,11 +297,18 @@ const byKind = (v) => Boolean(v) && COST_KINDS.every((k) => num(v[k]));
 //   compactions         [{ at, n, trigger, pre, post }] the last ones, compacted how many in all
 //   hints               { cold: { count, tokens, cost, largest } | null, repeated: [{ name, chars, count }] }
 //   model               the last main-thread request's model
+//   context             the tokens the last main-thread request sent (input, cache writes and
+//                       read), or null with no request
+//   recent              { at, minutes }: the run's time and the main thread's sum in the unit for
+//                       each minute before it, newest first, RECENT_SLOTS of them
 export function takeSummary(value) {
   if (!value || value.ok !== true) return null;
   const { requests, priced, unit, per, bars, first, last, totals, costs, main, sub, top, tools, compactions, compacted, hints } = value;
   if (!num(requests) || typeof priced !== "boolean" || (unit !== "cost" && unit !== "tokens") || !num(per) || per < 1) return null;
   if (!arr(bars, BARS) || !bars.every(num)) return null;
+  const { spans, context, recent } = value;
+  if (!Array.isArray(spans) || spans.length !== bars.length || !spans.every((one) => Array.isArray(one) && one.length === 3 && numOrNull(one[0]) && numOrNull(one[1]) && num(one[2]))) return null;
+  if (!numOrNull(context) || !recent || !num(recent.at) || !Array.isArray(recent.minutes) || recent.minutes.length !== RECENT_SLOTS || !recent.minutes.every(num)) return null;
   if (!numOrNull(first) || !numOrNull(last)) return null;
   if (!totals || !["input", "write5m", "write1h", "read", "output", "tokens"].every((k) => num(totals[k])) || !numOrNull(totals.cost)) return null;
   if (!(costs === null || byKind(costs))) return null;
@@ -295,7 +319,7 @@ export function takeSummary(value) {
   if (!arr(compactions, COMPACTIONS) || !compactions.every((one) => num(one?.n)) || !num(compacted)) return null;
   if (!hints || !arr(hints.repeated, REPEATS) || !(hints.cold === null || num(hints.cold?.count))) return null;
   return {
-    requests, priced, unit, per, bars, first, last, totals, costs, main, sub, top, tools, compactions, compacted,
-    hints: { cold: hints.cold, repeated: hints.repeated }, model: typeof value.model === "string" ? value.model : null,
+    requests, priced, unit, per, bars, spans, first, last, totals, costs, main, sub, top, tools, compactions, compacted,
+    hints: { cold: hints.cold, repeated: hints.repeated }, model: typeof value.model === "string" ? value.model : null, context, recent,
   };
 }

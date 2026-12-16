@@ -1176,15 +1176,21 @@ nothing.
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it.
   - **This session**, for a Claude Code session: its whole record summed up, on the machine of
-    its space. A line with the requests, what one costs on average, the compactions with the last
-    one's size before and after, and the sub-agents; the cost per request as at most 60 bars, with
-    the tallest bar's sum and the first and the last request's times, the bars right after a
-    compaction in yellow, named by a legend at the chart's title; the money spent
-    on input, cache write, cache read and output; the 5 costliest requests with their time and
-    why they cost that much, the 5 largest tool results, and where to save (the cache gone cold,
-    a tool result that came back the same). Again every 30 seconds while the tab shows. A Codex
-    session has no summary.
-  - **Today**: the tokens of this computer's agents today and their list-price amount, by
+    its space. Four numbers first: the total, the money of the last hour, the cache hits, and the
+    context now with the compactions; under them the requests, what one costs on average, the
+    last compaction's size before and after, and the sub-agents. The cost per request as at most
+    60 bars, with the tallest bar's sum and the first and the last request's times, the bars right
+    after a compaction in yellow, named by a legend at the chart's title; the pointer on a bar
+    reads out its times, requests and amount. The money spent on input, cache write, cache read
+    and output, with what the cache gone cold wrote again as a share of the total and a tool
+    result that came back the same; the 3 costliest requests with their time and why they cost
+    that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
+    day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
+    30 seconds while the tab shows. A Codex session has no summary. Every amount is at API list
+    prices, as the tooltip of the header's amount says.
+  - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
+    yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
+    amount); then the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each.
   - **Accounts**: per account, today, 7 days, 30 days and all, with the account's usage
     limits under it. A Codex account no folder is signed in to shows as
