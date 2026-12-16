@@ -1457,7 +1457,8 @@ background, text 12.8px.
   square and `after a compaction` (cut short first when the row is too narrow). The tallest bar's sum at 11.5px in `muted` in a 48px
   column at the left of the bars; the bars, 52px tall, one per run of requests (at most 60), 1px
   apart, as tall as their share of the tallest, in `accent`, a bar holding a request right after
-  a compaction in `ansi3`, nothing over it. Each bar stands in a column as tall as the chart: under
+  a compaction in `ansi3` (the same requests the list below calls `after a compaction`, from every
+  compaction of the record; one with no request after it marks no bar), nothing over it. Each bar stands in a column as tall as the chart: under
   the pointer the column takes the `hover` background, and the row under the bars reads that bar
   out in `foreground`, `{first}–{last} · {n} requests · {amount}`, with `· after a compaction` for
   a marked bar (the last time without its day word when it falls on the first one's day). Off the
@@ -1474,7 +1475,8 @@ background, text 12.8px.
   requests`), up to 3 rows of 16px across the tab: the request's time in
   `muted`, why it cost that much and its amount in the bar's font at the right. No request
   numbers. The reason, from the request's own money by kind (tokens without a
-  price): `after a compaction` right after one; else `cache written again {tokens}` when the
+  price; a priced request goes by its money also when another request's missing price ranks the
+  list by tokens): `after a compaction` right after one; else `cache written again {tokens}` when the
   cache writes are half its amount or more and it wrote more than it read, `cache write
   {tokens}` when it read more; else `output {tokens}` when the output costs the most; else
   `context {tokens}` (input, cache write and cache read). Last, one row in `muted`: `Largest tool
@@ -1516,8 +1518,9 @@ background, text 12.8px.
   the time to the reset (`resets in {d}d {h}h` from a day, `{h}h {m}m` from an hour, else
   `{m}m`, minutes rounded up; `reset` once passed; nothing without a reset time) with the
   Status bar's `{window} limit {percent}% used, resets {time}` as its tooltip, and the pace:
-  share used ÷ share of the window gone (the window's length from its id, `5h`, `7d`; none for
-  another id, past the reset or before 10% of it has gone) over 1.1 `Fast pace` in `ansi3`,
+  share used ÷ share of the window gone when that share was read (`fetchedAt`), so a reading
+  left as it is keeps its pace (the window's length from its id, `5h`, `7d`; none for another
+  id, past the reset as of now, or before 10% of it had gone when read) over 1.1 `Fast pace` in `ansi3`,
   under 0.7 `Easy pace`, else `On pace`, both `muted`. From 75% the bar and the share are
   `ansi3`, from 90% `ansi1` (the Status bar's `LIMIT_WARN`, `LIMIT_BAD`). Then a header
   row in `muted`, `Account` then `Today`, `7 days`,

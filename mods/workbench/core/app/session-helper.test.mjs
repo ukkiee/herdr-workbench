@@ -289,4 +289,24 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(takeSummary(null), null);
 }
 
+// A bar is marked when it holds a request that came right after a compaction, from every
+// compaction and not only the last ones the answer lists, as top's after is; a compaction with
+// no request after it marks nothing.
+{
+  const many = join(dir, "marks.jsonl");
+  const lines = [];
+  for (let i = 0; i < 45; i++) {
+    if (i % 2 === 0) lines.push(JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: iso(T0 + i * 1000), compactMetadata: {} }));
+    lines.push(answer({ id: "k" + i, request: "rk" + i, at: T0 + i * 1000 + 500, usage: usage({ input: 10 + i, output: 10 }) }));
+  }
+  lines.push(JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: iso(T0 + 50000), compactMetadata: {} }));
+  write(many, lines);
+  const s = summarize(many);
+  assert.deepEqual([s.per, s.compacted, s.compactions.length], [1, 24, 20], "23 compactions before requests and one at the end; the last 20 listed");
+  assert.deepEqual(s.marks, Array.from({ length: 45 }, (_, i) => i % 2 === 0));
+  for (const one of s.top) assert.equal(s.marks[one.n - 1], one.after, "request " + one.n);
+  assert.deepEqual(takeSummary(s).marks, s.marks);
+  assert.equal(takeSummary({ ...s, marks: s.marks.slice(1) }), null, "a mark a bar");
+}
+
 console.log("ok");

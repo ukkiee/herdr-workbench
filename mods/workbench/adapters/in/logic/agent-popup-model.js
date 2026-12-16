@@ -184,21 +184,21 @@ function summaryLine(summary, t) {
 }
 
 // The bars as shares of the tallest, which of them hold a request that came right after a
-// compaction (marked), and the one under the pointer (on); the tallest bar's sum as the scale,
+// compaction (marked, the helper's marks: the same requests as the list's "after a compaction"), and the one under the pointer (on); the tallest bar's sum as the scale,
 // what the mark means when a bar has it, and in the axis's row either the first and the last
 // request's times or the bar under the pointer read out: its first and last request's times, how
 // many requests it holds, its sum, and the mark's words when it has it.
 function chartOf(summary, bar, when, now, t) {
   const most = Math.max(0, ...summary.bars);
-  const marked = new Set(summary.compactions.map((one) => Math.floor(one.n / summary.per)));
+  const marked = (i) => summary.marks[i] === true;
   const on = Number.isInteger(bar) && bar >= 0 && bar < summary.bars.length ? bar : null;
-  const bars = summary.bars.map((value, i) => ({ share: share(value, most), marked: marked.has(i), on: i === on }));
+  const bars = summary.bars.map((value, i) => ({ share: share(value, most), marked: marked(i), on: i === on }));
   const legend = bars.some((one) => one.marked) ? t("status.agent.mark") : null;
   let axis = { from: when(summary.first) ?? "", to: when(summary.last) ?? "" };
   if (on !== null) {
     const [from, to, n] = summary.spans[on];
     const words = [spanWords(from, to, now, t), t("status.agent.requests", { n: grouped(n) }), amountOf(summary.bars[on], summary.unit)];
-    if (marked.has(on)) words.push(t("status.agent.mark"));
+    if (marked(on)) words.push(t("status.agent.mark"));
     axis = { text: words.join(" · ") };
   }
   return {
@@ -225,9 +225,10 @@ function mixOf(summary, t) {
 // Why a costly request cost what it did, from its own numbers, by money when it had a price, else
 // by tokens: right after a compaction; else a cache write of half its amount or more, "written
 // again" when it wrote more than it read (as a cache gone cold does, savingLines); else its output
-// when that is the largest kind; else the context it sent.
-function whyOf(one, unit, t) {
-  const kinds = unit === "cost" && one.parts ? one.parts : { input: one.input, write: one.write, read: one.read, output: one.output };
+// when that is the largest kind; else the context it sent. Its own price, not the session's unit:
+// a session with one unpriced request ranks by tokens, yet a priced request's why is its money's.
+function whyOf(one, t) {
+  const kinds = one.parts ?? { input: one.input, write: one.write, read: one.read, output: one.output };
   const whole = MIX.reduce((sum, kind) => sum + kinds[kind], 0);
   if (one.after) return t("status.agent.why.compacted");
   if (whole > 0 && kinds.write * 2 >= whole) return t(one.write > one.read ? "status.agent.why.rewrite" : "status.agent.why.write", { tokens: compact(one.write) });
@@ -237,7 +238,7 @@ function whyOf(one, unit, t) {
 
 function topRow(one, unit, when, t) {
   const right = unit === "cost" && one.cost !== null ? money(one.cost) : compact(one.tokens);
-  return { time: when(one.at) ?? "–", left: whyOf(one, unit, t), right };
+  return { time: when(one.at) ?? "–", left: whyOf(one, t), right };
 }
 
 // The largest tool result on one line, with how many more there are; every one of them, its
@@ -438,10 +439,12 @@ function windowLength(id) {
   const parts = /^(\d+)([mhd])$/.exec(id);
   return parts ? Number(parts[1]) * UNIT_MS[parts[2]] : null;
 }
-function paceOf(one, now, t) {
+// The share gone is taken at fetchedAt, when the share used was read, so the two are of the same
+// moment; now only says whether the window has reset since.
+function paceOf(one, fetchedAt, now, t) {
   const length = windowLength(one.id);
   if (length === null || one.resetsAt === null || one.resetsAt <= now) return null;
-  const gone = (length - (one.resetsAt - now)) / length;
+  const gone = (length - (one.resetsAt - fetchedAt)) / length;
   if (gone < PACE.from) return null;
   const rate = one.used / gone;
   const kind = rate > PACE.fast ? "fast" : rate < PACE.easy ? "easy" : "even";
@@ -459,11 +462,12 @@ function leftWords(ms, t) {
 // A limit window's row: { id, share, percent, left, tip, pace, tone }. share the bar's fill (at
 // most 1); left the time to its reset, "reset" past it, null without a reset time; tip the
 // Status bar's words with the exact time; pace { kind, word } or null; tone the Status bar's color.
-function windowRow(one, now, t) {
+// fetchedAt: when the limits were read.
+function windowRow(one, fetchedAt, now, t) {
   return {
     id: one.id, share: Math.min(1, Math.max(0, one.used)), percent: percentOf(one.used) + "%",
     left: one.resetsAt === null ? null : one.resetsAt <= now ? t("status.usage.resetDone") : leftWords(one.resetsAt - now, t),
-    tip: windowTip(one, now, t), pace: paceOf(one, now, t), tone: limitTone(one.used),
+    tip: windowTip(one, now, t), pace: paceOf(one, fetchedAt, now, t), tone: limitTone(one.used),
   };
 }
 // An account's limits: { label, age, tip, fail, windows }, age the plan and how old the values
@@ -471,7 +475,7 @@ function windowRow(one, now, t) {
 function limitsOf(label, limits, fail, now, t) {
   if (!limits) return fail ? { label, age: null, tip: label + " · " + t(fail.key, fail.args), fail: t(fail.key, fail.args), windows: [] } : null;
   const age = [...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago(now - limits.fetchedAt) })].join(" · ");
-  return { label, age, tip: label + " · " + age, fail: null, windows: limits.windows.map((one) => windowRow(one, now, t)) };
+  return { label, age, tip: label + " · " + age, fail: null, windows: limits.windows.map((one) => windowRow(one, limits.fetchedAt, now, t)) };
 }
 
 // accountsModel(view, t, now) → what the Accounts tab shows:

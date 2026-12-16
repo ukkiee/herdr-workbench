@@ -179,7 +179,7 @@ const SUMMARY = {
   compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 2,
   hints: { cold: { count: 2, tokens: 250000, cost: 2, priced: true, largest: { n: 21, tokens: 200000, gap: 4000000 } }, repeated: [{ name: "Read", chars: 45000, count: 3 }] },
   model: "claude-opus-5-5", context: 300000, recent: { at: clock, minutes: [0.5, ...Array(59).fill(0)] },
-  spans: Array.from({ length: 45 }, (_, i) => [T0 + i * 400, T0 + i * 400 + 200, 2]),
+  spans: Array.from({ length: 45 }, (_, i) => [T0 + i * 400, T0 + i * 400 + 200, 2]), marks: Array.from({ length: 45 }, (_, i) => i === 10),
 };
 
 // What the index helper printed: one Claude session today, and Codex records of no account.

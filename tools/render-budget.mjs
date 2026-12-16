@@ -351,7 +351,7 @@ const SUMMARY = {
   hints: { cold: { count: 14, tokens: 5200000, cost: 41.6, priced: true, largest: { n: 1201, tokens: 390000, gap: 9000000 } },
     repeated: [{ name: "mcp__a_long_server_name__a_long_tool_name", chars: 45000, count: 9 }, { name: "Grep", chars: 22000, count: 4 }].slice(0, REPEATS) },
   model: "claude-opus-5-5", context: 372000, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
-  spans: Array.from({ length: BARS }, (_, i) => [T0 + i * 1800000, T0 + i * 1800000 + 1700000, 80]),
+  spans: Array.from({ length: BARS }, (_, i) => [T0 + i * 1800000, T0 + i * 1800000 + 1700000, 80]), marks: Array.from({ length: BARS }, (_, i) => i % 3 === 1),
 };
 const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
 

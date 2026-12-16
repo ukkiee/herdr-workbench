@@ -156,7 +156,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   const summary = {
     requests: 2, priced: false, unit: "tokens", per: 1, bars: [10, 40], spans: [[at, at, 1], [at + 60000, at + 60000, 1]], first: at, last: at + 60000,
     totals: { input: 25, write5m: 25, write1h: 0, read: 50, output: 0, tokens: 100, cost: null }, costs: null, main: { tokens: 100, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top: [{ n: 2, at: null, model: "x", cost: null, parts: null, after: false, tokens: 40, input: 5, write: 0, read: 30, output: 5 }], tools: [], compactions: [], compacted: 0,
+    top: [{ n: 2, at: null, model: "x", cost: null, parts: null, after: false, tokens: 40, input: 5, write: 0, read: 30, output: 5 }], tools: [], compactions: [], compacted: 0, marks: [false, false],
     hints: { cold: { count: 1, tokens: 25, cost: null }, repeated: [] }, model: "x", context: 35, recent: { at: now, minutes: [40, 10, ...Array(58).fill(0)] },
   };
   const m = sessionModel({ kept: { summary, fail: { key: "status.agent.busy", args: {} } } }, t, now);
@@ -204,7 +204,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
       row({ cost: 0.56 }),
     ],
     tools: [{ name: "Read", chars: 45000, at: at(21, 26), n: 12, sub: false }, { name: "Grep", chars: 12000, at: at(21, 27), n: null, sub: true }],
-    compactions: [{ at: at(22, 0), n: 4, trigger: "auto", pre: 371000, post: 42000 }], compacted: 3,
+    compactions: [{ at: at(22, 0), n: 4, trigger: "auto", pre: 371000, post: 42000 }], compacted: 3, marks: [false, false, true, false],
     hints: { cold: { count: 4, tokens: 497000, cost: 0.152 }, repeated: [{ name: "Read", chars: 45000, count: 3 }] }, model: "claude-opus-5-5",
     context: 372000, recent: { at: now - 600000, minutes },
   };
@@ -498,6 +498,19 @@ for (const lang of ["en", "ko"]) {
     ["as of 59s ago", "as of 16h ago", "as of 1d ago", "as of 2d ago"]);
 }
 
+// The pace compares the share used with the share of the window gone when that share was read
+// (fetchedAt): a reading left as it is doesn't turn slower while the popup stays open. The time
+// left and "none past the reset" go by now.
+{
+  const H = 3600000, MIN = 60000;
+  const pace = (window, fetchedAt, now) => accountsModel({ usage: kept(), limits: { "/home/someone/.claude": { at: fetchedAt, limits: { windows: [window], plan: null, fetchedAt }, fail: null } }, home: "/home/someone" }, t, now).limits.accounts[0].windows[0];
+  const window = { id: "5h", used: 0.4, resetsAt: NOW + 4 * H };
+  assert.deepEqual([pace(window, NOW, NOW).pace?.kind, pace(window, NOW, NOW + 3 * H).pace?.kind], ["fast", "fast"], "40% read when a fifth of the window had gone");
+  assert.equal(pace(window, NOW, NOW + 3 * H).left, "resets in 1h 0m");
+  assert.equal(pace(window, NOW, NOW + 4 * H + 1000).pace, null, "past its reset");
+  assert.equal(pace({ id: "5h", used: 0.9, resetsAt: NOW + 280 * MIN }, NOW, NOW + 2 * H).pace, null, "read before a tenth of the window had gone");
+}
+
 // A day whose tokens had no list price isn't a day of $0.00: a day with no priced use says so,
 // a day with both says its dollars and "+"; the bar under the pointer says both; the average is
 // of the priced dollars, "+" when those days hold unpriced tokens; the line's tooltip says what
@@ -525,6 +538,35 @@ for (const lang of ["en", "ko"]) {
   const sessions = [{ ...USAGE.sessions[0], start: evening.getTime() }];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, sessions } }) }, t, NOW);
   assert.equal(m.sessions.rows[0].left, "work/app · yesterday 21:26");
+}
+
+// A costly request with a price says why from its own dollars, also in a session where another
+// request had no price (ranked by tokens): cheap cache reads don't outweigh its output.
+{
+  const at = new Date(2026, 11, 1, 9, 5).getTime();
+  const summary = {
+    requests: 2, priced: false, unit: "tokens", per: 1, bars: [303000, 40], spans: [[at, at, 1], [at + 60000, at + 60000, 1]], first: at, last: at + 60000, marks: [false, false],
+    totals: { input: 5, write5m: 0, write1h: 0, read: 300030, output: 3005, tokens: 303040, cost: null }, costs: null, main: { tokens: 303040, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+    top: [{ n: 1, at, model: "claude-opus-5-5", cost: 1.2, parts: { input: 0, write: 0, read: 0.3, output: 0.9 }, after: false, tokens: 303000, input: 0, write: 0, read: 300000, output: 3000 },
+      { n: 2, at: at + 60000, model: "x", cost: null, parts: null, after: false, tokens: 40, input: 5, write: 0, read: 30, output: 5 }],
+    tools: [], compactions: [], compacted: 0, hints: { cold: null, repeated: [] }, model: "x", context: 35, recent: { at, minutes: Array(60).fill(0) },
+  };
+  const m = sessionModel({ kept: { summary, fail: null } }, t, at + 120000);
+  assert.deepEqual(m.top.rows.map((row) => row.left), [t("status.agent.why.output", { tokens: "3K" }), t("status.agent.why.context", { tokens: "35" })]);
+}
+
+// A bar is marked by the requests it holds (the helper's marks), not by the compactions the
+// summary lists: those are the last few, and the last of them may have no request after it.
+{
+  const at = new Date(2026, 11, 1, 9, 5).getTime();
+  const summary = {
+    requests: 3, priced: false, unit: "tokens", per: 1, bars: [10, 20, 30], spans: [[at, at, 1], [at, at, 1], [at, at, 1]], first: at, last: at, marks: [true, false, false],
+    totals: { input: 60, write5m: 0, write1h: 0, read: 0, output: 0, tokens: 60, cost: null }, costs: null, main: { tokens: 60, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+    top: [], tools: [], compactions: [{ at, n: 3, trigger: "auto", pre: 0, post: 0 }], compacted: 2, hints: { cold: null, repeated: [] }, model: "x", context: 10, recent: { at, minutes: Array(60).fill(0) },
+  };
+  const m = sessionModel({ kept: { summary, fail: null }, bar: 0 }, t, at);
+  assert.deepEqual(m.chart.bars.map((bar) => bar.marked), [true, false, false]);
+  assert.match(m.chart.axis.text, / · after a compaction$/);
 }
 
 console.log("ok");
