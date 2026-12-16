@@ -19,7 +19,7 @@ import { exec, theme, run, pickFolder } from "herdr";
 import { makeGit } from "../../out/git.js";
 import { readHerdrSettings, homeOn } from "../../out/worktree-host.js";
 import { worktreeSources, worktreesRoot, worktreeFolder, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
-import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure } from "../shared/ui.js";
+import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure, notify } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
 
 // openNewWorktree(host, repo, source, who): New Worktree… from the VCS widget popup
@@ -37,8 +37,9 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
 // no name, as one Herdr makes for a worktree: it then follows the checkout's folder and
 // sits under the repository in the sidebar. The machine's home folder tells whether a
 // drive path is a full one there (createWorktree); a path from "/" is full anywhere, so the
-// machine is asked only for another.
-export async function runWorktreeCreate(git, root, args) {
+// machine is asked only for another. A worktree git made and then failed on (a hook) opens
+// all the same, and git's words come as a notification: the dialog closes on it.
+export async function runWorktreeCreate(git, root, args, panel) {
   const source = args.source && typeof args.source.name === "string" ? { name: args.source.name, scope: args.source.scope === "remote" ? "remote" : "local" } : null;
   const on = typeof args.on === "string" ? args.on : null;
   const path = typeof args.path === "string" ? args.path : "";
@@ -47,6 +48,7 @@ export async function runWorktreeCreate(git, root, args) {
     source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path, home,
   });
   if (r.ok) run("space.new", { folder: r.path, machine: on ?? "" });
+  if (r.ok && r.msg) notify({ title: panel.t(r.msg.key, r.msg.args), body: "", level: "warning" }, panel.t);
   return r;
 }
 

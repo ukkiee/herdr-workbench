@@ -5,7 +5,7 @@
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { createWorktree, worktreeSources, worktreePath, worktreeFolder, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
@@ -236,6 +236,17 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(made.msg.args.branch, "topic");
   assert.equal(rev(repo, "refs/heads/topic"), rev(repo, "main"));
 
+  // The upstream said is the one git saved: with the config locked, git makes the branch
+  // and can't record what it tracks.
+  const { repo: locked } = setup("left-lock");
+  sh(locked, "git branch -q -D feature");
+  writeFileSync(`${locked}/.git/config.lock`, "");
+  const untracked = await createWorktree(git, locked, { source: { name: "origin/feature", scope: "remote" }, path: `${base}/left-lock-wt` });
+  worded(untracked, "worktree.leftBranch");
+  assert.equal(untracked.changed, true);
+  assert.equal(untracked.msg.args.branch, "feature");
+  assert.equal(upstreamOf(locked, "feature"), "");
+  assert.equal(worktrees(locked).length, 1);
 }
 
 // A branch is one file under refs/heads, and a disk that ignores case takes 'topic' for
@@ -254,6 +265,32 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(existsSync(path), false);
   assert.deepEqual(heads(), before);
   assert.deepEqual(worktrees(repo), [repo, `${base}/case-upper`]);
+}
+
+// git may fail after it has made the worktree (a post-checkout hook that exits 1): the
+// worktree is there, on its branch, so it is reported made, with git's words, and the
+// space opens on it. The same location asked for again is git's failure as it is.
+{
+  const { repo } = setup("hook");
+  const hook = `${repo}/.git/hooks/post-checkout`;
+  writeFileSync(hook, "#!/bin/sh\necho hook-said-no >&2\nexit 1\n");
+  chmodSync(hook, 0o755);
+  for (const [path, request, branch] of [
+    [`${base}/hook-feature`, { source: { name: "feature", scope: "local" } }, "feature"],
+    [`${base}/hook-topic`, { source: { name: "main", scope: "local" }, newBranch: "topic" }, "topic"],
+  ]) {
+    const r = await createWorktree(git, repo, { ...request, path });
+    assert.equal(r.ok, true, r.err);
+    assert.equal(r.msg?.key, "worktree.madeWithError");
+    assert.equal(en(r.msg.key, r.msg.args), r.err);
+    assert.notEqual(ko(r.msg.key, r.msg.args), r.msg.key);
+    assert.match(r.err, /hook-said-no/);
+    assert.deepEqual([r.path, r.branch, branchAt(path)], [path, branch, branch]);
+    assert.ok(worktrees(repo).includes(path));
+  }
+  const again = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "other", path: `${base}/hook-feature` });
+  assert.equal(again.ok, false);
+  assert.notEqual(again.msg?.key, "worktree.madeWithError");
 }
 
 // The folder name a branch gets, as Herdr names it when it makes a worktree: Unicode

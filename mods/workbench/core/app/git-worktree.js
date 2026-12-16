@@ -16,7 +16,7 @@
 // The new worktree's git folder is under this repository's, outside the folder the
 // panels watch: its own writes show here on the next read, not at once.
 
-import { checkBranchName, checkoutRevision, hasRef, headBranch, localNameOf } from "./git-branch.js";
+import { checkBranchName, checkoutRevision, headBranch, localNameOf } from "./git-branch.js";
 import { remoteOf } from "../domain/branch-order.js";
 
 const HEADS = "refs/heads/", REMOTES = "refs/remotes/";
@@ -162,14 +162,16 @@ export function worktreePath(folder, branch) {
 // name (refused the same way), else one made at it that tracks it. A local branch whose
 // name differs from it only in case is refused (worktree.caseClash): on a disk that ignores
 // case git takes it for that branch, and two worktrees would move one branch. When git
-// can't say what the remotes or the local branches are, its failure comes back and nothing
-// is written. path must be a full path on the repository's machine: a drive path only when
-// `home`, that machine's home folder, says it is Windows (machineOf).
+// can't say what the remotes, the local branches or the worktrees are, its failure comes
+// back and nothing is written. path must be a full path on the repository's machine: a
+// drive path only when `home`, that machine's home folder, says it is Windows (machineOf).
 //
-// git makes a new branch before it finds the location taken, and keeps it when it then
-// fails: that failure comes back as worktree.leftTracking or worktree.leftBranch (the
-// branch, and the remote branch it tracks) with changed: true, so the screens read the
-// repository again.
+// git can fail after it has made the worktree (a post-checkout hook that exits non-zero):
+// a worktree on the branch at a location that wasn't one before comes back ok, with git's
+// words as worktree.madeWithError. git makes a new branch before it finds the location
+// taken, and keeps it when it then fails: that failure comes back as worktree.leftTracking
+// or worktree.leftBranch (the branch, and the upstream git saved for it) with changed:
+// true, so the screens read the repository again.
 export async function createWorktree(git, root, { source, newBranch, path, home } = {}) {
   if (!source || typeof source.name !== "string" || !source.name) return refused("Choose a branch to start from.", { key: "worktree.needSource", args: {} });
   const where = String(path ?? "").trim();
@@ -179,7 +181,7 @@ export async function createWorktree(git, root, { source, newBranch, path, home 
   const from = remote ? REMOTES + source.name : source.name;
   const args = ["worktree", "add"];
   const wanted = typeof newBranch === "string" ? newBranch.trim() : "";
-  let branch = source.name, upstream = null, made = false;
+  let branch = source.name, made = false;
   if (wanted) {
     const check = await checkBranchName(git, root, wanted);
     if (!check.ok) return refused(check.reason, check.msg);
@@ -205,14 +207,22 @@ export async function createWorktree(git, root, { source, newBranch, path, home 
       const check = await checkBranchName(git, root, branch);
       if (!check.ok) return refused(check.reason, check.msg);
       args.push("--track", "-b", branch, "--end-of-options", where, from);
-      upstream = source.name; made = true;
+      made = true;
     }
   } else {
     // A local branch by its short name: the full ref would detach HEAD instead.
     args.push("--end-of-options", where, from);
   }
+  const before = await worktreeList(git, root);
+  if (!before.ok) return { ...before, ok: false, err: before.err || "git worktree list failed.", path: where, branch };
   const r = { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
-  return r.ok || !made ? r : leftBehind(git, root, r, upstream);
+  if (r.ok) return r;
+  const after = await worktreeList(git, root);
+  if (after.ok && after.list.some((w) => w.branch === HEADS + branch && !before.list.some((b) => b.at === w.at))) {
+    const why = (r.err || "").trim();
+    return { ...r, ok: true, err: `The worktree at '${where}' was made, but git reported an error: ${why}`, msg: { key: "worktree.madeWithError", args: { path: where, err: why } } };
+  }
+  return made ? leftBehind(git, root, r) : r;
 }
 
 // The local branches by their full names as git keeps them (case and all), each with the
@@ -229,12 +239,27 @@ async function localHeads(git, root) {
   return { ...r, heads };
 }
 
+// The worktrees git has registered: { at, branch } each, `at` the "worktree" line as git
+// writes it (the same path is the same line in two lists), branch its full ref or null.
+async function worktreeList(git, root) {
+  const r = await git.read(root, ["worktree", "list", "--porcelain"]);
+  if (!r.ok) return r;
+  const list = [];
+  for (const line of r.out.split("\n")) {
+    if (line.startsWith("worktree ")) list.push({ at: line, branch: null });
+    else if (line.startsWith("branch ") && list.length) list.at(-1).branch = line.slice(7);
+  }
+  return { ...r, list };
+}
+
 // The failure of a worktree add that was to make r.branch: with worktree.leftTracking or
-// worktree.leftBranch when the branch is there now. When git can't say, the failure as it
-// came, still marked changed (a read too many is harmless; a branch nobody sees isn't).
-async function leftBehind(git, root, r, upstream) {
-  const there = await hasRef(git, root, HEADS + r.branch);
-  if (!there.ok || !there.found) return { ...r, changed: !there.ok };
+// worktree.leftBranch when the branch is there now, the upstream the one git saved (it can
+// make the branch and fail to record what it tracks). When git can't say, the failure as
+// it came, still marked changed (a read too many is harmless; a branch nobody sees isn't).
+async function leftBehind(git, root, r) {
+  const listed = await localHeads(git, root);
+  if (!listed.ok || !listed.heads.has(HEADS + r.branch)) return { ...r, changed: !listed.ok };
+  const upstream = listed.heads.get(HEADS + r.branch);
   const why = (r.err || "").trim();
   return upstream
     ? { ...r, changed: true, err: `The worktree wasn't made: ${why} The branch '${r.branch}' git made for it stays, tracking '${upstream}'.`, msg: { key: "worktree.leftTracking", args: { err: why, branch: r.branch, upstream } } }

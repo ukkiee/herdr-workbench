@@ -479,8 +479,10 @@ their license.
   branch whose name differs from it only in case (`Topic` for `origin/topic`) is refused:
   on a disk that ignores case git would take one for the other. A new branch made from a
   remote branch tracks nothing. When git makes a branch for the worktree and then can't
-  make the worktree, the branch stays, and the error says so. As when Herdr makes a
-  worktree, no Herdr plugin runs after it.
+  make the worktree, the branch stays, and the error says so, with the upstream git saved
+  for it if any. When git reports an error after it made the worktree (a `post-checkout`
+  hook that fails), the space opens all the same and a notification shows git's words. As
+  when Herdr makes a worktree, no Herdr plugin runs after it.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
   git command Workbench ran that may change the repository and its output (the start and
   the end of a long one), under a row for each day, with passwords and tokens in URLs
