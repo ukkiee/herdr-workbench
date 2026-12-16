@@ -365,8 +365,13 @@ export default class CommitView {
           if (!top.ok) { none(top); return; }
           repo = { git, root: top.root, on, folder };
           // Just arrived on a repository someone writes to: its files are read once the
-          // write is over (the release redraws, render takes the wait up).
-          if (readBlocked(this, repo)) { this.repo = repo; this.confirmed = true; this.waiting = held = true; return; }
+          // write is over (the release redraws, render takes the wait up). An answer a newer
+          // read or a move has passed confirms nothing: it may name the root of a visit left.
+          if (readBlocked(this, repo)) {
+            used = this.reads.use(turn);
+            if (!used) return;
+            this.repo = repo; this.confirmed = true; this.waiting = held = true; return;
+          }
         }
         const status = await readStatus(repo.git, repo.root);
         if (this.contextKey() !== context) return;
