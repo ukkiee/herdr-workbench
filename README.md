@@ -1420,11 +1420,11 @@ no file is open.
 - **Programs on another machine**: in a remote space the editor pane runs, on that machine
   through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
   files there.
-  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `awk`, `ls`, `wc`, `tail`,
+  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `awk`, `wc`, `tail`,
     `head`, `tr`) that finds the session under that machine's `~/.claude*` folders and sends
-    back only its newest answer lines and their requests, some KB and at most about 1 MiB, found in
-    the record's last 512 KiB, else its last 16 MiB (a further `sh` for each further batch of
-    lines, 3 at most; past them the model stays empty). It waits at most 5 seconds for each and starts no other read
+    back only that one session's newest 4 answer lines and their requests, some KB and at most 4 MiB,
+    found in the record's last 512 KiB, else its last 16 MiB; when those 4 lines hold no answer it
+    can read, the model stays empty. It waits at most 5 seconds for it and starts no other read
     of another machine until that one answers. The Agent popup's This session tab runs
     `node -e` there.
   - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on
