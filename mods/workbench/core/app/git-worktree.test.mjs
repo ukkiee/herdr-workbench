@@ -163,7 +163,7 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   const a = await createWorktree(noRemotes.g, repo, { source, path });
   assert.equal(a.ok, false);
   assert.match(a.err, /read failed/);
-  const noRef = failing((args) => args[0] === "rev-parse" && args.some((s) => s.startsWith("refs/heads/")));
+  const noRef = failing((args) => args[0] === "for-each-ref" && args.includes("refs/heads/"));
   const b = await createWorktree(noRef.g, repo, { source, path });
   assert.equal(b.ok, false);
   assert.match(b.err, /read failed/);
@@ -236,6 +236,24 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(made.msg.args.branch, "topic");
   assert.equal(rev(repo, "refs/heads/topic"), rev(repo, "main"));
 
+}
+
+// A branch is one file under refs/heads, and a disk that ignores case takes 'topic' for
+// 'Topic': checked out from origin/topic, it would be a second worktree moving the branch
+// another worktree has. Any local branch differing only in case is refused, and nothing is
+// written.
+{
+  const { repo } = setup("case");
+  sh(repo, `git branch -q Topic && git push -q origin Topic:topic && git fetch -q origin && git worktree add -q ${base}/case-upper Topic`);
+  const heads = () => sh(repo, "git for-each-ref --format='%(refname)' refs/heads/").trim().split("\n");
+  const before = heads();
+  const path = `${base}/case-lower`;
+  const r = await createWorktree(git, repo, { source: { name: "origin/topic", scope: "remote" }, path });
+  worded(r, "worktree.caseClash");
+  assert.deepEqual(r.msg.args, { branch: "topic", other: "Topic" });
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(heads(), before);
+  assert.deepEqual(worktrees(repo), [repo, `${base}/case-upper`]);
 }
 
 // The folder name a branch gets, as Herdr names it when it makes a worktree: Unicode

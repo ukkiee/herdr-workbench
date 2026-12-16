@@ -158,11 +158,13 @@ export function worktreePath(folder, branch) {
 // (--no-track: git would make the remote branch its upstream, and a push would go there).
 // Without one, a local source is checked out there: git refuses one another worktree has,
 // and its words come back. A remote source without one is checked out as the local branch
-// of its name (what follows its remote's name): that one when there is one (refused the
-// same way), else one made at it that tracks it. When git can't say what the remotes are
-// or whether that branch is there, its failure comes back and nothing is written. path must
-// be a full path on the repository's machine: a drive path only when `home`, that machine's
-// home folder, says it is Windows (machineOf).
+// of its name (what follows its remote's name): that one when there is one by that exact
+// name (refused the same way), else one made at it that tracks it. A local branch whose
+// name differs from it only in case is refused (worktree.caseClash): on a disk that ignores
+// case git takes it for that branch, and two worktrees would move one branch. When git
+// can't say what the remotes or the local branches are, its failure comes back and nothing
+// is written. path must be a full path on the repository's machine: a drive path only when
+// `home`, that machine's home folder, says it is Windows (machineOf).
 //
 // git makes a new branch before it finds the location taken, and keeps it when it then
 // fails: that failure comes back as worktree.leftTracking or worktree.leftBranch (the
@@ -190,9 +192,15 @@ export async function createWorktree(git, root, { source, newBranch, path, home 
     if (!found.ok) return { ...found, ok: false, err: found.err || "git remote failed.", path: where, branch: null };
     if (!found.local) return refused(`'${source.name}' is not a remote branch.`, { key: "log.notRemoteBranch", args: { name: source.name } });
     branch = found.local;
-    const there = await hasRef(git, root, HEADS + branch);
-    if (!there.ok) return { ...there, ok: false, err: there.err || "git rev-parse failed.", path: where, branch };
-    if (there.found) args.push("--end-of-options", where, branch);
+    const listed = await localHeads(git, root);
+    if (!listed.ok) return { ...listed, ok: false, err: listed.err || "git for-each-ref failed.", path: where, branch };
+    const ref = HEADS + branch;
+    const other = listed.heads.has(ref) ? null : [...listed.heads.keys()].find((name) => name.toLowerCase() === ref.toLowerCase());
+    if (other) {
+      const name = other.slice(HEADS.length);
+      return refused(`A local branch '${name}' differs from '${branch}' only in case. On a disk that ignores case git takes one for the other, so no worktree is made.`, { key: "worktree.caseClash", args: { branch, other: name } });
+    }
+    if (listed.heads.has(ref)) args.push("--end-of-options", where, branch);
     else {
       const check = await checkBranchName(git, root, branch);
       if (!check.ok) return refused(check.reason, check.msg);
@@ -205,6 +213,20 @@ export async function createWorktree(git, root, { source, newBranch, path, home 
   }
   const r = { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
   return r.ok || !made ? r : leftBehind(git, root, r, upstream);
+}
+
+// The local branches by their full names as git keeps them (case and all), each with the
+// upstream git has saved for it ("" for none). → { ok, heads: Map } or git's failure.
+async function localHeads(git, root) {
+  const r = await git.read(root, ["for-each-ref", "--format=%(refname)%00%(upstream:short)", HEADS]);
+  if (!r.ok) return r;
+  const heads = new Map();
+  for (const line of r.out.split("\n")) {
+    if (!line) continue;
+    const [ref, upstream = ""] = line.split("\0");
+    heads.set(ref, upstream);
+  }
+  return { ...r, heads };
 }
 
 // The failure of a worktree add that was to make r.branch: with worktree.leftTracking or

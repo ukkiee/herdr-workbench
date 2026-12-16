@@ -475,10 +475,12 @@ their license.
   kept as they are and anything else a dash. A location that is taken is refused with
   git's words, as when Herdr makes a worktree. A remote branch without New branch becomes
   the local branch of its name, tracking it; when that local branch is there already, it
-  is checked out as it is and keeps its own upstream, which may be another remote. A new
-  branch made from a remote branch tracks nothing. When git makes a branch for the
-  worktree and then can't make the worktree, the branch stays, and the error says so. As
-  when Herdr makes a worktree, no Herdr plugin runs after it.
+  is checked out as it is and keeps its own upstream, which may be another remote. A local
+  branch whose name differs from it only in case (`Topic` for `origin/topic`) is refused:
+  on a disk that ignores case git would take one for the other. A new branch made from a
+  remote branch tracks nothing. When git makes a branch for the worktree and then can't
+  make the worktree, the branch stays, and the error says so. As when Herdr makes a
+  worktree, no Herdr plugin runs after it.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
   git command Workbench ran that may change the repository and its output (the start and
   the end of a long one), under a row for each day, with passwords and tokens in URLs
