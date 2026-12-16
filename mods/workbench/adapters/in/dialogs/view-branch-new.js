@@ -93,9 +93,10 @@ export function serveBranch(panel, e, cx) {
 // runAskedDelete(panel, git, repo, args) → detachAndDelete's answer
 //   The worktree delete request args { name, ask } names (asked-deletes.js), run by the screen
 //   that asked, under the lock of that worktree too: a screen on it may be checking out or
-//   fetching there. The caller holds the lock of `repo` (serveRequest). A screen without the
-//   Log panel's Restore notice (panel.noteDeleted) tells the success in a notification, which
-//   stays when Esc closed the dialog first.
+//   fetching there. The caller holds the lock of `repo` (serveRequest). The success goes to
+//   the Log panel's Restore notice (panel.noteDeleted answers true) or else to a notification:
+//   a screen without that notice, or a Log panel that has moved to another repository, still
+//   tells it when Esc closed the dialog first.
 export async function runAskedDelete(panel, git, repo, args, work = { key: "log.deleting" }) {
   const asked = takeAsked(panel, repo, args);
   if (!asked.ok) return asked;
@@ -107,7 +108,7 @@ export async function runAskedDelete(panel, git, repo, args, work = { key: "log.
   }
   try {
     const r = await detachAndDelete(git, repo.root, target, detachPorts(repo.on));
-    if (r.ok) { if (typeof panel.noteDeleted === "function") panel.noteDeleted(repo, r.deleted); else notify({ title: panel.t("branches.worktreeDetached", { path: target.path, name: target.name }), level: "info" }, panel.t); }
+    if (r.ok && panel.noteDeleted?.(repo, r.deleted) !== true) notify({ title: panel.t("branches.worktreeDetached", { path: target.path, name: target.name }), level: "info" }, panel.t);
     return r;
   } finally {
     panel.locks.release(there);

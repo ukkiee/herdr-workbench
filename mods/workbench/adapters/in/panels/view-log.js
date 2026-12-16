@@ -593,13 +593,15 @@ export default class LogView {
     return serveBranch(this, e, cx) || serveDeletedBranches(this, e, cx) || serveAction(this, e, cx);
   }
 
-  // noteDeleted(repo, deleted): a Delete on `repo` deleted a branch (git-branch.js
-  // deleteBranch's `deleted`); its notice replaces the one before. A refused or
-  // cancelled Delete never calls this, so the notice before stays restorable. A delete
-  // that ends after the panel moved on puts up nothing. Called from a running write:
-  // the write redraws when it ends.
+  // noteDeleted(repo, deleted) → true when the notice is up: a Delete on `repo` deleted a
+  // branch (git-branch.js deleteBranch's `deleted`); its notice replaces the one before. A
+  // refused or cancelled Delete never calls this, so the notice before stays restorable. A
+  // delete that ends after the panel moved on puts up nothing and answers false. Called from
+  // a running write: the write redraws when it ends.
   noteDeleted(repo, deleted) {
-    if (deleted && this.shows(repo)) this.deleted = { ...deleted, repo: { root: repo.root, on: repo.on ?? null } };
+    if (!deleted || !this.shows(repo)) return false;
+    this.deleted = { ...deleted, repo: { root: repo.root, on: repo.on ?? null } };
+    return true;
   }
 
   // restoredElsewhere(repo, restored): the Deleted Branches dialog brought `restored`
