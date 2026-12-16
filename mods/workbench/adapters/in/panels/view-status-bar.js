@@ -363,6 +363,10 @@ export default class StatusBar extends WidgetHost {
     this.swapSoon = oneTimer();
     this.prSeen = -1;
     this.asks = 0;
+    // The newest read (by its ask) that started before a press found the terminal running another
+    // process: what such a read answers leaves the agent due again, so the read the press asked for
+    // runs once it ends rather than FAST_MS later.
+    this.staleAsk = 0;
     this.soon = oneTimer();
     this.answered = false;
     this.picking = false; // the system's folder picker is open (addFolder)
@@ -545,6 +549,7 @@ export default class StatusBar extends WidgetHost {
         this.agentSeen = visit;
         this.session = sessionOf(kept.agent);
       }
+      if (ask <= this.staleAsk) next = readAgain(next);
       this.kept = next;
     };
     spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
@@ -721,6 +726,7 @@ export default class StatusBar extends WidgetHost {
         // nothing opens and the agent is read again at once.
         if (!readsNow(state, activeAgent(this.kept, this.port), this.port)) {
           this.kept = readAgain(this.kept);
+          this.staleAsk = this.asks;
           this.soon.after(cx, 0, (cx) => this.tick(cx));
           return;
         }

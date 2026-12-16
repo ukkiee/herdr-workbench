@@ -326,6 +326,21 @@ let record;
   assert.equal((await lookBack(port, near, cut, null, { back: 4000 })).record.last?.at, T0 + 3000);
 }
 
+// The bytes looked through start inside a line, one byte into a character of three: that line is
+// cut by where the look starts, not a line taken out short, so the look doesn't fail on it.
+{
+  const wide = join(sub.path, "projects", "-work-my-repo-x", "wide.jsonl");
+  const first = request("r1", T0) + "\n";
+  const response = JSON.stringify({ note: "가".repeat(200), ...JSON.parse(answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 })) });
+  const fillers = Array.from({ length: 12 }, () => user("x".repeat(400))).join("\n") + "\n";
+  writeFileSync(wide, first + response + "\n" + fillers);
+  const tail = takeRecord(null, (await readRecord(port, wide, null, { max: 4000 })).chunk);
+  assert.ok(tail.last === null && tail.start > Buffer.byteLength(first + response), "the response is before the bytes read");
+  const inside = Buffer.byteLength(first + '{"note":"') + 3 * 10 + 1;
+  const looked = await lookBack(port, wide, tail, null, { back: tail.start - inside });
+  assert.deepEqual([looked.ok, looked.msg, looked.record.looked], [true, undefined, true]);
+}
+
 // Cut short in place (the same file, smaller than the read before ended): what the read before
 // found is no longer in it, so it isn't kept.
 {

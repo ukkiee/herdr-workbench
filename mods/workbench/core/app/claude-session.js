@@ -116,24 +116,30 @@ export const ANSWER_BYTES = 4 * 1024 * 1024;
 // awk over the window (base: its first byte's offset in the file): the newest n candidates, newest
 // first, as lines "<offset> <length> <request offset> <request length>" (the request line the
 // candidate's requestRef names, "- -" when the window has none before it), then "more" when there
-// are older ones, then "@@read <bytes>" with how many bytes it went through.
-const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
+// are older ones, then "@@read <bytes>" with how many bytes it went through. With cut 1 the window
+// starts inside a line: that line is no request line, and as a candidate its length is "cut", as
+// its bytes before the window are not in it (and may end in part of a character).
+const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = cut == 1 && NR == 1 ? \"cut\" : length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (!(cut == 1 && NR == 1) && index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
 // sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
 // awk, or fewer bytes went through it than the window holds): a look that failed is not one that
-// found nothing. batch prints, newest first, "@@cand <offset> <length> <request length>", the
+// found nothing; cut is 1 when $start is inside a line (the byte before it is no line break). batch
+// prints, newest first, "@@cand <offset> <length> <request length>", the
 // request line (empty when left out, length 0) and the candidate, for each candidate within ANSWER_LINE and the exec's
 // ANSWER_BYTES ($spent: bytes the script printed before); then "@@more", "@@long" or "@@over" when
-// it stopped short of the older candidates. Here and on another machine (claude-remote.js).
+// it stopped short of the older candidates, and "@@cut" in place of a candidate the window's start
+// cut, the oldest. Here and on another machine (claude-remote.js).
 export const ANSWER_SH = [
   "win() { tail -c +$((start + 1)) \"$f\" | head -c $((end - start)); }",
   `pick() {`,
-  `  cands=$(win | awk -v base="$start" -v n=${ANSWER_LINES} '${CANDIDATES_AWK}') || { echo "cannot look through $f" >&2; exit 3; }`,
+  "  cut=0; if [ \"$start\" -gt 0 ] && [ -n \"$(tail -c +$start \"$f\" | head -c 1)\" ]; then cut=1; fi",
+  `  cands=$(win | awk -v base="$start" -v cut="$cut" -v n=${ANSWER_LINES} '${CANDIDATES_AWK}') || { echo "cannot look through $f" >&2; exit 3; }`,
   "  case $cands in *\"@@read $((end - start))\"|*\"@@read $((end - start + 1))\") ;; *) echo \"cannot read $f whole\" >&2; exit 3;; esac",
   "}",
   "batch() {",
   "  total=${spent:-0}",
   "  printf '%s\\n' \"$cands\" | while read -r o l qo ql; do",
   "    case $o in @@read) break;; more) echo \"@@more\"; break;; esac",
+  "    case $l in cut) echo \"@@cut\"; break;; esac",
   `    if [ "$l" -gt ${ANSWER_LINE} ]; then echo "@@long"; break; fi`,
   `    q=0; if [ "$qo" != - ] && [ "$ql" -le ${REQUEST_LINE} ]; then q=$ql; fi`,
   `    if [ $((total + l + q)) -gt ${ANSWER_BYTES} ]; then echo "@@over"; break; fi`,
@@ -253,7 +259,8 @@ const isAnswer = (one) => one?.type === "assistant" && !one.isSidechain && Boole
 //   { lines }          the newest candidate JSON.parse takes for a main-thread response, after its
 //                      request line when one came: for takeLine
 //   { unknown: true }  a newer candidate can't be read (not JSON: cut, or not handed over), or the
-//                      candidates handed over hold none and older ones are left
+//                      candidates handed over hold none and older ones are left, or the next one
+//                      is cut by the window's start (@@cut)
 //   { done: true }     no candidate of the window is one
 //   { failed: true }   a candidate or its request line came with other than the bytes its header
 //                      says: the tail that took it out failed, or the file was cut short since the
@@ -270,7 +277,7 @@ export function answerOf(lines) {
       if (isAnswer(one)) return { lines: request ? [request, lines[i]] : [lines[i]] };
       continue;
     }
-    if (lines[i] === "@@more" || lines[i] === "@@long" || lines[i] === "@@over") return { unknown: true };
+    if (lines[i] === "@@more" || lines[i] === "@@long" || lines[i] === "@@over" || lines[i] === "@@cut") return { unknown: true };
   }
   return { done: true };
 }

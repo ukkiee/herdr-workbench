@@ -1543,6 +1543,46 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
+// A press that finds the terminal running another process while a read is out (its agent part
+// answered, the System read not yet): nothing opens, and once that read ends the agent is read
+// again at once, not FAST_MS later.
+{
+  twoAgents();
+  const agentAnswer = answer;
+  let holdSystem = false;
+  const systemHeld = [];
+  answer = async (cmd, args) => {
+    const r = await agentAnswer(cmd, args);
+    if (holdSystem && r.stdout === BUNDLE) await new Promise((go) => systemHeld.push(go));
+    return r;
+  };
+  onB();
+  const { bar, h } = open();
+  const clock = clocked(bar);
+  await ringGit(h, (t) => t.after === 0);
+  const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
+  assert.equal(agentNow()[0]?.text, "Opus 5.5 · low");
+  clock.shift += FAST_MS;
+  holdSystem = true;
+  bar.tick(h.cx);
+  await flushAll();
+  assert.equal(systemHeld.length, 1, "the System read waits");
+  ws = { ...ws, terminals: ws.terminals.map((one) => (one.address === "t2" ? { ...one, foreground: { pid: 5151 } } : one)) };
+  const model = find(bar.render(h.cx), "status-item-").find((n) => idOf(n) === "status-item-model");
+  const before = overlays.length, mark = h.timers.length;
+  bar.presses = popupPress();
+  model.calls.on_mouse_down[1](PRESS_AT, h.cx);
+  assert.equal(overlays.length, before, "no popup on the session read before");
+  for (const one of h.timers.slice(mark)) if (one.after === 0) one.fn(h.cx);
+  await flushAll();
+  holdSystem = false;
+  for (const go of systemHeld.splice(0)) go();
+  await h.settle();
+  await ringGit(h, (t) => t.after === 0);
+  assert.equal(agentNow()[0], undefined, "read again once the read out ends: no session for that pid");
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
 // (h) A copy that starts takes the newest System read of any copy: a copy whose own System read is
 // older reads its agent alone and leaves the newer one as it is.
 {

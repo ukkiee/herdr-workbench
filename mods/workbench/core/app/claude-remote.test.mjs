@@ -246,15 +246,20 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   assert.equal(agentValues(failed, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
 }
 
-// The record picked can't be read there: the read fails with the reason and keeps the values read
-// before, rather than looking through no bytes and finding no answer.
+// The size of the record picked can't be read there: the read fails with the reason and keeps the
+// values read before, rather than looking through no bytes and finding no answer. wc stands in
+// for the real one and fails, as a read refused would: a permission bit doesn't stop root.
 {
-  const record = join(far, ".claude", "projects", "-home-someone-app", "aaaa-1111.jsonl");
-  chmodSync(record, 0o000);
-  const locked = await readRemoteAgent(port, before, agent, "far");
-  chmodSync(record, 0o644);
+  const shims = realpathSync(tempDir("claude-remote-wc-"));
+  writeFileSync(join(shims, "wc"), "#!/bin/sh\necho 'wc: stdin: read error' >&2; exit 1\n");
+  chmodSync(join(shims, "wc"), 0o755);
+  const noSize = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const locked = await readRemoteAgent(noSize, before, agent, "far");
   assert.equal(locked.fail?.key, "status.remoteFailed");
-  assert.match(locked.fail.args.detail, /aaaa-1111\.jsonl/);
+  assert.match(locked.fail.args.detail, /wc: stdin: read error/);
   assert.equal(agentValues(locked, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
 }
 
@@ -267,14 +272,14 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   const count = join(shims, "count");
   writeFileSync(join(shims, "tail"), [
     "#!/bin/sh",
-    `n=$(cat ${count} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > ${count}`,
+    "n=$(cat \"$TAIL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$TAIL_COUNT\"",
     `[ "$n" -le 1 ] && exec ${realTail} "$@"`,
     "echo 'tail: read error' >&2; exit 1",
     "",
   ].join("\n"));
   chmodSync(join(shims, "tail"), 0o755);
   const shimmed = { ...port, exec: async (command, args) => {
-    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far } });
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far, TAIL_COUNT: count } });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } };
   const short = await readRemoteAgent(shimmed, before, agent, "far");
