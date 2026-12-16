@@ -1100,7 +1100,10 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   떼고, 그 ref를 지운다. 두 번째 트랜잭션은 브랜치 끝이 아직 마지막으로 읽은 커밋인지도 확인한다
   (`verify`, 첫 트랜잭션에 두면 git이 HEAD의 대상을 두 번 쓴다고 거절한다). 그 사이에 다른 클라이언트가
   그 브랜치에 커밋했으면 HEAD를 브랜치로 되돌리고 아무것도 지우지 않고 `branches.worktreeNewCommits`로
-  멈춘다: 옛 커밋에서 떼고 새 끝을 가진 브랜치를 지우지 않게. `symref-delete`로 HEAD를 지웠다 만드는 길은 HEAD의 reflog까지 지워서 쓰지
+  멈춘다: 옛 커밋에서 떼고 새 끝을 가진 브랜치를 지우지 않게. 확인하는 커밋은 브랜치 끝을 병합 안 된 커밋을
+  세기 전에 한 번 읽은 것이고(`inspect`의 `oid`), 그 커밋으로 세고 같은 커밋으로 떼고 지운다. 따로
+  읽으면 세기와 분리 사이의 커밋이 확인할 끝이 되어, 물은 수보다 많은 커밋을 가진 브랜치를 지운다.
+  `symref-delete`로 HEAD를 지웠다 만드는 길은 HEAD의 reflog까지 지워서 쓰지
   않는다. exec에 stdin이 없어 트랜잭션은 변수에 담아 셸 별칭(`alias.gittools-detach`)으로 넘긴다.
   `symref-update`는 git 2.46부터라 더 낮은 git은 그 줄에서 멈추고 아무것도 바꾸지 않는다
   (`branches.detachNeedsGit`). 답이 어떻든 HEAD를 다시 읽는다: 분리돼 있으면 그대로 가고, mod의 ref에
@@ -1116,6 +1119,12 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   "changed"와 함께 그 브랜치를 다시 체크아웃하면 되돌린다고 알리고(`branches.detachedNotDeleted`), 어느
   쪽이든 읽지 못하면 결과를 모른다고 알린다(`branches.detachUnknown`). 되돌리는 법은 명령이 아니라
   브랜치 이름으로 말한다: `topic/$v` 같은 이름을 셸 명령에 넣으면 셸이 풀어 버린다.
+- **분리 뒤 삭제는 브랜치가 아직 그 커밋일 때만 지운다**(`deleteBranch`의 `at`). `verify`의 잠금은
+  분리 트랜잭션이 끝나면 풀려, 이름으로 지우는 `git branch -D`는 그 뒤에 들어온 새 끝을 지우고 분리된
+  worktree와 Restore 기록은 옛 커밋을 가리키게 된다. 그래서 기록 전에 브랜치가 그 커밋인지 보고(아니면
+  기록하지 않고 거절), `update-ref -d refs/heads/<name> <oid>` 한 트랜잭션으로 지운 뒤
+  `branch.<name>` 설정 절을 지운다(`branch -D`처럼 절이 남아도 경고만). 브랜치가 움직였으면 지우지
+  않고 `branches.detachedNotDeleted`로 알린다. 보통의 Delete는 그대로 `branch -D`다.
 - **바뀐 것은 그 worktree의 HEAD라, 그 잠금을 푼 뒤 그 루트에도 "changed"를 알린다**(분리만 되고 삭제가
   실패한 경우도). `serveRequest`는 요청한 저장소에만 알려, 그 worktree를 보는 Push 대화상자가 옛
   브랜치를 보인다. 실패 답을 받은 대화상자는 Close만 남긴다: 주인이 질문을 먼저 꺼내 쓰므로 다시 눌러도
@@ -3770,6 +3779,15 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   - 분리 뒤 HEAD를 읽지 못하면 분리됐어도 "HEAD가 아직 브랜치에 있다"는 분리 실패로 알린다("changed" 없이).
   - 브랜치를 지운 답이 사라지면 성공으로 되살리지만 지운 브랜치 정보가 없어 Restore 알림이 이번 삭제를
     가리키지 않는다.
+  - 첫 트랜잭션 뒤 다른 worktree가 원래 브랜치 이름을 바꾸면, 되돌리기가 HEAD를 없는 브랜치 이름에 다시
+    걸어 그 worktree의 `HEAD`가 커밋을 가리키지 않는데도 아무것도 바뀌지 않았다고 알린다.
+  - 되돌리기가 HEAD를 브랜치로 되돌린 뒤 `refs/git-tools/detaching/<name>` 지우기만 실패하면 그 실패를
+    알리지 않고(`branches.worktreeNewCommits` 또는 분리 실패), 남은 ref 때문에 다음 분리가
+    "reference already exists"로 거절된다.
+  - 브랜치를 기록한 뒤 지우기 전에 그 브랜치에 커밋이 들어오면 브랜치는 남지만(`branches.detachedNotDeleted`)
+    옛 커밋의 삭제 기록도 남아 Deleted Branches에 보인다.
+  - 분리 뒤 지우기 전에 다른 클라이언트가 그 브랜치를 다른 worktree에 체크아웃하면 `update-ref -d`는
+    `branch -D`와 달리 거부하지 않아, 그 worktree는 커밋 없는 브랜치에 남는다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.
