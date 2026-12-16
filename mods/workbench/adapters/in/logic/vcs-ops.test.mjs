@@ -100,17 +100,14 @@ const en = translator("en"), ko = translator("ko");
 
 // The repository an item acts on: the one the popup or key was taken on while the panel still
 // shows it and no write runs there. The Commit panel's only once it shows where the focus is
-// (settled): until then its repository is the one left. Nor before git has named the root of
-// the folder for this visit (rootConfirmed): a folder come back to shows the repository kept
-// from before, and it may hold a repository of its own by now.
+// (settled): until then its repository is the one left.
 {
   const A = { root: "/a", on: null }, B = { root: "/b", on: null };
-  const commit = (repo, settled, blocked = false, confirmed = true) => ({ repo, settled: () => settled, rootConfirmed: () => settled && confirmed, writeBlock: () => blocked });
+  const commit = (repo, settled, blocked = false) => ({ repo, settled: () => settled, writeBlock: () => blocked });
   assert.equal(actingRepo(commit(A, false), A), null);
   assert.deepEqual(actingRepo(commit(A, true), A), A);
   assert.equal(actingRepo(commit(B, true), A), null);
   assert.equal(actingRepo(commit(A, true, true), A), null);
-  assert.equal(actingRepo(commit(A, true, false, false), A), null);
   const log = { repo: A, writeRepo: () => B, writeBlock: () => false };
   assert.deepEqual(actingRepo(log, B), B);
   assert.equal(actingRepo(log, A), null);

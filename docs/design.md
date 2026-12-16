@@ -947,12 +947,8 @@ Herdr의 내장 `main` 레이아웃은 구조 변경을 받지 않는다. 그래
   `takesVcsOps`가 고르고, 그 사본이 팝업 없이 VCS Operations popup의 New Worktree…를 바로 실행한다
   (`vcs-ops.js` `VCS_COMMANDS`가 명령과 항목을 잇고, `vcs-ops.test.mjs`가 `keys.json`의 `workbench.*` 명령이
   모두 거기 있는지 본다). 쓰기를 맡을 주인(owner)과 저장소 쓰기 잠금이 그대로 있기 때문이다. 대상 저장소는
-  팝업 항목과 같이 `vcs-ops.js` `actingRepo`가 정한다: Commit panel은 포커스 옮김을 받아들이고 이번 방문에
-  git이 그 폴더의 루트를 답한 뒤(`rootConfirmed()`)에만 자기 저장소를 내준다. 그 전에 누르면 떠난 저장소나
-  기억해 둔 저장소 대신 아무것도 열지 않는다. 돌아온 폴더는 기억한 모습을 바로 보이지만 그사이 그 안에 저장소가
-  새로 생겼을 수 있어서, Commit panel도 Log panel(`writeRepo()`)처럼 방문마다 루트를 한 번 묻는다. 그 답이
-  떠났다 돌아오는 사이에 늦게 오면 앞 방문의 답이라 버린다(`reads.use(turn)`): 저장소가 쓰기 중이라 파일을
-  읽지 않고 돌아가는 갈래도 같다. 대가로
+  팝업 항목과 같이 `vcs-ops.js` `actingRepo`가 정한다: Commit panel은 포커스 옮김을 받아들인 뒤(`settled()`)에만
+  자기 저장소를 내준다. 그 전에 누르면 떠난 저장소 대신 아무것도 열지 않는다. 대가로
   `workbench` 레이아웃에서만 동작한다: 다른 레이아웃에는 받을 사본이 없다. 사람이 이미 묶은
   `cmd-shift-n`(예: `global`의 다른 동작)은 다른 키와 같이 설치가 덮지 않는다.
 

@@ -98,7 +98,6 @@ function reached(body, skip) {
 const LEFT_OUT = {
   again: "whether another read waits for this one; nothing draws it",
   lost: "whether the next read asks for the root again; nothing draws it",
-  confirmed: "whether git has named the folder's root this visit (rootConfirmed, for a press); nothing draws it",
   watching: "the watches' handles",
   checks: "the checkbox states worked out from rows, picked and locked, which are in SHOWN",
   including: "worked out from changes, unversioned, picked and locked, which are in SHOWN (commit-included.js)",

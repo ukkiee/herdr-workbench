@@ -2830,42 +2830,4 @@ console.log(JSON.stringify(out));
   assert.ok(log.branches.rows.length === 0 && !log.branches.rows.row(0), "closed: no Branch tree rows");
 }
 
-// The Commit panel's root asked for on a folder, left and come back to before git answers:
-// that answer belongs to the visit left. With the repository being written to, taken up it
-// would mark this visit's root known (rootConfirmed) and a press would act on a repository
-// git never named for this visit. It is dropped, as the read's own answer would be.
-{
-  const { default: Commit } = await import("./view-commit.js");
-  SPACES = [{ id: "s1", active: true, folder: "/b", machine: null }];
-  FOCUSED = null;
-  const c = new Commit();
-  c.bus = ANY; c.locks = new Proxy({}, { get: (_t, k) => (k === "holder" ? () => "another" : k === "then" ? undefined : ANY) });
-  c.wait = () => () => {}; c.lang = "en"; c.t = translator("en");
-  c.init({}, cx);
-  const here = c.contextKey();
-  c.context = here; c.stay = { moved() {}, hold: () => false, late: () => false };
-  let answer = null;
-  EXEC = (_cmd, args) => (args.includes("--show-toplevel") ? new Promise((go) => { answer = () => go({ code: 0, stdout: "/b\n", stderr: "" }); }) : never());
-  const tasks = [];
-  const spy = new Proxy({}, { get: (_t, k) => (k === "spawn" ? (fn) => { tasks.push(fn(spy)); } : cx[k]) });
-  c.refresh(spy);
-  for (let i = 0; i < 100 && !answer; i++) await new Promise((go) => setTimeout(go, 0));
-  assert.ok(answer, "the root is asked for");
-  c.move(JSON.stringify(["/elsewhere", null]));
-  c.move(here);
-  answer();
-  await Promise.all(tasks);
-  EXEC = never;
-  assert.equal(c.confirmed, false, "the answer of the visit left confirms nothing");
-  assert.equal(c.repo, null, "and shows no repository");
-  assert.equal(c.rootConfirmed(), false);
-  // This visit's own answer is taken up, the write still going: the root is known.
-  EXEC = (_cmd, args) => (args.includes("--show-toplevel") ? Promise.resolve({ code: 0, stdout: "/b\n", stderr: "" }) : never());
-  c.refresh(spy);
-  await Promise.all(tasks);
-  EXEC = never;
-  assert.equal(c.confirmed, true, "this visit's answer confirms the root");
-  assert.equal(c.repo?.root, "/b");
-}
-
 console.log("log-wait: ok");

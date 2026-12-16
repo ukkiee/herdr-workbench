@@ -31,12 +31,11 @@ export const VCS_COMMANDS = { "vcs-ops": null, "new-worktree": "newWorktree" };
 // the popup or key was taken on (shown), while the panel still follows it and no write runs
 // there. A Log panel's only once it has found it for the folder it follows (view-log.js
 // writeRepo): a folder it remembers may hold a repository of its own by now. A Commit
-// panel's only once it shows where the focused pane is and git has named that folder's root
-// for this visit (view-commit.js rootConfirmed), for the same reason: until it takes up a
-// move, its repository is the one left, and then a recalled one.
+// panel's only once it shows where the focused pane is (view-commit.js settled): until it
+// takes up a move, its repository is the one left.
 export function actingRepo(panel, shown) {
   const own = typeof panel?.writeRepo === "function" ? panel.writeRepo()
-    : typeof panel?.rootConfirmed === "function" && !panel.rootConfirmed() ? null : panel?.repo;
+    : typeof panel?.settled === "function" && !panel.settled() ? null : panel?.repo;
   return own?.root && sameRepo(own, shown) && !panel.writeBlock() ? own : null;
 }
 
