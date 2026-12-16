@@ -132,20 +132,29 @@ const bigAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 950
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${bigAnswer}\n`);
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name], [null, "Haiku 5.5"]);
-// One progress record after the record's sub-agent and synthetic lines: the response is the fourth
-// candidate, among the newest four, found. Two, or a newer candidate longer than a line is taken:
-// the response before them isn't shown as the last one.
+// One progress record after the record's sub-agent and synthetic lines, which are no candidates:
+// the response is among the newest four candidates, found. Four, or a newer candidate longer than a
+// line is taken: the response before them isn't shown as the last one.
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress}\n`);
 calls = [];
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 1]);
-session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress}\n${progress}\n`);
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress.concat("\n").repeat(4)}`);
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
 const hugeAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 9500, extra: { pad: "y".repeat(1100 * 1024) } });
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${hugeAnswer}\n`);
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+state = await readRemoteAgent(port, state, agent, "far");
+
+// Six "<synthetic>" lines after the last answer, more than a look hands over: they are no
+// candidates, and that answer is the one read.
+const synthetics = Array.from({ length: 6 }, (_, i) => `${answer("<synthetic>", { id: `s${i}`, at: T0 + 9600 + i })}\n`).join("");
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${answer("claude-haiku-5-5", { id: "m7", ref: "r2", at: T0 + 9500 })}\n${synthetics}`);
+state = await readRemoteAgent(port, state, agent, "far");
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name], [null, "Haiku 5.5"]);
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 state = await readRemoteAgent(port, state, agent, "far");
 

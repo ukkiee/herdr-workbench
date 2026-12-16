@@ -94,9 +94,12 @@ const RECORD_SCRIPT = [
 ].join("\n");
 
 // What the sh keeps of a record's lines as a candidate main-thread response: a line with both
-// "type":"assistant" and "usage" in it. Bytes can't tell a response from a line that holds one
-// inside it (a sub-agent's progress, a tool input quoting one), a sidechain or "<synthetic>" one, or
-// the end of one cut by where the bytes start, so JSON.parse and isAnswer decide (answerOf).
+// "type":"assistant" and "usage" in it, and neither "isSidechain":true nor "model":"<synthetic>".
+// Records hold long runs of synthetic lines (over a hundred in a row), which would push the response
+// out of the newest few. The cost: a main-thread response whose tool input holds either text is no
+// candidate, and the response before it is taken. Bytes still can't tell a response from a line
+// that holds one inside it (a sub-agent's progress) or the end of one cut by where the bytes start,
+// so JSON.parse and isAnswer decide (answerOf).
 // How many of the newest candidates one look hands over: the newest main-thread response among
 // them is the last response. With none among them, or a newer candidate that can't be read, the
 // last response is unknown, and never the one before shown as it.
@@ -114,7 +117,7 @@ export const ANSWER_BYTES = 4 * 1024 * 1024;
 // first, as lines "<offset> <length> <request offset> <request length>" (the request line the
 // candidate's requestRef names, "- -" when the window has none before it), then "more" when there
 // are older ones, then "@@read <bytes>" with how many bytes it went through.
-const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { c++; o[c] = base + off; l[c] = length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } else if (index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
+const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
 // sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
 // awk, or fewer bytes went through it than the window holds): a look that failed is not one that
 // found nothing. batch prints, newest first, "@@cand <offset> <length>", the request line (empty

@@ -2458,11 +2458,13 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   answer read before on the same file stays, unless the file was cut short in place, and the
   tokens hide; when that `exec` fails, the answer read before shows dim and the next read looks
   again with it to fall back on). `awk` lists the newest 4 lines that may be an answer (holding
-  `"type":"assistant"` and `"usage"`), newest first, and they come over with their request lines
-  in that one `exec` (each line at most 1 MiB, a request line at most 64 KiB, all of it at most
-  4 MiB); the newest one `JSON.parse` takes for a main-thread response is it, sidechain and
-  `<synthetic>` judged on the parsed fields: a line that holds one inside it (a sub-agent's
-  progress) is none. When none of the 4 is one and older lines are left, or a newer line can't be
+  `"type":"assistant"` and `"usage"`, and neither `"isSidechain":true` nor
+  `"model":"<synthetic>"`: records hold long runs of synthetic lines that would push the answer
+  out of the 4), newest first, and they come over with their request lines in that one `exec`
+  (each line at most 1 MiB, a request line at most 64 KiB, all of it at most 4 MiB); the newest
+  one `JSON.parse` takes for a main-thread response is it: a line that holds one inside it (a
+  sub-agent's progress) is none. Known limit: a main-thread answer whose tool input holds either
+  of those two texts as it is is no candidate, and the answer before it is taken. When none of the 4 is one and older lines are left, or a newer line can't be
   parsed, is over 1 MiB or past the 4 MiB, the answer is unknown and the model, context and cache
   stay empty: the answer before it is never shown as the last one. A scan that fails (no `awk`, or
   the window not read whole) fails the look, so the answer before shows dim and the next read
@@ -8532,7 +8534,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     counting down from `5m` or `60m`, the tokens with dollars, the usage limits and the version
     `claude --version` prints. The tokens' tooltip ends `at API list prices (<date>)`.
     Ask it to read a file larger than 512 KiB, and while it works on, focus another agent's
-    space and come back: the model, context, cache and tokens still show.
+    space and come back: the model, context, cache and tokens still show. In a session whose
+    record has more than 4 `"model":"<synthetic>"` lines after its last answer (`grep -c` on
+    the record's tail), the model still shows.
 13. Focus a shell pane in the same space: the Agent items stay. Close the Claude Code pane: the
     Agent Section empties within 5 seconds. A space where no agent was focused has none.
     Reinstall, then move between two spaces, each with an agent in a repository: the left side

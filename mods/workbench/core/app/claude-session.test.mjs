@@ -209,8 +209,20 @@ let record;
   assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
 }
 
-// The newest response quotes a sidechain line and a synthetic model in its tool input: JSON.parse
-// says it is a main-thread response, and it is the one found, not the one before it.
+// Six "<synthetic>" lines after the newest response, more than a look hands over: they are no
+// candidates, and the response before them is found.
+{
+  const trailing = join(sub.path, "projects", "-work-my-repo-x", "trailing.jsonl");
+  const filler = user("x".repeat(400));
+  const real = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1, model: "claude-sonnet-5-5" });
+  writeFileSync(trailing, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), real,
+    ...Array.from({ length: 6 }, () => synthetic), ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const back = await lookBack(port, trailing, takeRecord(null, (await readRecord(port, trailing, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.model, back.record.last?.at, back.record.last?.cacheFrom], ["claude-sonnet-5-5", T0 + 6000, T0 + 5000]);
+}
+
+// The newest response quotes a sidechain line and a synthetic model in its tool input: the sh
+// leaves it out of the candidates by those bytes, so the response before it is found (a known limit).
 {
   const quoting = join(sub.path, "projects", "-work-my-repo-x", "quoting.jsonl");
   const filler = user("x".repeat(400));
@@ -218,7 +230,7 @@ let record;
   assert.ok(quoted.includes('"isSidechain":true') && quoted.includes('"model":"<synthetic>"'), "the quote holds both as bytes");
   writeFileSync(quoting, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), quoted, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
   const back = await lookBack(port, quoting, takeRecord(null, (await readRecord(port, quoting, null, { max: 4000 })).chunk), null);
-  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 3000, T0]);
 }
 
 // Sixteen small responses each naming a request line of 600 KiB: one exec prints at most
