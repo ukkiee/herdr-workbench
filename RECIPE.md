@@ -1996,9 +1996,56 @@ layout is told the same as a peek, so the screens hold then too.
     Every Delete first records the branch in the repository (see "Deleted branches"
     under Built from); when that fails nothing is deleted and the error strip says
     `Branch '<name>' was not deleted: it couldn't be recorded to restore later.` and
-    git's words. A branch checked out in another worktree of the repository is refused
-    before anything is recorded:
-    `Cannot delete branch '<name>': it is checked out in the worktree at <path>.`
+    git's words. A branch checked out in another worktree of the repository opens the
+    Delete Branch dialog instead, once, read before it opens (nothing written):
+    `'<name>' is checked out in the worktree at <path>. Detach that worktree (its files stay
+    as they are) and delete the branch?`, then, when the branch has commits no other branch
+    or tag has, `N commits on '<name>' are on no other branch or tag. Deleted Branches can
+    restore the branch for about 30 days.`. The one button is **Detach and Delete**: it runs
+    `git update-ref --stdin` in that worktree, detaching HEAD at the same commit only while it
+    still points at `refs/heads/<name>`, so its changed, staged and untracked files and a
+    prepared commit message (`SQUASH_MSG` after `merge --squash`) stay; the worktree folder is never removed (Herdr's
+    worktree removal does that). Refused in the error strip without the dialog, each with its
+    reason: the branch checked out in more than one worktree; a worktree whose folder isn't
+    there (`… the folder of the worktree at <path> isn't there.`), or is there but can't be
+    entered (`… the worktree at <path> couldn't be read: ` and git's words); a folder whose git
+    isn't that worktree on the branch (its common git folder or its HEAD differ); and one a
+    Herdr terminal of the repository's machine is in (its own folder or its foreground
+    process's, read after git has answered), naming the spaces to close first, or, for a
+    terminal in no space, saying to end it or leave the folder. The mod closes no space. The
+    main worktree and a locked one are detached like any other. On the button the panel that
+    asked reads it all again under the write locks of both the repository and that worktree:
+    the branch moved, another count of its own commits than the dialog showed, or a refusal
+    that holds now changes nothing, with the reason in the strip. A merge, cherry-pick or
+    revert in progress there changes nothing: `Nothing was deleted: a merge is in progress in
+    the worktree at <path>. Finish or abort it first.`. Another git client switching the
+    worktree to another branch just before the write changes nothing and says the branch moved;
+    a commit on the branch just before the write changes nothing either and says
+    `Nothing was deleted: branch '<name>' has N unmerged commits now.` (the branch is read once,
+    before its commits are counted again, and the detach checks it is still at that commit). Terminals are looked at once more just before the
+    write. A worktree whose git folder's path has a line break is refused, as an operation in
+    progress there can't be read for sure: `Nothing was deleted: whether a merge, cherry-pick or
+    revert is in progress in the worktree at <path> couldn't be read, as its git folder's path has
+    a line break.`.
+    git refusing to detach changes nothing and shows git's words:
+    `Nothing was deleted: git couldn't detach the worktree at <path>: …`; a git older than 2.46
+    says `Nothing was deleted: detaching the worktree at <path> needs git 2.46 or later.`.
+    Then the Delete as above, recorded, without a second question, deleting the branch only
+    while it is still at that same commit (`update-ref -d`, then its `branch.<name>` config):
+    a commit on it after the detach keeps it, reported as below. A failed Delete is read
+    again: the branch gone is a success; detached with the branch still there says so, with
+    `changed`: `The worktree at <path> is on a detached HEAD now, but branch '<name>' was not
+    deleted: … Check out branch '<name>' there again to put it back.`; either unreadable says
+    `The worktree at <path> was detached, but whether branch '<name>' was deleted couldn't be
+    read: …`. Once the worktree's lock is free its screens (a Push dialog on it) are told
+    `changed` too, the branch deleted or not. The dialog sends back only the number of its
+    question, never the path; a request with a number the panel doesn't have changes nothing.
+    A failed answer leaves the dialog with Close only: the panel no longer holds the question. The VCS widget's Delete (in the Log panel, its own block,
+    the Status bar or the Commit panel's Branches…) takes the same way; a failure shows in
+    that screen's own strip or notification, and a success in the Log panel's Deleted-branch
+    notice when that panel still shows the repository, or else a notification
+    `Detached the worktree at <path> and deleted branch '<name>'.`, so either is seen after
+    Esc closed the dialog.
   - **Deleted Branches…** (toolbar): opens the Deleted Branches dialog on this
     repository, owned by this panel.
   - **Deleted-branch notice**: every Delete that removes a branch (toolbar, menu, or the
@@ -4307,7 +4354,9 @@ repositories):
 | `git-diff.js` | `MAX_ROWS` (5000), `MAX_CHARS` (400000), `parseDiff`, `readDiff` (`oldPath`: a renamed file's path before its commit), `touchesDiff(changed, root, path)` (whether watched changes can change a working file's diff) |
 | `git-push.js` | `PROTECTED` (`["main", "master"]`), `readPushPlan`, `readPushFiles`, `push` |
 | `git-log.js` | `readLog`, `readRefsState`, `readGitDir(git, root, { own })` (the common git folder, or with `own` the checkout's own), `refsChanged`, `stateChanged(dir, paths)` (a ref, HEAD, an operation's state files or the index moved), `resolveCommit`, `shortenMiddle`, `labelRefs`, `formatCommitTime`, `readNotPicked(git, root, branch)` → `{ ok, err, notPicked: [hash] }` (the branch's commits whose change HEAD has no copy of, `git cherry`'s "+") |
-| `git-branch.js` | `readBranches` (each local branch's `upstream` and `gone`; git's failure when git can't say which branch or commit HEAD is on), `headBranch(git, root)` → `{ ok, code, out, err, branch }` (the full ref cut, so a tag of the same name doesn't make it `heads/<name>`; `branch` null only on `symbolic-ref -q`'s exit 1, a detached HEAD; any other failure as it came, with no `branch`), `headCommit(git, root, options?)` → `{ ok, code, out, err, hash }` (`options`: the runner's, as `{ env: ASK_IN_C }`; `hash` null only on `rev-parse --verify --quiet`'s exit 1, a repository without commits; any other failure as it came, with no `hash`), `trackedBranch(b)` (its upstream, null when gone), `readTags(git, root)` → `{ ok, code, out, err, tags: [name] }`, `readFavorites(git, root)`, `setFavorite(git, root, ref, on)` (the `gittools.favorite` and `gittools.unfavorite` marks), `readMyBranches(git, root)` → `{ ok, code, out, err, email, mine }` (`mine`: branches holding a commit by `user.email`), `checkout` (git's failure as it came when git can't say whether the local branch is there), `hasRef(git, root, ref)` → `{ ok, code, out, err, found }` (`found` false only on rev-parse's exit 1; any other failure as it came, with no `found`), `isAncestor(git, root, a, b)` → `{ ok, code, out, err, is }` (whether `a` is in `b`'s history; `is` false only on `merge-base --is-ancestor`'s exit 1; any other failure as it came, with no `is`; every such question in the git modules goes through it), `localNameOf(git, root, name)` → `{ ok, code, out, err, local }` (the local branch a remote branch's checkout ends on, `local` null when no remote fits; git's failure as it came when the remotes can't be read), `checkoutRevision`, `checkBranchName`, `createBranch`, `fetchAll`, `deleteBranch` (git's failure as it came when git can't say whether the branch or HEAD is there; refuses a branch checked out in another worktree before recording, `branches.checkedOutElsewhere`; records the branch first and deletes nothing when that fails; a branch it removed comes back as `deleted: { name, hash, upstream }`, `upstream` `{ remote, merge }` or null, read before `branch -D`), `restoreBranch(git, root, { name, hash, upstream })`, `readDeletedBranches(git, root)` → `{ ok, err, branches: [{ name, hash, subject, time, upstream, restorable, reason, msg? }] }` (newest first, at most 50), `restoreBranches(git, root, branches)` → `{ ok, code, out, err, msg?, restored: [{ name, hash }], skipped: [{ name, hash, reason, msg? }], untracked: [{ name, hash, err }] }` (`untracked`: restored branches whose upstream config failed, with git's words) |
+| `git-branch.js` | `readBranches` (each local branch's `upstream` and `gone`; git's failure when git can't say which branch or commit HEAD is on), `headBranch(git, root)` → `{ ok, code, out, err, branch }` (the full ref cut, so a tag of the same name doesn't make it `heads/<name>`; `branch` null only on `symbolic-ref -q`'s exit 1, a detached HEAD; any other failure as it came, with no `branch`), `headCommit(git, root, options?)` → `{ ok, code, out, err, hash }` (`options`: the runner's, as `{ env: ASK_IN_C }`; `hash` null only on `rev-parse --verify --quiet`'s exit 1, a repository without commits; any other failure as it came, with no `hash`), `trackedBranch(b)` (its upstream, null when gone), `readTags(git, root)` → `{ ok, code, out, err, tags: [name] }`, `readFavorites(git, root)`, `setFavorite(git, root, ref, on)` (the `gittools.favorite` and `gittools.unfavorite` marks), `readMyBranches(git, root)` → `{ ok, code, out, err, email, mine }` (`mine`: branches holding a commit by `user.email`), `checkout` (git's failure as it came when git can't say whether the local branch is there), `hasRef(git, root, ref)` → `{ ok, code, out, err, found }` (`found` false only on rev-parse's exit 1; any other failure as it came, with no `found`), `isAncestor(git, root, a, b)` → `{ ok, code, out, err, is }` (whether `a` is in `b`'s history; `is` false only on `merge-base --is-ancestor`'s exit 1; any other failure as it came, with no `is`; every such question in the git modules goes through it), `localNameOf(git, root, name)` → `{ ok, code, out, err, local }` (the local branch a remote branch's checkout ends on, `local` null when no remote fits; git's failure as it came when the remotes can't be read), `checkoutRevision`, `checkBranchName`, `createBranch`, `fetchAll`, `deleteBranch` (git's failure as it came when git can't say whether the branch or HEAD is there; refuses a branch checked out in another worktree before recording, `branches.checkedOutElsewhere`; records the branch first and deletes nothing when that fails; a branch it removed comes back as `deleted: { name, hash, upstream }`, `upstream` `{ remote, merge }` or null, read before `branch -D`; `at`: count from that commit, refuse before recording when the branch is elsewhere, and delete with `update-ref -d refs/heads/<name> <at>` then `config --remove-section branch.<name>`, a section left only a warning in `err`), `unmergedCount(git, root, name, from?)` → `{ ok, n }` (the commits only the branch has, or only `from` has, which `deleteBranch` asks about), `restoreBranch(git, root, { name, hash, upstream })`, `readDeletedBranches(git, root)` → `{ ok, err, branches: [{ name, hash, subject, time, upstream, restorable, reason, msg? }] }` (newest first, at most 50), `restoreBranches(git, root, branches)` → `{ ok, code, out, err, msg?, restored: [{ name, hash }], skipped: [{ name, hash, reason, msg? }], untracked: [{ name, hash, err }] }` (`untracked`: restored branches whose upstream config failed, with git's words) |
+| `git-worktree-detach.js` | `spacesInside(workspace, path, on)` → `{ spaces: [name], terminals: [address] }` (the live terminals whose folder, the foreground process's or its own, is the worktree or below it, by their space, or by address for those in no space; only the repository's machine's terminals), `readDetachDelete(git, root, name, { spacesAt })` → `{ ok, target: { name, path, unmerged } }` (the worktree with `refs/heads/<name>` checked out, from `worktree list --porcelain -z`; `target` null when none has it), or the refusal (`branches.worktreeShared`, `branches.worktreeMissing` (`missingFolder` on git's words in C), `branches.worktreeUnreachable`, `branches.worktreeNotThere` (`rev-parse --path-format=absolute --git-common-dir --symbolic-full-name HEAD` there against the repository's common git folder and `refs/heads/<name>`), `branches.worktreeInUse`, `branches.worktreeTerminal`; `spacesAt(path)` asked after every git read), `detachAndDelete(git, root, target, { spacesAt })` (reads again; `branches.worktreeMoved`, `branches.worktreeNewCommits` (any other count), `branches.worktreeOperation` (a merge, cherry-pick or revert there, `readOperation`), `branches.worktreeOperationUnread` (a newline in the worktree's `rev-parse --absolute-git-dir`) or a refusal change nothing; `spacesAt(path)` asked again after the last read; then HEAD detached at its commit only while it points at `refs/heads/<name>` and that branch is still at the commit read (`verify` in the second transaction; moved on: HEAD put back, `branches.worktreeNewCommits` with the count now): three transactions in one `update-ref --no-deref --stdin` handed over by a shell alias from `GITTOOLS_REFS`, HEAD read again whatever git answered (`branches.worktreeMoved` on another branch, `branches.detachNeedsGit` for git's `unknown command: symref-update`, `branches.detachFailed` with git's words otherwise); the branch's commit is read once before the count (`unmergedCount(…, oid)`) and that one is checked by `verify` and passed on; then `deleteBranch` confirmed only when `target.unmerged`, with `at` that commit; a failed delete read again: the branch gone is ok, `branches.detachedNotDeleted` when detached with the branch there, `branches.detachUnknown` when either can't be read, all with `changed: true`) |
+| `asked-deletes.js` | `KEPT` (8), `keepAsked(screen, repo, target)` → the number the Delete Branch dialog sends back, `takeAsked(screen, repo, args)` → `{ ok, target }` once, or `branches.askAgain` for a number the screen didn't give for that repository and branch |
 | `head-file.js` | `readHeadFile(git, root, path, { limit? })` → `{ state, text?, head?, err? }` (`state`: `text`, `none` (no file at `path` in HEAD: a new file, a git mv's new name, a folder, a link or submodule), `converted` (the path has the `ident`, `filter` or `working-tree-encoding` attribute, read with `check-attr`: checkout writes other than the blob), `binary`, `notUtf8` (U+FFFD in the blob's text: bytes that aren't UTF-8, or the mark itself), `large` (past `limit` UTF-16 units), `nocommit`, `outside` (told with `ASK_IN_C`), `failed` with git's `err`; the blob as stored, LF under `core.autocrlf`), `readHead(git, root)` → `{ ok, hash }` or `{ ok: false, outside, err }`, `headMoved(known, read)` (a read that worked and names another commit), `checkoutConverts(git, root, path)` → `{ ok, converts }` or `{ ok: false, err }` (the `ident`, `filter` or `working-tree-encoding` attribute as the attributes are now; `readHeadFile`'s `converted` and Rollback Lines both ask it) |
 | `git-log-filter.js` | `DATE_PRESETS` (`{ label, key, since }`: `label` is the saved English name, `key` the words), `datePreset(label)`, `dateText(t, { dateLabel, since, until })`, `isDate`, `filterArgs` (`users: [{ name } \| { text }]` besides `user`), `isHash`, `readMe`, `userOf`, `readAuthors(git, root)` → `{ ok, err, authors: [{ name, emails }] }`, `matchAuthors(authors, query)`, `readBranchNames`, `repoPath(root, path)` → `{ ok: true, path }` (an absolute path as the Path filter takes it, from the root: `""` for the root itself) or `{ ok: false, reason }` (`invalid`: not an absolute path, or a . or .. part in it; `outside`: not the root or below it) |
 | `under-root.js` | `underRoot(root, path)` (the part of an absolute path below a repository root, `""` for the root itself, null outside it: the one rule `inRepo` and `repoPath` follow; paths compared as given, so a link's other name lies elsewhere), `windowsPair(root, path)` (either starts with a drive letter or a share: the pair is compared with `/` for `\` and in one case), `isWindowsPath(path)` |
@@ -4752,7 +4801,10 @@ Every Delete records the branch before `branch -D`, in the reflog of the private
 `docs/adr/0003-deleted-branches-in-a-reflog.md`). First, a branch another worktree has
 checked out (`for-each-ref --format=%(refname)%00%(worktreepath) refs/heads/`, git 2.23
 or later) is refused with nothing recorded:
-`Cannot delete branch '<name>': it is checked out in the worktree at <path>.` Then:
+`Cannot delete branch '<name>': it is checked out in the worktree at <path>.`, which the
+screens answer with the Delete Branch dialog's worktree question (`git-worktree-detach.js`):
+its Detach and Delete detaches the worktree and then comes back here, confirmed
+when the question named commits only the branch has. Then:
 
 1. Where the ref rests: the commit it is on while `merge-base --is-ancestor <it> HEAD`
    says HEAD still reaches it; otherwise the root of HEAD's first-parent history
@@ -5061,6 +5113,26 @@ plain strings (`VIEWER_TABLES`).
 | `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `'{name}' 브랜치를 복원할 수 없습니다: 커밋을 알 수 없습니다.` |
 | `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `'{name}' 브랜치를 삭제하지 않았습니다: 나중에 복원할 수 있게 기록하지 못했습니다. {err}` |
 | `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path}의 worktree에서 체크아웃되어 있습니다.` |
+| `branches.worktreeAsk` | `'{name}' is checked out in the worktree at {path}. Detach that worktree (its files stay as they are) and delete the branch?` | `'{name}' 브랜치는 {path} worktree에서 체크아웃되어 있습니다. 그 worktree를 분리된 HEAD로 바꾸고(파일은 그대로 둡니다) 브랜치를 삭제하시겠습니까?` |
+| `branches.detachAndDelete` | `Detach and Delete` | `분리 후 삭제` |
+| `branches.worktreeUnmerged` | `1 commit on '{name}' is on no other branch or tag. Deleted Branches can restore the branch for about 30 days. / {n} commits on '{name}' are on no other branch or tag. Deleted Branches can restore the branch for about 30 days.` | `'{name}'의 커밋 {n}개는 다른 브랜치나 태그에 없습니다. 삭제된 브랜치에서 약 30일 동안 브랜치를 복원할 수 있습니다.` |
+| `branches.worktreeShared` | `Cannot delete branch '{name}': it is checked out in more than one worktree: {paths}.` | `'{name}' 브랜치를 삭제할 수 없습니다: 둘 이상의 worktree에서 체크아웃되어 있습니다: {paths}` |
+| `branches.worktreeMissing` | `Cannot delete branch '{name}': the folder of the worktree at {path} isn't there.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} worktree의 폴더가 없습니다.` |
+| `branches.worktreeUnreachable` | `Cannot delete branch '{name}': the worktree at {path} couldn't be read: {err}` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} worktree를 읽지 못했습니다: {err}` |
+| `branches.worktreeNotThere` | `Cannot delete branch '{name}': git in the folder at {path} doesn't see the branch checked out there.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} 폴더의 git이 그곳에 그 브랜치가 체크아웃되어 있다고 보지 않습니다.` |
+| `branches.worktreeTerminal` | `Cannot delete branch '{name}': a terminal is in the worktree at {path}. End it or leave that folder first.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} worktree 안에 터미널이 있습니다. 그 터미널을 끝내거나 그 폴더에서 나간 뒤 다시 삭제하세요.` |
+| `branches.worktreeInUse` | `Cannot delete branch '{name}': space {spaces} has a terminal in the worktree at {path}. Close that space first. / Cannot delete branch '{name}': spaces {spaces} have terminals in the worktree at {path}. Close those spaces first.` | `'{name}' 브랜치를 삭제할 수 없습니다: {spaces} space에 {path} worktree 안의 터미널이 있습니다. 먼저 그 space를 닫으세요.` |
+| `branches.worktreeMoved` | `Nothing was deleted: branch '{name}' is no longer checked out in the worktree at {path}.` | `아무것도 삭제하지 않았습니다: '{name}' 브랜치가 이제 {path} worktree에서 체크아웃되어 있지 않습니다.` |
+| `branches.worktreeNewCommits` | `Nothing was deleted: branch '{name}' has 1 unmerged commit now. / Nothing was deleted: branch '{name}' has {n} unmerged commits now.` | `아무것도 삭제하지 않았습니다: '{name}' 브랜치에 이제 병합되지 않은 커밋 {n}개가 있습니다.` |
+| `branches.worktreeBusy` | `Nothing was deleted: another git operation is running in the worktree at {path}: {label}` | `아무것도 삭제하지 않았습니다: {path} worktree에서 다른 git 작업이 실행 중입니다: {label}` |
+| `branches.askAgain` | `Nothing was deleted: the panel that asked no longer has this question. Delete the branch again.` | `아무것도 삭제하지 않았습니다: 물었던 패널이 이 질문을 더는 갖고 있지 않습니다. 브랜치를 다시 삭제하세요.` |
+| `branches.detachFailed` | `Nothing was deleted: git couldn't detach the worktree at {path}: {err}` | `아무것도 삭제하지 않았습니다: git이 {path} worktree를 분리하지 못했습니다: {err}` |
+| `branches.detachedNotDeleted` | `The worktree at {path} is on a detached HEAD now, but branch '{name}' was not deleted: {err} Check out branch '{name}' there again to put it back.` | `{path} worktree는 이제 분리된 HEAD에 있지만 '{name}' 브랜치는 삭제하지 못했습니다: {err} 되돌리려면 그곳에서 '{name}' 브랜치를 다시 체크아웃하세요.` |
+| `branches.detachUnknown` | `The worktree at {path} was detached, but whether branch '{name}' was deleted couldn't be read: {err}` | `{path} worktree는 분리했지만 '{name}' 브랜치가 삭제되었는지 읽지 못했습니다: {err}` |
+| `branches.detachNeedsGit` | `Nothing was deleted: detaching the worktree at {path} needs git 2.46 or later.` | `아무것도 삭제하지 않았습니다: {path} worktree를 분리하려면 git 2.46 이상이 필요합니다.` |
+| `branches.worktreeOperation` | `Nothing was deleted: a {kind} is in progress in the worktree at {path}. Finish or abort it first.` | `아무것도 삭제하지 않았습니다: {path} worktree에서 {kind} 작업이 진행 중입니다. 먼저 끝내거나 중단하세요.` |
+| `branches.worktreeOperationUnread` | `Nothing was deleted: whether a merge, cherry-pick or revert is in progress in the worktree at {path} couldn't be read, as its git folder's path has a line break.` | `아무것도 삭제하지 않았습니다: {path} worktree의 git 폴더 경로에 줄바꿈이 있어 merge, cherry-pick, revert가 진행 중인지 읽지 못했습니다.` |
+| `branches.worktreeDetached` | `Detached the worktree at {path} and deleted branch '{name}'.` | `{path} worktree를 분리된 HEAD로 바꾸고 '{name}' 브랜치를 삭제했습니다.` |
 | `branches.nameTaken` | `a branch of this name exists now at another commit` | `같은 이름의 브랜치가 지금 다른 커밋에 있습니다` |
 | `branches.skipExists` | `a branch of this name exists now` | `같은 이름의 브랜치가 지금 있습니다` |
 | `branches.notAllRestored` | `Restored 1 branch. Not restored:⏎{list} / Restored {n} branches. Not restored:⏎{list}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}` |
@@ -6072,6 +6144,34 @@ plain strings (`VIEWER_TABLES`).
 - Records live in that clone and are dropped by git's reflog expiry (about 30 days); the
   list shows the newest 50. A repository missing a recorded commit object (damaged) can
   make the whole list fail with git's words.
+- Detaching the worktree of a branch being deleted is refused while a Herdr terminal is in
+  it, judged by the folder Herdr reports for the terminal and its foreground process as
+  given: a folder reached through a link (`/tmp` for `/private/tmp`) is not seen as
+  inside, and a shell whose folder Herdr hasn't updated yet is judged by the old one. The
+  second write lock is the worktree's path as git lists it; a screen that names the same
+  folder by another path (a link) has another lock.
+- The locks hold back only this mod's writes; another git client or a hook changing the same
+  worktree at the same moment is not stopped. A commit on the branch just before the detach
+  stops it (`branches.worktreeNewCommits`), but these are not caught: another client detaching
+  HEAD at the same commit first (the branch is still deleted); the folder swapped for another
+  clone on the same branch and commit after the last look (that clone is detached); a failed
+  put-back after a detach stopped midway (HEAD stays on `refs/git-tools/detaching/<name>`,
+  reported as a plain detach failure without `changed`); another worktree renaming the branch
+  after the first transaction (the put-back points HEAD at a branch name that's gone and says
+  nothing changed); the put-back's removal of `refs/git-tools/detaching/<name>` failing alone
+  (not reported, and the next detach is refused with "reference already exists"); a commit on
+  the branch between recording and deleting it (the branch stays, but the record at the older
+  commit stays too and Deleted Branches lists it); another client checking the branch out in
+  some worktree between the detach and the delete (`update-ref -d` doesn't refuse it as
+  `branch -D` does); HEAD unreadable after the detach
+  (reported as still on a branch, without `changed`); and the delete's answer lost (the
+  success comes back without the deleted branch, so the Restore notice doesn't name it).
+- The detach is three ref transactions in one `git update-ref` run (git can't check a
+  symbolic HEAD and replace it in one): HEAD moves from the branch to a ref of the mod's own,
+  then is detached, then that ref goes. Another client switching the worktree between the
+  first two (microseconds) would have its branch detached. A git stopped between them leaves
+  HEAD on `refs/git-tools/detaching/<name>`; the mod puts the branch back when it sees that.
+  An `am` in progress is not refused: its Continue then commits to the detached HEAD.
 - A branch checked out in another worktree is refused before it is recorded. But while
   any worktree, this clone's own included, is rebasing or bisecting that branch on a
   detached HEAD, the branch is neither the current branch (HEAD is detached) nor shown
@@ -6697,7 +6797,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (201 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (203 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -7108,10 +7208,35 @@ two emails, and one author reached only by a tag)
 117. Point a Log tab at another worktree of the same repository and open the dialog
      there: it lists the same branches.
 118. Check out a branch `w` in another worktree (`git worktree add ../w w`), then Delete
-     `w` in the Log panel here: its error strip says
-     `Cannot delete branch 'w': it is checked out in the worktree at <path>.`, `w` stays,
-     and the dialog doesn't list it (`git log -g --format=%gs refs/git-tools/deleted-branches`
-     has no new `deleted w`).
+     `w` in the Log panel here: the Delete Branch dialog asks `'w' is checked out in the
+     worktree at <path>. Detach that worktree (its files stay as they are) and delete the
+     branch?` with Detach and Delete and no other line. Cancel: `w` and `../w` stay. Change a
+     tracked file, stage another change and write an untracked file in `../w`, commit once
+     there and Delete: the one question adds `1 commit on 'w' is on no other branch or tag. …`;
+     before pressing, commit once more there: pressing changes nothing and says `Nothing was
+     deleted: branch 'w' has 2 unmerged commits now.`. With `git config branch.w.description x`
+     set, Delete again and press the button:
+     `git -C ../w status` says HEAD is detached at the same commit and lists the same changed,
+     staged and untracked files, `git worktree list` still lists `../w`, `w` is gone,
+     `git config --get-regexp '^branch\.w\.'` prints nothing and the Deleted-branch notice
+     names it. Ask again on a fresh `../w` and, before pressing,
+     `git -C ../w switch -c other`: the button changes nothing and the error strip says
+     `Nothing was deleted: branch 'w' is no longer checked out in the worktree at <path>.`.
+     In a repository whose folder name has a line break, the same Delete's button says `Nothing was
+     deleted: whether a merge, cherry-pick or revert is in progress in the worktree at <path>
+     couldn't be read, …` and nothing changes.
+     Start a merge with `--no-commit` in `../w` and Delete: pressing the button says
+     `Nothing was deleted: a merge is in progress in the worktree at <path>. Finish or abort it
+     first.`, the merge is still in progress and the dialog shows only Close. Abort it, run
+     `git -C ../w merge --squash <other>` and Delete again: after the button, `../w` is detached,
+     its `SQUASH_MSG` is still there and `git -C ../w commit` offers the squash message. Move `../w` away and Delete: the strip says
+     `Cannot delete branch 'w': the folder of the worktree at <path> isn't there.` and no
+     dialog opens. Ask on `../w`, press Esc at once after the button: the panel still says what
+     came of it. With `cd ../w` in a Herdr terminal first, Delete shows `Cannot delete branch
+     'w': space '<space>' has a terminal in the worktree at <path>. Close that space first.` in
+     the error strip and opens no dialog. From the VCS widget's popup in the Status bar, a
+     `../w` goes the same way, a notification says `Detached the worktree at <path> and
+     deleted branch 'w'.` and none says the delete failed.
 119. Delete a branch that tracks an upstream, create an empty `.git/config.lock`, then
      restore it from the dialog: the result row above the footer (no error strip in the
      dialog) says `Restored 1 branch. Restored without their upstream:` and

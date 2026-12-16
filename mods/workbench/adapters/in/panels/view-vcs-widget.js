@@ -53,7 +53,7 @@ import { openConflicts, openConflictsIfStopped } from "../dialogs/view-conflicts
 import { location, peeking, watchSettled, uiGlyph, iconButton, darkLook, skeleton, broadcast, openCommitPanel, openMenu, takeWrite, releaseWrite, writeBlock, readBlocked, sentence, notify } from "../shared/ui.js";
 import { writeTarget } from "../../out/lock.js";
 import { openPush, servePush } from "../dialogs/view-push.js";
-import { openBranchNew, openBranchDelete, serveBranch } from "../dialogs/view-branch-new.js";
+import { openBranchNew, askDelete, serveBranch } from "../dialogs/view-branch-new.js";
 import { serveAction } from "../shared/serve-actions.js";
 import { openVcsPopup, askAbort, branchMenuRows, deleteBlockOf, popupHandles, POPUP_ACTIONS, POPUP_WIDTH } from "../dialogs/view-vcs-popup.js";
 
@@ -375,11 +375,7 @@ export class VcsWidget {
     this.write({ key: "log.deleting" }, async (repo) => {
       const r = await deleteBranch(repo.git, repo.root, b.name);
       if (r.ok) host.noteDeleted?.(repo, r.deleted);
-      if (!r.ok && r.unmerged > 0) {
-        openBranchDelete({ root: repo.root, on: repo.on, name: b.name, unmerged: r.unmerged, owner: host.bus.id, lang: host.lang });
-        return { ok: false, quiet: true };
-      }
-      return r;
+      return askDelete(repo, b.name, r, { keeper: host, lang: host.lang });
     }, cx);
   }
 
