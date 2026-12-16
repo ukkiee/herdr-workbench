@@ -508,8 +508,9 @@ their license.
   says what changed. Refused, with the reason in the error: a branch checked out in more than
   one worktree, a worktree whose folder is gone or can't be entered, and one a Herdr terminal
   is in (close the space it's in, or end that terminal), since an agent there would go on
-  committing on no branch. When git won't detach (a merge in progress), the error shows git's
-  reason and nothing changes.
+  committing on no branch. A merge, cherry-pick or revert in progress there is refused too, so
+  its Continue still commits to that branch. Detaching needs git 2.46 or later; an older git
+  is refused and nothing changes.
 
 ### Force push
 

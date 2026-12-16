@@ -1068,8 +1068,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 화면은 이 거부를 띠 대신 Delete Branch
   대화상자의 worktree 질문으로 바꾼다.
 - **그 worktree는 지우지 않고 분리된 HEAD로 바꾼 뒤 브랜치만 지운다**(`git-worktree-detach.js`).
-  `git -C <worktree> switch --detach`는 지금 커밋에서 HEAD만 떼어, 바뀐 파일·staged 변경·추적 안 한
-  파일이 그대로 남는다. worktree 폴더를 치우는 일은 Herdr의 worktree 제거가 맡는다. 폴더를 지우면
+  그 worktree의 HEAD만 지금 커밋으로 떼어(`update-ref`), 바뀐 파일·staged 변경·추적 안 한 파일과
+  준비된 커밋 메시지(`merge --squash` 뒤의 `SQUASH_MSG`)가 그대로 남는다. worktree 폴더를 치우는 일은 Herdr의 worktree 제거가 맡는다. 폴더를 지우면
   status에 안 보이는 것(색인 표시, 무시 폴더 안의 다른 저장소, 진행 중 작업의 autostash)까지 되돌릴 수
   없게 사라지는데, 그것을 다 찾아 거부하는 검사는 끝이 없기 때문이다.
 - **묻기 전에 쓰기 없이 다 읽고, 질문은 하나다.** `worktree list --porcelain -z`로
@@ -1090,13 +1090,30 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   없거나 모르는 요청은 다른 삭제로 떨어지지 않고 거절한다. 버튼을 누르면 그 사본이 저장소와 그
   worktree(기계·경로 키) 두 쓰기 잠금을 잡고 다 다시 읽는다. 브랜치가 옮겨 갔거나, 병합 안 된 커밋
   수가 보인 것과 다르거나, 거부 조건이 생겼으면 아무것도 바꾸지 않고 띠로 이유를 알린다. 그다음
-  `switch --detach`, 그다음 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니 다시 묻지 않는다.
+  분리, 그다음 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니 다시 묻지 않는다.
+- **분리는 HEAD가 아직 `refs/heads/<name>`을 가리킬 때만 쓴다.** 마지막 읽기와 쓰기 사이에 다른 git
+  클라이언트가 그 worktree를 다른 브랜치로 바꾸면, 조건 없는 `switch --detach`는 그 브랜치를 떼고
+  물은 브랜치를 지운다. git은 symbolic ref를 확인하면서 같은 트랜잭션에서 바꾸지 못하므로(같은 ref를 두
+  번 쓰는 트랜잭션은 거절) `update-ref --stdin` 한 번에 트랜잭션 셋을 둔다: HEAD를 그 브랜치에서
+  mod의 ref(`refs/git-tools/detaching/<name>`, 그 커밋)로 옮기며 옛 대상을 확인하고, HEAD를 그 커밋에
+  떼고, 그 ref를 지운다. `symref-delete`로 HEAD를 지웠다 만드는 길은 HEAD의 reflog까지 지워서 쓰지
+  않는다. exec에 stdin이 없어 트랜잭션은 변수에 담아 셸 별칭(`alias.gittools-detach`)으로 넘긴다.
+  `symref-update`는 git 2.46부터라 더 낮은 git은 그 줄에서 멈추고 아무것도 바꾸지 않는다
+  (`branches.detachNeedsGit`). 답이 어떻든 HEAD를 다시 읽는다: 분리돼 있으면 그대로 가고, mod의 ref에
+  있으면 브랜치로 되돌리고, 다른 브랜치면 `branches.worktreeMoved`다.
+- **진행 중인 merge·cherry-pick·revert는 분리 전에 거부한다**(`branches.worktreeOperation`,
+  `readOperation`). ref만 쓰는 분리는 git이 거부하지 않아 `MERGE_HEAD` 등이 남고, 그 Continue가 브랜치가
+  아니라 분리된 HEAD에 커밋하기 때문이다. rebase는 이미 HEAD가 분리돼 있어 여기 닿지 않는다.
 - **git이 분리를 거부하면 그 이유를 그대로 띠로 보이고 아무것도 바꾸지 않는다**
-  (`branches.detachFailed`). 진행 중인 merge나 cherry-pick처럼 `git switch`가 거부하는 작업은 그
-  상태와 autostash가 그대로 남는다. 실패 답이 왔는데 worktree 목록에서 그 경로가 브랜치를 떠났으면(git은
-  끝냈는데 답만 사라진 경우) 분리된 것으로 알린다. 분리 뒤 삭제가 실패하면 "changed"와 함께
-  worktree가 분리된 채 남았고 `git switch <name>`으로 되돌릴 수 있다고 알린다
-  (`branches.detachedNotDeleted`).
+  (`branches.detachFailed`). 분리 뒤 삭제의 실패 답은 결과가 아니다(git은 지웠는데 답만 사라질 수
+  있다). 그 worktree의 HEAD와 브랜치 ref를 다시 읽어, 브랜치가 없으면 성공, 분리됐고 브랜치가 남았으면
+  "changed"와 함께 그 브랜치를 다시 체크아웃하면 되돌린다고 알리고(`branches.detachedNotDeleted`), 어느
+  쪽이든 읽지 못하면 결과를 모른다고 알린다(`branches.detachUnknown`). 되돌리는 법은 명령이 아니라
+  브랜치 이름으로 말한다: `topic/$v` 같은 이름을 셸 명령에 넣으면 셸이 풀어 버린다.
+- **바뀐 것은 그 worktree의 HEAD라, 그 잠금을 푼 뒤 그 루트에도 "changed"를 알린다**(분리만 되고 삭제가
+  실패한 경우도). `serveRequest`는 요청한 저장소에만 알려, 그 worktree를 보는 Push 대화상자가 옛
+  브랜치를 보인다. 실패 답을 받은 대화상자는 Close만 남긴다: 주인이 질문을 먼저 꺼내 쓰므로 다시 눌러도
+  `askAgain`뿐이다.
 - **결과는 그 사본이 알린다.** 실패는 띠나 알림으로, 성공은 Log panel이 그 저장소를 보고 있으면
   Restore 알림으로(`noteDeleted`가 true), 아니면 알림으로 알린다. Restore 알림이 없는 주인(VCS widget
   블록, Status bar, Commit panel)과, Esc로 대화상자가 먼저 닫힌 뒤 Log panel이 다른 저장소로 옮긴
@@ -3736,12 +3753,16 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 터미널이 worktree 안에 있는지는 Herdr가 알려 주는 폴더 문자열로만 가린다. 링크로 닿은 폴더
   (`/private/tmp` 대신 `/tmp`)는 안으로 보지 않고, Herdr가 아직 새 폴더를 모르는 셸은 옛 폴더로 본다.
   두 번째 쓰기 잠금의 키는 git이 적어 둔 worktree 경로라, 같은 폴더를 링크로 연 화면은 다른 잠금을 쓴다.
-- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트가 마지막 확인과 `switch --detach` 사이에
+- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트가 마지막 확인과 분리 사이에
   그 worktree에서 커밋하면 그 커밋도 분리된 HEAD에 남는다. 병합 안 된 커밋을 물었던 브랜치는 그 끝에서
   기록되고 지워지고, 묻지 않았던 브랜치는 삭제가 거부되어 worktree만 분리된 채 남는다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.
+- 분리의 첫 두 트랜잭션 사이(같은 git 프로세스 안, 마이크로초)에 다른 클라이언트가 HEAD를 바꾸면 그
+  브랜치가 떼어진다. git이 그 사이에 멈추면 HEAD가 `refs/git-tools/detaching/<name>`에 남고, mod는 그것을
+  보면 브랜치로 되돌린다. 진행 중인 `am`은 거부하지 않는다(`readOperation`이 보지 않는다): 그 Continue는
+  분리된 HEAD에 커밋한다.
   목록에서는 같은 이름·같은 해시로 빠지지만, 그 브랜치가 움직이면 "같은 이름의 브랜치가 지금 다른
   커밋에 있습니다"로 지운 적 없는 브랜치가 보인다.
 - 기록이 중간에 실패하고 ref를 되돌리기도 실패하면 ref는 비켜 선 커밋에 남아, 다음 Delete가 ref를

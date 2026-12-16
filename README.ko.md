@@ -464,7 +464,8 @@ macOS에서는 옛 Side Viewer의 라우터 앱 `~/Applications/Side Viewer Rout
   바뀌었는지 알려 줍니다. 다음은 거부하고 오류가 이유를 알려 줍니다: 둘 이상의 worktree에서 체크아웃한
   브랜치, 폴더가 없거나 들어갈 수 없는 worktree, Herdr 터미널이 들어가 있는 worktree(그 터미널이 있는
   space를 닫거나 터미널을 끝내세요. 그 안의 에이전트가 어느 브랜치에도 없는 커밋을 쌓기 때문입니다).
-  git이 분리를 거부하면(진행 중인 merge) 오류가 git의 이유를 보이고 아무것도 바꾸지 않습니다.
+  그곳에서 진행 중인 merge, cherry-pick, revert도 거부합니다. 그 Continue가 여전히 그 브랜치에 커밋하게
+  하기 위해서입니다. 분리에는 git 2.46 이상이 필요하고, 더 낮은 git이면 거부하고 아무것도 바꾸지 않습니다.
 
 ### 강제 푸시
 
