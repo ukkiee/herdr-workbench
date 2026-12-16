@@ -35,17 +35,14 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
 // The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js):
 // makes the worktree, then a new space on its folder on the same machine. The space gets
 // no name, as one Herdr makes for a worktree: it then follows the checkout's folder and
-// sits under the repository in the sidebar. The machine's home folder tells whether a
-// drive path is a full one there (createWorktree); a path from "/" is full anywhere, so the
-// machine is asked only for another. A worktree git made and then failed on (a hook) opens
-// all the same, and git's words come as a notification: the dialog closes on it.
+// sits under the repository in the sidebar. A worktree git made and then failed on (a hook)
+// opens all the same, and git's words come as a notification: the dialog closes on it.
 export async function runWorktreeCreate(git, root, args, panel) {
   const source = args.source && typeof args.source.name === "string" ? { name: args.source.name, scope: args.source.scope === "remote" ? "remote" : "local" } : null;
   const on = typeof args.on === "string" ? args.on : null;
   const path = typeof args.path === "string" ? args.path : "";
-  const home = path.trim().startsWith("/") ? null : await homeOn(on);
   const r = await createWorktree(git, root, {
-    source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path, home,
+    source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path,
   });
   if (r.ok) run("space.new", { folder: r.path, machine: on ?? "" });
   if (r.ok && r.msg) notify({ title: panel.t(r.msg.key, r.msg.args), body: "", level: "warning" }, panel.t);

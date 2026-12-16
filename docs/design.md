@@ -1453,16 +1453,19 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **`worktrees.directory`는 Herdr와 같은 규칙으로 읽는다**(`worktree-host.js` `readHerdrSettings`가
   글을 읽고 `worktreesRoot`가 JSON 파서로 해석한다). 파일이 없거나 `worktrees.directory`가 없거나
   `null`이면 기본값 `~/.herdr/worktrees`. `\`는 `/`로, `~`와 `~/…`는 space 기계의 홈 폴더로 펼쳐
-  칸에 전체 경로로 넣고(`createWorktree`가 `~`를 받지 않으므로), 끝의 `/`는 뗀다. 읽기 실패, JSON이
+  칸에 전체 경로로 넣고(`createWorktree`가 `~`를 받지 않으므로), 끝의 `/`는 떼되 디스크 맨 위(`/`, `H:/`)의
+  것은 둔다. 기계 종류는 뗀 값이 아니라 받은 홈으로 가른다: `H:`나 빈 값은 어느 기계인지 말하지 않는다. 읽기 실패, JSON이
   아닌 파일(빈 파일 포함), 규칙 밖 값(빈 값, 문자열 아님, 상대 경로, `~user/…`)이면 칸을 비우고 이유를
   칸 아래에 보인다. 기본값으로 덮으면 사람이 고른 자리가 아닌 곳에 몰래 만들기 때문이다. 직접 입력은
   그때도 받는다. 홈 폴더나 git common dir 읽기가 실패해도 같다.
-- **드라이브 경로(`C:/…`)는 space 기계가 Windows일 때만 받는다.** 아니면 git이 `C:/Dev/wt`를 상대
-  경로로 읽어 저장소 안에 worktree를 만든다. 기계 종류는 홈 폴더의 형태로 정한다(`git-worktree.js`
-  `machineOf`: 드라이브나 `//`로 시작하면 Windows, `/` 하나로 시작하면 Unix, 홈을 모르면 드라이브 경로를
-  받지 않는다). 설정값과 `createWorktree`가 같은 판정을 쓴다. 저장소 경로로는 가를 수 없다: git은 Windows
-  공유의 저장소를 `//server/share/repo`로 적는다. `/`로 시작하는 경로는 어디서나 전체 경로라, owner
-  사본은 그 밖의 경로일 때만 홈을 묻는다(`runWorktreeCreate`).
+- **설정의 드라이브 경로(`C:/…`)는 space 기계가 Windows일 때만 기본 위치로 제안한다.** 아니면 git이
+  `C:/Dev/wt`를 상대 경로로 읽어 저장소 안에 worktree를 만든다. 기계 종류는 홈 폴더의 형태로 정한다
+  (`git-worktree.js` `machineOf`: 드라이브나 `//`로 시작하면 Windows, `/` 하나로 시작하면 Unix, 홈을 모르면
+  드라이브 경로를 제안하지 않는다). 저장소 경로로는 가를 수 없다: git은 Windows 공유의 저장소를
+  `//server/share/repo`로 적는다.
+- **손으로 친 위치는 기계에 묻지 않고 받는다**(`createWorktree` `fullPath`): `/`, 드라이브(`C:/`, `C:\`),
+  공유(`\\`)로 시작하면 git에 그대로 넘긴다. 홈은 기본 위치 제안과 `~` 풀이에만 쓴다: `sh`가 없어 홈을 읽지
+  못하는 Windows 원격에서도 `C:/…`를 쳐서 만들 수 있어야 하기 때문이다.
 - **원격 브랜치에서 New branch를 켜고 만들면 `--no-track`이다.** git의 `branch.autoSetupMerge` 기본값은
   원격 추적 브랜치를 새 브랜치의 upstream으로 잡아, 새 브랜치의 push가 `origin/main` 같은 원래 브랜치로
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
@@ -3850,7 +3853,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 떨어진 여러 커밋의 패치는 사이의 고르지 않은 커밋도 담는다.
 - 새 워크트리의 위치는 전체 경로만 받는다(`~`와 상대 경로는 거절). 새 space가 열리지 않아도 따로
   알리지 않는다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
-  읽는다)는 Unix로 보여 드라이브 경로를 받지 않는다.
+  읽는다)는 Unix로 보여 설정의 드라이브 경로를 기본 위치로 제안하지 않는다(쳐 넣은 드라이브 경로는 받는다).
+  Unix 기계에서 친 `C:/…`는 git이 상대 경로로 읽어 저장소 안에 worktree를 만든다.
 - Git console은 쓰기 흐름 안에서 `READ` 없이 부르는 읽기도 기록한다. 쓰기 명령마다 기록 파일(최대
   512 KiB)을 다시 쓰고 창을 다시 그리므로, 명령이 많은 동작(Rollback 등)은 한 번에 십수 번 다시 그린다.
 - "콘솔에서 보기"는 글로 맞춘다. 띠가 git의 오류를 담지 않은 우리 문장만 보이면 콘솔에 기록이 있어도

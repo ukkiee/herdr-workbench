@@ -5,7 +5,7 @@
 //   worktreesRoot(settings, home)                   where worktrees go (Herdr's setting)
 //   worktreeFolder(git, root, base)                 the repository's folder there
 //   worktreePath(folder, branch)                    the location the dialog suggests
-//   createWorktree(git, root, { source, newBranch?, path, home? })
+//   createWorktree(git, root, { source, newBranch?, path })
 //   checkoutRef(git, root, text)                    a detached HEAD at a tag, branch or hash
 //
 // The location is where Herdr puts a worktree it makes: <worktrees.directory>/<repository>/
@@ -33,10 +33,16 @@ const machineOf = (home) => {
   return own.startsWith("/") ? "unix" : null;
 };
 
-// A path the dialog may hand to git as is: from the root, or on Windows from a drive or a
-// share. Only when the machine is known to be Windows: elsewhere git takes a drive path as
-// a folder inside the repository. "~" isn't one: nothing expands it on the way to git.
-const fullPath = (path, home) => path.startsWith("/") || (machineOf(home) === "windows" && /^([A-Za-z]:[\\/]|\\\\)/.test(path));
+// A path the dialog may hand to git as is: from the root on Unix, a drive or a share on
+// Windows. It asks the machine nothing, so a Windows machine whose home folder can't be read
+// still takes a typed drive path. "~" isn't one: nothing expands it on the way to git.
+const fullPath = (path) => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path);
+
+// The end's "/" go, but not the one that is the top of a disk ("/", "H:/").
+const trimEnd = (path) => {
+  const trimmed = path.replace(/\/+$/, "");
+  return trimmed === "" || /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}/` : trimmed;
+};
 
 // worktreeSources(git, root) → { ok, branches: [{ name, scope: "local" | "remote", local?,
 // checkedOut: path | null }], current: branch | null } or { ok: false, err }. Local
@@ -102,9 +108,10 @@ export const DEFAULT_WORKTREES = "~/.herdr/worktrees";
 // worktrees go in, from Herdr's settings.json ({ state: "missing" | "ok" | "error", file,
 // text?, err? }; worktree-host.js readHerdrSettings) as Herdr reads it: no file, or
 // `worktrees.directory` missing or null, is the default; "\" is "/"; "~" and "~/…" start at
-// `home`, the home folder of the space's machine; the end's "/" go. Anything else gives no
-// folder and the dialog says why rather than suggest one Herdr wouldn't use: a file that
-// can't be read or isn't JSON (an empty one too), a value that isn't a non-empty string
+// `home`, the home folder of the space's machine; the end's "/" go, but for the top of a
+// disk. Anything else gives no folder and the dialog says why rather than suggest one Herdr
+// wouldn't use: a file that can't be read or isn't JSON (an empty one too), a value that
+// isn't a non-empty string
 // starting at "/", "~/" or a drive, and a drive path when the machine isn't known to be
 // Windows (machineOf).
 export function worktreesRoot(settings, home) {
@@ -117,19 +124,21 @@ export function worktreesRoot(settings, home) {
   const dir = value?.worktrees?.directory ?? DEFAULT_WORKTREES;
   const bad = () => refused(`worktrees.directory in Herdr's settings (${file}) must be a full path or start with ~/, so no location is suggested.`, { key: "worktree.settingsBadDir", args: { file } });
   if (typeof dir !== "string" || !dir.trim()) return bad();
-  const own = machineOf(home) ? home.replace(/\\/g, "/").replace(/\/$/, "") : null;
+  // Told from the home as it is: "/" and "H:/" cut of their "/" would name no machine.
+  const kind = machineOf(home);
+  const own = kind ? home.replace(/\\/g, "/") : null;
   const noHome = () => refused("The home folder of the space's machine isn't known, so no location is suggested.", { key: "worktree.noHome", args: {} });
   let path = dir.replace(/\\/g, "/");
   if (path === "~" || path.startsWith("~/")) {
     if (!own) return noHome();
-    path = own + path.slice(1);
+    path = path === "~" ? own : own.replace(/\/+$/, "") + path.slice(1);
   }
   if (!path.startsWith("/")) {
     if (!/^[A-Za-z]:\//.test(path)) return bad();
     if (!own) return noHome();
-    if (machineOf(own) !== "windows") return refused(`worktrees.directory in Herdr's settings (${file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.`, { key: "worktree.settingsNotWindows", args: { file } });
+    if (kind !== "windows") return refused(`worktrees.directory in Herdr's settings (${file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.`, { key: "worktree.settingsNotWindows", args: { file } });
   }
-  return { ok: true, root: path.replace(/\/+$/, "") };
+  return { ok: true, root: trimEnd(path) };
 }
 
 // worktreeFolder(git, root, base) → { ok: true, folder } or git's failure: the folder this
@@ -152,8 +161,8 @@ export function worktreePath(folder, branch) {
   return folder && String(branch ?? "") ? `${folder}/${pathSlug(branch)}` : "";
 }
 
-// createWorktree(git, root, { source: { name, scope }, newBranch?, path, home? }) → git's
-// result with path and branch (the branch checked out there). With newBranch, that branch is made
+// createWorktree(git, root, { source: { name, scope }, newBranch?, path }) → git's result
+// with path and branch (the branch checked out there). With newBranch, that branch is made
 // at the source and checked out there; from a remote branch it tracks nothing
 // (--no-track: git would make the remote branch its upstream, and a push would go there).
 // Without one, a local source is checked out there: git refuses one another worktree has,
@@ -163,8 +172,7 @@ export function worktreePath(folder, branch) {
 // name differs from it only in case is refused (worktree.caseClash): on a disk that ignores
 // case git takes it for that branch, and two worktrees would move one branch. When git
 // can't say what the remotes, the local branches or the worktrees are, its failure comes
-// back and nothing is written. path must be a full path on the repository's machine: a
-// drive path only when `home`, that machine's home folder, says it is Windows (machineOf).
+// back and nothing is written. path must be a full path on the repository's machine (fullPath).
 //
 // git can fail after it has made the worktree (a post-checkout hook that exits non-zero):
 // a worktree on the branch at a location that wasn't one before comes back ok, with git's
@@ -172,11 +180,11 @@ export function worktreePath(folder, branch) {
 // taken, and keeps it when it then fails: that failure comes back as worktree.leftTracking
 // or worktree.leftBranch (the branch, and the upstream git saved for it) with changed:
 // true, so the screens read the repository again.
-export async function createWorktree(git, root, { source, newBranch, path, home } = {}) {
+export async function createWorktree(git, root, { source, newBranch, path } = {}) {
   if (!source || typeof source.name !== "string" || !source.name) return refused("Choose a branch to start from.", { key: "worktree.needSource", args: {} });
   const where = String(path ?? "").trim();
   if (!where) return refused("Enter a location.", { key: "worktree.needPath", args: {} });
-  if (!fullPath(where, home)) return refused(`'${where}' is not a full path.`, { key: "worktree.pathNotFull", args: { path: where } });
+  if (!fullPath(where)) return refused(`'${where}' is not a full path.`, { key: "worktree.pathNotFull", args: { path: where } });
   const remote = source.scope === "remote";
   const from = remote ? REMOTES + source.name : source.name;
   const args = ["worktree", "add"];

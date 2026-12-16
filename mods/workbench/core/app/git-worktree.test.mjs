@@ -179,12 +179,6 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "" }), "worktree.needPath");
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "relative/dir" }), "worktree.pathNotFull");
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "~/wt" }), "worktree.pathNotFull");
-  // A drive path when the space's machine isn't Windows (its home starts at "/") or its home
-  // isn't known: git would make it inside the repository.
-  for (const home of [undefined, null, "/home/me"]) {
-    worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "C:/Dev/wt", home }), "worktree.pathNotFull");
-  }
-  assert.equal(existsSync(`${repo}/C:`), false);
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, newBranch: "bad name", path: `${base}/location-bad` }), "log.invalidBranchName");
   assert.equal(existsSync(`${base}/location-bad`), false);
   worded(await createWorktree(git, repo, { source: null, path: `${base}/location-none` }), "worktree.needSource");
@@ -197,22 +191,20 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(sh(full, "ls").trim(), "keep");
 }
 
-// Which paths are full is the space's machine's matter, told by its home folder, not by the
-// repository's path: a Windows repository on a share is "//server/share/repo" in git's form,
-// and a drive path is full there all the same.
+// A path typed from a drive or a share is handed to git as is, with no question to the
+// machine: a Windows machine with no sh can't tell its home folder, and a worktree is made
+// there all the same. A Windows repository on a share is "//server/share/repo" in git's form.
 {
   const calls = [];
   const fake = Object.assign(async (_root, args) => { calls.push(args); return { ok: true, code: 0, out: "", err: "" }; }, {
     read: async () => ({ ok: true, code: 0, out: "", err: "" }),
   });
   const source = { name: "feature", scope: "local" };
-  const r = await createWorktree(fake, "//server/share/repo", { source, path: "C:/Dev/topic", home: "C:/Users/me" });
-  assert.equal(r.ok, true, r.err);
-  assert.deepEqual(calls.at(-1).slice(-2), ["C:/Dev/topic", "feature"]);
-  assert.equal((await createWorktree(fake, "//server/share/repo", { source, path: "C:/Dev/topic", home: "\\\\server\\home\\me" })).ok, true);
-  const before = calls.length;
-  worded(await createWorktree(fake, "C:/repo", { source, path: "C:/Dev/topic", home: "/home/me" }), "worktree.pathNotFull");
-  assert.equal(calls.length, before, "nothing runs for a path that isn't full");
+  for (const path of ["C:/Dev/topic", "C:\\Dev\\topic", "\\\\server\\share\\topic"]) {
+    const r = await createWorktree(fake, "//server/share/repo", { source, path });
+    assert.equal(r.ok, true, r.err);
+    assert.deepEqual(calls.at(-1).slice(-2), [path, "feature"]);
+  }
 }
 
 // git makes the new branch before it finds the location taken, and leaves it: the result
@@ -358,6 +350,15 @@ assert.equal(pathSlug("a.b"), "a.b");
   worded(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), null), "worktree.noHome");
   worded(worktreesRoot(text({ worktrees: { directory: "C:/wt" } }), null), "worktree.noHome");
   assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "/srv/wt" } }), null), { ok: true, root: "/srv/wt" });
+  // A home at the top of the disk: "/" is a Unix machine's, "H:/" a Windows one's.
+  assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), "/"), { ok: true, root: "/wt" });
+  assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "~" } }), "/"), { ok: true, root: "/" });
+  worded(worktreesRoot(text({ worktrees: { directory: "C:/wt" } }), "/"), "worktree.settingsNotWindows");
+  for (const drive of ["H:/", "H:\\"]) {
+    assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), drive), { ok: true, root: "H:/wt" }, drive);
+    assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "~" } }), drive), { ok: true, root: "H:/" }, drive);
+    assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "C:/wt" } }), drive), { ok: true, root: "C:/wt" }, drive);
+  }
 }
 
 // The suggested location: <root>/<the main repository's folder name>/<slug>, worked out at
