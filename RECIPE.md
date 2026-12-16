@@ -1434,18 +1434,18 @@ background, text 12.8px.
   Accounts), no pulse, and no words: the tab's first row is an 8px bar too.
 - **This session**, 14px side padding, 8px between parts: the summary line, semibold and cut
   short when too long, `{n} requests · {amount} a request on average` (`{tokens} tokens a request
-  on average` without list prices), then `{n} compactions` and `{n} sub-agents {amount}` (`{n}
+  on average` without list prices), then `{n} compactions (the last {pre} → {post})` (`{n}
+  compactions` when the last compaction has no sizes) and `{n} sub-agents {amount}` (`{n}
   sub-agent requests {amount}` when the record has no sub-agent files) when there are any. Then
-  `Cost per request` (`Tokens per request` when a request had no list price) in `muted`, with
-  `1 bar = {n} requests` at 11.5px at its right end when a bar holds more than one request; the
-  tallest bar's sum at 11.5px in `muted` in a 48px column at the left of the bars; the bars, 52px
-  tall, one per run of requests (at most 60), 1px apart, as tall as their share of the tallest, in
-  `accent`, a bar holding a request right after a compaction in `ansi3` with a 3px `ansi3` tick
-  over it at the chart's top. Under the bars, at 11.5px in `muted`: the first request's time at
-  the left, the last one's at the right, both with the date (`Dec 1 23:50`) when they fall on
-  different days (then every time on the tab has its date), and between them, when a bar is
-  marked, the tick and `after a compaction · the last {pre} → {post}` (`after a compaction`
-  without sizes). Then `Cost mix` (`Token mix` when a request had no list price), an 8px bar of
+  `Cost per request` (`Tokens per request` when a request had no list price) in `muted`, and at
+  its right end at 11.5px, 8px apart: when a bar is marked, the legend, an 8px `ansi3` square and
+  `after a compaction` (cut short first when the row is too narrow); then `1 bar = {n} requests`
+  when a bar holds more than one request. The tallest bar's sum at 11.5px in `muted` in a 48px
+  column at the left of the bars; the bars, 57px tall, one per run of requests (at most 60), 1px
+  apart, as tall as their share of the tallest, in `accent`, a bar holding a request right after
+  a compaction in `ansi3`, nothing over it. Under the bars, at 11.5px in `muted`: the first
+  request's time at the left, the last one's at the right, both with the date (`Dec 1 23:50`)
+  when they fall on different days (then every time on the tab has its date). Then `Cost mix` (`Token mix` when a request had no list price), an 8px bar of
   the kinds, largest first: input (`ansi4`), cache write (`ansi3`), cache read (`ansi2`), output
   (`ansi5`); under it a row at 11.5px of an 8px dot in each kind's color and `{name} {amount}
   {percent}%`, in the same order, each cut short when the row is too narrow. Then side by side
@@ -8413,7 +8413,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
 16. Press the model item: the Agent popup opens right above it, 560×470, the model, effort,
     agent, version and the session's tokens in its header. This session fills within 20
     seconds: the summary line, the chart with its scale on the left, the first and last times
-    under it and, after a compaction, a tick over the marked bars with its legend; `Cost mix`
+    under it and, after a compaction, the marked bars in yellow with nothing over them, the
+    legend's square and `after a compaction` at the right of the chart's title and the last
+    compaction's sizes in the summary line; `Cost mix`
     with a dot, amount and share per kind; the costliest requests with their time and reason and
     no request number; the largest tool results and the hints. Open `Today`: while the first index runs it says `Indexing the agents' records:`
     with a percentage, then `Today <amount>` with sessions and projects, and

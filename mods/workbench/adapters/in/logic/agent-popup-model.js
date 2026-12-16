@@ -114,7 +114,8 @@ export function sessionModel(view, t) {
 const amountOf = (value, unit) => (unit === "cost" ? money(value) : compact(value));
 
 // The line over the tab: the requests, what one costs on average (tokens without prices), the
-// compactions and the sub-agents, each left out when there is none.
+// compactions with the last one's sizes when the record has them, and the sub-agents, each left
+// out when there is none.
 function summaryLine(summary, t) {
   const parts = [t("status.agent.requests", { n: grouped(summary.requests) })];
   if (summary.requests > 0) {
@@ -122,7 +123,12 @@ function summaryLine(summary, t) {
       ? t("status.agent.average", { amount: money(summary.main.cost / summary.requests) })
       : t("status.agent.averageTokens", { tokens: compact(Math.round(summary.main.tokens / summary.requests)) }));
   }
-  if (summary.compacted > 0) parts.push(t("status.agent.compacted", { n: summary.compacted }));
+  if (summary.compacted > 0) {
+    const last = summary.compactions[summary.compactions.length - 1];
+    parts.push(last?.pre && last?.post
+      ? t("status.agent.compactedSizes", { n: summary.compacted, pre: compact(last.pre), post: compact(last.post) })
+      : t("status.agent.compacted", { n: summary.compacted }));
+  }
   const sub = summary.sub;
   if (sub.files || sub.requests) {
     const amount = sub.cost === null ? t("status.agent.totalTokens", { tokens: compact(sub.tokens) }) : money(sub.cost);
@@ -149,9 +155,7 @@ function chartOf(summary, when, t) {
   const most = Math.max(0, ...summary.bars);
   const marked = new Set(summary.compactions.map((one) => Math.floor(one.n / summary.per)));
   const bars = summary.bars.map((value, i) => ({ share: share(value, most), marked: marked.has(i) }));
-  const last = summary.compactions[summary.compactions.length - 1];
-  const legend = !bars.some((bar) => bar.marked) ? null
-    : last.pre && last.post ? t("status.agent.markSizes", { pre: compact(last.pre), post: compact(last.post) }) : t("status.agent.mark");
+  const legend = bars.some((bar) => bar.marked) ? t("status.agent.mark") : null;
   return {
     title: t(summary.unit === "cost" ? "status.agent.perRequest" : "status.agent.tokensPerRequest"),
     note: summary.per > 1 ? t("status.agent.perBar", { n: summary.per }) : null,

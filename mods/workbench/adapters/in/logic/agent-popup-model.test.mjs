@@ -149,9 +149,9 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual([none.hints.lines, none.hints.none, none.note], [["Nothing in the record points to a saving"], true, null]);
 }
 
-// A priced summary: the line with the average cost, the compactions and the sub-agents; the chart's
-// scale is the tallest bar's sum, its ends the first and the last request's times, the bar after
-// a compaction marked and named in the legend with the last compaction's sizes; the mix by money,
+// A priced summary: the line with the average cost, the compactions with the last one's sizes and
+// the sub-agents; the chart's scale is the tallest bar's sum, its ends the first and the last
+// request's times, the bar after a compaction marked and named in the legend; the mix by money,
 // largest first; each costly request with its time and why it cost what it did, never its number.
 {
   const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();
@@ -173,10 +173,10 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
     hints: { cold: null, repeated: [] }, model: "claude-opus-5-5",
   };
   const m = sessionModel({ kept: { summary, fail: null } }, t);
-  assert.equal(m.line, "8 requests · $0.47 a request on average · 3 compactions · 2 sub-agents $0.50");
+  assert.equal(m.line, "8 requests · $0.47 a request on average · 3 compactions (the last 371K → 42K) · 2 sub-agents $0.50");
   assert.deepEqual([m.chart.title, m.chart.note, m.chart.scale, m.chart.from, m.chart.to], ["Cost per request", "1 bar = 2 requests", "$2.00", "20:50", "23:10"]);
   assert.deepEqual(m.chart.bars.map((bar) => [bar.share, bar.marked]), [[0.25, false], [1, false], [0.5, true], [0.125, false]], "requests 5 and 6 come right after the compaction");
-  assert.equal(m.chart.legend, "after a compaction · the last 371K → 42K");
+  assert.equal(m.chart.legend, "after a compaction", "the legend names the mark alone; the sizes are in the line");
   assert.equal(m.mix.title, "Cost mix");
   assert.deepEqual(m.mix.parts.map((one) => [one.kind, one.share, one.words]), [["read", 0.6, "cache read $2.40 60%"], ["write", 0.3, "cache write $1.20 30%"], ["output", 0.0975, "output $0.39 10%"], ["input", 0.0025, "input $0.01 0%"]]);
   assert.equal(m.top.title, "Costliest requests");
@@ -202,6 +202,8 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual(k.mix.parts.map((one) => one.words), ["캐시 읽기 $2.40 60%", "캐시 쓰기 $1.20 30%", "출력 $0.39 10%", "입력 $0.01 0%"]);
   assert.deepEqual(k.top.rows.map((one) => one.left), ["압축 직후", "캐시 다시 쓰기 100K", "캐시 쓰기 40K", "출력 15K", "컨텍스트 413K"]);
   assert.deepEqual(k.tools.rows.map((one) => one.left), ["Read · 21:26", "Grep · 하위 에이전트 · 21:27"]);
+  const sized = sessionModel({ kept: { summary, fail: null } }, ko);
+  assert.deepEqual([sized.line, sized.chart.legend], ["요청 8개 · 요청당 평균 $0.47 · 압축 3번(마지막 371K → 42K) · 하위 에이전트 2개 $0.50", "압축 직후"]);
   const days = sessionModel({ kept: { summary: { ...summary, first: at(23, 50), last: at(23, 50) + 40 * 60000 }, fail: null } }, ko);
   assert.deepEqual([days.chart.from, days.chart.to], ["12월 1일 23:50", "12월 2일 00:30"]);
 }

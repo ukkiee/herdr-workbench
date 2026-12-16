@@ -1176,9 +1176,10 @@ nothing.
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it.
   - **This session**, for a Claude Code session: its whole record summed up, on the machine of
-    its space. A line with the requests, what one costs on average, the compactions and the
-    sub-agents; the cost per request as at most 60 bars, with the tallest bar's sum, the first
-    and the last request's times and a mark on the bars right after a compaction; the money spent
+    its space. A line with the requests, what one costs on average, the compactions with the last
+    one's size before and after, and the sub-agents; the cost per request as at most 60 bars, with
+    the tallest bar's sum and the first and the last request's times, the bars right after a
+    compaction in yellow, named by a legend at the chart's title; the money spent
     on input, cache write, cache read and output; the 5 costliest requests with their time and
     why they cost that much, the 5 largest tool results, and where to save (the cache gone cold,
     a tool result that came back the same). Again every 30 seconds while the tab shows. A Codex
