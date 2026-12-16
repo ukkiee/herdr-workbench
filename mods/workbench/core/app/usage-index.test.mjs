@@ -115,6 +115,7 @@ let u = run();
 assert.ok(u, "the answer has the tabs' shape");
 assert.equal(u.done, true);
 assert.equal(u.today, "2026-12-01");
+assert.equal(u.ends, Date.parse("2026-12-02T00:00:00.000Z"), "the end of node's local day, not this process's");
 assert.equal(u.started, NOW);
 assert.equal(u.since, zstd ? "2026-05-15" : "2026-10-22");
 assert.deepEqual(u.accounts.map((one) => [one.kind, one.path, one.other, one.unassigned]), [
@@ -372,15 +373,6 @@ assert.ok(!existsSync(indexFile + ".tmp-" + process.pid));
   const later = run({ file, list, now: NOW + 5 * DAY });
   assert.deepEqual(later.days, Array.from({ length: 6 }, () => [0, 0, 0]), "five days watched and today");
   assert.equal(run({ file, list, now: NOW + 40 * DAY }).days.length, 30);
-}
-
-// A run keeps when it began apart from when it answered: a run begun before midnight answers the
-// day before (agent-popup-model.js nextRun).
-{
-  const start = clock;
-  const kept = await readUsage(fake(async () => { clock += 5000; return { code: 1, stdout: "", stderr: "boom\n" }; }), indexFile, accounts, null);
-  assert.deepEqual([kept.began, kept.at], [start, clock]);
-  assert.ok(kept.at > kept.began);
 }
 
 console.log("ok");

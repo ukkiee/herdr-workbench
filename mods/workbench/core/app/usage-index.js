@@ -362,6 +362,8 @@ const sum = () => [0, 0, 0];
 function plus(b, d) { b[0] += d[0]; b[1] = round(b[1] + d[1]); b[2] += d[2]; }
 function summary(state) {
   const today = dayOf(NOW);
+  const at = new Date(NOW);
+  const ends = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getTime();
   const week = new Set(daysBack(7)), month = new Set(daysBack(30));
   const owners = codexOwners();
   const rows = new Map();
@@ -420,7 +422,7 @@ function summary(state) {
   const kindOrder = (one) => (one.path ? 0 : one.kind === "claude" ? 0 : 1);
   accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
-    ok: true, done: state.done, started: index.started, since, today, total: day,
+    ok: true, done: state.done, started: index.started, since, today, ends, total: day,
     days: daysBack(R.days).reverse().filter((d) => d === today || d >= chartFrom).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
@@ -437,17 +439,16 @@ const said = (msg) => (SAID[msg.key] ? { key: SAID[msg.key], args: msg.args } : 
 
 // readUsage(port, file, accounts, kept) → what the Today and Accounts tabs keep after one run of
 // the index helper on this computer:
-//   { at, began, usage, fail, why }
-//     at     when the run answered; began: when it was asked, whose local day its sums are of
+//   { at, usage, fail, why }
+//     at     when the run answered
 //     usage  takeUsage's, kept from the run before when this one failed
 //     fail   the msg of a run that failed, else null; why: node-helper.js's, or "broken" when the
 //            file is there but isn't an index this script wrote (it is left as it is)
 //   file: the index file (app-files.js usageIndexFile); accounts: agent-accounts.js's
 export async function readUsage(port, file, accounts, kept) {
   const folders = accounts.map(({ kind, path, sessions, projects }) => ({ kind, path, sessions, projects }));
-  const began = port.now();
   const ran = await runHelper(port, INDEX_SCRIPT, [file, JSON.stringify(INDEX_RULES), JSON.stringify(folders), INDEX_BUDGET_MS], { ms: INDEX_MS });
-  const base = { at: port.now(), began, usage: kept?.usage ?? null, fail: null, why: null };
+  const base = { at: port.now(), usage: kept?.usage ?? null, fail: null, why: null };
   if (!ran.ok) return { ...base, fail: said(ran.msg), why: ran.why };
   if (ran.value.broken === true) return { ...base, fail: { key: "status.usage.broken", args: { file } }, why: "broken" };
   const usage = takeUsage(ran.value);
@@ -476,8 +477,10 @@ const ACCOUNT_ROWS = 64;
 // takeUsage(value) → the helper's answer when it has the shape the tabs draw, else null:
 //   done       whether the index has read every record there is
 //   started    when the index was first made, ms; since: the first day it counts, or null
-//   today      this computer's date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
+//   today      node's local date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
 //              tokens without a list price])
+//   ends       when node's local day of today ends, ms: node may run in another time zone than the
+//              mod, so the tabs take the sums as today's until then, not by the mod's date
 //   days       a sum a day, oldest first, today last: the last USAGE_DAYS days, from the day the
 //              index began (or the first day it counts, when earlier) when that is later; without
 //              a Claude folder off the list, as total, sessions and projects
@@ -496,7 +499,7 @@ const ACCOUNT_ROWS = 64;
 //              { at, raw }, else null
 export function takeUsage(value) {
   if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !textOrNull(value.since)) return null;
-  if (typeof value.today !== "string" || !isSum(value.total)) return null;
+  if (typeof value.today !== "string" || !num(value.ends) || !isSum(value.total)) return null;
   if (!Array.isArray(value.days) || value.days.length < 1 || value.days.length > USAGE_DAYS || !value.days.every(isSum)) return null;
   const { progress } = value;
   if (!progress || !num(progress.files) || !num(progress.bytes) || !num(progress.left) || !num(progress.read) || !num(value.skipped) || !num(value.unreadable) || !num(value.size)) return null;
@@ -509,7 +512,7 @@ export function takeUsage(value) {
   if (!list(value.accounts, ACCOUNT_ROWS, account)) return null;
   const pick = (one, keys) => Object.fromEntries(keys.map((k) => [k, one[k]]));
   return {
-    done: value.done, started: value.started, since: value.since, today: value.today, total: value.total, days: value.days,
+    done: value.done, started: value.started, since: value.since, today: value.today, ends: value.ends, total: value.total, days: value.days,
     progress: pick(progress, ["files", "bytes", "left", "read"]), skipped: value.skipped, unreadable: value.unreadable, size: value.size,
     sessions: value.sessions.map((one) => pick(one, ["kind", "project", "start", "account", "tokens", "cost", "unpriced"])), moreSessions: value.moreSessions,
     projects: value.projects.map((one) => pick(one, ["project", "sessions", "tokens", "cost", "unpriced"])), moreProjects: value.moreProjects,

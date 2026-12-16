@@ -179,7 +179,7 @@ export default class AgentPopup {
       const read = await readAccounts(this.port, this.home, asked);
       if (moved()) return;
       this.folders = asked;
-      if (!read.ok) { const at = this.port.now(); this.usage = { at, began: at, usage: this.usage?.usage ?? null, fail: read.msg, why: "failed" }; return; }
+      if (!read.ok) { this.usage = { at: this.port.now(), usage: this.usage?.usage ?? null, fail: read.msg, why: "failed" }; return; }
       if (this.recalled && !sameAccounts(this.recalled.accounts, read.accounts)) {
         forgetUsage(this.recalled);
         this.recalled = null;

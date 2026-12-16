@@ -76,8 +76,9 @@ export function agentHead(items) {
 }
 
 // nextRun(view, now) → what the popup runs next, or null: "usage" when the Today or Accounts tab
-// shows and the index is due (usage-index.js usageDue), or at once when its sums were read on an
-// earlier local day (a failed run after midnight waits as usageDue says); "limits" when Accounts shows and its
+// shows and the index is due (usage-index.js usageDue), or at once when the last run succeeded and
+// the day its sums are of has ended by the helper's clock (a failed run waits as usageDue says,
+// from its end); "limits" when Accounts shows and its
 // Claude accounts' limits weren't read yet (the tab was opened after Today's run); "node" to learn whether node runs on this
 // computer, when the tab's own run won't tell (no record to read here); "summary" when the This
 // session tab shows and its record is due (session-helper.js summaryDue).
@@ -305,14 +306,13 @@ const dayStart = (ms) => {
   const at = new Date(ms);
   return new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 };
-// Whether sums of another day than now were read by a run that began before today did. The run's
-// start, not the sums' date, ends it: a run begun today whose date still differs (node in another
-// time zone) doesn't start another at every tick. Not its end: a run begun before midnight answers
-// the day before even when it ends after.
-const readYesterday = (kept, now) => Boolean(kept?.usage) && kept.usage.today !== dateOf(now) && (kept.began ?? kept.at) < dayStart(now);
-// The sums the index gave for the local day of now: the index dates them by node's clock, which
-// runs on this computer too.
-const ofToday = (kept, now) => kept?.usage?.today === dateOf(now);
+// Whether the last run succeeded and the day of its sums has ended by the helper's clock: a run
+// begun before midnight answers the day before even when it ends after. A failed run keeps the
+// sums before it, of whatever day, and waits from its end as usageDue says.
+const readYesterday = (kept, now) => Boolean(kept?.usage) && !kept.fail && now >= kept.usage.ends;
+// Whether the sums are of today: until the end of the day the helper read them on (usage.ends).
+// Not by this computer's date: node may run in another time zone than the mod.
+const ofToday = (kept, now) => Boolean(kept?.usage) && now < kept.usage.ends;
 // Whether two choices of account folders (view-status-bar.js statusFolders) are the same.
 export const sameFolders = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // Whether two lists of account folders found (agent-accounts.js readAccounts) are the same.
@@ -321,7 +321,7 @@ export const sameAccounts = (a, b) => JSON.stringify(a ?? null) === JSON.stringi
 // usageShown(view, folders, now) → { usage, limits }, what the Today and Accounts tabs draw
 // (todayModel's and accountsModel's usage and limits): this popup's answer, else the one an
 // earlier popup left (recallUsage), each only when read for the account folders chosen now
-// (folders: statusFolders().folders) and holding today's sums. A run of this popup that failed
+// (folders: statusFolders().folders) and holding today's sums (ofToday). A run of this popup that failed
 // before any sums of its own shows the kept sums with its reason. Checked on every draw: the
 // folders can change while a run goes, before the run looks again.
 //   view: { usage, limits, folders, recalled }: readUsage's kept, accountLimits', the folders

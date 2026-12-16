@@ -63,59 +63,70 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.equal(nextRun({ ...base, target: { ...target, on: "far" } }, 0), "node", "a remote record says nothing of node here");
   assert.equal(nextRun({ ...base, target: { ...target, on: "far" }, nodeKnown: true }, 0), "summary");
   assert.equal(nextRun({ ...base, noNode: { key: "status.agent.noNode", args: {} }, nodeKnown: true }, 0), null);
-  // A new local day: the sums read yesterday are read again at the first look after midnight,
-  // well before USAGE_MS; a run that failed after midnight waits as any failure does.
-  const night = new Date(2026, 11, 1, 23, 59, 50).getTime(), morning = new Date(2026, 11, 2, 0, 0, 5).getTime();
-  const read = (at, today, fail = null) => ({ at, usage: { done: true, today }, fail, why: fail ? "failed" : null });
-  assert.equal(nextRun({ ...base, tab: "today", usage: read(night, "2026-12-01"), accounts: [] }, morning), "usage");
-  assert.equal(nextRun({ ...base, tab: "accounts", usage: read(night, "2026-12-01"), accounts: [], limits: {} }, morning), "usage");
-  assert.equal(nextRun({ ...base, tab: "today", usage: read(night, "2026-12-01"), accounts: [] }, night + 5000), null, "the same day");
-  assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, "2026-12-01", { key: "status.usage.failed", args: {} }), accounts: [] }, morning + 1000), null);
+  // A new day by the helper's clock: sums whose day has ended (usage.ends) are read again at the
+  // first look after its end, well before USAGE_MS.
+  const night = new Date(2026, 11, 1, 23, 59, 50).getTime(), midnight = new Date(2026, 11, 2).getTime(), morning = midnight + 5000;
+  const read = (at, ends, fail = null) => ({ at, usage: { done: true, today: "2026-12-01", ends }, fail, why: fail ? "failed" : null });
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(night, midnight), accounts: [] }, morning), "usage");
+  assert.equal(nextRun({ ...base, tab: "accounts", usage: read(night, midnight), accounts: [], limits: {} }, morning), "usage");
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(night, midnight), accounts: [] }, night + 5000), null, "the same day");
   // A run started before midnight and answered after it: its sums are of the day before, read
-  // again at once; one started after midnight whose date still differs waits as usageDue says.
-  assert.equal(nextRun({ ...base, tab: "today", usage: { ...read(morning, "2026-12-01"), began: night }, accounts: [] }, morning + 1000), "usage");
-  assert.equal(nextRun({ ...base, tab: "today", usage: { ...read(morning, "2026-12-01"), began: morning - 1000 }, accounts: [] }, morning + 1000), null);
+  // again at once.
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, midnight), accounts: [] }, morning + 1000), "usage");
+  // A run started at 23:59:55 that failed at 00:00:05 with the day before's sums kept: it waits
+  // from its end as any failure does.
+  const failed = { key: "status.usage.failed", args: {} };
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, midnight, failed), accounts: [] }, morning + 1000), null);
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, midnight, failed), accounts: [] }, morning + USAGE_MS), "usage");
+  // The helper in a time zone behind this one: its day goes on past this computer's midnight.
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, midnight + 9 * 3600000), accounts: [] }, morning + 1000), null);
 }
 
 // What Today and Accounts draw: this popup's answer, else what the popup before left, each only
-// for the account folders chosen now and of today by the local clock.
+// for the account folders chosen now and while the helper's day it was read on lasts (usage.ends).
 {
   forgetPopupMemory();
   const now = new Date(2026, 11, 2, 9, 0).getTime();
   const chosen = { add: ["/a"], remove: [] };
   const accounts = [{ kind: "claude", path: "/a" }];
-  const answer = (today, tokens, fail = null) => ({ at: now - 1000, usage: { done: true, today, total: [tokens, 0, 0], days: [[tokens, 0, 0]], sessions: [], moreSessions: 0, projects: [], moreProjects: 0 }, fail, why: fail ? "failed" : null });
+  const tomorrow = new Date(2026, 11, 3).getTime(), midnight = new Date(2026, 11, 2).getTime();
+  const answer = (ends, tokens, fail = null) => ({ at: now - 1000, usage: { done: true, today: "2026-12-02", ends, total: [tokens, 0, 0], days: [[tokens, 0, 0]], sessions: [], moreSessions: 0, projects: [], moreProjects: 0 }, fail, why: fail ? "failed" : null });
   const failed = { key: "status.usage.failed", args: { machine: "", detail: "boom" } };
   const limits = { "/a": { at: now - 1000, limits: { windows: [], plan: null, fetchedAt: now - 5000 }, fail: null } };
-  const recalled = { folders: chosen, accounts, usage: answer("2026-12-02", 5), limits };
-  const own = answer("2026-12-02", 7);
+  const recalled = { folders: chosen, accounts, usage: answer(tomorrow, 5), limits };
+  const own = answer(tomorrow, 7);
   const view = (rest) => ({ usage: null, accounts: null, limits: null, folders: null, recalled: null, ...rest });
   assert.deepEqual(usageShown(view({ usage: own, accounts, folders: chosen }), chosen, now), { usage: own, limits: null });
   assert.deepEqual(usageShown(view({ usage: own, accounts, folders: chosen, recalled }), chosen, now), { usage: own, limits }, "the limits before until this popup reads them");
   assert.deepEqual(usageShown(view({ recalled }), chosen, now), { usage: recalled.usage, limits });
   assert.deepEqual(usageShown(view({ recalled }), { add: [], remove: [] }, now), { usage: null, limits: null }, "other folders chosen");
-  assert.deepEqual(usageShown(view({ recalled: { ...recalled, usage: answer("2026-12-01", 5) } }), chosen, now), { usage: null, limits: null }, "yesterday's");
+  assert.deepEqual(usageShown(view({ recalled: { ...recalled, usage: answer(midnight, 5) } }), chosen, now), { usage: null, limits: null }, "yesterday's");
+  // The helper in a time zone behind this one dates its day 2026-12-01 at this computer's 09:00:
+  // its answer is of today while that day lasts, recalled or this popup's.
+  const behind = (tokens) => { const one = answer(now + 3 * 3600000, tokens); return { ...one, usage: { ...one.usage, today: "2026-12-01" } }; };
+  assert.deepEqual(usageShown(view({ usage: behind(7), accounts, folders: chosen }), chosen, now).usage, behind(7));
+  assert.deepEqual(usageShown(view({ recalled: { ...recalled, usage: behind(5) } }), chosen, now).usage, behind(5));
   assert.deepEqual(usageShown(view({ usage: own, accounts, folders: { add: [], remove: [] } }), chosen, now).usage, null, "read for other folders");
   // A failed first run: the sums before, with its reason.
   const shown = usageShown(view({ usage: { at: now, usage: null, fail: failed, why: "failed" }, folders: chosen, recalled }), chosen, now);
   assert.deepEqual([shown.usage.usage, shown.usage.fail], [recalled.usage.usage, failed]);
   assert.equal(todayModel({ noNode: null, usage: shown.usage }, t, now).note, "Showing the last index. " + t("status.usage.failed", failed.args));
   // A failed run after midnight with nothing of today: the reason alone.
-  assert.equal(usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage.usage, null);
-  assert.equal(todayModel({ noNode: null, usage: usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage }, t, now).kind, "line");
+  assert.equal(usageShown(view({ usage: answer(midnight, 7, failed), accounts, folders: chosen }), chosen, now).usage.usage, null);
+  assert.equal(todayModel({ noNode: null, usage: usageShown(view({ usage: answer(midnight, 7, failed), accounts, folders: chosen }), chosen, now).usage }, t, now).kind, "line");
 
   // What is kept: plain data, a good answer only, the limits without a failure.
   assert.equal(recallUsage(), null);
-  rememberUsage({ folders: chosen, accounts, usage: answer("2026-12-02", 5, failed), limits: null });
+  rememberUsage({ folders: chosen, accounts, usage: answer(tomorrow, 5, failed), limits: null });
   rememberUsage({ folders: chosen, accounts, usage: { at: now, usage: null, fail: { key: "status.agent.noNode", args: {} }, why: "noNode" }, limits: null });
   assert.equal(recallUsage(), null, "no failed answer, no missing node");
   const lost = { "/a": { at: now, limits: null, fail: failed }, "/b": { at: now, limits: limits["/a"].limits, fail: failed } };
   rememberUsage({ folders: chosen, accounts, usage: own, limits: lost });
   assert.deepEqual(recallUsage(), { folders: chosen, accounts, usage: own, limits: { "/b": { at: now, limits: limits["/a"].limits, fail: null } } });
   // An answer read before the limits keeps the limits kept for the same folders.
-  rememberUsage({ folders: chosen, accounts, usage: answer("2026-12-02", 9), limits: null });
+  rememberUsage({ folders: chosen, accounts, usage: answer(tomorrow, 9), limits: null });
   assert.deepEqual(recallUsage().limits, { "/b": { at: now, limits: limits["/a"].limits, fail: null } });
-  rememberUsage({ folders: { add: [], remove: [] }, accounts, usage: answer("2026-12-02", 9), limits: null });
+  rememberUsage({ folders: { add: [], remove: [] }, accounts, usage: answer(tomorrow, 9), limits: null });
   assert.equal(recallUsage().limits, null, "not the limits of other folders");
   forgetPopupMemory();
   assert.equal(recallUsage(), null);

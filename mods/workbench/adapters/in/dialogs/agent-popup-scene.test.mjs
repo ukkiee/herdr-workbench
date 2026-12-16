@@ -56,6 +56,8 @@ const one = (el, id) => find(el, id)[0];
 // Local noon: the requests of the scenes fall on the same local day in every time zone; the
 // rollover scenes move the clock across midnight themselves.
 let clock = new Date(2026, 11, 1, 12).getTime();
+// When the local day of ms ends: the index helper's ends, as node runs here in this time zone.
+const dayEnd = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
 Date.now = () => clock;
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -184,7 +186,7 @@ const SUMMARY = {
 
 // What the index helper printed: one Claude session today, and Codex records of no account.
 const USAGE = {
-  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), total: [1200000, 4.5, 0], days: [[600000, 1.5, 0], [1200000, 4.5, 0]],
+  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), ends: dayEnd(clock), total: [1200000, 4.5, 0], days: [[600000, 1.5, 0], [1200000, 4.5, 0]],
   progress: { files: 9, bytes: 1e10, left: 0, read: 0 }, skipped: 0, unreadable: 0, size: 5e6, requests: 900, ms: 120,
   sessions: [{ kind: "claude", project: "/work/app", start: T0, account: "/home/someone/.claude", tokens: 1200000, cost: 4.5, unpriced: 0 }], moreSessions: 0,
   projects: [{ project: "/work/app", sessions: 1, tokens: 1200000, cost: 4.5, unpriced: 0 }], moreProjects: 0,
@@ -643,7 +645,7 @@ let spec;
   await new Promise((done) => setTimeout(done, 0));
   forgetPopupMemory();
   const dayOf = (ms) => new Date(ms).toLocaleDateString("sv-SE");
-  const sums = (tokens) => ({ ...USAGE, today: dayOf(clock), total: [tokens, 4.5, 0], days: [[tokens, tokens / 1e6, 0]] });
+  const sums = (tokens) => ({ ...USAGE, today: dayOf(clock), ends: dayEnd(clock), total: [tokens, 4.5, 0], days: [[tokens, tokens / 1e6, 0]] });
   const settingsFile = dirname(usageIndexFile()) + "/settings.json";
   const choose = async (folders) => {
     if (folders) files[settingsFile] = JSON.stringify({ accountFolders: folders });
