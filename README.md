@@ -1128,6 +1128,15 @@ seconds while it is behind other windows, and not while it is hidden or minimize
 Section reads on its own times, below. A Section with every item off isn't read, and neither is
 the pull request while its item is off.
 
+When the focus moves to another agent or folder (another space or pane), the bar keeps its
+place. An agent or folder it showed before shows what it showed then, at full strength; one it
+hasn't keeps showing what the bar showed just before the move. Once the agent, the folder and
+the pull request are all read, their values take over together, in one step. A read still
+unanswered after 2 seconds is no longer waited for: from then on each part changes as its own read
+answers. Beside the branch of a folder the bar never showed, the pull request place stays empty
+until its own read answers. Until its values show, a part can't be pressed and has no tooltip. The bar keeps what it
+showed for the last 8 agents and the last 8 folders.
+
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
   the Status bar settings: every item the bar can show on this computer, by Section, each with a
   checkbox, and under the Agent Section the account folders. A change shows at once and is saved
@@ -1155,7 +1164,8 @@ the agent's.
   prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
   price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
   session's record, from when the bar first follows it, and the tooltip then says from when it
-  counts.
+  counts. When those bytes hold no answer (one tool result can be larger), the bar looks up to
+  16 MiB further back for the last one and counts from it.
 - **Usage limits**: the share used of the subscription's 7-day limit (`7d 40%`), as the agent
   last fetched it, and the meter shows it. Without a 7-day value, the 5-hour one shows instead.
   The 5-hour share joins the text once it reaches 75% (`7d 40% · 5h 82%`). It turns yellow from
@@ -1239,8 +1249,8 @@ and Git items are cut at their right end, so the System Section and the settings
 
 It reads git every 10 seconds while the Herdr window shows, behind other windows too, and at
 once when a terminal's git moves a branch or HEAD or starts or ends an operation in a repository
-on this computer. A folder outside any repository, or a machine that can't be reached, shows no
-Git items. When a read fails, the items go dim with the values read before and git's first line
+on this computer. A folder outside any repository shows no Git items; a machine that can't be
+reached is a failed read. When a read fails, the items go dim with the values read before and git's first line
 in the tooltip, after the branch's or the operation's whole name.
 
 - **Press a Git item** to open the VCS widget's popup right above it, its left edge on the
@@ -1371,7 +1381,8 @@ no file is open.
       bar starts, every 10 minutes and when you change them;
     - for a Claude Code agent, it reads `sessions/<pid>.json` in the account folders (`<pid>`
       the agent's foreground process, as Herdr gives it), then with one `sh` and `tail` the
-      bytes its session record grew by, at most the last 512 KiB; every 60 seconds, with
+      bytes its session record grew by, at most the last 512 KiB, and when those hold no answer,
+      once, the last answer in the 16 MiB before them (`ls`, `tail`, `head`, `awk`); every 60 seconds, with
       `awk`, it prints only the `cachedUsageUtilization` and `oauthAccount` keys of the
       account's `.claude.json` (`~/.claude.json` for `~/.claude`);
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
@@ -1409,9 +1420,11 @@ no file is open.
 - **Programs on another machine**: in a remote space the editor pane runs, on that machine
   through Herdr, `sh` (with `stat`, `head`, `od`, `uname`, `printf`) and `cksum`, and reads
   files there.
-  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `tail`,
+  - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `awk`, `wc`, `tail`,
     `head`, `tr`) that finds the session under that machine's `~/.claude*` folders and sends
-    back only its last answer, about 2 KB. It waits at most 5 seconds and starts no other read
+    back only that one session's newest 4 answer lines and their requests, some KB and at most 4 MiB,
+    found in the record's last 512 KiB, else its last 16 MiB; when those 4 lines hold no answer it
+    can read, the model stays empty. It waits at most 5 seconds for it and starts no other read
     of another machine until that one answers. The Agent popup's This session tab runs
     `node -e` there.
   - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on
@@ -1770,8 +1783,9 @@ no file is open.
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
-  is added between two reads, the count starts again from the last 512 KiB. The tooltip says
-  from when it counts; This session counts the whole record.
+  is added between two reads, the count starts again from the last 512 KiB, or, when that holds
+  no answer, from the last answer in the 16 MiB before it. The tooltip says from when it counts;
+  This session counts the whole record.
 - **Usage limits can be hours old.** Claude Code fetches its limits at no steady pace, often
   hours apart. The item shows the last value it fetched, as bright as a fresh one, and its
   tooltip says how long ago. Workbench never fetches them itself. Codex's come with its last response.

@@ -85,12 +85,16 @@ export function keepAgent(kept, state) {
   return { ...keepReading(kept, null), agent: state };
 }
 
-// readStatus(port, kept) → kept with what was due read (dueRead): the Active session's agent,
-// then the System Section (one exec).
-export async function readStatus(port, kept) {
+// readStatus(port, kept, agentRead?) → kept with what was due read (dueRead): the Active session's
+// agent, then the System Section (one exec). agentRead(kept), when given, is called with kept and
+// the agent's read as soon as that read answers, before the System read starts.
+export async function readStatus(port, kept, agentRead = null) {
   let next = kept;
   const agent = agentDue(next, port);
-  if (agent) next = keepAgent(next, await readAgent(port, next?.agent ?? null, agent));
+  if (agent) {
+    next = keepAgent(next, await readAgent(port, next?.agent ?? null, agent));
+    agentRead?.(next);
+  }
   if (systemDue(next, port)) next = keepReading(next, await readSystem(port));
   return next;
 }

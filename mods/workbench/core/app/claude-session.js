@@ -8,7 +8,9 @@
 // Gotchas:
 // - A record grows to hundreds of MB and Herdr's readTextFile refuses over 1 MiB, so the record
 //   is read with tail in sh: its last RECORD_MAX bytes at first, then only what was added since.
-//   Counts of a record first read past its start say from when they count (since).
+//   Counts of a record first read past its start say from when they count (since). When those
+//   bytes hold no response (a tool result can be larger than RECORD_MAX), the response before
+//   them is looked for once (lookBack), so the model and context don't go blank while a turn runs.
 // - One response is written as one line per content block, each with the same message id,
 //   request id and usage: they count once. "<synthetic>" lines carry no request, and sidechain
 //   lines are a sub-agent's: neither counts.
@@ -20,6 +22,9 @@ import { costOf, tokensOf } from "../domain/claude-models.js";
 // The tail read at first, and the most read at once: what is added past it between two reads
 // is skipped, and the counts then start again from what was read.
 export const RECORD_MAX = 512 * 1024;
+// How far before a read's bytes the last response is looked for when they hold none: one tool
+// result can be megabytes, and Claude Code has been seen to write about 8 MB between two responses.
+export const LOOK_BACK = 16 * 1024 * 1024;
 const TIMEOUT = 10000;
 // Responses whose ids are kept to tell a repeated line, and requests kept for their start.
 const SEEN_MAX = 64;
@@ -88,6 +93,75 @@ const RECORD_SCRIPT = [
   "exit 0",
 ].join("\n");
 
+// What the sh keeps of a record's lines as a candidate main-thread response: a line with both
+// "type":"assistant" and "usage" in it, and neither "isSidechain":true nor "model":"<synthetic>".
+// Records hold long runs of synthetic lines (over a hundred in a row), which would push the response
+// out of the newest few. The cost: a main-thread response whose tool input holds either text is no
+// candidate, and the response before it is taken. Bytes still can't tell a response from a line
+// that holds one inside it (a sub-agent's progress) or the end of one cut by where the bytes start,
+// so JSON.parse and isAnswer decide (answerOf).
+// How many of the newest candidates one look hands over: the newest main-thread response among
+// them is the last response. With none among them, or a newer candidate that can't be read, the
+// last response is unknown, and never the one before shown as it.
+export const ANSWER_LINES = 4;
+// The longest candidate handed over (bytes). Claude Code writes one line per content block, and a
+// block can be hundreds of KB (a file written whole). A longer one leaves the last response unknown.
+export const ANSWER_LINE = 1024 * 1024;
+// The longest request line handed over beside its response. A longer one is left out: the
+// response's cache then counts from its own time, as with no request line read (takeLine).
+export const REQUEST_LINE = 64 * 1024;
+// The most one exec prints of candidates and request lines together, half of Herdr's 8 MiB for an
+// exec's output (docs/herdr-mod-platform.md). A candidate past it leaves the last response unknown.
+export const ANSWER_BYTES = 4 * 1024 * 1024;
+// awk over the window (base: its first byte's offset in the file): the newest n candidates, newest
+// first, as lines "<offset> <length> <request offset> <request length>" (the request line the
+// candidate's requestRef names, "- -" when the window has none before it), then "more" when there
+// are older ones, then "@@read <bytes>" with how many bytes it went through.
+const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
+// sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
+// awk, or fewer bytes went through it than the window holds): a look that failed is not one that
+// found nothing. batch prints, newest first, "@@cand <offset> <length>", the request line (empty
+// when left out) and the candidate, for each candidate within ANSWER_LINE and the exec's
+// ANSWER_BYTES ($spent: bytes the script printed before); then "@@more", "@@long" or "@@over" when
+// it stopped short of the older candidates. Here and on another machine (claude-remote.js).
+export const ANSWER_SH = [
+  "win() { tail -c +$((start + 1)) \"$f\" | head -c $((end - start)); }",
+  `pick() {`,
+  `  cands=$(win | awk -v base="$start" -v n=${ANSWER_LINES} '${CANDIDATES_AWK}') || { echo "cannot look through $f" >&2; exit 3; }`,
+  "  case $cands in *\"@@read $((end - start))\"|*\"@@read $((end - start + 1))\") ;; *) echo \"cannot read $f whole\" >&2; exit 3;; esac",
+  "}",
+  "batch() {",
+  "  total=${spent:-0}",
+  "  printf '%s\\n' \"$cands\" | while read -r o l qo ql; do",
+  "    case $o in @@read) break;; more) echo \"@@more\"; break;; esac",
+  `    if [ "$l" -gt ${ANSWER_LINE} ]; then echo "@@long"; break; fi`,
+  `    q=0; if [ "$qo" != - ] && [ "$ql" -le ${REQUEST_LINE} ]; then q=$ql; fi`,
+  `    if [ $((total + l + q)) -gt ${ANSWER_BYTES} ]; then echo "@@over"; break; fi`,
+  "    total=$((total + l + q))",
+  "    echo \"@@cand $o $l\"",
+  "    if [ \"$q\" -gt 0 ]; then tail -c +$((qo + 1)) \"$f\" | head -c \"$q\"; fi",
+  "    echo",
+  "    tail -c +$((o + 1)) \"$f\" | head -c \"$l\"",
+  "    echo",
+  "  done",
+  "}",
+];
+
+// Run as `sh -c LOOK_SCRIPT sh <path> <inode> <start> <end>`: "@@moved" when the file is another
+// than inode, else "@@batch" and what ANSWER_SH's batch prints of the bytes from <start> to <end>.
+const LOOK_SCRIPT = [
+  "f=$1; known=$2; start=$3; end=$4",
+  "set -f; LC_ALL=C; export LC_ALL",
+  "[ -r \"$f\" ] || { echo \"cannot read $f\" >&2; exit 3; }",
+  "set -- $(ls -i \"$f\")",
+  "[ \"$1\" = \"$known\" ] || { echo \"@@moved\"; exit 0; }",
+  ...ANSWER_SH,
+  "pick",
+  "echo \"@@batch\"",
+  "batch",
+  "exit 0",
+].join("\n");
+
 // readRecord(port, path, record, { max }) → { ok: true, chunk } or { ok: false, msg }
 // (status.recordFailed). chunk: { inode, size, from, text }, the bytes after what record read,
 // or null when there is no record file yet. record: takeRecord's, or null. One exec.
@@ -113,19 +187,23 @@ export async function readRecord(port, path, record, { max = RECORD_MAX } = {}) 
 //   tokens          the tokens of the responses counted
 //   cost            their dollars at list prices, or null when one has no price
 //   since           when the first response counted was written, when the count doesn't start
-//                   at the record's start; else null
+//                   at the record's start; else null (with whole false: nothing counted yet)
 //   last            the last response: { model, requested, effort, version, at, context,
 //                   cacheFrom, ttl }, or null before one. context: the tokens it sent;
 //                   cacheFrom: its request's start; ttl: "5m" | "1h"
 //   whole           whether the count starts at the record's start
+//   start           where the first read of this file started: lookBack looks before it
 //   seen, requests  the last responses counted and the last requests' starts, to read on with
+//   looked          lookBack looked before the bytes read (set by it alone)
+//   fallback        the response of the read before, kept by a lookBack that failed for the next
+//                   one to fall back on (set by it alone), else null or missing
 export function takeRecord(record, chunk) {
   if (!chunk) return record;
   const goesOn = Boolean(record) && record.inode === chunk.inode && record.offset === chunk.from;
   if (goesOn && !chunk.text) return record;
   const next = goesOn
     ? { ...record, seen: [...record.seen], requests: [...record.requests] }
-    : { inode: chunk.inode, offset: chunk.from, tokens: 0, cost: 0, since: null, whole: chunk.from === 0, last: null, seen: [], requests: [] };
+    : { inode: chunk.inode, offset: chunk.from, start: chunk.from, tokens: 0, cost: 0, since: null, whole: chunk.from === 0, last: null, seen: [], requests: [] };
   const lines = chunk.text.split("\n");
   const cut = lines.pop();
   // A read that jumped into the middle of the file starts inside a line.
@@ -146,8 +224,8 @@ function takeLine(record, line) {
   }
   if (!line.includes('"type":"assistant"')) return;
   const one = parsed(line);
-  const message = one?.message;
-  if (one?.type !== "assistant" || one.isSidechain || !message?.usage || message.model === "<synthetic>") return;
+  if (!isAnswer(one)) return;
+  const message = one.message;
   const key = `${message.id}|${one.requestId}`;
   if (record.seen.includes(key)) return;
   record.seen.push(key);
@@ -167,11 +245,71 @@ function takeLine(record, line) {
   };
 }
 
+// A main thread's response: an assistant record with usage, not a sub-agent's (sidechain), not a
+// "<synthetic>" one.
+const isAnswer = (one) => one?.type === "assistant" && !one.isSidechain && Boolean(one.message?.usage) && one.message.model !== "<synthetic>";
+
+// answerOf(lines) → what ANSWER_SH's batch printed (the lines after its header) says, newest first:
+//   { lines }          the newest candidate JSON.parse takes for a main-thread response, after its
+//                      request line when one came: for takeLine
+//   { unknown: true }  a newer candidate can't be read (not JSON: cut, or not handed over), or the
+//                      candidates handed over hold none and older ones are left
+//   { done: true }     no candidate of the window is one
+export function answerOf(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    if (/^@@cand \d+ \d+$/.test(lines[i])) {
+      const request = lines[i + 1] ?? "", one = parsed(lines[i + 2]);
+      i += 2;
+      if (!one) return { unknown: true };
+      if (isAnswer(one)) return { lines: request ? [request, lines[i]] : [lines[i]] };
+      continue;
+    }
+    if (lines[i] === "@@more" || lines[i] === "@@long" || lines[i] === "@@over") return { unknown: true };
+  }
+  return { done: true };
+}
+
 // The cache's lifetime when the request line isn't read: what the response asked for, else
 // which kind of write it made, else Claude Code's default of five minutes.
 function ttlOf(one, tokens) {
   if (TTL_NAMES.has(one.promptCacheRequested)) return one.promptCacheRequested;
   return tokens.write1h > 0 ? "1h" : "5m";
+}
+
+// lookBack(port, path, record, before, { back }) → { ok: true, record } or { ok: false, msg, record }
+// (status.recordFailed). record: takeRecord's after a read that didn't start at the record's
+// start and found no response; it comes back with the last response of the `back` bytes before
+// where its first read started (a response cut by that start included), its counts starting at
+// that response (none was written between it and the bytes read), and looked set so the next
+// reads don't look again. Any other record comes back as it is.
+// When no candidate there is a response, the last response of before (the record of the read
+// before) stays if the file still holds it: the same file, not cut short below where before ended.
+// It stays with no counts. When the look can't tell (answerOf's unknown), none stays: the response
+// before may not be the last one. A look that fails comes back with it as fallback, and looked
+// unset. One exec.
+export async function lookBack(port, path, record, before, { back = LOOK_BACK } = {}) {
+  if (!record || record.last || record.whole || record.looked) return { ok: true, record };
+  const kept = before?.inode === record.inode && record.offset >= before.offset ? before.last ?? before.fallback ?? null : null;
+  const failed = (detail) => ({ ...failure("status.recordFailed", detail), record: { ...record, fallback: kept } });
+  const start = Math.max(0, record.start - back);
+  let answer;
+  try {
+    answer = await port.exec("/bin/sh", ["-c", LOOK_SCRIPT, "sh", path, record.inode, String(start), String(record.offset)], { timeout: TIMEOUT });
+  } catch (error) {
+    return failed(error?.message ?? error);
+  }
+  if (answer.code !== 0) return failed(answer.stderr || answer.stdout || `exit ${answer.code}`);
+  const out = String(answer.stdout ?? "");
+  if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true, fallback: null } };
+  if (!out.startsWith("@@batch")) return failed(out);
+  const said = answerOf(out.split("\n").slice(1));
+  if (said.lines) {
+    const next = { ...record, seen: [], requests: [], looked: true, fallback: null };
+    for (const line of said.lines) takeLine(next, line);
+    next.requests = [...next.requests, ...record.requests].slice(-REQUESTS_MAX);
+    return { ok: true, record: next };
+  }
+  return { ok: true, record: { ...record, looked: true, fallback: null, last: said.done ? kept : null } };
 }
 
 // utf8Length(text) → the bytes a text takes in UTF-8: what a record's offset counts in.

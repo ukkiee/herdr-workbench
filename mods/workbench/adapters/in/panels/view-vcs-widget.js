@@ -82,6 +82,11 @@ export class VcsWidget {
     this.prefs = null; // the favorite branches read with it, for the popup's order
     this.op = null; // readOperation's result, null when not read
     this.read = false; // a read has answered once (a repository or not), or there is no folder
+    // How many reads were started, and the number of the newest one whose answer was taken: a
+    // host tells a read started after a point from one before (view-status-bar.js).
+    this.asked = 0;
+    this.answer = 0;
+    this.since = 0; // this.asked when the widget last moved to another folder (moveTo)
     this.pending = false; // no folder, while Herdr is still reading the layout one would come from
     this.context = null;
     this.reads = readTurns();
@@ -95,9 +100,34 @@ export class VcsWidget {
     this.presses = popupPress(); // whether a press on the widget opens its popup or closes it
   }
 
-  contextKey() { const { folder, on } = this.host.where(); return JSON.stringify([folder, on]); }
+  // at: the host's where(), when the caller already asked for it.
+  contextKey(at = this.host.where()) { return JSON.stringify([at.folder, at.on]); }
 
   // ---- reading
+
+  // The widget lets the folder it follows go, as though the focus had moved away: the next read,
+  // whoever asks for it, takes the folder up as one moved to (moveTo), its repository found again.
+  // A host that can't tell what was made in the folder meanwhile (view-status-bar.js, back on a
+  // folder the widget never left) asks it. No read starts here.
+  leave() { if (this.context !== null) this.moveTo(null); }
+
+  // From now on the widget follows context: what it held is the folder left's, kept for coming back
+  // (remember), and no read started before answers (reads.drop), however late it comes.
+  moveTo(context, cx) {
+    const left = this.context, kept = this.remember();
+    this.context = context; this.repo = null; this.heads = null; this.prefs = null; this.op = null; this.reads.drop(); this.again = false;
+    this.since = this.asked;
+    this.unwatch();
+    if (left !== null) this.stay.moved();
+    // A folder seen before shows what it showed at once. Another one shows the block's
+    // waiting bar until its first answer, at the width the block has, instead of an empty
+    // widget that shrinks the block to nothing and grows it back.
+    this.recalled = this.recall(moveRecent(this.seen, left, kept, context, SEEN));
+    this.read = this.recalled;
+    // Drawn now, not when the read ends: the window would keep the folder left on screen
+    // until then. Never called from render (catchUp takes a move up in a timer).
+    cx?.notify();
+  }
 
   refresh(cx) {
     const { folder, on, loading } = this.host.where(), context = this.contextKey();
@@ -109,20 +139,7 @@ export class VcsWidget {
       if (!this.once && this.host.holdRead?.(cx)) return;
       this.again = true; return;
     }
-    if (context !== this.context) {
-      const left = this.context, kept = this.remember();
-      this.context = context; this.repo = null; this.heads = null; this.prefs = null; this.op = null; this.reads.drop(); this.again = false;
-      this.unwatch();
-      if (left !== null) this.stay.moved();
-      // A folder seen before shows what it showed at once. Another one shows the block's
-      // waiting bar until its first answer, at the width the block has, instead of an empty
-      // widget that shrinks the block to nothing and grows it back.
-      this.recalled = this.recall(moveRecent(this.seen, left, kept, context, SEEN));
-      this.read = this.recalled;
-      // Drawn now, not when the read ends: the window would keep the folder left on screen
-      // until then. Never called from render (catchUp takes a move up in a timer).
-      cx.notify();
-    }
+    if (context !== this.context) this.moveTo(context, cx);
     // No folder while Herdr is still reading its layout (the app just started) is no answer
     // yet: the block keeps its waiting bar at the width it had instead of shrinking to
     // nothing until the folder comes (catchUp asks again once the reading is over).
@@ -139,7 +156,7 @@ export class VcsWidget {
     // A write running there would be seen half done: read once it ends (catchUp).
     if (this.repo && readBlocked(this.host, this.repo)) { this.waiting = true; return; }
     this.waiting = false;
-    const turn = this.reads.start();
+    const turn = this.reads.start(), asked = ++this.asked;
     cx.spawn(async (cx) => {
       try {
         // A recalled folder is asked for its repository again: it may hold another one now.
@@ -148,7 +165,13 @@ export class VcsWidget {
           const git = makeGit(exec, on, { wait: this.host.wait });
           const top = await repoRoot(git, folder);
           if (context !== this.context) return;
-          if (!top.ok) { if (this.reads.use(turn)) { this.repo = null; this.heads = null; this.op = null; this.read = true; this.recalled = false; } return; }
+          // Only git saying "no repository here" empties the widget. A machine that didn't answer or a
+          // git that refused is a failed read: its reason shows (status-git.js), with no repository to
+          // press or write to.
+          if (!top.ok) {
+            if (this.reads.use(turn)) { this.unwatch(); this.repo = null; this.heads = top.notRepo ? null : { ok: false, err: top.err }; this.op = null; this.read = true; this.recalled = false; this.answer = asked; }
+            return;
+          }
           repo = this.repo?.root === top.root ? this.repo : { git, root: top.root, on };
         }
         // No tags: the widget shows none (widgetFace), and the popup reads its own.
@@ -159,6 +182,7 @@ export class VcsWidget {
         this.prefs = prefs.ok ? { favorite: prefs.favorite, unfavorite: prefs.unfavorite } : null;
         this.read = true;
         this.recalled = false;
+        this.answer = asked;
         this.op = op.ok ? op : null;
         this.watch(repo, cx);
       } finally {

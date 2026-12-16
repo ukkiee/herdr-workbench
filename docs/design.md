@@ -259,7 +259,7 @@ mods/workbench/
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js` |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
 | `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
@@ -412,7 +412,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 시간으로 바뀌는 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지(풀 리퀘스트 읽기도), 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, System·Agent·Git 항목과 설정 단추, 우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지와 PR 항목도 막대 높이를 채우는지(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), Active session의 Agent 항목을 이 컴퓨터의 Claude Code 기록, Codex rollout, 다른 기계의 Claude Code 답에서 그리는지, Git Section이 임시 저장소를 진짜 git으로 타이머에서 창이 보일 때만 읽고 Git 항목을 누르면 VCS widget의 팝업을 그 위에 여는지, 풀 리퀘스트 항목이 대역 gh로 타이머에서, 다른 브랜치로 가면 곧바로 읽고 누르면 풀 리퀘스트를 열며 풀 리퀘스트가 없으면 숨고 Settings popup의 그 줄에 이유를 보이는지, 끈 항목은 읽지 않는지(풀 리퀘스트 항목을 끄면 gh, Git 항목 넷을 끄면 git), 고른 것을 읽기 전에는 git·gh를 돌리지 않고 두 읽기가 다 답하지 않으면 `LAST_LOOK`에 읽는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지와 계정 폴더를 빼고 되돌리고 더하는지, 계정 폴더가 여섯이어도 모든 폴더 줄이 스크롤 막대를 겹친 하나의 스크롤 영역 안에 있는지, 팝업이 곧바로 닫혀도 연 막대가 항목과 계정 폴더를 저장하는지, 폴더 고르기 창을 팝업이 아니라 연 막대가 여는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, 계정 폴더 저장도 `STUCK_MS`를 넘겨 늦게 답하면 새 저장을 덮지 않는지, 팝업이 그리기 전에 닫혀도 폴더 저장 실패를 다음 팝업이 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`·`accountFolders`에 쓰지 않는지, macOS가 아니면 System 줄을 세지 않는지를, `agent-popup-scene.test.mjs`는 Agent 항목이 Agent popup을 그 위에 열고, 세션 도우미를 타이머에서 This session 탭이 보일 때만 돌려 요약을 그리며(압축 표시와 그 범례, 요청 번호 없는 목록 줄), Today·Accounts 탭이 계정 폴더로 색인 도우미를 돌려 합계와 남은 양을 그리고, 계정이 탭보다 많아도 스크롤 영역 하나에 한도, 머리 줄, 모든 계정 줄과 발 줄이 이 순서로 있는지, 한도 창 줄이 경고색·속도·툴팁을 그리고 en·ko에서 가장 긴 줄이 팝업 폭 안인지, 스켈레톤이 같은 꼴·높이인지, node가 없으면 모든 탭이 이유와 함께 꺼지며, 닫힌 뒤의 답을 버리는지, 같은 세션으로 다시 연 팝업이 첫 그림에 앞 팝업의 요약을 보이고 첫 읽기는 stamp 없이, 다음 읽기는 받은 stamp로 돌리며 Today는 앞 팝업의 합계를 곧바로 진하게 그리고 새 답으로 바꾸는지, 다른 세션에는 기억 대신 흐린 블록을 그리는지, 모든 탭이 같은 상자이고 밑줄 없이 고른 탭만 선택 바탕인지, This session의 숫자 넷과 작은 줄, 큰 도구 결과 한 줄과 그 툴팁, 머리줄 금액의 정가 환산 툴팁, 막대에 마우스를 올리면 축 줄 자리에서 그 막대를 읽고 막대가 바뀔 때만 다시 그리는지, Today가 날별 막대와 오늘·어제·평균 줄을 그리는지, This session이 가장 찼을 때와 줄일 곳 2줄에 이유 줄이 있을 때, Today가 가장 찼을 때 이유 줄이 있어도 en·ko 모두 몸통 높이를 넘지 않고 스켈레톤이 부품마다 흔한 요약과 같은 높이인지, 세 탭의 블록 사이가 같은 간격이고 없는 줄이 자리를 남기지 않는지, 막대 묶음 크기가 범례와 떨어져 제목 옆에 있는지, Accounts 표의 칸이 줄을 바꾸지 않고 가장 긴 토큰 값이 칸에 들며 한도 줄의 열이 계정끼리 같은지, Today의 기억이 실패한 읽기 뒤에도 이유와 함께 남고 고른 폴더가 다르거나(연 때와 실행 중 모두) 찾은 계정 폴더 목록이 다르거나 날짜가 바뀌면 그려지지 않는지, 찾은 계정 폴더가 다르면 공유 기억을 지우고 색인 답 전에 다시 그리는지, 첫 한도 읽기가 실패해도 기억한 한도를 지키고 그 아래 이유를 보이는지, Accounts 금액 열 머리의 정가 환산 툴팁, Today 머리 줄이 정가 없는 토큰이 있을 때 en·ko 모두 팝업 폭 안이고 툴팁이 `+`의 뜻을 말하는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 시간으로 바뀌는 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지(풀 리퀘스트 읽기도), 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, System·Agent·Git 항목과 설정 단추, 우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지와 PR 항목도 막대 높이를 채우는지(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), Active session의 Agent 항목을 이 컴퓨터의 Claude Code 기록, Codex rollout, 다른 기계의 Claude Code 답에서 그리는지, Git Section이 임시 저장소를 진짜 git으로 타이머에서 창이 보일 때만 읽고 Git 항목을 누르면 VCS widget의 팝업을 그 위에 여는지, 풀 리퀘스트 항목이 대역 gh로 타이머에서, 다른 브랜치로 가면 곧바로 읽고 누르면 풀 리퀘스트를 열며 풀 리퀘스트가 없으면 숨고 Settings popup의 그 줄에 이유를 보이는지, 끈 항목은 읽지 않는지(풀 리퀘스트 항목을 끄면 gh, Git 항목 넷을 끄면 git), 고른 것을 읽기 전에는 git·gh를 돌리지 않고 두 읽기가 다 답하지 않으면 `LAST_LOOK`에 읽는지, 포커스를 옮기면 처음 보는 에이전트·폴더에 직전 프레임의 얼굴을, 본 적 있는 대상에 마지막 얼굴을 누를 수 없게 그리고 `—`는 그리지 않으며, 이번 방문의 Agent·Git·풀 리퀘스트 읽기가 모두 답한 프레임에 함께 바꾸는지, `SWAP_MS`가 지나면 답한 것부터 바꾸는지와 그때 Git만 답했으면 처음 보는 폴더에는 직전 프레임의 풀 리퀘스트를 그리지 않고 본 적 있는 폴더에는 기억한 것을 그리는지, 에이전트가 없는 곳에서는 Git 답만 기다리는지, 막 시작한 사본은 다 답할 때까지 왼쪽에 아무것도 그리지 않는지(빠른 왕복과 앞 방문의 늦은 답 포함), Active session이 없는 space에서는 Agent Section이 숨는지, 그린 뒤 대상이 바뀌면 누름이 아무것도 열지 않는지, 두 사본이 기억을 함께 쓰는지, 새 사본이 첫 그림에 System 값을 그리고 Agent만 읽은 사본이 더 새 System 값을 되돌리지 않는지, System 읽기가 늦어도 Agent 읽기를 곧바로 보이는지, 폴더가 없거나 저장소가 없어진 방문은 Git Section을 비우는지, 빨리 돌아온 폴더에서 폴링이 먼저 읽어도, 앞 방문의 읽기가 80초 넘게 늦게 답해도 옛 저장소를 쓰지 않는지, 기계에 닿지 못한 루트 찾기를 이유와 함께 흐리게 그리는지, 안쪽 저장소의 브랜치 읽기가 실패해도 바깥 저장소의 브랜치를 빌려 쓰지 않는지, 브랜치가 바뀐 폴더에 기억한 풀 리퀘스트를 그리지 않는지를, `status-held.test.mjs`는 기억한 얼굴과 직전 프레임의 얼굴을 진하게·누름 없이 돌려주고, 기억이 없으면 null을 주며, 종류마다 8개를 넘으면 오래 안 쓴 것부터 버리고 풀 리퀘스트 키도 얼굴과 함께 버리는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지와 계정 폴더를 빼고 되돌리고 더하는지, 계정 폴더가 여섯이어도 모든 폴더 줄이 스크롤 막대를 겹친 하나의 스크롤 영역 안에 있는지, 팝업이 곧바로 닫혀도 연 막대가 항목과 계정 폴더를 저장하는지, 폴더 고르기 창을 팝업이 아니라 연 막대가 여는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, 계정 폴더 저장도 `STUCK_MS`를 넘겨 늦게 답하면 새 저장을 덮지 않는지, 팝업이 그리기 전에 닫혀도 폴더 저장 실패를 다음 팝업이 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`·`accountFolders`에 쓰지 않는지, macOS가 아니면 System 줄을 세지 않는지를, `agent-popup-scene.test.mjs`는 Agent 항목이 Agent popup을 그 위에 열고, 세션 도우미를 타이머에서 This session 탭이 보일 때만 돌려 요약을 그리며(압축 표시와 그 범례, 요청 번호 없는 목록 줄), Today·Accounts 탭이 계정 폴더로 색인 도우미를 돌려 합계와 남은 양을 그리고, 계정이 탭보다 많아도 스크롤 영역 하나에 한도, 머리 줄, 모든 계정 줄과 발 줄이 이 순서로 있는지, 한도 창 줄이 경고색·속도·툴팁을 그리고 en·ko에서 가장 긴 줄이 팝업 폭 안인지, 스켈레톤이 같은 꼴·높이인지, node가 없으면 모든 탭이 이유와 함께 꺼지며, 닫힌 뒤의 답을 버리는지, 같은 세션으로 다시 연 팝업이 첫 그림에 앞 팝업의 요약을 보이고 첫 읽기는 stamp 없이, 다음 읽기는 받은 stamp로 돌리며 Today는 앞 팝업의 합계를 곧바로 진하게 그리고 새 답으로 바꾸는지, 다른 세션에는 기억 대신 흐린 블록을 그리는지, 모든 탭이 같은 상자이고 밑줄 없이 고른 탭만 선택 바탕인지, This session의 숫자 넷과 작은 줄, 큰 도구 결과 한 줄과 그 툴팁, 머리줄 금액의 정가 환산 툴팁, 막대에 마우스를 올리면 축 줄 자리에서 그 막대를 읽고 막대가 바뀔 때만 다시 그리는지, Today가 날별 막대와 오늘·어제·평균 줄을 그리는지, This session이 가장 찼을 때와 줄일 곳 2줄에 이유 줄이 있을 때, Today가 가장 찼을 때 이유 줄이 있어도 en·ko 모두 몸통 높이를 넘지 않고 스켈레톤이 부품마다 흔한 요약과 같은 높이인지, 세 탭의 블록 사이가 같은 간격이고 없는 줄이 자리를 남기지 않는지, 막대 묶음 크기가 범례와 떨어져 제목 옆에 있는지, Accounts 표의 칸이 줄을 바꾸지 않고 가장 긴 토큰 값이 칸에 들며 한도 줄의 열이 계정끼리 같은지, Today의 기억이 실패한 읽기 뒤에도 이유와 함께 남고 고른 폴더가 다르거나(연 때와 실행 중 모두) 찾은 계정 폴더 목록이 다르거나 날짜가 바뀌면 그려지지 않는지, 찾은 계정 폴더가 다르면 공유 기억을 지우고 색인 답 전에 다시 그리는지, 첫 한도 읽기가 실패해도 기억한 한도를 지키고 그 아래 이유를 보이는지, Accounts 금액 열 머리의 정가 환산 툴팁, Today 머리 줄이 정가 없는 토큰이 있을 때 en·ko 모두 팝업 폭 안이고 툴팁이 `+`의 뜻을 말하는지를).
 
 ### 사본과 상태
 
@@ -601,14 +601,16 @@ mods/workbench/
     list와 Branch tree를 둘 다 새 순번으로 비우므로 앞 폴더의 읽기는 순번 검사에서 버려지고, 기억에
     없는 쪽은 스켈레톤으로 시작한다. VCS widget은 `reads.drop()`, Files panel은 방문마다 새
     `context` 객체로 같은 일을 한다. 루트가 달라졌으면 이어지는 저장소 찾기가 모두 비운다(Log panel의
-    `setRepo`, VCS widget은 꺼낸 뒤 첫 읽기에서 저장소를 다시 묻는다).
+    `setRepo`, VCS widget은 꺼낸 뒤 첫 읽기에서 저장소를 다시 묻는다). Status bar가 실패한 읽기에 잇는 마지막 Git
+    값(`gitItems`)도 폴더·기계와 함께 위젯이 찾은 루트로 가린다: 같은 폴더에서 다른 저장소를 찾으면 앞 저장소의
+    브랜치를 빌려 쓰지 않는다.
   - **꺼낸 저장소 기록(`repo`)은 새 객체다**(`{ ...was.repo }`). Log panel과 VCS widget의 감시는 그것을
     시작한 기록(`this.watching`)의 것이고 같은 기록에는 새 감시를 걸지 않으므로, 앞 방문의 기록을 그대로
     되돌리면 감시가 0이 될 수 있다. 꺼내기는 아무것도 읽지 않는다: 감시도 그 폴더를 읽는 첫 `refresh`가
     건다(Log panel은 루트가 같아 `setRepo`를 거치지 않을 때도 `watch`를 부른다). 지나가기만 하는 폴더에는
     감시를 걸지 않기 위해서다(아래 "머문 폴더만 읽는다").
   - **떠난 폴더의 감시는 떠날 때 멈춘다.** `watchSettled`(`folder-watch.js`)가 돌려준 손잡이를 쥐고, 폴더나
-    저장소를 떠나면(`unwatch`) `stop()`이 기다리던 `watchFolder` 호출을 그 자리에서 취소한다. 감시는 그 폴더가
+    저장소를 떠나면(`unwatch`, Status bar가 위젯에게 폴더를 놓게 할 때(`leave`)와 저장소를 다시 찾다 저장소가 없거나 찾기가 실패했다는 답을 받아들일 때도) `stop()`이 기다리던 `watchFolder` 호출을 그 자리에서 취소한다. 감시는 그 폴더가
     다음에 바뀔 때에야 끝나므로, 취소하지 않으면 조용한 저장소에서는 그 감시와 그것을 기다리는 작업이 앱을 다시
     켤 때까지 남는다(방문할 때마다 하나씩, 5절 "호스트 작업 한도"). Diff tab은 폴더를 떠나지 않는 대신 보이지 않는
     동안 감시하지 않는다: 숨은 탭에 처음 온 깨움이 감시를 멈추고, 다시 그려져 읽을 때 다시 건다. 사본이 닫힐
@@ -2015,6 +2017,37 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   System과 같은 `dueRead`이고(앞 5초, 뒤 30초, 숨으면 읽지 않음), Agent 항목을 모두 끄면 읽지 않는다. 에이전트의 pid는
   읽을 때만 Herdr의 `terminals()`에서 그 터미널의 전경 프로세스로 얻는다. 그리기에서 `terminals()`를 읽으면 터미널이 바뀔
   때마다 다시 그려지기 때문이다.
+- **포커스를 옮겨도 Status bar는 자리를 지키고, 확인하기 전의 값은 누를 수 없다**(`status-held.js`, `view-status-bar.js`).
+  막대가 키가 바뀐 것을 본 순간 새 방문이 시작된다. Agent Section의 키는 기계와 터미널, Git Section의 키는 기계와 포커스된
+  폴더다. 방문의 읽기가 답하기 전에는 그 대상에서 마지막으로 그린 얼굴을 진하게, 처음 보는 대상이면 옮기기 직전 프레임에
+  그 Section이 그리던 얼굴(사본의 `drawn`)을 그린다. 막 시작한 사본은 그 자리에 아무것도 그리지 않는다. 자리표시(`—`)를
+  그리면 값이 두 번 바뀌어 보이기 때문이다. 방문이 기다리는 읽기(Agent, Git, 풀 리퀘스트 중 실제로 할 것: 대상이 있고 그
+  Section 항목이 켜져 있고 창이 보일 때, 풀 리퀘스트는 Git이 브랜치를 찾은 뒤)가 모두 답하면(실패도 답) 세 가지가 같은
+  프레임에 바뀐다(`shownParts`). 방문 시작 뒤 `SWAP_MS`(2초)가 지나면 답한 것부터 각자 바뀐다. 다만 Git 읽기가 보인 뒤
+  풀 리퀘스트 자리에는 그 폴더에 기억한 얼굴만, 그것도 기억할 때의 풀 리퀘스트 키(`prKey`, 저장소와 브랜치)가 이번 Git
+  읽기의 키와 같을 때만 그리고(방문의 `own`, `heldPr`: 키는 그 폴더의 기억 항목에 얼굴과 함께 있어 같이 최근이 되고 같이 버려진다), 직전 프레임에서 빌려 온 것뿐이거나 그사이 브랜치가 바뀌었으면 풀
+  리퀘스트 읽기가 답할 때까지 비운다. 빌려 온 것은 다른 폴더나 브랜치의 풀 리퀘스트라 새 브랜치 옆에 두면 그 브랜치의 것으로 읽힌다. Agent
+  Section은 읽은 얼굴과 붙든 얼굴을 섞지 않아 이런 일이 없다. 그때 다시 그리는 타이머는
+  한 번짜리 하나다(`oneTimer`). 바뀌는 순간의 페이드는 넣지 않는다: Herdr의 `.transition`은 속성 값이 바뀔 때만 움직여
+  내용이 바뀌는 순간의 페이드는 주기 타이머 없이 만들 수 없다. 그리는 동안은
+  누름·포인터·툴팁이 없다: 같은 터미널이 다른 세션을, 같은 폴더가 다른 저장소를 가질 수 있고 툴팁의 나이와 이유는 틀린다.
+  방문 전에 떠난 읽기의 답은 확인으로 치지 않는다. Agent는 그런 답이 오면 다시 곧바로 읽게 한다. Git은 사본의 첫 방문 뒤
+  방문이 정해지는 그때 위젯이 따르던 폴더를 놓게 한다(`leave`): 빨리 돌아와 위젯이 폴더를 떠난 적이 없어도 다음 읽기는 누가
+  청하든(위젯의 `catchUp`, 폴링, `changed`) 다른 폴더로 옮긴 것과 같은 길(`moveTo`)을 탄다. 그 길이 저장소·브랜치를 비우고
+  앞서 떠난 읽기를 버리며(`reads.drop`, 80초 넘게 늦은 답도) 감시를 멈추고 저장소를 다시 찾는다. 그래서 따로 루트를 다시 찾는
+  장치가 없다: 그사이 앞 저장소 안에 새 저장소가 생겼어도 옛 루트로 시작한 읽기는 쓰이지 않는다. Git Section은 그 옮김 뒤에
+  시작한 읽기가 답해야(`answer > since`) 확인으로 치고, 그 전엔 기억한 얼굴을 누름 없이 그린다. 바꿀 준비가 된 뒤 폴더가 없거나 이번
+  방문의 읽기가 저장소가 없다고 답한(git이 "저장소가 아니다"라고 한 `notRepo`) 방문은 빈 Git Section을 그린다. 기계에 닿지
+  못하거나 git이 거절한 루트 찾기는 저장소 없음이 아니라 실패한 읽기라, 이유와 함께 흐리게, 누를 수 없게 그린다. 위젯은 타이머가 옮김을 받기 전까지 앞 폴더의 저장소를
+  쥐고 있고, 그 폴더에 기억한 풀 리퀘스트는 저장소가 없으면 옆에 둘 브랜치가 없다. Agent 읽기는 끝난 그때 알린다
+  (`readStatus`의 `agentRead`). 뒤따르는 System 읽기를 기다리면 System 명령이 늦을 때 앞 에이전트가 `SWAP_MS`를 넘어 남는다.
+  누름은 그린 때의 대상(세션 경로나 rollout, 저장소 루트, 풀 리퀘스트
+  주소)과 누른 때의 대상을 견주고, 다르면 아무것도 열지 않는다. 실패한 Agent 읽기는 앞 세션을 지닐 수 있어 누를 수 없다.
+  기억은 모듈 상태라 모든 사본이 함께 쓰고, 그린 사본이 그 자리에서 고친다(자기 사본으로 덮어쓰지 않는다). 종류마다
+  `HELD_MAX`(8)개, 오래 안 그린 것부터 버린다. 새 사본은 마지막 System 읽기(`latestKept`, `systemKept`만)를 첫 그림부터
+  그린다. `latestKept`는 System을 실제로 읽었고 그 시각(`asked`)이 공유된 것보다 같거나 새로운 읽기만 바꾼다. Agent만 읽은
+  사본이 자기 옛 표본을 다시 내면 다른 사본의 새 표본이 뒤로 간다. space를 옮길 때 사본이 새로 시작되지는 않는다(작성 가이드: 블록이 레이아웃에 있는 동안 사본이 살아 있고,
+  다른 레이아웃이 새로 시작한다). 레이아웃을 바꾸면 새로 시작한다.
 - **계정 폴더는 `sh` 하나로 찾고 실제 경로로 하나로 친다**(`agent-accounts.js`). 홈의 `.claude*`·`.codex*`와 사람이 더한
   폴더를 `cd`·`pwd -P`로 실제 경로와 함께 나열하고, 기록(`sessions/`, Claude는 `projects/`도)이 없는 폴더와 뺀 폴더를
   거른다. 계정 폴더는 링크로 서로의 `projects/`·`sessions/`를 함께 쓰기도 해서 그 폴더들의 실제 경로도 실어, 기록을 읽는
@@ -2025,7 +2058,28 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   세션 id와 폴더를 알려 주고, 기록은 `projects/<폴더 이름>/<id>.jsonl`이다. 여러 계정 폴더가 같은 pid를 가지면
   `updatedAt`(없으면 `startedAt`)이 가장 새 것을 고른다. 기록은 수백 MB까지 크고 `readTextFile`은 1 MiB에서 멈추므로
   `sh`의 `tail`로 처음엔 마지막 `RECORD_MAX`(512 KiB), 그다음엔 inode와 읽은 위치에서 늘어난 바이트만 받는다. 파일이 바뀌거나
-  줄면 처음부터, 두 읽기 사이에 `RECORD_MAX`보다 많이 늘면 마지막 `RECORD_MAX`부터 다시 센다. 한 응답은 content 블록마다
+  줄면 처음부터, 두 읽기 사이에 `RECORD_MAX`보다 많이 늘면 마지막 `RECORD_MAX`부터 다시 센다. 기록의 처음부터가 아닌 읽기가
+  응답을 하나도 찾지 못하면(툴 결과 한 줄이 수 MB일 수 있고, 두 응답 사이에 약 8 MB가 쓰인 기록이 있었다) `lookBack`이 그
+  파일을 처음 읽기 시작한 곳(`start`) 앞 `LOOK_BACK`(16 MiB)부터 읽은 끝까지에서 응답 후보와 그 요청 줄만 한 번 받아, 모델·
+  컨텍스트·캐시를 그 응답에서 잇고 토큰은 그 응답부터 센다(그 사이에 쓰인 응답이 없으므로 `since`가 맞다). 끝에서 재면 이미
+  읽은 꼬리가 16 MiB를 갉아먹고, 시작에서 재면 꼬리 경계에 걸친 응답도 한 줄로 받는다. 찾기는 `exec` 한 번이다. `awk`가
+  `"type":"assistant"`와 `"usage"`가 들고 `"isSidechain":true`도 `"model":"<synthetic>"`도 들지 않은 줄(응답 후보) 가운데
+  가장 새 `ANSWER_LINES`(4)줄의 위치와 길이를 새것부터 세고, `sh`가 그 줄과 요청 줄을 넘기면 JS가 새것부터 `JSON.parse`와
+  `isAnswer`로 본 흐름의 응답인 첫 줄을 고른다(`answerOf`). sidechain·`<synthetic>`을 바이트로 먼저 거르는 것은 실제 기록에
+  `<synthetic>` 줄이 길게 이어지기 때문이다(잰 두 기록에서 후보의 63%·69%, 연속 최대 85줄·120줄). 거르지 않으면 그런 줄이
+  4줄 넘게 이어질 때 응답이 넘긴 줄 밖으로 밀려 모델이 빈다. 알려진 한계: 툴 입력 안에 그 두 글자 중 하나가 그대로 든 본
+  흐름 응답은 후보에서 빠져, 그 앞 응답이 마지막 응답으로 쓰인다. 바이트 맞춤은 안에 응답을 품은 줄(하위 에이전트의
+  progress)과 창 시작에 잘린 응답의 끝은 가리지 못해 판정은 여전히 `JSON.parse`가 한다. 넘긴
+  줄 안에 응답이 없는데 더 앞 후보가 남았거나, 더 새 후보가 `JSON.parse`되지 않거나 `ANSWER_LINE`(1 MiB)보다 길거나 한
+  `exec`의 출력 예산 `ANSWER_BYTES`(4 MiB, Herdr 한도 8 MiB의 절반)를 넘으면 답을 모르는 것이라 앞 응답을 두지 않고
+  비운다(`last` null): 확인하지 못한 줄을 더 새 응답이 없다는 근거로 쓰면 앞 응답을 지금 값처럼 보인다. 이 컴퓨터에서 잰
+  응답 줄은 가장 긴 것이 831 KB였다. 요청 줄은 고른 응답의 것만 쓰고, `REQUEST_LINE`(64 KiB)보다 길면 넘기지 않아 그 응답의
+  캐시는 응답 시각부터 센다(이 컴퓨터의 기록에서 잰 요청 줄은 가장 긴 것이 약 14 KB). 훑기(`awk`)가 실패하거나 창의 바이트를
+  다 지나지 못하면 `exit 3`으로 실패를 돌려, 찾지 못한 것과 가르고 아래 `fallback`과 다시 찾기가 돈다. 후보가 하나도 응답이 아니면 같은 파일에서 앞서 읽은 응답을 두고 토큰은 숨긴다. 다만 파일이 제자리에서
+  앞서 읽은 끝보다 작아졌으면(같은 inode) 그 응답은 기록에 없어 두지 않는다. `lookBack`의 `exec`가 실패하면 그 응답을
+  `fallback`으로 남겨 실패한 읽기는 흐리게 그리고, 다음 읽기의 찾기가 그것으로 돌아간다. 남기지 않으면 다음 찾기는 창 밖의
+  그 응답을 되살리지 못한다. 이것이 없으면 다른 에이전트를 보고 돌아오거나(`kept.agent`가 한 칸이라 기록을 새로 읽는다) 한 턴이 큰
+  결과를 쓰는 동안 모델·컨텍스트·캐시·토큰이 사라진다. 한 응답은 content 블록마다
   같은 message id·request id·usage로 여러 줄이라 한 번만 세고(최근 64개 id를 기억), `<synthetic>` 줄과 sidechain 줄은 세지
   않는다. 캐시는 응답이 쓰인 때가 아니라 그 응답의 `requestRef`가 가리키는 api-request 줄의 시각부터 산다. 창 크기·자동 압축
   지점·정가는 모델 id로 `claude-models.js`가 정한다(기록에 창 크기가 없다).
@@ -2049,8 +2103,13 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   읽는다. `token_count`가 세션 누계라 꼬리만으로 세션 전체 토큰을 안다. 캐시 수명이 기록에 없어 캐시 항목은 마지막 응답 뒤
   지난 시간이고, 한도는 마지막 `rate_limits`다.
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
-  기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾아, 꼬리 512 KiB 가운데 본 흐름의
-  마지막 답과 그 요청 줄만(약 2 KB) 돌려준다. 폴더 이름을 cwd로 만들지 않는 것은 ASCII가 아닌 cwd에서 `sh`가 Claude Code와
+  기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾는다. 세션 파일은 모두 앞 16 KiB씩
+  돌려주지만 답 후보는 `findSession`과 같은 규칙(pid가 맞고 `updatedAt`, 없으면 `startedAt`이 가장 새 것, 같으면 먼저 것)으로
+  `sh`가 고른 세션 하나(`@@answer`)만 낸다. 계정 폴더가 여럿이어도 출력은 답 하나만큼이고, 세션 파일 줄도 `ANSWER_BYTES`에
+  센다. JS가 `JSON.parse`로 고른 세션이 `sh`가 고른 것과 다르면 모델을 비운다. 후보는 꼬리 512 KiB에서, 거기 후보가
+  `ANSWER_LINES` 이하면 같은 `exec`에서 꼬리 `LOOK_BACK`에서 센다. 세고 내는 `sh`는 `claude-session.js`의 `ANSWER_SH`
+  하나이고, 답은 `answerOf`가 이 컴퓨터와 같은 규칙으로 고르며 모르면 모델을 비운다. 셸은 JSON을 읽지 못해 이 판정을 그
+  자리에서 할 수 없다. 폴더 이름을 cwd로 만들지 않는 것은 ASCII가 아닌 cwd에서 `sh`가 Claude Code와
   같은 이름을 만들 수 없기 때문이다. 한 줄로는 세션 전체 토큰도 계정도 알 수 없어 토큰과 한도는 없다. 다른 기계의 `exec`가
   몇 분 답하지 않은 적이 있고 Herdr는 동시 `exec`를 16개로 막으므로, Herdr의 timeout과 사본의 시계(`port.wait`)로
   `REMOTE_MS`(5초)에 포기하고(`status.remoteSlow`), 그 `exec`가 아직 돌아오지 않았으면 다음 원격 읽기를 시작하지 않고
@@ -2149,7 +2208,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   판정하지 않고, 끝난 시각 `at`부터 `usageDue`의 물러남을 기다린다. 실패한 답과 node 없음은 기억하지 않는다.
 - **지킨 힙 규칙.** 모든 mod가 힙 하나(256 MB)를 함께 쓰고 순환 쓰레기와 다시 불러오기의 비용은 앱을 다시 시작할
   때까지 남으므로([플랫폼](herdr-mod-platform.md), 5절), 늘 도는 Status bar는 쥐는 것을 고정된 크기로 둔다. 사본이
-  지니는 것은 항목마다 마지막 값과 실패, 차트마다 숫자 24개뿐이다(`keepReading`). Agent 읽기의 상태는 세션 하나의
+  지니는 것은 항목마다 마지막 값과 실패, 차트마다 숫자 24개뿐이다(`keepReading`). 모듈이 지니는 것은 마지막
+  System 읽기 하나와, 에이전트·폴더마다 `HELD_MAX`개의 그린 얼굴(글, 아이콘 경로, 켠 칸 수, 색 이름)뿐이다. Agent 읽기의 상태는 세션 하나의
   값과 기록을 이어 읽을 위치, 최근 응답 id 64개와 요청 16개(`claude-session.js`), 열린 rollout마다 첫 줄에서 얻은 값
   (`codex-session.js`), 원격이면 마지막 답 하나(`{ last }`)뿐이다. 기록의 바이트와 큰 첫 줄은 해석한 결과만 남기고 놓는다.
   Agent popup은 도우미의 요약(`OUTPUT_MAX` 안)만 쥐고 기록을 읽지 않는다. 닫힌 뒤 남기는 것도 그 답들뿐이다: 요약

@@ -6,10 +6,10 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { pidOf, findSession, projectFolder, readRecord, takeRecord, RECORD_MAX } from "./claude-session.js";
+import { pidOf, findSession, projectFolder, readRecord, takeRecord, lookBack, RECORD_MAX } from "./claude-session.js";
 
 const base = realpathSync(tempDir("claude-session-"));
 const shExec = async (command, args, options) => {
@@ -140,6 +140,171 @@ let record;
   assert.equal(tail.tokens, 2 + 1000 + 120000 + 300, "only the response in the tail");
   assert.equal(tail.since, T0 + 51000);
   assert.ok(RECORD_MAX >= 512 * 1024);
+}
+
+// A read past the start whose bytes hold no response (a tool result larger than they are): the
+// last response before them is looked for once, with its request's start for the cache, and the
+// counts start at it. Nothing in the bytes looked in: the read before's response stays, nothing
+// counted; another file at the path keeps none.
+{
+  const long = join(sub.path, "projects", "-work-my-repo-x", "long.jsonl");
+  const filler = user("x".repeat(400));
+  const fillers = (n) => Array.from({ length: n }, () => filler);
+  writeFileSync(long, [request("r0", T0), answer({ msg: "m0", req: "q0", ref: "r0", at: T0 + 1000, use: u1 }),
+    request("r1", T0 + 2000), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...fillers(20), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, long, null, { max: 4000 })).chunk);
+  assert.equal(tail.last, null, "no response in the bytes read");
+  let asked = 0;
+  const counting = { exec: async (...a) => { asked++; return shExec(...a); } };
+  const back = await lookBack(counting, long, tail, null);
+  assert.ok(back.ok);
+  assert.deepEqual([back.record.last.at, back.record.last.cacheFrom, back.record.last.ttl], [T0 + 3000, T0 + 2000, "1h"]);
+  assert.deepEqual([back.record.tokens, back.record.since, back.record.offset], [2 + 1000 + 120000 + 300, T0 + 3000, tail.offset]);
+  assert.equal((await lookBack(counting, long, back.record, null)).record, back.record, "looked once");
+  assert.equal(asked, 1);
+
+  appendFileSync(long, [...fillers(20), ""].join("\n"));
+  const jumped = takeRecord(back.record, (await readRecord(port, long, back.record, { max: 4000 })).chunk);
+  assert.equal(jumped.last, null, "grown past the limit again: read afresh");
+  const kept = await lookBack(port, long, jumped, back.record, { back: 4000 });
+  assert.deepEqual([kept.record.last?.at, kept.record.tokens, kept.record.since], [T0 + 3000, 0, null]);
+  assert.equal((await lookBack(port, long, jumped, { ...back.record, inode: "1" }, { back: 4000 })).record.last, null);
+  const cant = await lookBack({ exec: async () => { throw new Error("busy"); } }, long, jumped, back.record);
+  assert.deepEqual([cant.ok, cant.msg], [false, { key: "status.recordFailed", args: { detail: "busy" } }]);
+  // A look that failed leaves the read before's response for the next look to fall back on.
+  assert.deepEqual([cant.record.last, cant.record.looked, cant.record.fallback?.at], [null, undefined, T0 + 3000]);
+  const retried = await lookBack(port, long, cant.record, cant.record, { back: 4000 });
+  assert.deepEqual([retried.record.last?.at, retried.record.looked, retried.record.fallback], [T0 + 3000, true, null]);
+}
+
+// The bytes looked in end with one line that holds an assistant message inside it (a progress
+// record of a sub-agent): it isn't a response, and the response before it is found.
+{
+  const nested = join(sub.path, "projects", "-work-my-repo-x", "nested.jsonl");
+  const filler = user("x".repeat(400));
+  const progress = JSON.stringify({ type: "progress", data: { message: { type: "assistant", isSidechain: false, message: { model: "claude-haiku-5-5", id: "mp", usage: u1 } } }, timestamp: iso(T0 + 9000) });
+  writeFileSync(nested, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), progress, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk);
+  const back = await lookBack(port, nested, tail, null);
+  assert.deepEqual([back.record.last?.model, back.record.last?.at, back.record.last?.cacheFrom], ["claude-opus-5-5", T0 + 3000, T0]);
+  // Three of them, with the response among the newest four candidates: found. Four, the response
+  // past what a look hands over: no response, and not the read before's either.
+  const many = (n) => [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: n }, () => progress), ...Array.from({ length: 20 }, () => filler), ""].join("\n");
+  writeFileSync(nested, many(3));
+  const three = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), null);
+  assert.equal(three.record.last?.at, T0 + 3000);
+  writeFileSync(nested, many(4));
+  const four = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), three.record);
+  assert.deepEqual([four.ok, four.record.last, four.record.looked], [true, null, true]);
+}
+
+// The last response is one block of 80 KiB: it is found, not the response before it.
+{
+  const big = join(sub.path, "projects", "-work-my-repo-x", "big.jsonl");
+  const filler = user("x".repeat(400));
+  const blocks = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1 }).replace('{"parentUuid"', `{"pad":"${"y".repeat(80 * 1024)}","parentUuid"`);
+  assert.ok(blocks.length > 80 * 1024, `the response line is ${blocks.length} bytes`);
+  writeFileSync(big, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), blocks, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const back = await lookBack(port, big, takeRecord(null, (await readRecord(port, big, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
+}
+
+// Six "<synthetic>" lines after the newest response, more than a look hands over: they are no
+// candidates, and the response before them is found.
+{
+  const trailing = join(sub.path, "projects", "-work-my-repo-x", "trailing.jsonl");
+  const filler = user("x".repeat(400));
+  const real = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1, model: "claude-sonnet-5-5" });
+  writeFileSync(trailing, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), real,
+    ...Array.from({ length: 6 }, () => synthetic), ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const back = await lookBack(port, trailing, takeRecord(null, (await readRecord(port, trailing, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.model, back.record.last?.at, back.record.last?.cacheFrom], ["claude-sonnet-5-5", T0 + 6000, T0 + 5000]);
+}
+
+// The newest response quotes a sidechain line and a synthetic model in its tool input: the sh
+// leaves it out of the candidates by those bytes, so the response before it is found (a known limit).
+{
+  const quoting = join(sub.path, "projects", "-work-my-repo-x", "quoting.jsonl");
+  const filler = user("x".repeat(400));
+  const quoted = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1 }).replace('"isSidechain"', '"input":{"isSidechain":true,"model":"<synthetic>"},"isSidechain"');
+  assert.ok(quoted.includes('"isSidechain":true') && quoted.includes('"model":"<synthetic>"'), "the quote holds both as bytes");
+  writeFileSync(quoting, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), quoted, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const back = await lookBack(port, quoting, takeRecord(null, (await readRecord(port, quoting, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 3000, T0]);
+}
+
+// Sixteen small responses each naming a request line of 600 KiB: one exec prints at most
+// ANSWER_BYTES whatever the request lines weigh, and a request line too long to hand over leaves
+// the response's cache start at its own time.
+{
+  const heavy = join(sub.path, "projects", "-work-my-repo-x", "heavy.jsonl");
+  const filler = user("x".repeat(400));
+  const big = JSON.stringify({ type: "api-request", sessionId: "0000-aaaa", id: "rb", timestamp: iso(T0), version: "2.1.300", pad: "p".repeat(600 * 1024) });
+  const small = Array.from({ length: 16 }, (_, i) => answer({ msg: `m${i}`, req: `q${i}`, ref: "rb", at: T0 + 1000 + i, use: u1 }));
+  writeFileSync(heavy, [big, ...small, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  let printed = 0;
+  const measuring = { exec: async (...a) => { const r = await shExec(...a); printed = Math.max(printed, Buffer.byteLength(r.stdout ?? "")); return r; } };
+  const back = await lookBack(measuring, heavy, takeRecord(null, (await readRecord(port, heavy, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 1015, T0 + 1015]);
+  assert.ok(printed <= 4 * 1024 * 1024, `one exec printed ${printed} bytes`);
+  assert.ok(printed < 600 * 1024, "the request line too long is not handed over");
+}
+
+// Without awk the look fails, with the reason: the response before falls back and the next read
+// looks again, rather than the look counting as done.
+{
+  const bare = join(base, "bin-no-awk");
+  mkdirSync(bare);
+  for (const tool of ["tail", "head", "ls", "wc", "sed", "tr", "grep", "cat"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    if (at) symlinkSync(at, join(bare, tool));
+  }
+  const noAwk = { exec: async (command, args, options) => {
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...process.env, PATH: bare } });
+    if (r.error) throw r.error;
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const plain = join(sub.path, "projects", "-work-my-repo-x", "plain.jsonl");
+  writeFileSync(plain, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: 20 }, () => user("x".repeat(400))), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, plain, null, { max: 4000 })).chunk);
+  const before = { ...tail, last: { at: T0 + 1 } };
+  const failed = await lookBack(noAwk, plain, tail, before);
+  assert.deepEqual([failed.ok, failed.record.looked, failed.record.fallback?.at], [false, undefined, T0 + 1]);
+}
+
+// The response just before the first bytes read: looked for in the `back` bytes before where those
+// bytes start, not before where they end, and a response cut by their start is found whole.
+{
+  const near = join(sub.path, "projects", "-work-my-repo-x", "near.jsonl");
+  const head = [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ""].join("\n");
+  const filler = user("x".repeat(400));
+  const fillers = Array.from({ length: 10 }, () => filler).join("\n") + "\n";
+  writeFileSync(near, head + fillers);
+  const size = Buffer.byteLength(head + fillers);
+  const tail = takeRecord(null, (await readRecord(port, near, null, { max: 4000 })).chunk);
+  // The response ends within 4000 bytes of where the read starts, but not of where it ends.
+  assert.ok(tail.last === null && Buffer.byteLength(head) > size - 8000 && Buffer.byteLength(head) < size - 4000);
+  const back = await lookBack(port, near, tail, null, { back: 4000 });
+  assert.equal(back.record.last?.at, T0 + 3000);
+  // Cut by the read's start: its line begins before the bytes looked in.
+  const cut = takeRecord(null, (await readRecord(port, near, null, { max: size - Buffer.byteLength(head) + 200 })).chunk);
+  assert.equal(cut.last, null);
+  assert.equal((await lookBack(port, near, cut, null, { back: 4000 })).record.last?.at, T0 + 3000);
+}
+
+// Cut short in place (the same file, smaller than the read before ended): what the read before
+// found is no longer in it, so it isn't kept.
+{
+  const shrunk = join(sub.path, "projects", "-work-my-repo-x", "shrunk.jsonl");
+  const filler = user("x".repeat(400));
+  const fillers = (n) => Array.from({ length: n }, () => filler);
+  writeFileSync(shrunk, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...fillers(30), ""].join("\n"));
+  const first = await lookBack(port, shrunk, takeRecord(null, (await readRecord(port, shrunk, null, { max: 4000 })).chunk), null);
+  assert.equal(first.record.last?.at, T0 + 3000);
+  writeFileSync(shrunk, [...fillers(20), ""].join("\n"));
+  const after = takeRecord(first.record, (await readRecord(port, shrunk, first.record, { max: 4000 })).chunk);
+  assert.equal(after.inode, first.record.inode, "the same file");
+  assert.equal((await lookBack(port, shrunk, after, first.record, { back: 4000 })).record.last, null);
 }
 
 // Replaced by a new file (Claude Code moves a record aside and starts it again): read afresh.

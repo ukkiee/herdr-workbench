@@ -89,7 +89,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar, statusBarElement } = await import("../panels/view-status-bar.js");
+const { default: StatusBar, statusBarElement, forgetStatusMemory } = await import("../panels/view-status-bar.js");
 const { default: SystemPopup } = await import("./view-system-popup.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
@@ -115,6 +115,7 @@ function host() {
   return h;
 }
 function openBar(lang = "en") {
+  forgetStatusMemory();
   const h = host();
   const bar = new StatusBar();
   Object.assign(bar, { t: translator(lang), lang, bus });

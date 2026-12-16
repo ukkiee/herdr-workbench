@@ -1287,7 +1287,8 @@ is then the bar's top. An item only as tall as its text would put the popup that
   items with a name read before (`Branch {name} · Couldn't read git: {detail}`): their text may
   be cut short. A failed pull request read keeps the one shown last for the same folder,
   repository and branch, dim (or `—`), with `Couldn't read the pull request: {detail}`. A folder
-  outside any repository, a machine that can't be reached, or every Git item off: no Git items.
+  outside any repository (git's "not a git repository") or every Git item off: no Git items; a
+  machine that can't be reached is a failed read.
   The pull request hides when there is none to show, and the Settings popup's row says why.
 
 - **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells
@@ -1312,14 +1313,52 @@ is then the bar's top. An item only as tall as its text would put the popup that
   `{command} failed (exit {code}): {detail}`, `Couldn't read what {command} printed`,
   `{command} gave no answer` or `Couldn't run the system commands: {detail}`.
 - An item turned off, or not read yet, takes no room; before the first answer the System
-  Section is empty.
+  Section is empty, unless another copy of the bar read it: a copy that starts draws the newest
+  System read of any copy from its first frame. A copy's read of its agent alone, or of a System
+  sample older than one another copy shared, shares nothing.
+- **Held items**: when the bar sees the focus move to another agent (its machine and terminal)
+  or folder (with its machine), a visit starts and the Section draws what it drew last there, at
+  full strength, without a press, a pointer cursor or a tooltip: the words would name an age or a
+  reason no longer true. On an agent or folder it never drew, the Section keeps the items it drew
+  the frame before the move, held the same way; a copy that just started draws nothing there.
+  Never a `—` placeholder. A folder last found to hold no repository draws nothing. Once the
+  swap is due, a visit to no folder, or to a folder this visit's read found to hold no repository,
+  draws an empty Git Section: nothing of the repository the widget held before, and no pull
+  request kept for the folder. A failed git read shows the branch read before only when it was
+  read in the same repository found from the same folder on the same machine. A read
+  started before the visit doesn't count, also when the focus came back to the same agent or
+  folder. The last drawn of the latest 8 agents and 8 folders are kept, the one drawn longest ago
+  dropped first, plain values only (text, icon, cells, color names), for every copy.
+- **Swapping at once**: the visit's reads are the agent's, git's and then the pull request's,
+  each only when it will be made (an agent there, an item of its Section on, the window showing;
+  the pull request once git found a branch, read also for a repository not on GitHub, which
+  answers without gh). A failed read counts as an answer. The agent's read answers when it ends,
+  not when the System read made after it does: the System read is none of them. Once every one answered, the Agent
+  items, the Git items and the pull request change to this visit's values in the same frame and
+  can be pressed. A read still unanswered 2 s (`SWAP_MS`) after its visit began is no longer
+  waited for: from then on each part changes as its own read answers, the others staying held.
+  Once git's read shows, the pull request place holds only the face kept for this folder, and only
+  when it was kept for the repository and branch git's read found: on a folder never drawn, or one
+  whose branch changed meanwhile, it stays empty until the pull request read answers, as the one
+  held is another folder's or branch's and would sit beside this branch. One one-shot timer redraws the bar at `SWAP_MS`; no animation.
 - **The settings button** at the right end: `sliders-horizontal.svg` at 12px in `muted`, tooltip
   `Status bar settings`. A press on it, or a right press anywhere on the bar, opens the
   Settings popup; a press on a System item opens the System popup right above it with its right
   edge on the item's; a press on an Agent item the Agent popup, and a press on a Git item the VCS
   widget's popup (380×520), right above it with its left edge on the item's; each with its bottom
   2px above the bar at any zoom; and a press on the pull request opens it in the browser (a
-  notification says why when that fails).
+  notification says why when that fails). A press checks what it was drawn on against what the
+  bar follows at the press, and opens nothing when they differ: the Agent items the session
+  (terminal, record or rollout, machine) a read of this visit found without failing, the Git items
+  the repository the widget found for the focused folder, the pull request its address. Every visit
+  after the copy's first has the widget let its folder go (`leave`), so whichever read comes next
+  (the widget's catchUp, its poll or a `changed`) takes the folder up as one moved to: the
+  repository and branches emptied, every read started before dropped however late it answers, the
+  folder's repository found again. The Git items stay held, with no press, until a read started
+  after that answers: back on a folder before the widget took the move up, a repository made
+  inside the one before in the meantime is the one shown and pressed. Only git's "not a git
+  repository" empties the Git Section; a machine that doesn't answer or a git that refuses is a
+  failed read, drawn dim with its reason and no press.
 
 ### System popup
 
@@ -2413,10 +2452,31 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   from `terminals()`, read only then. For Claude Code: each Claude account folder's
   `sessions/<pid>.json` (`readTextFile`; of several, the newest `updatedAt`), then one `exec` of
   the record's bytes after the last offset (the last 512 KiB at first, or after another file or
-  one cut short); every 60 s for the same account, one `exec` of `awk` for the usage keys of its
+  one cut short); when a read that didn't start at the record's start finds no answer (one tool
+  result can be larger than 512 KiB), once, one `exec` for the last answer in the 16 MiB before
+  where the first of those bytes start, an answer cut by that start included (`lookBack`: the
+  model, context and cache come from it and the tokens count from it; with none there, the
+  answer read before on the same file stays, unless the file was cut short in place, and the
+  tokens hide; when that `exec` fails, the answer read before shows dim and the next read looks
+  again with it to fall back on). `awk` lists the newest 4 lines that may be an answer (holding
+  `"type":"assistant"` and `"usage"`, and neither `"isSidechain":true` nor
+  `"model":"<synthetic>"`: records hold long runs of synthetic lines that would push the answer
+  out of the 4), newest first, and they come over with their request lines in that one `exec`
+  (each line at most 1 MiB, a request line at most 64 KiB, all of it at most 4 MiB); the newest
+  one `JSON.parse` takes for a main-thread response is it: a line that holds one inside it (a
+  sub-agent's progress) is none. Known limit: a main-thread answer whose tool input holds either
+  of those two texts as it is is no candidate, and the answer before it is taken. When none of the 4 is one and older lines are left, or a newer line can't be
+  parsed, is over 1 MiB or past the 4 MiB, the answer is unknown and the model, context and cache
+  stay empty: the answer before it is never shown as the last one. A scan that fails (no `awk`, or
+  the window not read whole) fails the look, so the answer before shows dim and the next read
+  looks again.
+  Every 60 s for the same account, one `exec` of `awk` for the usage keys of its
   `.claude.json`. For Codex: one `exec` of `lsof`, one of the first lines of rollouts not met
   before, one of the rollout's new bytes. For Claude Code on another machine: one `exec` with
-  `on` and a 5 s timeout, given up by the copy's clock at 5 s too; while it is out, another
+  `on` and a 5 s timeout, given up by the copy's clock at 5 s too, looking in the last 16 MiB in the
+  same `exec` when the last 512 KiB hold 4 candidate lines or fewer, and handing over the
+  candidates of the one session sh picks by `findSession`'s rule (none shows when JSON.parse picks
+  another); a scan that fails fails the read; while one is out, another
   machine's read fails at once with `status.remoteBusy`, and its late answer is dropped. A read
   that fails keeps what was read before, drawn dim.
 - **The Agent popup** runs nothing from `init`. A 1 s timer asks `nextRun` and runs one thing
@@ -4337,13 +4397,14 @@ repositories):
 | `status-read.js` | `DRAWN_SECTIONS` (the Sections with a reader: `agent`, `git`, `system`), `sectionsOn(snapshot)` (those of them the bar draws and the Settings popup lists on the platform of Herdr's `window()`: `system` on macOS only; none with no window), `statusItems(kept, port, git?)` → every item of the table with its state (the Git Section's as `git` gives them, on any platform, the pr item's with `why` when hidden for a reason; `none`, also for an item outside `sectionsOn`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age; an Agent item only for the Active session read, a failure before any value on the model item alone; the limits item by its own read, `failed` when that failed and `stale` once the agent fetched the limits longer ago than `LIMITS_STALE_MS`), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `systemKept(kept)` (the System part alone, `{ asked, last, fail, series }`, which the System popup is handed), `keepAgent(kept, state)` (the agent read's state kept), `readStatus(port, kept)` (what is due read: the Active session's agent, then the System Section in one exec), `dueRead(kept, port, busySince)` (only while the window shows and no read younger than `STUCK_MS` goes: the agent at once when the Active session changed, the System Section on macOS with one of its items on, each every `FAST_MS` in front, `SLOW_MS` behind), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`), `ages(items)` (whether the items can draw otherwise as time goes with nothing read: a System or Agent value shown or stale, an Agent value dim after a failed read; never a Git state), `activeState(kept, port)` (the agent read's state when it is the Active session's, else null: the record the Agent popup sums up) |
 | `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`: the defaults and `status.settings.broken` naming the file; a key that isn't an object: the defaults and `status.settings.keyBroken` naming the file and the key; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws), `savedWith(saved, presses)` (the presses over the choices the file holds, or null when what it holds isn't an object of choices), `withPending(choices, presses)` (what the bar shows: the presses not saved yet over the choices), `unsent(presses, sent)` (the presses a save of `sent` leaves to save: those pressed again to another choice), `shownOf(choices, ids)` (whether each of those items shows by the choices, at its default with none), `FOLDERS_KEY` (`accountFolders`: the key the account folders added and removed are saved under, `{ add, remove }`), `NO_FOLDERS`, `foldersOf(value)` → `{ folders, dropped }` (the folder paths under `add` and `remove`, each once, and how many values weren't one; null when value isn't an object), `takeFolders(read, before)` → `{ folders, reason }` (the same four outcomes: `missing` and `broken` no folders chosen, `error` what was taken before; `status.folders.notObject` for a key that isn't an object, `status.folders.dropped` when values were left out), `withoutFolder(folders, row)`, `withFolder(folders, row)` (back, also when removed by a path linked to it), `addedFolder(folders, path)`, `forgotFolder(folders, path)` (one change each; undefined once nothing is added or removed, so the key leaves the file) |
 | `status-face.js` | `faceOf(item, t)` → `{ id, icon, image?, iconColor?, parts?, badge?, text, cells, tone, dim, tip }` or null for a hidden item (the Git items without a meter: the branch, the commits to push and to pull as `parts` each after its arrow, an operation in progress named by `operationName` with its icon in `ansi3`, a pull request as `#number` with its icon in its state's color (open `done`, draft `dim`, merged `ansi5` with the merge icon, closed `ansi1`) and its checks as a `badge` (passed `done`, failed `ansi1`, running `blocked`, none `dim`; none when they couldn't be read); the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk, at warning pressure, from 90% of the auto-compact point and in a cache's last fifth, `bad` at critical pressure, dim when failed or stale (never the limits while they have a value), the tooltip or the failure's reason (after the tooltip of a branch or an operation read before, whose text may be cut); the model item draws Herdr's icon for the agent's program, `image` when in its own colors; tokens with list-price dollars and the prices' date; the limits as `7d 13%` (the 7-day window, else the longest there is) with another window after it from 75% used (`7d 40% · 5h 82%`), the meter the shown window's, `warn` from 75% and `bad` from 90% of the most used one, the tooltip every window from the shown one with its reset by local day against the clock the values were read by (`readAt`, not the fetch time, which may be ahead) (`06:59`, `tomorrow 06:59`, `Dec 19 06:59`; a reset already passed `reset 06:59`), the plan and how long ago the agent fetched them, said once when stale; a Codex session's cache as how long ago its last response came, `3m ago`), `STATUS_ICONS` (each item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `BEHIND_ICON` (the arrow before the commits to pull), `MERGED_ICON` (a merged pull request's), `CI_ICONS` (the checks' badge: `pass`, `fail`, `pending`, `none`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ago(ms)` (how long ago in a few characters: `45s`, `3m`, `16h`, `2d`), `ageSpan(ms, t)` (the same written out: `16 hours`, `16시간`), `ageWords(ms, t)` (how long ago a value was read); every age goes by one rule: whole seconds under a minute, minutes under an hour, hours under a day, else days, `compact(n)` (tokens in a few characters: `950`, `121K`, `1.2M`), `grouped(n)` (digits in groups of three), `dollars(n)` (`$1,234.50`), `clock(ms)` (`HH:MM`) |
+| `status-held.js` | `keepFaces(kind, key, faces)` (the faces a read of this visit drew for an agent or a folder, kept as plain values without the tooltip, the newest of its kind), `heldFaces(kind, key)` → the faces kept for it, as `heldOf` draws them, or null when none are kept (the bar then holds the faces of its frame before); `heldOf(faces)` → copies at full strength, without a tooltip and marked inert (no press); `forgetHeld()`, `HELD_MAX` (8 per kind, the one drawn longest ago dropped first), `HELD_KINDS` (`agent`, `git`); an unknown kind throws. Module state, shared by every copy of the bar |
 | `status-git.js` | `gitStates(heads, op, last)` → `{ states: { branch, sync, operation }, last }` (the Git Section's states from what the Status bar's VCS widget read, decided by `widgetFace`: the branch or a detached HEAD's short commit, the commits to push and to pull when either is not 0, an operation in progress in place of both; a failed read dim with git's first line as `status.gitFailed` and `last`, the values read before in that repository; no repository: all none) |
 | `status-pr.js` | `readPr({ exec, git, root }, accounts)` → `{ kind: "shown", pr: { number, state, ci, url }, owner, login }`, `{ kind: "none", reason, args }` or `{ kind: "failed", detail }` (the branch's pull request on GitHub under its name on the remote it tracks, else `origin`: an open one before the newest; gh on this computer through `sh -c` with the repository named, `gh api --hostname github.com --include` GETs only; the reason by the shell's 127 (`noGh`), gh's exit 4 (`signedOut`), GitHub's 401, 403 but the rate limit, and 404 for every account gh lists on github.com (`noAccess`), an address not on github.com or no such remote (`notGithub`), an empty list (`noPr`), a detached HEAD (`noBranch`); another account's token read by the shell from `gh auth token` into `GH_TOKEN`, never an argument; the account that answered first for the owner next time), `githubRepo(url)` → `{ owner, name }` or null (git's URL and scp-like forms, github.com only), `ciOf(runs, status)` (`fail`, `pending`, `pass` or `none` from the check runs and the commit statuses; null when fewer runs were read than GitHub counts and none of them failed), `prKey(widget)`, `keepPr(kept, key, result, now)`, `prDue(kept, key, now, busySince)` (at once for a new folder, repository or branch, then every `PR_MS`, never while a read younger than `PR_STUCK_MS` goes), `prState(kept, key)` (the pr item's state; none with `why` `{ key, args }`), `prReason(kept, key)` (that reason alone, for the Settings popup), `PR_REASONS`, `PR_MS` (60 s), `PR_STUCK_MS` (2 min) |
 | `claude-models.js` | `modelName(model)` (`claude-opus-5-5` → `Opus 5.5`, an id it doesn't know as it is), `windowOf(model, requested)` → `{ window, compactAt }` or null (Claude Code's model rules: Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later 1M compacting near 400K, Opus 4.6 and Sonnet 4.6 1M only as `[1m]`, other Claude models 200K, Mythos none), `PRICES_AS_OF` (the day of the list prices), `tokensOf(usage)` → `{ input, write5m, write1h, read, output }` (a write not split by lifetime counts as 5-minute), `costOf(model, usage)` → dollars at list prices, US-only inference 1.1 times, Haiku 5.5's dearer prices over a 100K prompt, or null for a model without a price or a fast-mode request, `priceRules()` → `{ pattern, prices, long, longPrompt, usOnly }` (the prices and rules `costOf` goes by, as plain data, for the session helper that prices requests in node) |
 | `active-session.js` | `followAgent(memory, { focused, agents, spaces })` → `{ memory, agent }` (the Active session: the focused pane's agent, a layout terminal block's by its terminal, else the agent focused last in the same space, which `memory` keeps per space; none once its pane closes or it moves to another space; a space no longer listed is forgotten; the same `memory` object when nothing changed), `agentKind(agent)` → "claude", "codex" or null (by the agent's report or its program) |
 | `agent-accounts.js` | `ACCOUNTS_SCRIPT` (one `sh -c` that lists the home's `.claude*` and `.codex*` folders and the added ones with their real paths and those of their `sessions/` and `projects/`, and the removed ones' real paths), `readAccounts(port, home, saved)` → `{ ok: true, accounts }` or `{ ok: false, msg }` (`status.accountsFailed`; one exec, 10 s timeout; `saved`: `{ add, remove }` of absolute paths), `accountsFrom(stdout, saved)` → `[{ kind, path, real, sessions, projects }]` (the account folders: a Claude one holds `sessions/` or `projects/`, a Codex one `sessions/`; a found folder's kind by its name, an added one's by what it holds; removed by path or real path; one per real path, the first in name order), `listFolders(port, home, saved)` → `{ ok: true, rows }` or the same failure (the Settings popup's list from the same exec), `folderRows(stdout, saved)` → `[{ path, real, kind, how, on, removedBy }]` (each folder with records once by its real path, `found` or `added`, off when removed; then an added folder gone or without records and a removed one gone; `removedBy` the removed paths that name it), `checkFolder(port, home, saved, picked)` → `{ ok: true, outcome }` (`added`, `noRecords` without `sessions/` or `projects/`, or `same` with the folder of the list that has its real path) or the same failure, `isFolderPath(path)` (absolute, no tab or line break) |
-| `claude-remote.js` | `readRemoteAgent(port, state, agent, machine)` → the state `readAgent` gives, with its machine set, no limits and a record of the last answer alone (one exec of `REMOTE_SCRIPT` on the machine, `on` and a `REMOTE_MS` timeout, also by the copy's clock `port.wait`; the session file named by the terminal's foreground pid in the machine's `~/.claude*` folders, one per real path, the one updated last; its record found by session id under `projects/`; of the record's last `RECORD_MAX` bytes only the main thread's last answer and its request; `status.remoteFailed` with Herdr's reason in one line, `status.remoteSlow` past `REMOTE_MS`, its late answer dropped, `status.remoteBusy` while an exec is still out; a failure keeps what was read before), `REMOTE_SCRIPT`, `REMOTE_MS` (5 s) |
-| `claude-session.js` | `pidOf(terminals, address)` (the foreground pid Herdr's `terminals()` gives for the terminal, else null), `projectFolder(cwd)` (every character but letters and digits a dash), `findSession(port, accounts, pid)` → `{ ok: true, session }` (`{ account, sessionId, cwd, version, path }` from the Claude account folder whose `sessions/<pid>.json` names the pid, else null) or `{ ok: false, msg }` (`status.recordFailed`), `readRecord(port, path, record, { max })` → `{ ok: true, chunk }` (`{ inode, size, from, text }`, the bytes added since `record` read, its last `max` at most, or null without a file) or `{ ok: false, msg }` (one exec of tail in sh), `takeRecord(record, chunk)` (tokens and list-price dollars of the responses counted once by message and request id, synthetic and sidechain lines out, null dollars once one has no price; `since`, when the count starts if not at the record's start; the last response's model, effort, version, context and its request's start and cache TTL), `RECORD_MAX` (512 KiB), `utf8Length(text)` (the bytes a text takes in UTF-8, what a record's offset counts in) |
+| `claude-remote.js` | `readRemoteAgent(port, state, agent, machine)` → the state `readAgent` gives, with its machine set, no limits and a record of the last answer alone (one exec of `REMOTE_SCRIPT` on the machine, `on` and a `REMOTE_MS` timeout, also by the copy's clock `port.wait`; the session file named by the terminal's foreground pid in the machine's `~/.claude*` folders, one per real path, the one updated last; its record found by session id under `projects/`; of the record's last `RECORD_MAX` bytes (its last `LOOK_BACK` when those hold `ANSWER_LINES` candidates or fewer) only the newest `ANSWER_LINES` candidates of the one session sh picked, with their requests, for `answerOf`; `status.remoteFailed` with Herdr's reason in one line, `status.remoteSlow` past `REMOTE_MS`, its late answer dropped, `status.remoteBusy` while an exec is still out; a failure keeps what was read before), `REMOTE_SCRIPT`, `REMOTE_MS` (5 s) |
+| `claude-session.js` | `pidOf(terminals, address)` (the foreground pid Herdr's `terminals()` gives for the terminal, else null), `projectFolder(cwd)` (every character but letters and digits a dash), `findSession(port, accounts, pid)` → `{ ok: true, session }` (`{ account, sessionId, cwd, version, path }` from the Claude account folder whose `sessions/<pid>.json` names the pid, else null) or `{ ok: false, msg }` (`status.recordFailed`), `readRecord(port, path, record, { max })` → `{ ok: true, chunk }` (`{ inode, size, from, text }`, the bytes added since `record` read, its last `max` at most, or null without a file) or `{ ok: false, msg }` (one exec of tail in sh), `takeRecord(record, chunk)` (tokens and list-price dollars of the responses counted once by message and request id, synthetic and sidechain lines out, null dollars once one has no price; `since`, when the count starts if not at the record's start; the last response's model, effort, version, context and its request's start and cache TTL), `lookBack(port, path, record, before, { back })` → `{ ok: true, record }` or `{ ok: false, msg, record }` (for a record read past its start with no response, once: the last response of the `back` bytes before where its first read started, one cut by that start included, the counts starting at it, `looked` set; none found: `before`'s last response on the same file unless it was cut short below where `before` ended, nothing counted; failed: that response as `fallback`, which the Agent items draw dim and the next look falls back on), `ANSWER_SH` (the sh, here and in `claude-remote.js`, that lists the newest lines that may be a main-thread response, newest first, with their request lines, and exits 3 when the scan fails), `ANSWER_LINES` (4 lines a look), `ANSWER_LINE` (1 MiB, the longest line handed over), `REQUEST_LINE` (64 KiB, the longest request line handed over), `ANSWER_BYTES` (4 MiB, the most one exec prints of them), `answerOf(lines)` (the newest line `JSON.parse` and `isAnswer` take for a main-thread response with its request line; unknown when a newer one can't be parsed or wasn't handed over, or older candidates are left; else done), one exec a look, `RECORD_MAX` (512 KiB), `LOOK_BACK` (16 MiB), `utf8Length(text)` (the bytes a text takes in UTF-8, what a record's offset counts in) |
 | `codex-session.js` | `openRollouts(port, pid)` → `{ ok: true, paths }` or `{ ok: false, msg }` (`status.recordFailed`; one exec of lsof in sh, the `rollout-*.jsonl` files the process holds open, none once it is gone; a failure without lsof), `accountOf(accounts, path)` (the first Codex account folder whose `sessions/` real path holds the rollout, so a folder linked to another's counts once), `readHeads(port, paths)` (one exec: each rollout's first line and last `turn_context` line), `headOf(first, turnLine)` → `{ cli, id, version, turn }` or null before a `session_meta` is written, `findRollout(port, accounts, pid, heads)` → `{ ok: true, session, heads }` (`{ account, path, id, version, turn }` for the one rollout with `source` "cli" held open under a Codex account folder, else null; first lines read once per rollout) or a failure, `readRollout(port, path, record)` (`readRecord`'s), `takeRollout(record, chunk)` (the last `turn_context`'s model and effort, the last response's model, the last `token_count`'s session total, context, window and time, and its `rate_limits`), `limitsOf(limits)` → `{ windows: [{ id, used, resetsAt }], plan, fetchedAt }` (shortest window first, named by length, `5h`, `7d`) or null |
 | `claude-limits.js` | `usageFile(home, account)` (the account folder's `.claude.json`: `~/.claude.json` for `~/.claude`, inside any other), `readLimits(port, file)` → `{ ok: true, limits }` or `{ ok: false, msg }` (one exec of awk in sh printing only the top-level `cachedUsageUtilization` and `oauthAccount`, 10 s timeout; `status.limitsNoFile` without the file, `status.limitsFailed` when it can't be read, else `limitsOf`'s), `limitsOf(found, file)` → `{ windows: [{ id, used, resetsAt }], plan, fetchedAt }` (the 5-hour and 7-day shares used, a window Claude Code gives none for left out; the plan's display name or null) or a failure (`status.limitsNoKey` without the cache, `status.limitsShape` without a fetch time or any window), `LIMITS_MS` (1 min: how often the limits are read again), `LIMITS_STALE_MS` |
 | `status-agent.js` | `noteFocus(kept, port)` (the Active session's memory brought up to date on each draw, the same `kept` when unchanged), `activeAgent(kept, port)` → the Active session's agent when it is Claude Code in a space Herdr lists or Codex in a space of this computer, else null, `machineOf(port, agent)` (the machine of the agent's space, null for this computer), `readAgent(port, state, agent)` → `{ address, kind, accounts, pid, session, record, limits, at, fail }` (the account folders every `ACCOUNTS_MS` or when the choices change; the foreground pid from `terminals()`, no session without one; the session file; the session's account limits every `LIMITS_MS` or at once for another account, their failure kept apart in `limits.fail` with the limits read before; the record's new bytes; a failure keeps what was read before; for a Codex agent lsof, the first lines of rollouts not met before, then the rollout's new bytes; a Claude Code agent of another machine is read by `claude-remote.js` instead), `limitsFailure(state)` (the failed limits read of the session's account, a Codex session's failed rollout read, else null), `agentValues(state, agent, now)` → `{ model, context, cache, tokens, limits, version }` or null without a session (the model's name, effort and Herdr's icon for the program; the context against the model's window; the cache's TTL, end and time left; tokens and list-price dollars with `since` and the prices' date; the account's limits with their age and the plan; the CLI version; a Codex session's cache as how long ago its last response came, its context with no compact point, its tokens with no price and the limits its rollout carried; no tokens or limits for a Claude Code agent of another machine), `ACCOUNTS_MS` (10 min) |
@@ -5343,11 +5404,15 @@ plain strings (`VIEWER_TABLES`).
   it behaves.
 - **For the Agent Section**, on any OS, each `exec` a `/bin/sh -c` script with a 10 s timeout:
   `ACCOUNTS_SCRIPT` (`cd`, `pwd -P`, `printf` over the home's `.claude*` and `.codex*` and the
-  added folders), the record's new bytes (`ls -i`, `wc -c`, `tail -c`, `head -c`), the account's
+  added folders), the record's new bytes (`ls -i`, `wc -c`, `tail -c`, `head -c`), the last answer
+  before them when they hold none (`ls -i`, `tail -c`, `head -c`, `awk`, one run), the account's
   usage keys (`awk` over `.claude.json`), and for Codex `lsof -p <pid> -Fn` (a failure without
   `lsof`) and the rollouts' first lines (`head -n 1`, `grep -F` for the last `turn_context`,
   `tail -n 1`). For Claude Code on another machine, `REMOTE_SCRIPT` there with `on` and a 5 s
-  timeout: `sed`, `grep`, `tail -c`, `head`, `tr`, about 2 KB back. When it reads: "Status bar"
+  timeout: `sed`, `grep`, `awk`, `wc -c`, `tail -c`, `head`, `tr`, some KB back (one session's newest 4
+  answer lines and their requests, at most 4 MiB); the last answer is looked for in the record's
+  last 512 KiB, else its last 16 MiB, in the same run.
+  When it reads: "Status bar"
   under How it behaves.
 - **For the Status bar's Pull request item**, always on this computer (no `on`): each call one
   `exec("sh", ["-c", GH_SCRIPT, "sh", "github.com", <login or "">, …args], { timeout: 20000 })`.
@@ -6600,7 +6665,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (199 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (200 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -8469,8 +8534,21 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     answer the bar's left side shows the model and effort, the context with a meter, the cache
     counting down from `5m` or `60m`, the tokens with dollars, the usage limits and the version
     `claude --version` prints. The tokens' tooltip ends `at API list prices (<date>)`.
+    Ask it to read a file larger than 512 KiB, and while it works on, focus another agent's
+    space and come back: the model, context, cache and tokens still show. In a session whose
+    record has more than 4 `"model":"<synthetic>"` lines after its last answer (`grep -c` on
+    the record's tail), the model still shows.
 13. Focus a shell pane in the same space: the Agent items stay. Close the Claude Code pane: the
     Agent Section empties within 5 seconds. A space where no agent was focused has none.
+    Reinstall, then move between two spaces, each with an agent in a repository: the left side
+    never shows `—`; it keeps the space before's items, not pressable, and then changes the
+    Agent and Git items and the pull request in the same frame, within about 2 seconds. With
+    the network cut off (so gh answers late), move from a repository showing a pull request to one
+    the bar never showed: after about 2 seconds its branch shows with no pull request beside it.
+    From that repository, focus a pane with no folder, then a folder that holds no repository:
+    each time the Git Section empties, with no pull request left in it. Focus another space, run
+    `git switch -c other` in a repository that showed a pull request, and focus it again with the
+    network still cut off: `other` shows with no pull request beside it.
 14. In a space on this computer, start Codex and send it a prompt: the model and effort, the
     context, the cache as `<n>m ago`, the tokens without dollars, the limits Codex sent and
     `codex --version`'s version. Step 3's loop with `pgrep -f 'lsof -p'` prints a new pid about
@@ -8529,7 +8607,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     `This computer's only` line into view.
 19. In a space on another machine with Claude Code (when you have one): the model, context,
     cache and version show; the tokens and usage limits don't. This session sums it up on that
-    machine.
+    machine. With that machine cut off as in step 62, focus a terminal there in a repository you
+    read before: the Git items stay, dim with the reason on hover, and a press on them opens
+    nothing; they don't go away as for a folder with no repository.
 20. In a space on this computer, focus a terminal in a throwaway clone whose branch tracks a
     remote: after the Agent items the bar shows the branch, `Branch <name>` on hover. Run
     `git commit --allow-empty -m check`: `↑1` comes beside it at once, `1 commit to push` on
@@ -8555,4 +8635,13 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     Section leaves the bar, and the next 60 seconds count about half as many, the VCS widget
     block's alone. Check them again, then `git config --global --unset trace2.eventTarget` and
     remove the file.
-25. `herdr-app status` reports no mod error after steps 1–24.
+25. Read the bar in a space with Claude Code, then switch to a space with another Claude Code
+    session never focused before: the Agent items show `—` at full strength with no tooltip, and
+    within 5 seconds that session's values. Switch back: the first session's values show at
+    once, full strength, and a press on the model item opens nothing until they are read again
+    (within 5 seconds); then it opens the Agent popup. Focus a terminal in a folder that holds no
+    repository and back: the branch goes and comes back without a `—` in between. Focus a
+    terminal in a folder inside a repository, run `git init` there from another space's terminal
+    and focus the first terminal again: the branch shown then, and the popup a press on it opens,
+    are the new repository's.
+26. `herdr-app status` reports no mod error after steps 1–25.

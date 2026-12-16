@@ -11,7 +11,7 @@ import "../../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { widgetFace } from "../../../core/app/git-heads.js";
@@ -171,6 +171,47 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
   await read();
   assert.deepEqual(widgetFace(widget.heads, widget.op), { kind: "detached", name: raw(["rev-parse", "HEAD"]).slice(0, 7) });
   assert.deepEqual(tagReads(), [], "a HEAD detached at a tag shows its commit without reading the tags");
+}
+
+// The folder's repository goes, and the widget lets the folder go (leave) and reads it again: the
+// git folder watch stops then, not at that folder's next change.
+{
+  const repo = realpathSync(tempDir("git-tools-widget-"));
+  const raw = (args) => execFileSync("git", args, {
+    cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+  }).trim();
+  raw(["init", "-q", "-b", "main"]);
+  raw(["commit", "-q", "--allow-empty", "-m", "a"]);
+  const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
+    execFile(cmd, args, { cwd }, (err, stdout, stderr) => {
+      if (err && typeof err.code !== "number") return reject(err);
+      resolve({ code: err ? err.code : 0, stdout, stderr });
+    });
+  });
+  let stopped = 0;
+  const watchSettled = () => ({ stop() { stopped++; } });
+  const { VcsWidget: Watching } = await loadModule("view-vcs-widget.js", { herdr: { exec }, "../shared/ui.js": { readBlocked: () => false, watchSettled } });
+  const spawned = [];
+  const cx = {
+    notify() {},
+    timer: { after() { return { cancel() {} }; }, every() { throw new Error("a periodic timer: not part of this test"); } },
+    spawn(fn) { spawned.push(fn(cx)); },
+  };
+  const settle = async () => { while (spawned.length) await Promise.all(spawned.splice(0)); };
+  const widget = new Watching();
+  widget.init({ where: () => ({ folder: repo, on: null }) });
+  widget.refresh(cx);
+  await settle();
+  assert.ok(widget.watcher, "the repository's git folder is watched");
+  renameSync(join(repo, ".git"), join(repo, "was-git"));
+  widget.leave();
+  // The read comes at once rather than after the folder's dwell, which this host's timers never ring.
+  widget.stay = { moved() {}, hold: () => false, late: () => false };
+  widget.refresh(cx);
+  await settle();
+  assert.equal(widget.repo, null);
+  assert.deepEqual([stopped, widget.watcher], [1, null], "the watch stops with the repository");
 }
 
 console.log("vcs-widget-start: ok");

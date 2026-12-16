@@ -11,6 +11,18 @@
 // the focus for the Active session (Herdr redraws the bar when it moves) and, when it moved to
 // another agent, reads at once.
 //
+// Moving the focus never empties the bar. A visit starts when the bar sees the focus on another
+// target: an agent (its machine and terminal) for the Agent Section, a folder (and its machine)
+// for the Git Section. Until the reads the move asks for answer (the agent's, git's and then the
+// pull request's; a read that won't be made, as with no agent there or every item of it off, is
+// not waited for; the agent's answers when it ends, not when the System read after it does), each Section draws what it drew last on its target (status-held.js, shared by
+// every copy), or else what it drew the frame before the move, or nothing on a copy just started;
+// those faces have no press and no tooltip. Once all answered, every Section changes in the same
+// frame. Past SWAP_MS each changes as its read answers, and one timer redraws the bar then. A
+// press opens only what this visit's read found, and checks at the press that the bar still
+// follows it: the session (its record or rollout), the repository, the pull request's address. A
+// copy that starts draws the last System read from its first frame.
+//
 // A press on an Agent item opens the Agent popup (view-agent-popup.js) right over it, its left
 // edge on the item's as the Agent Section sits at the bar's left end, with the
 // record of the Active session it then follows and what the bar shows of it in its props.
@@ -59,13 +71,14 @@ import { readPr, keepPr, prDue, prState, prKey } from "../../../core/app/status-
 import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
-import { statusItems, keepReading, readStatus, dueRead, systemKept, activeState, ages, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
+import { statusItems, readStatus, dueRead, systemKept, activeState, ages, sectionsOn, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
 import { summaryTarget } from "../../../core/app/session-helper.js";
-import { noteFocus } from "../../../core/app/status-agent.js";
+import { noteFocus, activeAgent, machineOf } from "../../../core/app/status-agent.js";
 import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFolders, choose, savedWith, withPending, unsent, shownOf, foldersOf, addedFolder } from "../../../core/app/status-settings.js";
 import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.js";
+import { keepFaces, heldFaces, heldMatch, heldOf, forgetHeld } from "../logic/status-held.js";
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { AGENT_POPUP, agentHead } from "../logic/agent-popup-model.js";
@@ -86,6 +99,9 @@ const TEXT_MAX = 240;
 // Section's cyan; the Git Section's branch in the accent.
 const SECTION_COLORS = { agent: "ansi5", git: "accent", system: "ansi6" };
 export const DIM = 0.5;
+// ms after a move: reads still unanswered then are no longer waited for, and each Section changes
+// as its own read answers.
+export const SWAP_MS = 2000;
 // ms after the bar starts: a first read still unanswered then is made again once.
 const FIRST_LOOK = 6000;
 // ms after the bar starts: choices still unread then (neither read answered) are waited for no
@@ -283,9 +299,16 @@ const SYSTEM_PORT = { snapshot: window, exec, readFile: null, now: Date.now, set
 // has a state, so the popups' draws never read Herdr's focus or agents.
 export const statusHere = () => statusPort(SYSTEM_PORT);
 
-// The last read any Status bar copy kept, or null. Module state: the copies share the module.
+// The System Section's part of the last read any Status bar copy kept (systemKept), or null. Module
+// state: the copies share the module, and a copy that starts draws it from its first frame.
 let latest = null;
 export const latestKept = () => latest;
+// forgetStatusMemory(): what the copies kept is dropped, so the next copy starts as the first one
+// does (for tests).
+export function forgetStatusMemory() {
+  latest = null;
+  forgetHeld();
+}
 // The Git Section's states any copy drew last (gitItems), or null: the Settings popup's reason
 // lines come from them.
 let latestGit = null;
@@ -294,10 +317,21 @@ export const latestGitStates = () => latestGit;
 // Whether one of the items is on, by the choices every copy goes by: an item turned off is not read.
 const anyShown = (ids) => STATUS_ITEMS.some((item) => ids.includes(item.id) && itemShown(item, saved));
 const GIT_IDS = STATUS_ITEMS.filter((item) => item.section === "git").map((item) => item.id);
+const AGENT_IDS = STATUS_ITEMS.filter((item) => item.section === "agent").map((item) => item.id);
 
 // spotAbove(e, size, edge) → where a popup of size ({ width, height }, layout px) opens over the
 // press e, at Herdr's zoom (ui-size.js pressAbove): every popup the bar opens takes its spot here.
 const spotAbove = (e, size, edge) => pressAbove(e, { width: size.width, height: size.height, edge, zoom: zoomOf(settings()) });
+
+// sessionOf(state) → what a press on the Agent items may open, for an agent read state: its
+// terminal, kind, machine and record (a Codex rollout's too, which summaryTarget doesn't name); null
+// with no session found, or with the read failing, as a failed read keeps the session read before.
+const sessionOf = (state) => (state?.session && !state.fail ? JSON.stringify([state.address, state.kind, state.machine ?? null, state.session.path ?? null]) : null);
+// readAgain(kept) → kept with its agent read due at once (status-read.js dueRead): what it holds was
+// read on a visit before.
+const readAgain = (kept) => (kept.agent ? { ...kept, agent: { ...kept.agent, at: null } } : kept);
+const sameRepo = (a, b) => Boolean(a && b) && a.root === b.root && (a.on ?? null) === (b.on ?? null);
+const prUrl = (state) => (state.value ?? state.last)?.url ?? null;
 
 const popupKey = (view) => `${view}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -310,8 +344,24 @@ export default class StatusBar extends WidgetHost {
     this.presses = popupPress();
     // No Section reads before the choices are: an item turned off runs no command at all.
     this.choicesRead = false;
-    this.kept = keepReading(null, null);
+    this.kept = systemKept(latest);
     this.busySince = null;
+    // A visit lasts while the bar sees the focus on one target: the Agent Section's (its machine and
+    // terminal, null with no Active session) or the Git Section's (the folder and machine, null with
+    // no folder). Each new one counts up (id). agentSeen, prSeen: the visit a read answered on.
+    // session: what a press on the Agent items may open (sessionOf).
+    // since: when the visit began; held: the faces drawn until its read shows, own: whether those are
+    // the ones kept for its target rather than the frame before's (heldFor); heldPr: the pull request
+    // key the pr face among those was kept for (status-held.js heldMatch), or null; shown, prShown: its
+    // read (the pull request's) shows, for the rest of the visit (shownParts).
+    // drawn: each Section's faces of the last frame, held by the next visit that has none kept.
+    this.drawn = { agent: [], git: [] };
+    this.agentVisit = { key: undefined, id: 0, since: 0, held: [], own: false, shown: false };
+    this.agentSeen = -1;
+    this.session = null;
+    this.gitVisit = { key: undefined, id: 0, since: 0, held: [], own: false, heldPr: null, shown: false, prShown: false };
+    this.swapSoon = oneTimer();
+    this.prSeen = -1;
     this.asks = 0;
     this.soon = oneTimer();
     this.answered = false;
@@ -320,7 +370,7 @@ export default class StatusBar extends WidgetHost {
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx));
     cx.timer.every(FAST_MS, (cx) => this.tick(cx));
-    this.gitKept = null; // { context, last }: what status-git.js kept of the widget's folder
+    this.gitKept = null; // { key, last }: what status-git.js kept of the widget's folder and repository (gitItems)
     this.pr = null; // what status-pr.js keepPr kept of the pr item's reads
     this.prBusy = null; // when the pr read going started, or null
     this.prAsks = 0;
@@ -334,15 +384,81 @@ export default class StatusBar extends WidgetHost {
   popupAt(e) { return spotAbove(e, { width: POPUP_WIDTH, height: POPUP_HEIGHT }, "left"); }
 
   // The Git Section's states from the widget's last read. What a failed read keeps is the
-  // folder's: another folder starts without it.
+  // repository's as found from that folder on that machine: another folder, or another repository
+  // found from the same one, starts without it.
   gitItems() {
     const widget = this.widget;
-    const kept = this.gitKept?.context === widget.context ? this.gitKept.last : null;
+    const key = JSON.stringify([widget.context, widget.repo?.root ?? null]);
+    const kept = this.gitKept?.key === key ? this.gitKept.last : null;
     const { states, last } = gitStates(widget.heads, widget.op, kept);
-    this.gitKept = { context: widget.context, last };
+    this.gitKept = { key, last };
     latestGit = { ...states, pr: prState(this.pr, prKey(widget)) };
     return latestGit;
   }
+
+  // The Agent Section's target now: its machine and terminal, or null with no Active session.
+  agentKeyNow() {
+    const agent = activeAgent(this.kept, this.port);
+    return agent ? JSON.stringify([machineOf(this.port, agent), agent.address]) : null;
+  }
+
+  // A move of the focus to another agent starts a visit: nothing read before counts for it, and its
+  // agent is read at once.
+  noteAgentVisit() {
+    const key = this.agentKeyNow();
+    if (key === this.agentVisit.key) return;
+    this.agentVisit = { key, id: this.agentVisit.id + 1, since: this.port.now(), ...this.heldFor("agent", key), shown: false };
+    this.session = null;
+    this.kept = readAgain(this.kept);
+  }
+
+  // heldFor(kind, key) → { held, own }: what a visit to the target named key draws until its read
+  // shows, the faces kept for it (own), else those the Section drew the frame before.
+  heldFor(kind, key) {
+    const kept = key === null ? null : heldFaces(kind, key);
+    return { held: kept ?? heldOf(this.drawn[kind]), own: kept !== null };
+  }
+
+  // Whether the Agent Section's read answered: a read answered on this visit, still the focus's.
+  agentLive() {
+    return this.agentVisit.key !== null && this.agentSeen === this.agentVisit.id && this.agentKeyNow() === this.agentVisit.key;
+  }
+
+  // The Git Section's target now: the folder and machine the widget is to follow, or null.
+  gitKeyNow() {
+    const at = this.where();
+    return at.folder ? this.widget.contextKey(at) : null;
+  }
+
+  // Every visit after the copy's first one starts with the widget letting its folder go
+  // (VcsWidget.leave): back on a folder before the widget took the move away up, it never left it,
+  // and a repository may have been made in it meanwhile. So whatever reads next, the widget's catchUp
+  // or a poll or a `changed`, finds the repository again, and a read started before is dropped.
+  // The first visit counts every read of the widget's folder: the widget may read it before the
+  // bar's first frame.
+  noteGitVisit(cx) {
+    const key = this.gitKeyNow();
+    if (key === this.gitVisit.key) return;
+    if (this.gitVisit.key !== undefined) this.widget.leave();
+    if (cx) this.widget.catchUp(cx);
+    this.gitVisit = { key, id: this.gitVisit.id + 1,
+      since: this.port.now(), ...this.heldFor("git", key), heldPr: key === null ? null : heldMatch("git", key), shown: false, prShown: false };
+    // The pull request too is read at once (status-pr.js prDue), and drawn only once that answers.
+    if (this.pr) this.pr = { ...this.pr, at: null };
+  }
+
+  // Whether the Git Section draws the widget's read: it follows the visit's folder, and a read it
+  // started since it took that folder up answered (noteGitVisit).
+  gitLive() {
+    const visit = this.gitVisit, widget = this.widget;
+    return visit.key !== null && this.gitKeyNow() === visit.key && widget.context === visit.key && !widget.recalled && widget.answer > widget.since;
+  }
+
+  prLive() { return this.gitLive() && this.prSeen === this.gitVisit.id; }
+
+  // What pr reads belong to: the widget's repository and branch, only while the Git Section draws
+  // the widget's read of this visit (gitLive).
+  prKeyNow() { return this.gitLive() ? prKey(this.widget) : null; }
 
   // Whether the pull request is due a read (status-pr.js prDue): only while the window shows and
   // the pr item is on, once this copy read the choices.
@@ -353,25 +469,29 @@ export default class StatusBar extends WidgetHost {
   // Reads the pull request when due (prWanted). A read for a key the widget has left since is
   // kept for that key: the next tick reads the new one.
   prTick(cx) {
-    const key = prKey(this.widget), repo = this.widget.repo, now = this.port.now();
+    this.noteGitVisit(cx);
+    const key = this.prKeyNow(), repo = this.widget.repo, now = this.port.now();
     if (!repo || !this.prWanted(key, this.prBusy)) return;
-    const ask = ++this.prAsks;
+    const ask = ++this.prAsks, visit = this.gitVisit.id;
     this.prBusy = now;
     spawnOrUndo(cx, () => { this.prBusy = null; }, async (cx) => {
       const result = await readPr({ exec: this.port.exec, git: repo.git, root: repo.root }, this.pr?.accounts ?? null);
       if (ask !== this.prAsks) return;
       this.prBusy = null;
       this.pr = keepPr(this.pr, key, result, this.port.now());
+      // An answer for a visit before, or another branch since, is kept but read again at once.
+      if (visit === this.gitVisit.id && key === this.prKeyNow()) this.prSeen = visit;
+      else this.pr = { ...this.pr, at: null };
       cx.notify();
     });
   }
 
   // e: the press on the pr item; opens the pull request it shows in the browser, in the click
-  // (cx.open_url wants it there), and says so when that fails.
-  openPr(_e, cx) {
-    const state = prState(this.pr, prKey(this.widget));
-    const url = (state.value ?? state.last)?.url;
-    const way = url ? systemOpen("address", url, this.port.snapshot()?.platform ?? null) : null;
+  // (cx.open_url wants it there), and says so when that fails. drawn: the address the item was
+  // drawn with; nothing opens once the bar's pull request is another (another folder, branch or read).
+  openPr(_e, cx, drawn) {
+    const url = this.prLive() ? prUrl(prState(this.pr, this.prKeyNow())) : null;
+    const way = url && url === drawn ? systemOpen("address", url, this.port.snapshot()?.platform ?? null) : null;
     if (!way) return;
     runOpening(way, { exec: this.port.exec, openUrl: (address) => cx.open_url(address) }).then((result) => {
       if (!result.ok) notify(openFailedNotice("address", result, this.t), this.t);
@@ -413,12 +533,28 @@ export default class StatusBar extends WidgetHost {
     }
     const ask = ++this.asks;
     this.busySince = this.port.now();
-    spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
-      const kept = await readStatus(this.port, this.kept);
-      if (ask !== this.asks) return;
+    this.noteAgentVisit();
+    const visit = this.agentVisit.id, before = this.kept.agent, sampled = this.kept.asked;
+    const take = (kept) => {
       // The focus noted by draws during the read is newer than the one the read started from.
-      this.kept = { ...kept, memory: this.kept.memory };
-      latest = this.kept;
+      let next = { ...kept, memory: this.kept.memory };
+      // readAgent answers a new state each time it reads: the same one means no agent read now. One
+      // that answers on a later visit is that visit's to read again.
+      if (visit !== this.agentVisit.id) next = readAgain(next);
+      else if (kept.agent && kept.agent !== before) {
+        this.agentSeen = visit;
+        this.session = sessionOf(kept.agent);
+      }
+      this.kept = next;
+    };
+    spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
+      // The agent's read shows as soon as it answers: the System read after it doesn't hold it back.
+      const kept = await readStatus(this.port, this.kept, (read) => { if (ask === this.asks) { take(read); cx.notify(); } });
+      if (ask !== this.asks) return;
+      take(kept);
+      // Shared only when this read sampled the System Section (keepReading stamps asked) and no copy
+      // shared a newer sample since.
+      if (kept.asked !== sampled && (latest?.asked ?? -Infinity) <= kept.asked) latest = systemKept(kept);
       this.busySince = null;
       this.answered = true;
       cx.notify();
@@ -493,20 +629,96 @@ export default class StatusBar extends WidgetHost {
     answer.finally(() => this.presses.closed(shown));
   }
 
+  // shownParts(cx, live) → { agent, git, pr }: which of the visits' reads show, live being which
+  // answered. A read not shown yet shows once every read the visits wait for answered, or once
+  // SWAP_MS passed since its visit began and it answered; from then on it shows for the rest of
+  // the visit. A read waited for is one that will be made: a target, an item of it on, the window
+  // showing. While one waits, one timer redraws the bar when SWAP_MS is up.
+  shownParts(cx, live) {
+    const agent = this.agentVisit, git = this.gitVisit, now = this.port.now();
+    const visible = Boolean(this.port.snapshot()?.visible);
+    const ready = {
+      agent: live.agent || !(agent.key !== null && visible && anyShown(AGENT_IDS)),
+      git: live.git || !(git.key !== null && visible && anyShown(GIT_IDS)),
+      pr: live.pr || !(Boolean(this.prKeyNow()) && visible && anyShown(["pr"])),
+    };
+    const parts = [[agent, "shown", "agent"], [git, "shown", "git"], [git, "prShown", "pr"]];
+    const all = parts.every(([visit, flag, part]) => visit[flag] || ready[part]);
+    let wait = Infinity;
+    for (const [visit, flag, part] of parts) {
+      if (visit[flag]) continue;
+      const left = visit.since + SWAP_MS - now;
+      if (ready[part] && (all || left <= 0)) visit[flag] = true;
+      else if (left > 0) wait = Math.min(wait, left);
+    }
+    if (wait < Infinity) this.swapSoon.after(cx, wait, (cx) => cx.notify());
+    return { agent: agent.shown, git: git.shown, pr: git.prShown };
+  }
+
+  // drawnFaces(read, live) → the faces to draw ({ section, face }): a Section's read faces once
+  // they show (live, from shownParts: whether each read answered and shows), kept for the visits to
+  // come, else what its visit holds, inert. The pull request may show after the Git items: until
+  // it does, the one kept for the folder shows if it was kept for the repository and branch this
+  // visit's read found, and none when the visit holds the frame before's, which is another folder's,
+  // or when this visit's read found no repository or another branch. The System Section's
+  // are always the read's.
+  drawnFaces(read, live) {
+    const of = (section) => read.filter((one) => one.section === section).map((one) => one.face);
+    const saved = this.port.settings(), sections = sectionsOn(this.port.snapshot());
+    const on = (section) => (sections.includes(section) ? STATUS_ITEMS.filter((item) => item.section === section && itemShown(item, saved)).map((item) => item.id) : []);
+    const held = (visit, section) => { const ids = on(section); return visit.held.filter((face) => ids.includes(face.id)); };
+    const agentKey = this.agentVisit.key, gitKey = this.gitVisit.key;
+    let agent = of("agent"), git = of("git");
+    if (!(live.agent || (this.agentVisit.shown && agentKey === null))) agent = held(this.agentVisit, "agent");
+    else if (agentKey !== null) keepFaces("agent", agentKey, agent);
+    if (!(live.git || (this.gitVisit.shown && gitKey === null))) git = held(this.gitVisit, "git");
+    // No folder: nothing, though the widget may still hold the folder before until its timer.
+    else if (gitKey === null) git = [];
+    else {
+      // The pull request kept for the folder sits only beside the repository and branch it was kept
+      // for, as this visit's read found them: a branch changed meanwhile leaves the place empty.
+      const visit = this.gitVisit, nowPr = prKey(this.widget);
+      const keptPr = visit.own && visit.heldPr !== null && visit.heldPr === nowPr ? held(visit, "git").filter((face) => face.id === "pr") : [];
+      if (!live.pr) git = [...git.filter((face) => face.id !== "pr"), ...keptPr];
+      // The pull request key goes with the folder's faces: a kept pull request shows only beside the
+      // same repository and branch.
+      keepFaces("git", gitKey, git, live.pr ? nowPr : keptPr.length ? visit.heldPr : null);
+    }
+    this.drawn = { agent, git };
+    const tag = (section) => (face) => ({ section, face });
+    return [...agent.map(tag("agent")), ...git.map(tag("git")), ...read.filter((one) => one.section === "system")];
+  }
+
   render(cx) {
-    // Another folder to follow, taken up in a timer (render may start no work).
+    // Another folder to follow, taken up in a timer (render may start no work): after the visit is
+    // noted, which may have the widget let its folder go.
+    this.noteGitVisit(cx);
     this.widget.catchUp(cx);
     const t = theme();
     this.kept = noteFocus(this.kept, this.port);
+    this.noteAgentVisit();
     if (this.choicesRead && this.busySince === null && dueRead(this.kept, this.port, null)) this.soon.after(cx, 0, (cx) => this.tick(cx));
-    if (this.prBusy === null && this.prWanted(prKey(this.widget), null)) this.prSoon.after(cx, 0, (cx) => this.prTick(cx));
+    if (this.prBusy === null && this.prWanted(this.prKeyNow(), null)) this.prSoon.after(cx, 0, (cx) => this.prTick(cx));
     const items = statusItems(this.kept, this.port, this.gitItems());
-    const faces = items.map((item) => ({ section: item.section, face: faceOf(item, this.t) })).filter((one) => one.face);
+    const read = items.map((item) => ({ section: item.section, face: faceOf(item, this.t) })).filter((one) => one.face);
+    const answered = { agent: this.agentLive(), git: this.gitLive() };
+    answered.pr = answered.git && this.prSeen === this.gitVisit.id;
+    const shown = this.shownParts(cx, answered);
+    const agentLive = shown.agent && answered.agent, gitLive = shown.git && answered.git, prLive = gitLive && shown.pr && answered.pr;
+    const faces = this.drawnFaces(read, { agent: agentLive, git: gitLive, pr: prLive });
+    // What each press was drawn on, checked again at the press: a read or a move of the focus may
+    // come between the frame and the press.
+    const session = agentLive ? this.session : null, repo = gitLive ? this.widget.writeRepo() : null;
+    const url = prLive ? prUrl(prState(this.pr, prKey(this.widget))) : null;
+    const head = agentHead(items);
     return statusBarElement(t, faces, settings()?.font_family, {
       system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
-      agent: (e) => this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(activeState(this.kept, this.port)), head: agentHead(items) }, "left"),
-      git: (e, cx) => this.widget.press(e, cx),
-      pr: (e, cx) => this.openPr(e, cx),
+      agent: session ? (e) => {
+        const state = activeState(this.kept, this.port);
+        if (this.agentLive() && this.session === session && sessionOf(state) === session) this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state), head }, "left");
+      } : null,
+      git: repo ? (e, cx) => { if (this.gitLive() && sameRepo(this.widget.writeRepo(), repo)) this.widget.press(e, cx); } : null,
+      pr: (e, cx) => this.openPr(e, cx, url),
     }, {
       press: (e, edge) => this.openPopup(e, SETTINGS_POPUP, { view: "status-settings", owner: this.bus?.id ?? null }, edge),
       tip: this.t("status.settings.open"),
@@ -559,7 +771,7 @@ function itemElement(t, section, face, font, press) {
   const icon = (path) => svg(path).size(ICON).flex_none().text_color(tint);
   let el = h_flex().id(`status-item-${face.id}`).flex_none().h_full().gap(4).items_center()
     .when(face.dim, (el) => el.opacity(DIM))
-    .when(Boolean(press), (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e, cx); }));
+    .when(Boolean(press) && !face.inert, (el) => el.cursor_pointer().on_mouse_down("left", (e, cx) => { cx.stop_propagation(); press(e, cx); }));
   if (face.parts) {
     for (const part of face.parts) el = el.child(icon(part.icon)).child(text(part.text));
   } else {
