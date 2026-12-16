@@ -1067,25 +1067,41 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `%(worktreepath)`, git 2.23 이상). git이 `branch -D`를 거부할 브랜치를 기록해 두면, 그 브랜치가
   움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 화면은 이 거부를 띠 대신 Delete Branch
   대화상자의 worktree 질문으로 바꾼다.
-- **worktree를 지우는 삭제는 한 번만 묻고, 물을 때 보인 것만 실행한다**(`git-worktree-remove.js`).
-  묻기 전에 쓰기 없이 다 읽는다: `worktree list --porcelain -z`로 `refs/heads/<name>`을 가진
-  worktree(줄바꿈 든 경로도 그대로), `status.showUntrackedFiles=all`로 센 바뀌었거나 추적하지 않는
-  파일 수(저장소 설정이 숨겨도 세어야 묻지 않고 지우는 일이 없다), 병합 안 된 커밋 수. 잃을 것이
-  있으면 질문에 한 줄씩 붙고, 파일이 있으면 버튼이 Force Remove and Delete다. 거부는 띠로만: 주
-  worktree, 잠긴 worktree, 안에 다른 worktree가 등록된 worktree(git은 폴더째 지워 안쪽 것이 잠겨
-  있어도 사라진다), submodule이 설정된 worktree(강제 제거가 submodule 저장소와 그것만 가진 커밋을
-  지운다), 그 기계의 Herdr 터미널(자기 폴더나 포그라운드 프로세스의 폴더)이 들어가 있는 worktree.
-  터미널 위치는 git 읽기가 다 끝난 뒤에 읽는다. 터미널 아래 폴더를 지우면 그 셸과 에이전트가 없는
-  폴더에 남기 때문이고, space는 mod가 대신 닫지 않는다.
+- **worktree를 지우는 삭제는 잃을 것이 없다고 확인한 worktree에만 한 번 묻고, 물을 때 보인 것만
+  실행한다**(`git-worktree-remove.js`). `--force`는 쓰지 않는다. 강제 제거는 git도 이 mod도 보지
+  못하는 파일(색인 표시로 status에서 빠진 변경, 초기화 안 된 gitlink 폴더의 파일, git 관리 폴더의
+  submodule 저장소)까지 되돌릴 수 없게 지우기 때문이다. 묻기 전에 쓰기 없이 다 읽는다:
+  `worktree list --porcelain -z`로 `refs/heads/<name>`을 가진 worktree(줄바꿈 든 경로도 그대로)와
+  병합 안 된 커밋 수. 질문은 본문과, 병합 안 된 커밋이 있으면 그 한 줄(복원 기록이 남는다), 버튼은
+  Remove Worktree and Delete 하나다.
+- **거부는 띠로만, 이유와 함께**: 같은 브랜치를 둔 worktree가 둘 이상(하나를 지워도 브랜치를 못
+  지운다), 주 worktree, 잠긴 worktree, 안에 다른 worktree가 등록된 worktree(git은 폴더째 지워 안쪽
+  것이 잠겨 있어도 사라진다. 등록 경로의 글자 비교에 더해 디스크에서 `test -ef`로 견주어 대소문자나
+  링크가 달라도 찾는다), submodule이 있는 worktree(색인에 gitlink가 하나라도 있거나 git 관리 폴더에
+  `modules`가 있음. 폴더가 없는 worktree도 관리 폴더를 본다), assume-unchanged·skip-worktree 표시가
+  있는 파일, 바뀌었거나 추적하지 않는 파일(`status.showUntrackedFiles=all`로 세어 저장소 설정이
+  숨겨도 보인다. 안쪽 다른 저장소의 checkout도 추적 안 함으로 잡힌다), 살펴보지 못한 worktree(판정
+  실패는 "없음"이 아니라 거부다), 그 기계의 Herdr 터미널(자기 폴더나 포그라운드 프로세스의 폴더)이
+  들어가 있는 worktree. 터미널은 space에 있으면 그 space 이름을, 아니면 터미널을 끝내거나 나가라고
+  말한다. 터미널 위치는 git 읽기가 다 끝난 뒤에 읽는다. 터미널 아래 폴더를 지우면 그 셸과 에이전트가
+  없는 폴더에 남기 때문이고, space는 mod가 대신 닫지 않는다.
+- **worktree는 그 기계에서 sh 한 번으로 살피고 개수만 받는다**(`INSPECT`, `NESTED`). status와
+  `ls-files -v`·`ls-files -s`의 출력은 큰 저장소에서 Herdr의 명령 출력 한도(8 MiB)를 넘을 수 있어
+  그 기계에서 걸러 바이트 수, 표시 파일 수, gitlink 수와 각 git의 종료 코드만 돌려준다. 폴더가 있는지는
+  `test -d`로 직접 본다. 하나라도 읽지 못하면 `branches.worktreeUnchecked`로 거부한다.
 - **읽은 대상은 물은 사본이 갖고, 대화상자는 그 번호만 돌려보낸다**(`asked-deletes.js`). 요청과
   답은 공유 값이라 잘릴 수 있어(`shareAnswer`) 경로를 실어 보내면 다른 곳을 지울 수 있다. 번호가
   없거나 모르는 요청은 다른 삭제로 떨어지지 않고 거절한다. 버튼을 누르면 그 사본이 저장소와 그
-  worktree(기계·경로 키) 두 쓰기 잠금을 잡고 다 다시 읽는다. 브랜치가 옮겨 갔거나, 없던 파일이나
-  병합 안 된 커밋이 생겼거나, 거부 조건이 새로 생겼으면 아무것도 지우지 않고 띠로 이유를 알린다.
-  같으면 `git worktree remove`(파일을 보였을 때만 `--force` 한 번이라 잠긴 worktree에는 닿지 않는다),
-  그다음 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니 다시 묻지 않는다. 결과는 성공,
-  거부, worktree만 지워진 부분 실패 모두 그 사본의 보통 띠나 알림으로 알려, Esc로 대화상자가 먼저
-  닫혀도 보인다. worktree가 사라졌으면 "changed"를 알려 화면이 다시 읽는다.
+  worktree(기계·경로 키) 두 쓰기 잠금을 잡고 다 다시 읽는다. 브랜치가 옮겨 갔거나, 병합 안 된 커밋
+  수가 보인 것과 다르거나, 거부 조건이 생겼으면 아무것도 지우지 않고 띠로 이유를 알린다. 이 읽기가
+  느릴 수 있어 `git worktree remove` 바로 앞에서 worktree 목록을 한 번 더 읽어 그 경로가 아직 그
+  브랜치인지 본다. 그다음 강제 없이 제거하고 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니
+  다시 묻지 않는다.
+- **제거가 실패하면 등록이 남았는지 다시 읽는다.** git은 파일을 다 지우지 못해도(쓸 수 없는 폴더)
+  등록을 지울 수 있다. 그때는 "changed"와 함께 파일이 남았다고 알리고 브랜치는 지우지 않는다
+  (`branches.worktreePartlyRemoved`). 결과는 성공, 거부, 부분 실패 모두 그 사본이 알린다. 실패는
+  보통 띠나 알림으로, 성공은 Log panel이면 Restore 알림으로, 그것이 없는 주인(VCS widget 블록,
+  Status bar, Commit panel)이면 알림으로 알려, Esc로 대화상자가 먼저 닫혀도 보인다.
 - **기록이 중간에 실패하면 ref를 세워 둘 커밋으로 되돌린다.** ref가 비켜 선 커밋(부모 없는
   `git-tools: deleted-branches`)에 남으면 `git log --all`에 보이기 때문이다. 그다음 실패를 알리고
   지우지 않는다.
@@ -3693,6 +3709,10 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   (`/private/tmp` 대신 `/tmp`)는 안으로 보지 않고, Herdr가 아직 새 폴더를 모르는 셸은 옛 폴더로 본다.
   git이 무시하는 파일은 세지도 묻지도 않고 worktree와 함께 지워진다(`git worktree remove`의 동작).
   두 번째 쓰기 잠금의 키는 git이 적어 둔 worktree 경로라, 같은 폴더를 링크로 연 화면은 다른 잠금을 쓴다.
+- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트가 마지막 확인과 `git worktree remove`
+  사이에 worktree를 바꾸는 것은 막지 못한다. git이 제거 전에 하는 확인이 바뀌었거나 추적하지 않는
+  파일은 거부하지만, status에서 빠진 변경은 거부하지 않는다. sparse checkout의 파일은 skip-worktree
+  표시라 그 worktree는 거부된다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.

@@ -456,12 +456,15 @@ macOS에서는 옛 Side Viewer의 라우터 앱 `~/Applications/Side Viewer Rout
   브랜치를 최신순으로 보여 줍니다. 여러 개를 체크하고 복원을 누릅니다. git이 약 30일 동안
   보관합니다.
 - **그사이 같은 이름의 브랜치가 생겼으면** 그대로 둡니다.
-- **다른 worktree에서 체크아웃한 브랜치**는 한 번 묻습니다. **Worktree 제거 후 삭제**는 그 worktree를
-  제거한 뒤 브랜치를 삭제합니다. 질문은 함께 지워져 되돌릴 수 없는 바뀌었거나 추적하지 않는 파일 수
-  (그때 버튼은 **강제 제거 후 삭제**)와 그 브랜치에만 있는 커밋 수도 알려 줍니다. 버튼을 누르기 전에
-  그중 무엇이든 바뀌면 아무것도 지우지 않고, 오류가 무엇이 바뀌었는지 알려 줍니다. 주 worktree, 잠긴
-  worktree, 안에 다른 worktree나 submodule이 있는 worktree, Herdr 터미널이 들어가 있는 worktree는
-  제거하지 않고, 오류가 그 이유와 먼저 닫을 space를 알려 줍니다.
+- **다른 worktree에서 체크아웃한 브랜치**는 그 worktree에 잃을 것이 없을 때만 한 번 묻습니다.
+  **Worktree 제거 후 삭제**는 강제 없이 그 worktree를 제거한 뒤 브랜치를 삭제합니다. 질문은 그
+  브랜치에만 있는 커밋 수도 알려 줍니다. 버튼을 누르기 전에 브랜치가 그 worktree를 떠나거나 그 수가
+  바뀌면 아무것도 지우지 않고, 오류가 무엇이 바뀌었는지 알려 줍니다. 다음 worktree는 제거하지 않고
+  오류가 이유를 알려 줍니다: 바뀌었거나 추적하지 않는 파일(정리한 뒤 다시 삭제하세요), assume-unchanged나
+  skip-worktree 표시 파일, submodule이나 안쪽의 다른 worktree가 있는 worktree, 주 worktree나 잠긴
+  worktree, 둘 이상의 worktree에서 체크아웃한 브랜치, Herdr 터미널이 들어가 있는 worktree(그 터미널이
+  있는 space를 닫거나 터미널을 끝내세요). git이 무시하는 파일은 worktree와 함께 지워집니다. 제거
+  직전에 다른 git 프로그램이 worktree를 바꾸는 것은 막지 못합니다.
 
 ### 강제 푸시
 
