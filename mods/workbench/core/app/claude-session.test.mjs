@@ -6,7 +6,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { pidOf, findSession, projectFolder, readRecord, takeRecord, lookBack, RECORD_MAX } from "./claude-session.js";
@@ -187,15 +187,15 @@ let record;
   const tail = takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk);
   const back = await lookBack(port, nested, tail, null);
   assert.deepEqual([back.record.last?.model, back.record.last?.at, back.record.last?.cacheFrom], ["claude-opus-5-5", T0 + 3000, T0]);
-  // Twenty of them, more than one exec looks at: found with a further one. Eighty, more than a
-  // look's execs reach: no response, and not the read before's either.
+  // Three of them, with the response among the newest four candidates: found. Four, the response
+  // past what a look hands over: no response, and not the read before's either.
   const many = (n) => [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: n }, () => progress), ...Array.from({ length: 20 }, () => filler), ""].join("\n");
-  writeFileSync(nested, many(20));
-  const twenty = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), null);
-  assert.equal(twenty.record.last?.at, T0 + 3000);
-  writeFileSync(nested, many(80));
-  const eighty = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), twenty.record);
-  assert.deepEqual([eighty.ok, eighty.record.last], [true, null]);
+  writeFileSync(nested, many(3));
+  const three = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), null);
+  assert.equal(three.record.last?.at, T0 + 3000);
+  writeFileSync(nested, many(4));
+  const four = await lookBack(port, nested, takeRecord(null, (await readRecord(port, nested, null, { max: 4000 })).chunk), three.record);
+  assert.deepEqual([four.ok, four.record.last, four.record.looked], [true, null, true]);
 }
 
 // The last response is one block of 80 KiB: it is found, not the response before it.
@@ -206,6 +206,57 @@ let record;
   writeFileSync(big, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), blocks, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
   const back = await lookBack(port, big, takeRecord(null, (await readRecord(port, big, null, { max: 4000 })).chunk), null);
   assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
+}
+
+// The newest response quotes a sidechain line and a synthetic model in its tool input: JSON.parse
+// says it is a main-thread response, and it is the one found, not the one before it.
+{
+  const quoting = join(sub.path, "projects", "-work-my-repo-x", "quoting.jsonl");
+  const filler = user("x".repeat(400));
+  const quoted = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1 }).replace('"isSidechain"', '"input":{"isSidechain":true,"model":"<synthetic>"},"isSidechain"');
+  assert.ok(quoted.includes('"isSidechain":true') && quoted.includes('"model":"<synthetic>"'), "the quote holds both as bytes");
+  writeFileSync(quoting, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), quoted, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const back = await lookBack(port, quoting, takeRecord(null, (await readRecord(port, quoting, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
+}
+
+// Sixteen small responses each naming a request line of 600 KiB: one exec prints at most
+// ANSWER_BYTES whatever the request lines weigh, and a request line too long to hand over leaves
+// the response's cache start at its own time.
+{
+  const heavy = join(sub.path, "projects", "-work-my-repo-x", "heavy.jsonl");
+  const filler = user("x".repeat(400));
+  const big = JSON.stringify({ type: "api-request", sessionId: "0000-aaaa", id: "rb", timestamp: iso(T0), version: "2.1.300", pad: "p".repeat(600 * 1024) });
+  const small = Array.from({ length: 16 }, (_, i) => answer({ msg: `m${i}`, req: `q${i}`, ref: "rb", at: T0 + 1000 + i, use: u1 }));
+  writeFileSync(heavy, [big, ...small, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  let printed = 0;
+  const measuring = { exec: async (...a) => { const r = await shExec(...a); printed = Math.max(printed, Buffer.byteLength(r.stdout ?? "")); return r; } };
+  const back = await lookBack(measuring, heavy, takeRecord(null, (await readRecord(port, heavy, null, { max: 4000 })).chunk), null);
+  assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 1015, T0 + 1015]);
+  assert.ok(printed <= 4 * 1024 * 1024, `one exec printed ${printed} bytes`);
+  assert.ok(printed < 600 * 1024, "the request line too long is not handed over");
+}
+
+// Without awk the look fails, with the reason: the response before falls back and the next read
+// looks again, rather than the look counting as done.
+{
+  const bare = join(base, "bin-no-awk");
+  mkdirSync(bare);
+  for (const tool of ["tail", "head", "ls", "wc", "sed", "tr", "grep", "cat"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    if (at) symlinkSync(at, join(bare, tool));
+  }
+  const noAwk = { exec: async (command, args, options) => {
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...process.env, PATH: bare } });
+    if (r.error) throw r.error;
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const plain = join(sub.path, "projects", "-work-my-repo-x", "plain.jsonl");
+  writeFileSync(plain, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: 20 }, () => user("x".repeat(400))), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, plain, null, { max: 4000 })).chunk);
+  const before = { ...tail, last: { at: T0 + 1 } };
+  const failed = await lookBack(noAwk, plain, tail, before);
+  assert.deepEqual([failed.ok, failed.record.looked, failed.record.fallback?.at], [false, undefined, T0 + 1]);
 }
 
 // The response just before the first bytes read: looked for in the `back` bytes before where those

@@ -2,12 +2,13 @@
 // answer read there, with one exec on that machine (Herdr's exec with `on`). The rule is
 // claude-session.js's, run in sh on the machine: the foreground pid of the agent's terminal
 // names <account folder>/sessions/<pid>.json in one of that machine's ~/.claude* folders, the
-// session id there names projects/*/<id>.jsonl, and of that record's last RECORD_MAX bytes the
-// candidate responses come back newest first, a batch at a time with their requests, until
-// JSON.parse takes one for a response (claude-session.js answerOf). With none there, the last
-// LOOK_BACK bytes are looked in: in the same exec when no line is a candidate, else with an exec
-// of its own. Past ANSWER_EXECS execs, or a candidate too long to take, none shows. Pure but for the port
-// (status-port.js): tested by claude-remote.test.mjs.
+// session id there names projects/*/<id>.jsonl, and of that record's last RECORD_MAX bytes (its
+// last LOOK_BACK when those hold no more than ANSWER_LINES candidates) the newest ANSWER_LINES
+// candidate responses come back newest first, with their requests, for JSON.parse to pick the
+// last response from (claude-session.js answerOf). When it can't tell, none shows. Only the
+// session sh picks by the same rule as findSession hands its candidates over, so many account
+// folders cost no more output than one. Pure but for the port (status-port.js): tested by
+// claude-remote.test.mjs.
 //
 // Gotchas:
 // - One line can't say what a whole session cost or which account's limits apply, so a remote
@@ -20,20 +21,22 @@
 //   (port.wait), and while its exec is still out no other remote read starts: the next read
 //   fails at once (status.remoteBusy) until it answers, and that late answer is dropped.
 
-import { pidOf, takeRecord, answerOf, nextBatch, RECORD_MAX, LOOK_BACK, ANSWER_SH, ANSWER_EXECS, BATCH_SCRIPT } from "./claude-session.js";
+import { pidOf, takeRecord, answerOf, RECORD_MAX, LOOK_BACK, ANSWER_SH } from "./claude-session.js";
 
 // The longest a remote read is waited for, by Herdr's timeout and by the copy's clock.
 export const REMOTE_MS = 5000;
 
 // Run as `sh -c REMOTE_SCRIPT sh <pid> <max> <back>` on the machine. For each account folder whose
 // sessions/<pid>.json exists (one per real path, the first in name order): a line
-// "@@session<TAB><folder><TAB><record or ->", the session file on one line (its first 16 KiB),
-// then, for a record found, "@@window <inode> <start> <end> <bytes>" and what ANSWER_SH's batch
-// prints of the record's last <max> bytes, else of its last <back> when no candidate is in <max>
-// (a tool result can be larger than <max>).
+// "@@session<TAB><folder><TAB><record or ->" and the session file on one line (its first 16 KiB).
+// Then, for the one of those that names the pid and was updated last (updatedAt, else startedAt;
+// the first of equals), "@@answer<TAB><folder>" and, with its record found, what ANSWER_SH's batch
+// prints of the record's last <max> bytes, or of its last <back> when <max> holds no more than
+// ANSWER_LINES candidates (a tool result can be larger than <max>). The session lines count
+// against the batch's bytes.
 export const REMOTE_SCRIPT = [
   "pid=$1; max=$2; back=$3; nl='",
-  "'; seen=$nl; LC_ALL=C; export LC_ALL",
+  "'; seen=$nl; spent=0; when=-1; pick_d=; pick_j=; LC_ALL=C; export LC_ALL",
   ...ANSWER_SH,
   "for d in \"$HOME\"/.claude*; do",
   "  f=$d/sessions/$pid.json",
@@ -46,15 +49,22 @@ export const REMOTE_SCRIPT = [
   "  if [ -n \"$sid\" ]; then for p in \"$d\"/projects/*/\"$sid\".jsonl; do [ -f \"$p\" ] && { j=$p; break; }; done; fi",
   "  printf '@@session\\t%s\\t%s\\n' \"$d\" \"$j\"",
   "  head -c 16384 \"$f\" | tr -d '\\n'; echo",
-  "  [ \"$j\" = - ] && continue",
-  "  f=$j",
-  "  set -- $(ls -i \"$f\"); ino=$1",
-  "  set -- $(wc -c < \"$f\"); end=$1",
-  "  w=$max; start=$((end - w)); [ \"$start\" -gt 0 ] || start=0; upto=$end; pick",
-  "  if [ -z \"$cands\" ] && [ \"$start\" -gt 0 ] && [ \"$w\" != \"$back\" ]; then w=$back; start=$((end - w)); [ \"$start\" -gt 0 ] || start=0; pick; fi",
-  "  echo \"@@window $ino $start $end $w\"",
-  "  batch",
+  "  spent=$((spent + 16400 + ${#d} + ${#j}))",
+  "  [ -n \"$sid\" ] || continue",
+  "  grep -Eq \"\\\"pid\\\": ?$pid[,} ]\" \"$f\" || continue",
+  "  t=$(sed -n 's/.*\"updatedAt\": *\\([0-9][0-9]*\\).*/\\1/p' \"$f\" | head -n 1)",
+  "  [ -n \"$t\" ] || t=$(sed -n 's/.*\"startedAt\": *\\([0-9][0-9]*\\).*/\\1/p' \"$f\" | head -n 1)",
+  "  [ -n \"$t\" ] || t=0",
+  "  if [ \"$t\" -gt \"$when\" ]; then when=$t; pick_d=$d; pick_j=$j; fi",
   "done",
+  "[ -n \"$pick_d\" ] || exit 0",
+  "printf '@@answer\\t%s\\n' \"$pick_d\"",
+  "[ \"$pick_j\" = - ] && exit 0",
+  "f=$pick_j",
+  "set -- $(wc -c < \"$f\"); end=$1",
+  "start=$((end - max)); [ \"$start\" -gt 0 ] || start=0; pick",
+  "case $cands in *\"$nl\"more\"$nl\"*) ;; *) if [ \"$start\" -gt 0 ]; then start=$((end - back)); [ \"$start\" -gt 0 ] || start=0; pick; fi;; esac",
+  "batch",
   "exit 0",
 ].join("\n");
 
@@ -88,23 +98,7 @@ export async function readRemoteAgent(port, state, agent, machine) {
   if (!read.ok) return { ...next, fail: read.fail };
   const found = sessionOf(read.stdout, next.pid);
   if (!found) return { ...next, session: null, record: null };
-  let { said, window } = found;
-  // Candidates past the first batch, then the last LOOK_BACK bytes when the last RECORD_MAX held
-  // none that is a response, each with an exec of its own, ANSWER_EXECS in all. Past those, or
-  // past a candidate longer than a line is taken, the last response is unknown: none shows.
-  for (let execs = 1; window && !said.lines; execs++) {
-    let upto = nextBatch(said, execs);
-    if (said.done && execs < ANSWER_EXECS && window.start > 0 && window.bytes < LOOK_BACK) {
-      upto = window.start;
-      window = { ...window, start: Math.max(0, window.end - LOOK_BACK), bytes: LOOK_BACK };
-    }
-    if (upto === null) break;
-    const more = await readThere(port, machine, ["-c", BATCH_SCRIPT, "sh", found.session.path, window.inode, String(window.start), String(window.end), String(upto)]);
-    if (!more.ok) return { ...next, fail: more.fail };
-    if (!String(more.stdout ?? "").startsWith("@@batch")) break;
-    said = answerOf(String(more.stdout).split("\n").slice(1));
-  }
-  return { ...next, session: found.session, record: { last: lastOf(said) } };
+  return { ...next, session: found.session, record: { last: lastOf(found.said) } };
 }
 
 // lastOf(said) → takeRecord's last of the response answerOf found, or null.
@@ -146,27 +140,30 @@ function deadline(port, running) {
   });
 }
 
-// sessionOf(stdout, pid) → { session, said, window } from REMOTE_SCRIPT's output for the session
-// file that names pid and was updated last (claude-session.js findSession's rule), or null when none.
+// sessionOf(stdout, pid) → { session, said } from REMOTE_SCRIPT's output for the session file that
+// names pid and was updated last (claude-session.js findSession's rule), or null when none.
 //   session: { account, sessionId, cwd, version, path }; path "-" when the record wasn't found
-//   said: answerOf's of its batch, or { done: true } with no record
-//   window: { inode, start, end, bytes } of the bytes looked in, or null with no record
+//   said: answerOf's of the candidates sh handed over for that session; { unknown: true } when sh
+//     picked another (a session file its byte match reads otherwise than JSON.parse), so no
+//     other session's response shows as this one's; { done: true } with no record
 function sessionOf(stdout, pid) {
+  const text = String(stdout ?? "");
+  const cut = text.indexOf("\n@@answer\t");
+  const sessions = cut < 0 ? text : text.slice(0, cut + 1), picked = cut < 0 ? null : text.slice(cut + 1).split("\n");
   let best = null;
-  for (const part of String(stdout ?? "").split("@@session\t").slice(1)) {
+  for (const part of sessions.split("@@session\t").slice(1)) {
     const lines = part.split("\n");
     const [account, path] = lines[0].split("\t");
     const told = parsed(lines[1]);
     if (told?.pid !== pid || typeof told.sessionId !== "string" || typeof told.cwd !== "string") continue;
     const when = told.updatedAt ?? told.startedAt ?? 0;
     if (best && when <= best.when) continue;
-    best = { when, lines, session: { account, sessionId: told.sessionId, cwd: told.cwd, version: typeof told.version === "string" ? told.version : null, path } };
+    best = { when, session: { account, sessionId: told.sessionId, cwd: told.cwd, version: typeof told.version === "string" ? told.version : null, path } };
   }
   if (!best) return null;
-  const mark = /^@@window (\S+) (\d+) (\d+) (\d+)$/.exec(best.lines[2] ?? "");
-  if (!mark) return { session: best.session, said: { done: true }, window: null };
-  const window = { inode: mark[1], start: Number(mark[2]), end: Number(mark[3]), bytes: Number(mark[4]) };
-  return { session: best.session, said: answerOf(best.lines.slice(3)), window };
+  if (best.session.path === "-") return { session: best.session, said: { done: true } };
+  if (picked?.[0] !== `@@answer\t${best.session.account}`) return { session: best.session, said: { unknown: true } };
+  return { session: best.session, said: answerOf(picked.slice(1)) };
 }
 
 function parsed(text) {

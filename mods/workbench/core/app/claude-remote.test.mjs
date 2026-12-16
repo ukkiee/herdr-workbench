@@ -116,15 +116,14 @@ session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${prog
 calls = [];
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 1]);
-// The last RECORD_MAX bytes start inside the last answer: its end alone matches grep but is no
-// line JSON.parse reads, so the last LOOK_BACK bytes are looked in with a second exec, where the
-// answer is whole.
+// The last RECORD_MAX bytes start inside the last answer: its end alone matches, too few
+// candidates to tell, so the same exec looks in the last LOOK_BACK bytes, where the answer is whole.
 const cutAnswer = answer("claude-haiku-5-5", { id: "m9", ref: "r2", at: T0 + 9500 }).replace('{"isSidechain"', `{"parentUuid":"${"z".repeat(40 * 1024)}","isSidechain"`);
 const afterCut = `${JSON.stringify({ type: "user", message: { content: "x".repeat(512 * 1024 - 20 * 1024) } })}\n`;
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${cutAnswer}\n${afterCut}`);
 calls = [];
 state = await readRemoteAgent(port, state, agent, "far");
-assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Haiku 5.5", 2]);
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Haiku 5.5", 1]);
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 state = await readRemoteAgent(port, state, agent, "far");
 
@@ -133,15 +132,14 @@ const bigAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 950
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${bigAnswer}\n`);
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name], [null, "Haiku 5.5"]);
-// Twenty progress records after the last response, more than one exec looks at: the response is
-// still found, with a further exec.
-session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${Array.from({ length: 20 }, () => progress).join("\n")}\n`);
+// One progress record after the record's sub-agent and synthetic lines: the response is the fourth
+// candidate, among the newest four, found. Two, or a newer candidate longer than a line is taken:
+// the response before them isn't shown as the last one.
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress}\n`);
 calls = [];
 state = await readRemoteAgent(port, state, agent, "far");
-assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 2]);
-// More progress records than the read's execs look at, or a newer candidate longer than a line is
-// taken: the response before them isn't shown as the last one.
-session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${Array.from({ length: 80 }, () => progress).join("\n")}\n`);
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 1]);
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress}\n${progress}\n`);
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
 const hugeAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 9500, extra: { pad: "y".repeat(1100 * 1024) } });
@@ -198,4 +196,45 @@ exec = async (command, args, options) => { calls.push({ command, args, options }
 held = null;
 const again = await readRemoteAgent(port, slow, agent, "far");
 assert.deepEqual([again.fail, calls.length], [null, 2]);
+// Nine account folders of their own whose sessions/ name the pid, each record ending in an answer of
+// 950,000 bytes: only the session picked hands its candidates over, so the exec prints about one
+// answer, well within Herdr's 8 MiB.
+{
+  const many = realpathSync(tempDir("claude-remote-many-"));
+  const big = (i) => answer("claude-haiku-5-5", { id: `mb${i}`, ref: "r1", at: T0 + 9000 + i, extra: { pad: "y".repeat(950000) } });
+  for (let i = 0; i < 9; i++) {
+    const folder = join(many, `.claude-${i}`);
+    mkdirSync(join(folder, "sessions"), { recursive: true });
+    writeFileSync(join(folder, "sessions", "35780.json"), JSON.stringify({ pid: 35780, sessionId: `cccc-${i}`, cwd: "/home/someone/app", updatedAt: T0 + i, version: "2.1.345" }));
+    mkdirSync(join(folder, "projects", "-home-someone-app"), { recursive: true });
+    writeFileSync(join(folder, "projects", "-home-someone-app", `cccc-${i}.jsonl`), `${request("r1", T0)}\n${big(i)}\n`);
+  }
+  let printed = 0;
+  const there = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: many } });
+    printed = Buffer.byteLength(r.stdout ?? "");
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const read = await readRemoteAgent(there, null, agent, "far");
+  assert.deepEqual([read.fail, read.session.sessionId, read.record.last?.at], [null, "cccc-8", T0 + 9008]);
+  assert.ok(printed < 2 * 1024 * 1024, `the exec printed ${printed} bytes`);
+}
+
+// Without awk on the machine the read fails, with the reason, and keeps what was read before:
+// not a look that found no answer.
+{
+  const bare = realpathSync(tempDir("claude-remote-bin-"));
+  for (const tool of ["tail", "head", "ls", "wc", "sed", "tr", "grep", "cat", "pwd"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    if (at.startsWith("/")) symlinkSync(at, join(bare, tool));
+  }
+  const noAwk = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: bare, HOME: far } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const failed = await readRemoteAgent(noAwk, before, agent, "far");
+  assert.equal(failed.fail?.key, "status.remoteFailed");
+  assert.equal(agentValues(failed, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
 console.log("ok");
