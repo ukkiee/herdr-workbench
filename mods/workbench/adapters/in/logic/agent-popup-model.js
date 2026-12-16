@@ -156,7 +156,7 @@ function statsOf(summary, now, t) {
   const hour = recent.minutes.reduce((sum, value, slot) => (past + slot * 60000 < HOUR ? sum + value : sum), 0);
   const sent = totals.input + totals.write5m + totals.write1h + totals.read;
   return [
-    { value: total, label: t("status.agent.stat.total") },
+    { value: total, label: t(totals.cost === null ? "status.agent.stat.totalTokens" : "status.agent.stat.total") },
     { value: t("status.agent.perHour", { amount: amountOf(hour, unit) }), label: t("status.agent.stat.hour") },
     { value: sent > 0 ? percent(totals.read, sent) + "%" : "–", label: t("status.agent.stat.hits") },
     { value: summary.context === null ? "–" : compact(summary.context),
@@ -548,29 +548,31 @@ export function recallSession(target) {
 }
 
 // The Today and Accounts tabs' last good answer, so the next popup draws sums at once:
-// { folders, accounts, usage, limits }, the account folders chosen and found that the index
-// (readUsage's kept) and the Claude accounts' limits (accountLimits') were read for; null for
-// none. One entry, as there is one choice of folders: about one index answer of JSON.
+// { folders, accounts, usage }, the account folders chosen and found that the index (readUsage's
+// kept) was read for; null for none. The Claude accounts' limits (accountLimits') are kept apart,
+// { folders, limits } for the account folders chosen they were read for: a limits read that
+// succeeds counts even when the index run before it failed. One entry each, as there is one
+// choice of folders: about one index answer of JSON.
 let usageKept = null;
+let limitsKept = null;
 
-// rememberUsage({ folders, accounts, usage, limits }) keeps a run's answer when it holds sums and
-// no failure; a failure and a missing node stay with the popup that met them. The limits are kept
-// without their failures, the limits read before; none read yet keeps those kept for the same
-// folders.
+// rememberUsage({ folders, accounts, usage, limits }) keeps the index answer when it holds sums
+// and no failure; a failure and a missing node stay with the popup that met them. Limits given
+// replace those kept, without their failures (the limits read before stay in their place);
+// limits null leave them as they are.
 export function rememberUsage({ folders, accounts, usage, limits }) {
-  if (!usage?.usage || usage.fail) return;
-  const same = usageKept && sameFolders(usageKept.folders, folders) && sameAccounts(usageKept.accounts, accounts);
-  const good = limits ? Object.fromEntries(Object.entries(limits).filter(([, one]) => one.limits).map(([path, one]) => [path, one.fail ? { ...one, fail: null } : one])) : null;
-  usageKept = { folders, accounts, usage, limits: good ?? (same ? usageKept.limits : null) };
+  if (limits) limitsKept = { folders, limits: Object.fromEntries(Object.entries(limits).filter(([, one]) => one.limits).map(([path, one]) => [path, one.fail ? { ...one, fail: null } : one])) };
+  if (usage?.usage && !usage.fail) usageKept = { folders, accounts, usage };
 }
 
-// recallUsage() → rememberUsage's entry, or null.
-export const recallUsage = () => usageKept;
+// recallUsage() → { folders, accounts, usage, limits }: rememberUsage's index answer with the
+// limits kept for the same account folders chosen (null for none), or null.
+export const recallUsage = () => (usageKept ? { ...usageKept, limits: limitsKept && sameFolders(limitsKept.folders, usageKept.folders) ? limitsKept.limits : null } : null);
 
-// forgetUsage(entry) drops rememberUsage's entry when it is still that one: a popup that found
-// other account folders than the entry was read for, so no later popup draws it again.
+// forgetUsage(entry) drops the index answer kept when entry (recallUsage's) is still of it: a popup
+// that found other account folders than it was read for, so no later popup draws it again.
 export function forgetUsage(entry) {
-  if (entry && usageKept === entry) usageKept = null;
+  if (entry && usageKept && usageKept.usage === entry.usage) usageKept = null;
 }
 
 // keptLimits(recalled, folders) → the Claude accounts' limits recallUsage's entry holds for the
@@ -586,4 +588,5 @@ export function keptLimits(recalled, folders) {
 export function forgetPopupMemory() {
   sessions = [];
   usageKept = null;
+  limitsKept = null;
 }

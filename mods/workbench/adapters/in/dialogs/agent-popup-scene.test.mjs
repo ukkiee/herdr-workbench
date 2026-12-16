@@ -492,6 +492,7 @@ let spec;
   for (const tab of find(drawn, "agent-tab-")) {
     assert.deepEqual(tab.calls.opacity, [0.5]);
     assert.equal(tab.calls.on_mouse_down, undefined);
+    assert.deepEqual(tab.calls.disabled, [true], "a screen reader hears the tab is off");
   }
   clock += 2 * REREAD_MS;
   await h.tick();
@@ -794,6 +795,28 @@ let spec;
     indexRuns()[0].done(sayJson(sums(800000)));
     await h.settle();
     assert.equal(total(popup.render(h.cx)), "today $0.80");
+    popup.close();
+  }
+
+  // Open across midnight while a run goes: the sums drawn are drawn again once, when the day they
+  // are of ends (the answer's ends), so yesterday's money doesn't stay on as today's.
+  await seed(1200000);
+  {
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "today $1.20");
+    await later();
+    assert.equal(indexRuns().length, 1, "a run goes");
+    const ends = dayEnd(clock);
+    const atEnd = h.timers.filter((one) => one.after === ends - clock);
+    assert.equal(atEnd.length, 1, "one timer, at the end of the day the sums are of");
+    clock = ends;
+    const notified = h.notified;
+    atEnd[0].fn(h.cx);
+    assert.equal(h.notified, notified + 1);
+    assert.equal(total(popup.render(h.cx)), null, "yesterday's sums are no longer drawn as today's");
+    indexRuns()[0].done(sayJson(sums(300000)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), "today $0.30");
     popup.close();
   }
 }
