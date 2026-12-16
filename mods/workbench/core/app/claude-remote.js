@@ -3,8 +3,9 @@
 // claude-session.js's, run in sh on the machine: the foreground pid of the agent's terminal
 // names <account folder>/sessions/<pid>.json in one of that machine's ~/.claude* folders, the
 // session id there names projects/*/<id>.jsonl, and of that record's last RECORD_MAX bytes only
-// the main thread's last answer and its request come back (about 2 KB, not the 512 KiB). Pure
-// but for the port (status-port.js): tested by claude-remote.test.mjs.
+// the main thread's last answer and its request come back (about 2 KB, not the 512 KiB); with no
+// answer there, the last LOOK_BACK bytes are looked in. Pure but for the port (status-port.js):
+// tested by claude-remote.test.mjs.
 //
 // Gotchas:
 // - One line can't say what a whole session cost or which account's limits apply, so a remote
@@ -17,18 +18,19 @@
 //   (port.wait), and while its exec is still out no other remote read starts: the next read
 //   fails at once (status.remoteBusy) until it answers, and that late answer is dropped.
 
-import { pidOf, takeRecord, RECORD_MAX } from "./claude-session.js";
+import { pidOf, takeRecord, RECORD_MAX, LOOK_BACK, ANSWER_FILTER } from "./claude-session.js";
 
 // The longest a remote read is waited for, by Herdr's timeout and by the copy's clock.
 export const REMOTE_MS = 5000;
 
-// Run as `sh -c REMOTE_SCRIPT sh <pid> <max>` on the machine. For each account folder whose
+// Run as `sh -c REMOTE_SCRIPT sh <pid> <max> <back>` on the machine. For each account folder whose
 // sessions/<pid>.json exists (one per real path, the first in name order): a line
 // "@@session<TAB><folder><TAB><record or ->", the session file on one line (its first 16 KiB),
 // then the request line the last answer names, and that answer: an assistant line with usage,
-// of the main thread (not a sidechain), not a synthetic one.
+// of the main thread (not a sidechain), not a synthetic one (ANSWER_FILTER), in the record's last
+// <max> bytes, else in its last <back> (a tool result can be larger than <max>).
 export const REMOTE_SCRIPT = [
-  "pid=$1; max=$2; nl='",
+  "pid=$1; max=$2; back=$3; nl='",
   "'; seen=$nl",
   "for d in \"$HOME\"/.claude*; do",
   "  f=$d/sessions/$pid.json",
@@ -42,10 +44,12 @@ export const REMOTE_SCRIPT = [
   "  printf '@@session\\t%s\\t%s\\n' \"$d\" \"$j\"",
   "  head -c 16384 \"$f\" | tr -d '\\n'; echo",
   "  [ \"$j\" = - ] && continue",
-  "  line=$(tail -c \"$max\" \"$j\" | grep '\"type\":\"assistant\"' | grep '\"usage\"' | grep -v '\"isSidechain\":true' | grep -v '\"model\":\"<synthetic>\"' | tail -n 1)",
+  "  w=$max",
+  `  line=$(tail -c "$w" "$j" | ${ANSWER_FILTER} | tail -n 1)`,
+  `  if [ -z "$line" ]; then w=$back; line=$(tail -c "$w" "$j" | ${ANSWER_FILTER} | tail -n 1); fi`,
   "  [ -n \"$line\" ] || continue",
   "  ref=$(printf '%s\\n' \"$line\" | sed -n 's/.*\"requestRef\":\"\\([^\"]*\\)\".*/\\1/p')",
-  "  if [ -n \"$ref\" ]; then tail -c \"$max\" \"$j\" | grep '\"type\":\"api-request\"' | grep -F \"\\\"id\\\":\\\"$ref\\\"\" | tail -n 1; fi",
+  "  if [ -n \"$ref\" ]; then tail -c \"$w\" \"$j\" | grep '\"type\":\"api-request\"' | grep -F \"\\\"id\\\":\\\"$ref\\\"\" | tail -n 1; fi",
   "  printf '%s\\n' \"$line\"",
   "done",
   "exit 0",
@@ -79,7 +83,7 @@ export async function readRemoteAgent(port, state, agent, machine) {
   if (out) return { ...next, fail: { key: "status.remoteBusy", args: { machine } } };
   let answer;
   try {
-    answer = await deadline(port, port.exec("/bin/sh", ["-c", REMOTE_SCRIPT, "sh", String(next.pid), String(RECORD_MAX)], { on: machine, timeout: REMOTE_MS }));
+    answer = await deadline(port, port.exec("/bin/sh", ["-c", REMOTE_SCRIPT, "sh", String(next.pid), String(RECORD_MAX), String(LOOK_BACK)], { on: machine, timeout: REMOTE_MS }));
   } catch (error) {
     return { ...next, fail: failure(machine, error?.message ?? error) };
   }

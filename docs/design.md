@@ -2029,7 +2029,12 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   세션 id와 폴더를 알려 주고, 기록은 `projects/<폴더 이름>/<id>.jsonl`이다. 여러 계정 폴더가 같은 pid를 가지면
   `updatedAt`(없으면 `startedAt`)이 가장 새 것을 고른다. 기록은 수백 MB까지 크고 `readTextFile`은 1 MiB에서 멈추므로
   `sh`의 `tail`로 처음엔 마지막 `RECORD_MAX`(512 KiB), 그다음엔 inode와 읽은 위치에서 늘어난 바이트만 받는다. 파일이 바뀌거나
-  줄면 처음부터, 두 읽기 사이에 `RECORD_MAX`보다 많이 늘면 마지막 `RECORD_MAX`부터 다시 센다. 한 응답은 content 블록마다
+  줄면 처음부터, 두 읽기 사이에 `RECORD_MAX`보다 많이 늘면 마지막 `RECORD_MAX`부터 다시 센다. 기록의 처음부터가 아닌 읽기가
+  응답을 하나도 찾지 못하면(툴 결과 한 줄이 수 MB일 수 있고, 두 응답 사이에 약 8 MB가 쓰인 기록이 있었다) `lookBack`이 그
+  바이트 앞 `LOOK_BACK`(16 MiB)에서 `grep`으로 마지막 응답과 그 요청 줄만 한 번 받아, 모델·컨텍스트·캐시를 그 응답에서 잇고
+  토큰은 그 응답부터 센다(그 사이에 쓰인 응답이 없으므로 `since`가 맞다). 거기에도 없으면 같은 파일에서 앞서 읽은 응답을
+  두고 토큰은 숨긴다. 이것이 없으면 다른 에이전트를 보고 돌아오거나(`kept.agent`가 한 칸이라 기록을 새로 읽는다) 한 턴이 큰
+  결과를 쓰는 동안 모델·컨텍스트·캐시·토큰이 사라진다. 한 응답은 content 블록마다
   같은 message id·request id·usage로 여러 줄이라 한 번만 세고(최근 64개 id를 기억), `<synthetic>` 줄과 sidechain 줄은 세지
   않는다. 캐시는 응답이 쓰인 때가 아니라 그 응답의 `requestRef`가 가리키는 api-request 줄의 시각부터 산다. 창 크기·자동 압축
   지점·정가는 모델 id로 `claude-models.js`가 정한다(기록에 창 크기가 없다).
@@ -2050,8 +2055,9 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   읽는다. `token_count`가 세션 누계라 꼬리만으로 세션 전체 토큰을 안다. 캐시 수명이 기록에 없어 캐시 항목은 마지막 응답 뒤
   지난 시간이고, 한도는 마지막 `rate_limits`다.
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
-  기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾아, 꼬리 512 KiB 가운데 본 흐름의
-  마지막 답과 그 요청 줄만(약 2 KB) 돌려준다. 폴더 이름을 cwd로 만들지 않는 것은 ASCII가 아닌 cwd에서 `sh`가 Claude Code와
+  기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾아, 꼬리 512 KiB(없으면 꼬리
+  `LOOK_BACK`) 가운데 본 흐름의 마지막 답과 그 요청 줄만(약 2 KB) 돌려준다. 답을 고르는 `grep`은 `claude-session.js`의
+  `ANSWER_FILTER` 하나다. 폴더 이름을 cwd로 만들지 않는 것은 ASCII가 아닌 cwd에서 `sh`가 Claude Code와
   같은 이름을 만들 수 없기 때문이다. 한 줄로는 세션 전체 토큰도 계정도 알 수 없어 토큰과 한도는 없다. 다른 기계의 `exec`가
   몇 분 답하지 않은 적이 있고 Herdr는 동시 `exec`를 16개로 막으므로, Herdr의 timeout과 사본의 시계(`port.wait`)로
   `REMOTE_MS`(5초)에 포기하고(`status.remoteSlow`), 그 `exec`가 아직 돌아오지 않았으면 다음 원격 읽기를 시작하지 않고

@@ -8,7 +8,9 @@
 // Gotchas:
 // - A record grows to hundreds of MB and Herdr's readTextFile refuses over 1 MiB, so the record
 //   is read with tail in sh: its last RECORD_MAX bytes at first, then only what was added since.
-//   Counts of a record first read past its start say from when they count (since).
+//   Counts of a record first read past its start say from when they count (since). When those
+//   bytes hold no response (a tool result can be larger than RECORD_MAX), the response before
+//   them is looked for once (lookBack), so the model and context don't go blank while a turn runs.
 // - One response is written as one line per content block, each with the same message id,
 //   request id and usage: they count once. "<synthetic>" lines carry no request, and sidechain
 //   lines are a sub-agent's: neither counts.
@@ -20,6 +22,9 @@ import { costOf, tokensOf } from "../domain/claude-models.js";
 // The tail read at first, and the most read at once: what is added past it between two reads
 // is skipped, and the counts then start again from what was read.
 export const RECORD_MAX = 512 * 1024;
+// How far before a read's bytes the last response is looked for when they hold none: one tool
+// result can be megabytes, and Claude Code has been seen to write about 8 MB between two responses.
+export const LOOK_BACK = 16 * 1024 * 1024;
 const TIMEOUT = 10000;
 // Responses whose ids are kept to tell a repeated line, and requests kept for their start.
 const SEEN_MAX = 64;
@@ -88,6 +93,31 @@ const RECORD_SCRIPT = [
   "exit 0",
 ].join("\n");
 
+// The sh filter that keeps, of a record's lines, those that may be a main-thread response:
+// takeLine's rule, as near as grep can say it. A quote of such a line inside another line has its
+// quotes escaped, so it doesn't match.
+export const ANSWER_FILTER = "grep '\"type\":\"assistant\"' | grep '\"usage\"' | grep -v '\"isSidechain\":true' | grep -v '\"model\":\"<synthetic>\"'";
+
+// Run as `sh -c BACK_SCRIPT sh <path> <inode> <end> <back>`: "@@moved" when the file is another
+// than inode, else "@@back" and then, of the bytes from <end> - <back> to <end>, the request line
+// the last response names and that response (none when no response is there).
+const BACK_SCRIPT = [
+  "src=$1; known=$2; end=$3; back=$4",
+  "set -f",
+  "[ -r \"$src\" ] || { echo \"cannot read $src\" >&2; exit 3; }",
+  "set -- $(ls -i \"$src\")",
+  "[ \"$1\" = \"$known\" ] || { echo \"@@moved\"; exit 0; }",
+  "start=$((end - back)); [ \"$start\" -gt 0 ] || start=0",
+  "echo \"@@back\"",
+  "slice() { tail -c +$((start + 1)) \"$src\" | head -c $((end - start)); }",
+  `line=$(slice | ${ANSWER_FILTER} | tail -n 1)`,
+  "[ -n \"$line\" ] || exit 0",
+  "ref=$(printf '%s\\n' \"$line\" | sed -n 's/.*\"requestRef\":\"\\([^\"]*\\)\".*/\\1/p')",
+  "if [ -n \"$ref\" ]; then slice | grep '\"type\":\"api-request\"' | grep -F \"\\\"id\\\":\\\"$ref\\\"\" | tail -n 1; fi",
+  "printf '%s\\n' \"$line\"",
+  "exit 0",
+].join("\n");
+
 // readRecord(port, path, record, { max }) → { ok: true, chunk } or { ok: false, msg }
 // (status.recordFailed). chunk: { inode, size, from, text }, the bytes after what record read,
 // or null when there is no record file yet. record: takeRecord's, or null. One exec.
@@ -113,12 +143,13 @@ export async function readRecord(port, path, record, { max = RECORD_MAX } = {}) 
 //   tokens          the tokens of the responses counted
 //   cost            their dollars at list prices, or null when one has no price
 //   since           when the first response counted was written, when the count doesn't start
-//                   at the record's start; else null
+//                   at the record's start; else null (with whole false: nothing counted yet)
 //   last            the last response: { model, requested, effort, version, at, context,
 //                   cacheFrom, ttl }, or null before one. context: the tokens it sent;
 //                   cacheFrom: its request's start; ttl: "5m" | "1h"
 //   whole           whether the count starts at the record's start
 //   seen, requests  the last responses counted and the last requests' starts, to read on with
+//   looked          lookBack looked before the bytes read (set by it alone)
 export function takeRecord(record, chunk) {
   if (!chunk) return record;
   const goesOn = Boolean(record) && record.inode === chunk.inode && record.offset === chunk.from;
@@ -172,6 +203,33 @@ function takeLine(record, line) {
 function ttlOf(one, tokens) {
   if (TTL_NAMES.has(one.promptCacheRequested)) return one.promptCacheRequested;
   return tokens.write1h > 0 ? "1h" : "5m";
+}
+
+// lookBack(port, path, record, before, { back }) → { ok: true, record } or { ok: false, msg }
+// (status.recordFailed). record: takeRecord's after a read that didn't start at the record's
+// start and found no response; it comes back with the last response of the `back` bytes before
+// its offset, its counts starting at that response (none was written between it and the bytes
+// read), and looked set so the next reads don't look again. Any other record comes back as it is.
+// When nothing is found, the last response of before (the record of the read before) stays if it
+// is the same file, with no counts. One exec.
+export async function lookBack(port, path, record, before, { back = LOOK_BACK } = {}) {
+  if (!record || record.last || record.whole || record.looked) return { ok: true, record };
+  let answer;
+  try {
+    answer = await port.exec("/bin/sh", ["-c", BACK_SCRIPT, "sh", path, record.inode, String(record.offset), String(back)], { timeout: TIMEOUT });
+  } catch (error) {
+    return failure("status.recordFailed", error?.message ?? error);
+  }
+  if (answer.code !== 0) return failure("status.recordFailed", answer.stderr || answer.stdout || `exit ${answer.code}`);
+  const out = String(answer.stdout ?? "");
+  const kept = before?.inode === record.inode ? before.last ?? null : null;
+  if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true } };
+  if (!out.startsWith("@@back")) return failure("status.recordFailed", out);
+  const next = { ...record, seen: [], requests: [], looked: true };
+  for (const line of out.split("\n").slice(1)) takeLine(next, line);
+  if (!next.last) return { ok: true, record: { ...record, looked: true, last: kept } };
+  next.requests = [...next.requests, ...record.requests].slice(-REQUESTS_MAX);
+  return { ok: true, record: next };
 }
 
 // utf8Length(text) → the bytes a text takes in UTF-8: what a record's offset counts in.

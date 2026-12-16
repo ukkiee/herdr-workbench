@@ -101,6 +101,14 @@ session(".claude-work", 35780, "bbbb-2222", "/home/someone/한글 폴더", T0 - 
 state = await readRemoteAgent(port, state, agent, "far");
 assert.equal(state.session.sessionId, "aaaa-1111", "the older one now");
 
+// More than RECORD_MAX after the last answer (one tool result can be larger): it is still found,
+// with its request.
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${JSON.stringify({ type: "user", message: { content: "x".repeat(600 * 1024) } })}\n`);
+state = await readRemoteAgent(port, state, agent, "far");
+values = agentValues(state, agent, clock);
+assert.deepEqual([state.fail, values.model?.name, values.cache?.until], [null, "Opus 5.5", T0 + 3600000]);
+session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+
 // A pid no account folder names: no session, no failure, nothing to show.
 terminals = [{ address: "far/t3", foreground: { pid: 99999, name: "claude" } }];
 const none = await readRemoteAgent(port, state, agent, "far");

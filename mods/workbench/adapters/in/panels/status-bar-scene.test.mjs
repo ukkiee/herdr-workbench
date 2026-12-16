@@ -15,7 +15,7 @@ import "../../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1140,6 +1140,42 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   assert.deepEqual(agentNow().map((one) => [one.text, one.press]), liveB.map((one) => [one.text, false]), "the read of the visit before confirms nothing");
   await readNow(bar, h);
   assert.ok(agentNow().every((one) => one.press));
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// (i) A's record holds no response in its last RECORD_MAX bytes (a tool result larger than they
+// are): its items show on the first read, and again when the focus comes back from B, as A is read
+// afresh then. The record reads run in sh on real files.
+{
+  const acc = join(realpathSync(tempDir("status-bar-record-")), ".claude");
+  mkdirSync(join(acc, "projects", "-work-app"), { recursive: true });
+  const toolResult = `${JSON.stringify({ type: "user", message: { content: "x".repeat(700 * 1024) } })}\n`;
+  writeFileSync(join(acc, "projects", "-work-app", "1111-2222.jsonl"), RECORDS["1111-2222"] + toolResult);
+  writeFileSync(join(acc, "projects", "-work-app", "3333-4444.jsonl"), RECORDS["3333-4444"]);
+  files = { [`${acc}/sessions/4242.json`]: sessionFile(4242, "1111-2222"), [`${acc}/sessions/4343.json`]: sessionFile(4343, "3333-4444") };
+  const sh = (args) => new Promise((go) => execFile("/bin/sh", args, { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => go({ code: error ? error.code ?? 1 : 0, stdout, stderr })));
+  answer = async (_command, args) => {
+    const script = args[1];
+    if (script.startsWith("home=")) return { code: 0, stdout: `found\t${acc}\t${acc}\t${acc}/sessions\t${acc}/projects\n`, stderr: "" };
+    if (script.startsWith("f=$1")) return { code: 0, stdout: `@@usage\n${LIMITS}\n`, stderr: "" };
+    if (script.startsWith("set -f") || script.startsWith("src=$1")) return sh(args);
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  onA();
+  const { bar, h } = open();
+  clocked(bar);
+  ring(h, "after", 0);
+  await h.settle();
+  const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
+  assert.deepEqual(agentNow().map((one) => [one.id, one.press]), AGENT_IDS.map((id) => [id, true]), "every item, read");
+  assert.equal(agentNow()[0].text, "Opus 5.5 · high");
+  onB();
+  await readNow(bar, h);
+  assert.equal(agentNow()[0].text, "Opus 5.5 · low");
+  onA();
+  await readNow(bar, h);
+  assert.deepEqual(agentNow().map((one) => [one.id, one.press]), AGENT_IDS.map((id) => [id, true]), "every item again, read afresh");
+  assert.equal(agentNow()[0].text, "Opus 5.5 · high");
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 

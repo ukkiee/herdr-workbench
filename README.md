@@ -1160,7 +1160,8 @@ the agent's.
   prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
   price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
   session's record, from when the bar first follows it, and the tooltip then says from when it
-  counts.
+  counts. When those bytes hold no answer (one tool result can be larger), the bar looks up to
+  16 MiB further back for the last one and counts from it.
 - **Usage limits**: the share used of the subscription's 7-day limit (`7d 40%`), as the agent
   last fetched it, and the meter shows it. Without a 7-day value, the 5-hour one shows instead.
   The 5-hour share joins the text once it reaches 75% (`7d 40% · 5h 82%`). It turns yellow from
@@ -1353,7 +1354,8 @@ no file is open.
       bar starts, every 10 minutes and when you change them;
     - for a Claude Code agent, it reads `sessions/<pid>.json` in the account folders (`<pid>`
       the agent's foreground process, as Herdr gives it), then with one `sh` and `tail` the
-      bytes its session record grew by, at most the last 512 KiB; every 60 seconds, with
+      bytes its session record grew by, at most the last 512 KiB, and when those hold no answer,
+      once, the last answer in the 16 MiB before them (`tail`, `head`, `grep`, `sed`); every 60 seconds, with
       `awk`, it prints only the `cachedUsageUtilization` and `oauthAccount` keys of the
       account's `.claude.json` (`~/.claude.json` for `~/.claude`);
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
@@ -1393,7 +1395,7 @@ no file is open.
   files there.
   - **For a Claude Code agent there** the Status bar runs one `sh` (with `sed`, `grep`, `tail`,
     `head`, `tr`) that finds the session under that machine's `~/.claude*` folders and sends
-    back only its last answer, about 2 KB. It waits at most 5 seconds and starts no other read
+    back only its last answer, about 2 KB, found in the record's last 512 KiB, else its last 16 MiB. It waits at most 5 seconds and starts no other read
     of another machine until that one answers. The Agent popup's This session tab runs
     `node -e` there.
   - **To save a file there or copy a picture's bytes** it runs Herdr's `hc` command line on
@@ -1752,8 +1754,9 @@ no file is open.
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
-  is added between two reads, the count starts again from the last 512 KiB. The tooltip says
-  from when it counts; This session counts the whole record.
+  is added between two reads, the count starts again from the last 512 KiB, or, when that holds
+  no answer, from the last answer in the 16 MiB before it. The tooltip says from when it counts;
+  This session counts the whole record.
 - **Usage limits are often dim.** Claude Code fetches its limits at no steady pace, often less
   than once in 30 minutes, and the item dims a value fetched more than 30 minutes ago.
   Workbench never fetches them itself. Codex's come with its last response.

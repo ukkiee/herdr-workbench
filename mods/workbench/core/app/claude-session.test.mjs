@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { pidOf, findSession, projectFolder, readRecord, takeRecord, RECORD_MAX } from "./claude-session.js";
+import { pidOf, findSession, projectFolder, readRecord, takeRecord, lookBack, RECORD_MAX } from "./claude-session.js";
 
 const base = realpathSync(tempDir("claude-session-"));
 const shExec = async (command, args, options) => {
@@ -140,6 +140,37 @@ let record;
   assert.equal(tail.tokens, 2 + 1000 + 120000 + 300, "only the response in the tail");
   assert.equal(tail.since, T0 + 51000);
   assert.ok(RECORD_MAX >= 512 * 1024);
+}
+
+// A read past the start whose bytes hold no response (a tool result larger than they are): the
+// last response before them is looked for once, with its request's start for the cache, and the
+// counts start at it. Nothing in the bytes looked in: the read before's response stays, nothing
+// counted; another file at the path keeps none.
+{
+  const long = join(sub.path, "projects", "-work-my-repo-x", "long.jsonl");
+  const filler = user("x".repeat(400));
+  const fillers = (n) => Array.from({ length: n }, () => filler);
+  writeFileSync(long, [request("r0", T0), answer({ msg: "m0", req: "q0", ref: "r0", at: T0 + 1000, use: u1 }),
+    request("r1", T0 + 2000), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...fillers(20), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, long, null, { max: 4000 })).chunk);
+  assert.equal(tail.last, null, "no response in the bytes read");
+  let asked = 0;
+  const counting = { exec: async (...a) => { asked++; return shExec(...a); } };
+  const back = await lookBack(counting, long, tail, null);
+  assert.ok(back.ok);
+  assert.deepEqual([back.record.last.at, back.record.last.cacheFrom, back.record.last.ttl], [T0 + 3000, T0 + 2000, "1h"]);
+  assert.deepEqual([back.record.tokens, back.record.since, back.record.offset], [2 + 1000 + 120000 + 300, T0 + 3000, tail.offset]);
+  assert.equal((await lookBack(counting, long, back.record, null)).record, back.record, "looked once");
+  assert.equal(asked, 1);
+
+  appendFileSync(long, [...fillers(20), ""].join("\n"));
+  const jumped = takeRecord(back.record, (await readRecord(port, long, back.record, { max: 4000 })).chunk);
+  assert.equal(jumped.last, null, "grown past the limit again: read afresh");
+  const kept = await lookBack(port, long, jumped, back.record, { back: 4000 });
+  assert.deepEqual([kept.record.last?.at, kept.record.tokens, kept.record.since], [T0 + 3000, 0, null]);
+  assert.equal((await lookBack(port, long, jumped, { ...back.record, inode: "1" }, { back: 4000 })).record.last, null);
+  const cant = await lookBack({ exec: async () => { throw new Error("busy"); } }, long, jumped, back.record);
+  assert.deepEqual(cant, { ok: false, msg: { key: "status.recordFailed", args: { detail: "busy" } } });
 }
 
 // Replaced by a new file (Claude Code moves a record aside and starts it again): read afresh.

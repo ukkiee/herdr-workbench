@@ -9,7 +9,7 @@
 import { followAgent, agentKind } from "../domain/active-session.js";
 import { modelName, windowOf, PRICES_AS_OF } from "../domain/claude-models.js";
 import { readAccounts } from "./agent-accounts.js";
-import { pidOf, findSession, readRecord, takeRecord } from "./claude-session.js";
+import { pidOf, findSession, readRecord, takeRecord, lookBack } from "./claude-session.js";
 import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 import { findRollout, readRollout, takeRollout, limitsOf as codexLimits } from "./codex-session.js";
 import { readRemoteAgent } from "./claude-remote.js";
@@ -47,8 +47,9 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 
 // readAgent(port, state, agent) → the agent's state after one read: at most an exec for the
 // account folders (rarely), a file read of sessions/<pid>.json, an exec for the account's
-// limits (every LIMITS_MS) and one exec of the record's new bytes. The pid is the foreground
-// process Herdr's terminals() gives for the agent's terminal.
+// limits (every LIMITS_MS), one exec of the record's new bytes and, when a read past the record's
+// start finds no response, one exec that looks before them (claude-session.js lookBack). The pid
+// is the foreground process's that Herdr's terminals() gives for the agent's terminal.
 // A Codex agent's read is readCodex's. A Claude Code agent of another machine is read with one
 // exec there instead (claude-remote.js readRemoteAgent, its state with machine).
 //   state: the last one (for this or another agent), or null
@@ -83,7 +84,9 @@ export async function readAgent(port, state, agent) {
   if (limitsDue(next.limits, found.session.account, now)) next.limits = await accountLimits(port, next.limits, found.session.account, now);
   const read = await readRecord(port, found.session.path, record);
   if (!read.ok) return { ...next, record, fail: read.msg };
-  return { ...next, record: read.chunk ? takeRecord(record, read.chunk) : null };
+  const taken = read.chunk ? takeRecord(record, read.chunk) : null;
+  const looked = await lookBack(port, found.session.path, taken, record);
+  return looked.ok ? { ...next, record: looked.record } : { ...next, record: taken, fail: looked.msg };
 }
 
 // readCodex(port, next) → a Codex agent's state after the account folders and the pid: an exec
@@ -117,7 +120,7 @@ async function accountLimits(port, kept, account, now) {
 //   context  { used, window, compactAt }: window and compactAt null for a model without a rule
 //   cache    { ttl, until, left }: left 0 once it went cold; a Codex session's codexValues'
 //   tokens   { tokens, cost, since, asOf }: cost null without a list price; since null when
-//            counted from the record's start
+//            counted from the record's start; null while nothing is counted
 //   limits   { windows, plan, fetchedAt, age, readAt, agent }: claude-limits.js's, age how long ago
 //            Claude Code fetched them (0 for a fetch stamped after now), readAt now; windows [{ id, used, resetsAt }] in the shape a Codex
 //            reader fills too
@@ -138,11 +141,15 @@ export function agentValues(state, agent, now) {
     model: { name: modelName(last.model), model: last.model, effort: last.effort, agent: who, icon: program.icon ?? null, tint: program.tint !== false },
     context: { used: last.context, window: window?.window ?? null, compactAt: window?.compactAt ?? null },
     cache: { ttl: last.ttl, until, left: Math.max(0, until - now) },
-    tokens: state.machine ? null : { tokens: state.record.tokens, cost: state.record.cost, since: state.record.since, asOf: PRICES_AS_OF },
+    tokens: state.machine || !counted(state.record) ? null : { tokens: state.record.tokens, cost: state.record.cost, since: state.record.since, asOf: PRICES_AS_OF },
     limits,
     version: version ? { version, agent: who } : null,
   };
 }
+
+// Whether a record counts anything: one read past its start counts from its first response, and a
+// last response kept from an earlier read (claude-session.js lookBack) counts nothing.
+const counted = (record) => record.whole || record.since !== null;
 
 // A Codex session's values, in agentValues' shapes but for the cache, which is
 // { idle, at, agent }: how long ago the last response was recorded, and when. The context has no

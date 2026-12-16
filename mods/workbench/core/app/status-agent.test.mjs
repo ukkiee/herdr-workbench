@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAgent, agentValues, activeAgent, machineOf, noteFocus, limitsFailure, ACCOUNTS_MS } from "./status-agent.js";
 import { LIMITS_MS } from "./claude-limits.js";
+import { RECORD_MAX } from "./claude-session.js";
 
 const home = realpathSync(tempDir("status-agent-"));
 mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
@@ -267,5 +268,21 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   saved = { cpu: false, accounts: { add: [second], remove: [join(me, ".claude")] } };
   read = await readAgent(mine, read, one);
   assert.deepEqual([read.session.account, read.session.sessionId], [second, "5555-6666"], "added: found there");
+}
+// The last response followed by more than RECORD_MAX (one tool result can be larger): the
+// model, context, cache and tokens show on the first read, and after a read that skipped what was
+// added past RECORD_MAX.
+{
+  ws = { focused: { space: "s1", pane: "p1", terminal: "t1" }, agents: [agent("t1", "p1", "s1")], spaces, terminals };
+  const big = `${JSON.stringify({ type: "user", message: { content: "x".repeat(RECORD_MAX) } })}\n`;
+  writeFileSync(record, lines("claude-opus-5-5") + big);
+  const one = activeAgent(noteFocus({}, port), port);
+  const first = await readAgent(port, null, one);
+  const firstValues = agentValues(first, one, clock);
+  assert.deepEqual([first.fail, firstValues.model?.name, firstValues.context?.used, firstValues.tokens?.tokens, firstValues.tokens?.since], [null, "Opus 5.5", 121002, 121302, T0 + 5000]);
+  appendFileSync(record, big);
+  const skipped = await readAgent(port, first, one);
+  assert.ok(skipped.record.offset > first.record.offset);
+  assert.deepEqual([skipped.fail, agentValues(skipped, one, clock).model?.name], [null, "Opus 5.5"]);
 }
 console.log("ok");
