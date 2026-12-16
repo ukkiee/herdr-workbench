@@ -43,9 +43,11 @@ export function activeAgent(kept, port) {
 
 const spaceOf = (ws, agent) => (ws?.spaces ?? []).find((one) => one.id === agent.space) ?? null;
 
-// programOf(agent) → which program Herdr says the agent's terminal runs: its program's key, else what
-// the agent reported, else null. Agents the table doesn't read all have kind null; this tells them apart.
-export const programOf = (agent) => agent?.program?.key ?? agent?.app ?? null;
+// programOf(agent) → which program Herdr says the agent's terminal runs: its program's key with what
+// the agent reported, or null with no agent. Agents the table doesn't read all have kind null; this
+// tells them apart. The key alone doesn't: Herdr gives every program its table doesn't list the one
+// key "program" (Program.key in herdr.d.ts), so two such agents differ only by what they report.
+export const programOf = (agent) => (agent ? JSON.stringify([agent.program?.key ?? null, agent.app ?? null]) : null);
 
 // sameAgent(state, agent) → whether a read state is of the agent's terminal and of the program it
 // runs now, as Herdr tells it: what is drawn and what a read is due for go by it.
