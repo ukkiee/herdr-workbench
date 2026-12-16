@@ -9,6 +9,7 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAccounts, accountsFrom, ACCOUNTS_SCRIPT, listFolders, folderRows, checkFolder, isFolderPath } from "./agent-accounts.js";
+import { AGENT_READERS } from "../domain/agent-readers.js";
 
 const home = realpathSync(tempDir("agent-accounts-"));
 const dir = (...parts) => { const path = join(home, ...parts); mkdirSync(path, { recursive: true }); return path; };
@@ -115,3 +116,10 @@ assert.deepEqual(accountsFrom("junk\n", null), []);
 assert.deepEqual(folderRows("junk\n", { add: ["relative/x"] }), []);
 assert.equal(typeof ACCOUNTS_SCRIPT, "string");
 console.log("ok");
+
+// ACCOUNTS_SCRIPT reports a folder's sessions/ and projects/ alone: every folder an entry of the
+// agent reader table holds its records in is one of them, and every entry's folder is listed.
+for (const one of AGENT_READERS) {
+  assert.ok(one.holds.length > 0 && one.holds.every((folder) => ["sessions", "projects"].includes(folder)), one.key);
+  assert.ok(ACCOUNTS_SCRIPT.includes(`"$home"/${one.folder}*`), one.folder);
+}

@@ -62,7 +62,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.equal(nextRun({ ...base, tab: "today", usage: indexed, accounts: [] }, 1), null);
   assert.equal(nextRun({ ...base, kept: { target, at: 0, why: null } }, REREAD_MS - 1), null);
   assert.equal(nextRun({ ...base, kept: { target, at: 0, why: null } }, REREAD_MS), "summary");
-  assert.equal(nextRun({ ...base, target: { none: { key: "status.agent.codexSession", args: {} } } }, 0), "node");
+  assert.equal(nextRun({ ...base, target: { none: { key: "status.agent.unread", args: { name: "Codex" } } } }, 0), "node");
   assert.equal(nextRun({ ...base, target: { none: {} }, nodeKnown: true }, 0), null);
   assert.equal(nextRun({ ...base, target: { ...target, on: "far" } }, 0), "node", "a remote record says nothing of node here");
   assert.equal(nextRun({ ...base, target: { ...target, on: "far" }, nodeKnown: true }, 0), "summary");

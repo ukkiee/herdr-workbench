@@ -7,6 +7,7 @@ import { compact, grouped, dollars, clock, ago, percent as percentOf, limitTone,
 import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
 import { usageDue } from "../../../core/app/usage-index.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
+import { readerByKey } from "../../../core/domain/agent-readers.js";
 
 // The popup's size, px: the Agent Section's items open it (view-status-bar.js).
 export const AGENT_POPUP = { width: 560, height: 470 };
@@ -404,7 +405,7 @@ export function todayModel(view, t, now) {
     sessions: {
       title: t("status.usage.sessions"), note: more(usage.moreSessions),
       rows: usage.sessions.map((one) => ({
-        left: t(one.kind === "codex" ? "status.usage.codexSession" : "status.usage.session", { place: placeOf(one.project, t), time: one.start === null ? "–" : pastTime(one.start, now, t) }),
+        left: sessionWords(one, now, t),
         right: amountWords(one.tokens, one.cost, one.unpriced, t),
       })),
     },
@@ -415,6 +416,14 @@ export function todayModel(view, t, now) {
   };
 }
 
+// A session row of Today: where and when it began, and the agent's name for an entry of the agent
+// reader table that is tagged.
+function sessionWords(one, now, t) {
+  const words = { place: placeOf(one.project, t), time: one.start === null ? "–" : pastTime(one.start, now, t) };
+  const reader = readerByKey(one.kind);
+  return reader?.tagged ? t("status.usage.agentSession", { ...words, agent: reader.short }) : t("status.usage.session", words);
+}
+
 // The columns of the Accounts tab after the account's name, in order.
 export const USAGE_SPANS = ["today", "week", "month", "all"];
 const SPAN_WORDS = { today: "status.usage.today", week: "status.usage.week", month: "status.usage.month", all: "status.usage.all" };
@@ -423,11 +432,12 @@ const SPAN_WORDS = { today: "status.usage.today", week: "status.usage.week", mon
 // read of the account folders didn't list says so before its folder, which a long path's cut end
 // would hide. The name doesn't say why: the folder may be unticked or still ticked and gone.
 function accountWords(one, home, t) {
-  if (one.unassigned) return t(one.kind === "codex" ? "status.usage.unassignedCodex" : "status.usage.unassignedClaude");
+  const agent = readerByKey(one.kind)?.short ?? one.kind;
+  if (one.unassigned) return t("status.usage.unassigned", { agent });
   if (!one.path) return t("status.usage.otherCodex");
   const folder = home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
   if (one.other) return t("status.usage.unlistedClaude", { folder });
-  return t(one.kind === "codex" ? "status.usage.codex" : "status.usage.claude", { folder });
+  return t("status.usage.folder", { agent, folder });
 }
 
 // The pace of a limit window: its share used over the share of the window gone. Before FROM of
@@ -499,8 +509,9 @@ export function accountsModel(view, t, now) {
   const rows = usage.accounts.map((one) => {
     const label = accountWords(one, view.home, t);
     // A folder off the list isn't read (agent-accounts.js), so it has no limits.
-    const read = one.kind === "claude" && one.path && !one.other ? view.limits?.[one.path] ?? null : null;
-    const limits = one.kind === "codex" ? codexLimits(one.limits) : read?.limits ?? null;
+    const where = readerByKey(one.kind)?.limits;
+    const read = where === "account" && one.path && !one.other ? view.limits?.[one.path] ?? null : null;
+    const limits = where === "record" ? codexLimits(one.limits) : read?.limits ?? null;
     const shown = one.unassigned ? null : limitsOf(label, limits, read?.fail ?? null, now, t);
     if (shown) limited.push(shown);
     return { label, cells: USAGE_SPANS.map((span) => cellWords(one[span], t)) };

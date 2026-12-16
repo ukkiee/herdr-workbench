@@ -7,7 +7,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { readAgent, agentValues, activeAgent, machineOf, noteFocus, limitsFailure, ACCOUNTS_MS } from "./status-agent.js";
+import { readAgent, agentValues, activeAgent, machineOf, noteFocus, limitsFailure, readsNow, ACCOUNTS_MS, AGENT_READS } from "./status-agent.js";
+import { AGENT_READERS } from "../domain/agent-readers.js";
 import { LIMITS_MS } from "./claude-limits.js";
 import { RECORD_MAX } from "./claude-session.js";
 
@@ -225,13 +226,53 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
     chmodSync(rollout, 0o600);
     assert.equal(limitsFailure(broken).key, "status.recordFailed");
     assert.equal(agentValues(broken, one, clock).tokens.tokens, 70700);
-    // On another machine a Codex agent isn't read.
+    // On another machine a Codex agent is followed but not read: no command and no file, Herdr's
+    // name and icon alone on the model item.
     ws = { ...ws, focused: { space: "far/s3", pane: "far/p6", terminal: "far/t6" }, agents: [agent("far/t6", "far/p6", "far/s3", { app: "codex", program: codex })] };
-    assert.equal(activeAgent(noteFocus({}, port), port), null);
+    const far = activeAgent(noteFocus({}, port), port);
+    assert.equal(far?.address, "far/t6");
+    const calls = [];
+    const quiet = { ...port, exec: async (...args) => { calls.push(args); return { code: 1, stdout: "", stderr: "" }; }, readFile: async (path) => { calls.push([path]); return null; } };
+    const unread = await readAgent(quiet, read, far);
+    assert.deepEqual(calls, []);
+    assert.deepEqual([unread.unread, unread.kind, unread.name, unread.session, unread.fail], [true, "codex", "Codex", null, null]);
+    assert.deepEqual(agentValues(unread, far, clock), { model: { name: "Codex", model: null, effort: null, agent: "Codex", icon: "icons/codex.svg", tint: true },
+      context: null, cache: null, tokens: null, limits: null, version: null });
+    assert.equal(limitsFailure(unread), null);
   } finally {
     holder.kill();
   }
 }
+
+// An agent Herdr knows that the table doesn't read (Pi): followed, and its read runs no command and
+// reads no file, the Claude Code path above included. Its values are Herdr's name and icon for the
+// program on the model item alone. Back on the Claude Code agent, that one is read as before.
+{
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "pi", program: pi })], spaces,
+    terminals: [{ address: "t8", foreground: { pid: 8080, name: "pi" } }] };
+  const one = activeAgent(noteFocus({}, port), port);
+  assert.equal(one?.address, "t8");
+  const calls = [];
+  const quiet = { ...port, exec: async (...args) => { calls.push(args); return { code: 1, stdout: "", stderr: "" }; }, readFile: async (path) => { calls.push([path]); return null; } };
+  const read = await readAgent(quiet, state, one);
+  assert.deepEqual(calls, [], "no account folders, session file or record read");
+  assert.deepEqual([read.unread, read.kind, read.name, read.pid, read.session, read.fail], [true, null, "Pi", 8080, null, null]);
+  assert.deepEqual(agentValues(read, one, clock), { model: { name: "Pi", model: null, effort: null, agent: "Pi", icon: "icons/pi.svg", tint: true },
+    context: null, cache: null, tokens: null, limits: null, version: null });
+  assert.equal(limitsFailure(read), null);
+  assert.equal(readsNow(read, one, quiet), true);
+  ws = { focused: { space: "s1", pane: "p1", terminal: "t1" }, agents: [agent("t1", "p1", "s1")], spaces, terminals };
+  const claudeAgent = activeAgent(noteFocus({}, port), port);
+  assert.equal(readsNow(read, claudeAgent, port), false, "another program in another terminal");
+  const again = await readAgent(port, read, claudeAgent);
+  assert.deepEqual([again.unread, again.kind, again.session?.sessionId, again.fail, again.accounts], [undefined, "claude", "1111-2222", null, state.accounts]);
+}
+
+// Every entry of the reader table has its read and values here, and a read on another machine
+// exactly when the table says it is read there.
+assert.deepEqual(Object.keys(AGENT_READS).sort(), AGENT_READERS.map((one) => one.key).sort());
+for (const one of AGENT_READERS) assert.equal(typeof AGENT_READS[one.key].remote === "function", one.remote, one.key);
 
 // The person's account folders: a removed folder's session isn't the Active session's from the
 // next read on (the choices changed, so the folders are listed again at once); an added folder's

@@ -944,7 +944,8 @@ const ghAnswer = async (cmd, args) => {
 // The Agent Section for a focused Codex agent: its process holds its rollout open (lsof), and
 // the rollout's first lines and tail answer as the readers' scripts print them (codex-session.js),
 // with Codex's keys and made-up values. The cache item says how long ago the last response
-// came; the limits are the rollout's. On another machine the Codex agent shows nothing.
+// came; the limits are the rollout's. On another machine the Codex agent, and an agent the reader
+// table doesn't read, show Herdr's name and icon alone.
 {
   const T0 = Date.now() - 90000;
   const iso = (ms) => new Date(ms).toISOString();
@@ -997,10 +998,29 @@ const ghAnswer = async (cmd, args) => {
   assert.match(agentItems[4].calls.tooltip[0], /^7d limit 41% used, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 82% used, resets (tomorrow )?\d\d:\d\d · pro plan · Fetched by Codex 1 minute ago$/);
   assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.ansi3).length, 2);
 
-  // The same agent seen in a space of another machine: no Agent Section, and no read for it.
-  ws = { ...ws, focused: { ...ws.focused, space: "far/s2", pane: "far/p2", terminal: "far/t2" },
-    agents: [{ address: "far/t2", pane: "far/p2", space: "far/s2", app: "codex", program, status: "idle" }] };
-  assert.deepEqual(find(bar.render(h.cx), "status-left"), []);
+  // The same agent seen in a space of another machine, then Pi in this computer's space: the model
+  // item alone with Herdr's name and icon for the program, not dim, and no command run for the
+  // agent. A press opens the Agent popup on a target that says the tab doesn't read its records.
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  for (const [address, space, extra, name] of [["far/t2", "far/s2", { app: "codex", program }, "Codex"], ["t3", "s1", { app: "pi", program: pi }, "Pi"]]) {
+    const pane = address.replace("t", "p");
+    ws = { ...ws, focused: { ...ws.focused, space, pane, terminal: address }, agents: [{ address, pane, space, status: "idle", ...extra }],
+      terminals: [{ address: "t1", foreground: { pid: 5151 } }, { address, foreground: { pid: 6161 } }] };
+    scripts.length = 0;
+    bar.render(h.cx);
+    ring(h, "after", 0);
+    await h.settle();
+    assert.deepEqual(scripts.filter((one) => !one.startsWith("printf '@@")), [], `${name}: no command for the agent`);
+    const shown = find(bar.render(h.cx), "status-left")[0].children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
+    assert.deepEqual(shown.map((n) => [n.calls.id[0].split("~")[0].slice("status-item-".length), textOf(n), "opacity" in n.calls]), [["model", name, false]]);
+    assert.equal(kindsOf(shown[0], "svg")[0].arg, extra.program.icon);
+    bar.presses = popupPress();
+    bar.bus = { wait: () => new Promise(() => {}) };
+    const before = overlays.length;
+    shown[0].calls.on_mouse_down[1]({ position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } }, h.cx);
+    assert.equal(overlays.length, before + 1, `${name}: the press opens the Agent popup`);
+    assert.deepEqual([overlays.at(-1).props.view, overlays.at(-1).props.target], ["agent-popup", { none: { key: "status.agent.unread", args: { name } } }]);
+  }
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 

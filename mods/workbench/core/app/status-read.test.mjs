@@ -130,7 +130,7 @@ const agentPort = (now, focus = "p1", extra = {}) => ({ ...portAt(now, extra), w
 const LIMITS = { windows: [{ id: "5h", used: 0.42, resetsAt: T0 + 3600000 }, { id: "7d", used: 0.135, resetsAt: null }], plan: "Max", fetchedAt: T0 };
 const limitsRead = (fail = null, account = "/home/x/.claude") => ({ account, at: T0, limits: LIMITS, fail });
 const agentState = (at, fail = null, limits = limitsRead()) => ({
-  address: "t1", accounts: null, pid: 4242, at, fail, limits,
+  address: "t1", kind: "claude", accounts: null, pid: 4242, at, fail, limits,
   session: { account: "/home/x/.claude", sessionId: "s", cwd: "/w", version: "2.1.300", path: "/home/x/.claude/projects/-w/s.jsonl" },
   record: { inode: "1", offset: 10, tokens: 121302, cost: 0.038008, since: null, whole: true, seen: [], requests: [],
     last: { model: "claude-opus-5-5", requested: "claude-opus-5-5", effort: "high", version: "2.1.300", at: T0 + 5000, context: 121002, cacheFrom: T0, ttl: "1h" } },
@@ -215,7 +215,7 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
     agents: [{ address: "far/t3", pane: "far/p3", space: "far/s3", app: "claude-code", program: claude }] };
   const farPort = (now, extra = {}) => ({ ...portAt(now, extra), workspace: () => farWs, home: () => "/home/x" });
   const local = agentState(T0);
-  const remote = (at, fail = null) => ({ address: "far/t3", machine: "far", accounts: null, pid: 35780, at, fail, limits: null,
+  const remote = (at, fail = null) => ({ address: "far/t3", kind: "claude", machine: "far", accounts: null, pid: 35780, at, fail, limits: null,
     session: { ...local.session, account: "/home/someone/.claude", path: "/home/someone/.claude/projects/-w/s.jsonl" }, record: { last: local.record.last } });
   const kept = noteFocus(keepAgent(keepReading(null, reading(T0)), remote(T0)), farPort(T0));
   const items = byId(statusItems(kept, farPort(T0 + 60000)));
