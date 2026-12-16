@@ -107,7 +107,7 @@ export default class NewWorktree {
 
   // The location follows the branch while it still shows what was suggested, in the same
   // turn as the change that moved it, so Create never sends a branch with the last one's
-  // path. A remote source without a new branch is checked out as the local branch of its
+  // path. A remote source without a new branch is named after what follows its remote's
   // name. Until the folder is read there is no suggestion, and Create waits for a path.
   follow() {
     const s = this.source;

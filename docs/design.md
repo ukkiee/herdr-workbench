@@ -1469,22 +1469,16 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **원격 브랜치에서 New branch를 켜고 만들면 `--no-track`이다.** git의 `branch.autoSetupMerge` 기본값은
   원격 추적 브랜치를 새 브랜치의 upstream으로 잡아, 새 브랜치의 push가 `origin/main` 같은 원래 브랜치로
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
-- **New branch를 끄고 원격 브랜치를 고르면 같은 이름의 로컬 브랜치를 체크아웃한다**(분리된 HEAD가
-  아니다). 로컬 이름은 원격 이름 뒤의 부분이다(`git-branch.js` `localNameOf`: 이름에 `/`가 든 원격도
-  가장 긴 원격으로 자른다). 어느 원격 이름으로도 시작하지 않는 원격 브랜치(fetch refspec이 원격 `up`의
-  브랜치를 `refs/remotes/mirror/*`로 받는 경우)는 로컬 이름이 없어, git이 로컬 브랜치가 아닌 ref에 하듯 그
-  커밋의 분리된 HEAD로 만든다. 드문 설정이라 이름을 짐작하지 않는다. 그 로컬 브랜치가 있는지는 `for-each-ref`가 적는 ref 이름과 대소문자까지
-  같은지로 본다: 대소문자를 가리지 않는 디스크에서는 `rev-parse refs/heads/topic`이 `Topic`의 파일을
-  찾아, 다른 worktree가 쥔 `Topic`을 `topic`으로 한 번 더 체크아웃하고 두 worktree가 한 브랜치를 옮긴다.
-  그래서 대소문자만 다른 로컬 브랜치가 있으면 거절한다(`worktree.caseClash`). 같은 이름이 없으면
-  `--track -b`로 원격을 따라가게 만들고, 있으면 그 브랜치를 그대로 쓴다(upstream도 건드리지 않는다: 그
-  브랜치가 다른 원격을 따라가고 있으면 그대로 그 원격을 따라간다). 원격 목록, 로컬 브랜치 목록,
-  worktree 목록을 git이 답하지 못하면 아무것도 쓰지 않고 그 실패를 돌려준다: 추측한 이름은 상관없는
-  브랜치를 체크아웃하거나 만든다. 그 브랜치가 다른 worktree에 체크아웃돼 있으면 로컬 source와 같이 git이 거절하고, 창은 미리
-  경고한다(`worktreeSources`가 원격 항목에 그 로컬 브랜치의 worktree를 싣는다).
+- **New branch를 끄고 원격 브랜치를 고르면 그 커밋의 분리된 HEAD다**(`worktree add <위치> refs/remotes/<이름>`).
+  git이 로컬 브랜치가 아닌 ref에 하듯 한다. 같은 이름의 로컬 브랜치를 만들거나 체크아웃하지 않는다: 그 이름을
+  고르려면 대소문자만 다른 로컬 브랜치(대소문자를 가리지 않는 디스크에서 git이 같은 브랜치로 여긴다),
+  심볼릭 ref인 로컬 브랜치, 다른 worktree가 쥔 브랜치를 모두 git과 똑같이 가려야 하고, 어긋나면 두 worktree가
+  한 브랜치를 옮긴다. 그래서 원격 항목에는 다른 worktree에 체크아웃돼 있다는 경고가 없다(`worktreeSources`의
+  `checkedOut`이 null). 제안 위치의 slug만 원격 이름 뒤의 부분(`worktreeSources`의 `local`, 이름에 `/`가
+  든 원격도 가장 긴 원격으로 자른다)으로 정하고, 어느 원격 이름으로도 시작하지 않으면 원격 브랜치 이름 전체다.
 - **새 브랜치를 만드는 worktree add가 실패해도 git이 만든 브랜치는 남는다.** git은 `-b`의 브랜치를 먼저
-  만들고 자리를 본다(New branch를 켰을 때와, 끄고 로컬 브랜치가 없는 원격 브랜치를 골랐을 때). 그래서
-  실패 뒤 그 브랜치가 있으면 git의 말에 남은 브랜치와, git이 실제로 저장한 upstream을 붙여 알리고
+  만들고 자리를 본다(New branch를 켰을 때). 그래서 실패 뒤 그 브랜치가 있으면 git의 말에 남은 브랜치와,
+  git이 실제로 저장한 upstream(`branch.autoSetupMerge`가 `always`면 로컬 source도 upstream이 된다)을 붙여 알리고
   (`worktree.leftTracking`, `worktree.leftBranch`), `changed`로 화면들이 저장소를 다시 읽게 한다. 요청한
   upstream을 적지 않는 것은 git이 브랜치를 만들고도 설정 파일을 못 써 upstream 없이 남길 수 있어서다
   (`.git/config.lock`이 잡혀 있을 때). 지우지는
@@ -1495,7 +1489,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   뒤의 `worktree list`를 견줘, 그 브랜치의 worktree가 전에 없던 자리에 생겼으면 성공으로 돌려주고 git의
   말을 `worktree.madeWithError`로 붙인다. owner 사본은 space를 열고 그 말을 알림으로 보인다(창은 성공이라
   닫힌다). 실패로 알리면 사람이 같은 위치로 다시 만들려다 "이미 있다"는 거절만 받는다. 위치 문자열 대신
-  등록 목록을 견주는 것은 git이 경로를 실제 경로(심볼릭 링크를 푼 것)로 적기 때문이다.
+  등록 목록을 견주는 것은 git이 경로를 실제 경로(심볼릭 링크를 푼 것)로 적기 때문이다. 분리된 HEAD(New
+  branch를 끈 원격 브랜치)는 견줄 브랜치가 없어 git의 실패를 그대로 돌려준다.
 - **새 space에는 이름을 주지 않는다**(`space.new`에 `name` 없음). Herdr가 worktree로 여는 space와 같이
   checkout 폴더를 따라 이름이 붙고 사이드바에서 저장소 아래에 묶인다. worktree add와 `space.new`는
   저장소 쓰기 잠금 안에서 owner 사본이 돈다(`serve-actions.js` `worktree-create`). Herdr가 worktree를

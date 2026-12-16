@@ -104,88 +104,34 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(existsSync(path), false);
 }
 
-// A remote branch with no new branch: the local branch of its name, made to track it when
-// there is none; the one there is when there is (git refuses it when another worktree has
-// it checked out). Never a detached HEAD.
+// A remote branch with no new branch: a detached HEAD at its commit, as git checks out any
+// ref that isn't a local branch. No local branch is made, and a local branch of the same
+// name, here one commit ahead and checked out in another worktree, is not checked out.
 {
-  const { repo } = setup("remote-local");
+  const { repo } = setup("remote-detached");
+  const heads = () => sh(repo, "git for-each-ref --format='%(refname) %(objectname)' refs/heads/");
+  const path = `${base}/remote-detached-wt`;
   sh(repo, "git branch -q -D feature");
-  const path = `${base}/remote-local-wt`;
+  const before = heads();
   const r = await createWorktree(git, repo, { source: { name: "origin/feature", scope: "remote" }, path });
-  assert.equal(r.ok, true, r.err);
-  assert.equal(r.branch, "feature");
-  assert.equal(branchAt(path), "feature");
-  assert.equal(rev(repo, "refs/heads/feature"), rev(repo, "refs/remotes/origin/feature"));
-  assert.equal(upstreamOf(repo, "feature"), "origin/feature");
-  assert.equal(rev(repo, "refs/heads/origin/feature"), "", "no branch named after the remote");
-
-  // A remote whose name holds a slash: the local name is what follows the remote's name.
-  const { repo: other, remote } = setup("remote-slash");
-  sh(other, `git remote add team/up ${remote} && git fetch -q team/up && git branch -q -D feature`);
-  const slashed = await createWorktree(git, other, { source: { name: "team/up/feature", scope: "remote" }, path: `${base}/remote-slash-wt` });
-  assert.equal(slashed.ok, true, slashed.err);
-  assert.equal(slashed.branch, "feature");
-  assert.equal(upstreamOf(other, "feature"), "team/up/feature");
-
-  // The local branch is there already (one commit ahead of origin/feature here): that one is
-  // checked out as it is, and its upstream is left alone.
-  const { repo: ahead } = setup("remote-existing");
-  sh(ahead, "git checkout -q feature && echo 4 > a && git commit -q -am four && git checkout -q main");
-  const at = rev(ahead, "refs/heads/feature");
-  const kept = await createWorktree(git, ahead, { source: { name: "origin/feature", scope: "remote" }, path: `${base}/remote-existing-wt` });
-  assert.equal(kept.ok, true, kept.err);
-  assert.equal(branchAt(`${base}/remote-existing-wt`), "feature");
-  assert.equal(rev(ahead, "refs/heads/feature"), at);
-  assert.equal(upstreamOf(ahead, "feature"), "");
-
-  // ... and another worktree has it checked out: git refuses, as for a local source.
-  const again = await createWorktree(git, ahead, { source: { name: "origin/feature", scope: "remote" }, path: `${base}/remote-existing-again` });
-  assert.equal(again.ok, false);
-  assert.equal(again.code, 128);
-  assert.equal(existsSync(`${base}/remote-existing-again`), false);
-}
-
-// A remote whose fetch refspec puts its branches under another name (+refs/heads/*:
-// refs/remotes/mirror/* for the remote "up"): no remote's name starts the branch, so it has no
-// local name. It is checked out as git checks out any ref that isn't a local branch: a
-// detached HEAD at its commit, and no local branch is made.
-{
-  const { repo, remote } = setup("remote-mirror");
-  sh(repo, `git remote remove origin && git remote add up ${remote} && git config remote.up.fetch '+refs/heads/*:refs/remotes/mirror/*' && git fetch -q up && git branch -q -D feature`);
-  const path = `${base}/remote-mirror-wt`;
-  const r = await createWorktree(git, repo, { source: { name: "mirror/feature", scope: "remote" }, path });
   assert.equal(r.ok, true, r.err);
   assert.equal(r.branch, null);
   assert.equal(branchAt(path), "", "a detached HEAD");
-  assert.equal(rev(path, "HEAD"), rev(repo, "refs/remotes/mirror/feature"));
-  assert.equal(sh(repo, "git for-each-ref --format='%(refname)' refs/heads/").trim(), "refs/heads/main", "no local branch is made");
-}
+  assert.equal(rev(path, "HEAD"), rev(repo, "refs/remotes/origin/feature"));
+  assert.equal(heads(), before, "no local branch is made");
 
-// The remote branch's local name and whether it is there come from git: when either read
-// fails, nothing is written (a guess could check out or make an unrelated branch).
-{
-  const { repo, remote } = setup("remote-unread");
-  sh(repo, `git remote add team/up ${remote} && git fetch -q team/up && git branch -q -D feature && git branch -q up/feature main`);
-  const failing = (fails) => {
-    let writes = 0;
-    const g = Object.assign(async (root, args, o) => { writes++; return git(root, args, o); }, {
-      read: async (root, args) => (fails(args) ? { ok: false, code: 128, out: "", err: "fatal: read failed" } : git.read(root, args)),
-    });
-    return { g, writes: () => writes };
-  };
-  const path = `${base}/remote-unread-wt`;
-  const source = { name: "team/up/feature", scope: "remote" };
-  const noRemotes = failing((args) => args[0] === "remote");
-  const a = await createWorktree(noRemotes.g, repo, { source, path });
-  assert.equal(a.ok, false);
-  assert.match(a.err, /read failed/);
-  const noRef = failing((args) => args[0] === "for-each-ref" && args.includes("refs/heads/"));
-  const b = await createWorktree(noRef.g, repo, { source, path });
-  assert.equal(b.ok, false);
-  assert.match(b.err, /read failed/);
-  assert.equal(noRemotes.writes() + noRef.writes(), 0);
-  assert.equal(existsSync(path), false);
-  assert.equal(rev(repo, "refs/heads/feature"), "");
+  const { repo: ahead } = setup("remote-detached-local");
+  sh(ahead, `git checkout -q feature && echo 4 > a && git commit -q -am four && git checkout -q main && git worktree add -q ${base}/remote-detached-local-own feature`);
+  const aheadHeads = () => sh(ahead, "git for-each-ref --format='%(refname) %(objectname)' refs/heads/");
+  const aheadBefore = aheadHeads();
+  const other = `${base}/remote-detached-local-wt`;
+  const kept = await createWorktree(git, ahead, { source: { name: "origin/feature", scope: "remote" }, path: other });
+  assert.equal(kept.ok, true, kept.err);
+  assert.equal(kept.branch, null);
+  assert.equal(branchAt(other), "", "the local branch of the same name is not checked out");
+  assert.equal(rev(other, "HEAD"), rev(ahead, "refs/remotes/origin/feature"));
+  assert.notEqual(rev(other, "HEAD"), rev(ahead, "refs/heads/feature"));
+  assert.equal(aheadHeads(), aheadBefore);
 }
 
 // The location: what is asked for must be a full path; an existing folder with files is
@@ -225,54 +171,37 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
 
 // git makes the new branch before it finds the location taken, and leaves it: the result
 // says so, with the branch (and what it tracks), and that the repository changed, so the
-// screens read it again.
+// screens read it again. A new branch from a local one tracks it when
+// branch.autoSetupMerge is "always".
 {
   const { repo } = setup("left");
-  sh(repo, "git branch -q -D feature");
   const full = `${base}/left-full`;
   mkdirSync(full);
   writeFileSync(`${full}/keep`, "x");
-  const tracked = await createWorktree(git, repo, { source: { name: "origin/feature", scope: "remote" }, path: full });
-  worded(tracked, "worktree.leftTracking");
-  assert.equal(tracked.changed, true);
-  assert.deepEqual([tracked.msg.args.branch, tracked.msg.args.upstream], ["feature", "origin/feature"]);
-  assert.equal(upstreamOf(repo, "feature"), "origin/feature");
-
   const made = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "topic", path: full });
   worded(made, "worktree.leftBranch");
   assert.equal(made.changed, true);
   assert.equal(made.msg.args.branch, "topic");
   assert.equal(rev(repo, "refs/heads/topic"), rev(repo, "main"));
 
+  sh(repo, "git config branch.autoSetupMerge always");
+  const tracked = await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, newBranch: "tracked", path: full });
+  worded(tracked, "worktree.leftTracking");
+  assert.equal(tracked.changed, true);
+  assert.deepEqual([tracked.msg.args.branch, tracked.msg.args.upstream], ["tracked", "feature"]);
+  assert.equal(upstreamOf(repo, "tracked"), "feature");
+
   // The upstream said is the one git saved: with the config locked, git makes the branch
   // and can't record what it tracks.
   const { repo: locked } = setup("left-lock");
-  sh(locked, "git branch -q -D feature");
+  sh(locked, "git config branch.autoSetupMerge always");
   writeFileSync(`${locked}/.git/config.lock`, "");
-  const untracked = await createWorktree(git, locked, { source: { name: "origin/feature", scope: "remote" }, path: `${base}/left-lock-wt` });
+  const untracked = await createWorktree(git, locked, { source: { name: "feature", scope: "local" }, newBranch: "topic", path: `${base}/left-lock-wt` });
   worded(untracked, "worktree.leftBranch");
   assert.equal(untracked.changed, true);
-  assert.equal(untracked.msg.args.branch, "feature");
-  assert.equal(upstreamOf(locked, "feature"), "");
+  assert.equal(untracked.msg.args.branch, "topic");
+  assert.equal(upstreamOf(locked, "topic"), "");
   assert.equal(worktrees(locked).length, 1);
-}
-
-// A branch is one file under refs/heads, and a disk that ignores case takes 'topic' for
-// 'Topic': checked out from origin/topic, it would be a second worktree moving the branch
-// another worktree has. Any local branch differing only in case is refused, and nothing is
-// written.
-{
-  const { repo } = setup("case");
-  sh(repo, `git branch -q Topic && git push -q origin Topic:topic && git fetch -q origin && git worktree add -q ${base}/case-upper Topic`);
-  const heads = () => sh(repo, "git for-each-ref --format='%(refname)' refs/heads/").trim().split("\n");
-  const before = heads();
-  const path = `${base}/case-lower`;
-  const r = await createWorktree(git, repo, { source: { name: "origin/topic", scope: "remote" }, path });
-  worded(r, "worktree.caseClash");
-  assert.deepEqual(r.msg.args, { branch: "topic", other: "Topic" });
-  assert.equal(existsSync(path), false);
-  assert.deepEqual(heads(), before);
-  assert.deepEqual(worktrees(repo), [repo, `${base}/case-upper`]);
 }
 
 // git may fail after it has made the worktree (a post-checkout hook that exits 1): the
@@ -419,13 +348,12 @@ assert.equal(pathSlug("a.b"), "a.b");
   sh(repo, `git worktree add -q ${base}/sources-feature feature`);
   const r = await worktreeSources(git, repo);
   assert.equal(r.ok, true, r.err);
-  // A remote branch is checked out as the local branch of its name: it carries that one's
-  // worktree.
+  // A remote branch is checked out as a detached HEAD: no worktree has it.
   assert.deepEqual(r.branches, [
     { name: "feature", scope: "local", checkedOut: `${base}/sources-feature` },
     { name: "main", scope: "local", checkedOut: repo },
-    { name: "origin/feature", scope: "remote", local: "feature", checkedOut: `${base}/sources-feature` },
-    { name: "origin/main", scope: "remote", local: "main", checkedOut: repo },
+    { name: "origin/feature", scope: "remote", local: "feature", checkedOut: null },
+    { name: "origin/main", scope: "remote", local: "main", checkedOut: null },
   ]);
   assert.equal(r.current, "main");
   // The dialog warns that a source is checked out elsewhere only when it would be
@@ -435,7 +363,7 @@ assert.equal(pathSlug("a.b"), "a.b");
   assert.equal(sourceTaken(feature, { newBranch: false }), true);
   assert.equal(sourceTaken(main, { newBranch: false }), true);
   assert.equal(sourceTaken(main, { newBranch: true }), false);
-  assert.equal(sourceTaken(remote, { newBranch: false }), true);
+  assert.equal(sourceTaken(remote, { newBranch: false }), false);
   assert.equal(sourceTaken(remote, { newBranch: true }), false);
   assert.equal(sourceTaken({ name: "origin/x", scope: "remote", local: "x", checkedOut: null }, { newBranch: false }), false);
   assert.equal(sourceTaken(null, { newBranch: false }), false);
