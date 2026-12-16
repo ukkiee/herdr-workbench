@@ -27,6 +27,18 @@ export const VCS_OPS = [
 // takes one is the one takesVcsOps picks (view-vcs-ops.js vcsOpsCommand).
 export const VCS_COMMANDS = { "vcs-ops": null, "new-worktree": "newWorktree" };
 
+// actingRepo(panel, shown) → the repository an item acts on ({ root, on }), or null: the one
+// the popup or key was taken on (shown), while the panel still follows it and no write runs
+// there. A Log panel's only once it has found it for the folder it follows (view-log.js
+// writeRepo): a folder it remembers may hold a repository of its own by now. A Commit
+// panel's only once it shows where the focused pane is (view-commit.js settled): until it
+// takes up a move, its repository is the one left.
+export function actingRepo(panel, shown) {
+  const own = typeof panel?.writeRepo === "function" ? panel.writeRepo()
+    : typeof panel?.settled === "function" && !panel.settled() ? null : panel?.repo;
+  return own?.root && sameRepo(own, shown) && !panel.writeBlock() ? own : null;
+}
+
 // The reference product numbers the first ten rows 1 … 9, 0.
 const NUMBERS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 

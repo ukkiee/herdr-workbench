@@ -13,9 +13,8 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, theme, layout, openOverlay, closeOverlay } from "herdr";
 import { MOD, answerMenu, logPanelShown, openCommitPanel, showLogPanel, showConsole, serveRequest, uiGlyph, darkLook } from "../shared/ui.js";
-import { vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget, VCS_COMMANDS } from "../logic/vcs-ops.js";
+import { vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget, actingRepo, VCS_COMMANDS } from "../logic/vcs-ops.js";
 import { makeGit } from "../../out/git.js";
-import { sameRepo } from "../../out/lock.js";
 import { fetchAll } from "../../../core/app/git-branch.js";
 import { remoteFailure } from "../../../core/app/git-remote.js";
 import { openPush } from "./view-push.js";
@@ -42,12 +41,9 @@ import { openRemotes } from "./view-remotes.js";
 //   by: the panel kinds that can serve the item's write; without it, both.
 // A new operation is one line here; an id with no line never shows.
 const WHO = { commit: "ui.commitPanel", log: "ui.logPanel" };
-// The repository the items act on: the one the popup was opened on (how.shown), while the
-// panel still follows it and no write runs there; none once it follows another. A Log
-// panel's only once it has found it for the folder it follows (view-log.js writeRepo): a
-// folder it remembers may hold a repository of its own by now.
-const ownRepo = (panel) => (typeof panel.writeRepo === "function" ? panel.writeRepo() : panel.repo);
-const repoOf = (panel, how) => { const r = ownRepo(panel); return r?.root && sameRepo(r, how?.shown) && !panel.writeBlock() ? r : null; };
+// The repository the items act on: vcs-ops.js actingRepo, for the one the popup was opened
+// on (how.shown).
+const repoOf = (panel, how) => actingRepo(panel, how?.shown);
 export const VCS_ACTIONS = {
   "commit": { run: () => openCommitPanel() },
   // The owning panel runs the push (view-push.js servePush; both panels serve it).

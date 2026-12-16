@@ -7540,6 +7540,9 @@ a changed, staged tracked file)
      only the Log panel showing, Push… is there and Rollback… isn't. `cmd-shift-n` opens the
      same dialog at once, on the focused space's repository with its current branch as Source
      branch, one dialog whichever panels show; with the Files panel alone it does nothing.
+     Click into a space of another repository and press `cmd-shift-n` at once, with only the
+     Commit panel showing: the dialog is for that repository or doesn't open, never for the
+     one left.
 
 **Patches and remotes** (a practice repository with a remote, local changes to `a.txt`
 and `b.txt` and a new file `c.txt`)
