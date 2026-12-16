@@ -245,7 +245,7 @@ mods/workbench/
 | `core/ports` | `status-port.js` | Status bar 읽기의 포트: 창 상태(`window()`), `exec`, 파일 읽기, 시계, 고른 설정과 계정 폴더, Herdr의 포커스·에이전트·터미널(`workspace`), 홈 폴더, 사본의 시계(`wait`) |
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
-| `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-remove.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 제거 포함), 커밋 보기 |
+| `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
 | `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
@@ -1067,41 +1067,41 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `%(worktreepath)`, git 2.23 이상). git이 `branch -D`를 거부할 브랜치를 기록해 두면, 그 브랜치가
   움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 화면은 이 거부를 띠 대신 Delete Branch
   대화상자의 worktree 질문으로 바꾼다.
-- **worktree를 지우는 삭제는 잃을 것이 없다고 확인한 worktree에만 한 번 묻고, 물을 때 보인 것만
-  실행한다**(`git-worktree-remove.js`). `--force`는 쓰지 않는다. 강제 제거는 git도 이 mod도 보지
-  못하는 파일(색인 표시로 status에서 빠진 변경, 초기화 안 된 gitlink 폴더의 파일, git 관리 폴더의
-  submodule 저장소)까지 되돌릴 수 없게 지우기 때문이다. 묻기 전에 쓰기 없이 다 읽는다:
-  `worktree list --porcelain -z`로 `refs/heads/<name>`을 가진 worktree(줄바꿈 든 경로도 그대로)와
-  병합 안 된 커밋 수. 질문은 본문과, 병합 안 된 커밋이 있으면 그 한 줄(복원 기록이 남는다), 버튼은
-  Remove Worktree and Delete 하나다.
-- **거부는 띠로만, 이유와 함께**: 같은 브랜치를 둔 worktree가 둘 이상(하나를 지워도 브랜치를 못
-  지운다), 주 worktree, 잠긴 worktree, 안에 다른 worktree가 등록된 worktree(git은 폴더째 지워 안쪽
-  것이 잠겨 있어도 사라진다. 등록 경로의 글자 비교에 더해 디스크에서 `test -ef`로 견주어 대소문자나
-  링크가 달라도 찾는다), submodule이 있는 worktree(색인에 gitlink가 하나라도 있거나 git 관리 폴더에
-  `modules`가 있음. 폴더가 없는 worktree도 관리 폴더를 본다), assume-unchanged·skip-worktree 표시가
-  있는 파일, 바뀌었거나 추적하지 않는 파일(`status.showUntrackedFiles=all`로 세어 저장소 설정이
-  숨겨도 보인다. 안쪽 다른 저장소의 checkout도 추적 안 함으로 잡힌다), 살펴보지 못한 worktree(판정
-  실패는 "없음"이 아니라 거부다), 그 기계의 Herdr 터미널(자기 폴더나 포그라운드 프로세스의 폴더)이
-  들어가 있는 worktree. 터미널은 space에 있으면 그 space 이름을, 아니면 터미널을 끝내거나 나가라고
-  말한다. 터미널 위치는 git 읽기가 다 끝난 뒤에 읽는다. 터미널 아래 폴더를 지우면 그 셸과 에이전트가
-  없는 폴더에 남기 때문이고, space는 mod가 대신 닫지 않는다.
-- **worktree는 그 기계에서 sh 한 번으로 살피고 개수만 받는다**(`INSPECT`, `NESTED`). status와
-  `ls-files -v`·`ls-files -s`의 출력은 큰 저장소에서 Herdr의 명령 출력 한도(8 MiB)를 넘을 수 있어
-  그 기계에서 걸러 바이트 수, 표시 파일 수, gitlink 수와 각 git의 종료 코드만 돌려준다. 폴더가 있는지는
-  `test -d`로 직접 본다. 하나라도 읽지 못하면 `branches.worktreeUnchecked`로 거부한다.
+- **그 worktree는 지우지 않고 분리된 HEAD로 바꾼 뒤 브랜치만 지운다**(`git-worktree-detach.js`).
+  `git -C <worktree> switch --detach`는 지금 커밋에서 HEAD만 떼어, 바뀐 파일·staged 변경·추적 안 한
+  파일이 그대로 남는다. worktree 폴더를 치우는 일은 Herdr의 worktree 제거가 맡는다. 폴더를 지우면
+  status에 안 보이는 것(색인 표시, 무시 폴더 안의 다른 저장소, 진행 중 작업의 autostash)까지 되돌릴 수
+  없게 사라지는데, 그것을 다 찾아 거부하는 검사는 끝이 없기 때문이다.
+- **묻기 전에 쓰기 없이 다 읽고, 질문은 하나다.** `worktree list --porcelain -z`로
+  `refs/heads/<name>`을 가진 worktree(줄바꿈 든 경로도 그대로), 그 폴더에서 `git -C <path> rev-parse
+  --path-format=absolute --git-common-dir --symbolic-full-name HEAD`(공통 git 폴더가 요청한 저장소와
+  같고 HEAD가 그 브랜치인지: 링크 연결이 끊긴 폴더에서 바깥 저장소를 분리하지 않게), 병합 안 된 커밋 수.
+  질문은 본문과, 병합 안 된 커밋이 있으면 그 한 줄(복원 기록이 남는다), 버튼은 Detach and Delete 하나다.
+- **거부는 띠로만, 이유와 함께**: 같은 브랜치를 둔 worktree가 둘 이상(하나를 떼어도 브랜치를 못
+  지운다), 폴더가 없음(`branches.worktreeMissing`)과 들어갈 수 없음(`branches.worktreeUnreachable`,
+  git의 말 그대로)을 갈라서(`ASK_IN_C`로 읽은 git의 `cannot change to` 문구, `missingFolder`), 그
+  폴더의 git이 그 worktree의 그 브랜치가 아님(`branches.worktreeNotThere`), 그 기계의 Herdr 터미널(자기
+  폴더나 포그라운드 프로세스의 폴더)이 들어가 있는 worktree. 터미널은 space에 있으면 그 space 이름을,
+  아니면 터미널을 끝내거나 나가라고 말한다. 분리한 뒤 그 안의 에이전트가 커밋하면 어느 브랜치에도 없는
+  커밋이 쌓이기 때문이다. 터미널 위치는 git 읽기가 다 끝난 뒤에 읽고, space는 mod가 대신 닫지 않는다.
+  주 worktree와 잠긴 worktree는 거부하지 않는다. 분리는 폴더를 옮기거나 지우지 않아서다.
 - **읽은 대상은 물은 사본이 갖고, 대화상자는 그 번호만 돌려보낸다**(`asked-deletes.js`). 요청과
-  답은 공유 값이라 잘릴 수 있어(`shareAnswer`) 경로를 실어 보내면 다른 곳을 지울 수 있다. 번호가
+  답은 공유 값이라 잘릴 수 있어(`shareAnswer`) 경로를 실어 보내면 다른 곳을 바꿀 수 있다. 번호가
   없거나 모르는 요청은 다른 삭제로 떨어지지 않고 거절한다. 버튼을 누르면 그 사본이 저장소와 그
   worktree(기계·경로 키) 두 쓰기 잠금을 잡고 다 다시 읽는다. 브랜치가 옮겨 갔거나, 병합 안 된 커밋
-  수가 보인 것과 다르거나, 거부 조건이 생겼으면 아무것도 지우지 않고 띠로 이유를 알린다. 이 읽기가
-  느릴 수 있어 `git worktree remove` 바로 앞에서 worktree 목록을 한 번 더 읽어 그 경로가 아직 그
-  브랜치인지 본다. 그다음 강제 없이 제거하고 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니
-  다시 묻지 않는다.
-- **제거가 실패하면 등록이 남았는지 다시 읽는다.** git은 파일을 다 지우지 못해도(쓸 수 없는 폴더)
-  등록을 지울 수 있다. 그때는 "changed"와 함께 파일이 남았다고 알리고 브랜치는 지우지 않는다
-  (`branches.worktreePartlyRemoved`). 결과는 성공, 거부, 부분 실패 모두 그 사본이 알린다. 실패는
-  보통 띠나 알림으로, 성공은 Log panel이면 Restore 알림으로, 그것이 없는 주인(VCS widget 블록,
-  Status bar, Commit panel)이면 알림으로 알려, Esc로 대화상자가 먼저 닫혀도 보인다.
+  수가 보인 것과 다르거나, 거부 조건이 생겼으면 아무것도 바꾸지 않고 띠로 이유를 알린다. 그다음
+  `switch --detach`, 그다음 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니 다시 묻지 않는다.
+- **git이 분리를 거부하면 그 이유를 그대로 띠로 보이고 아무것도 바꾸지 않는다**
+  (`branches.detachFailed`). 진행 중인 merge나 cherry-pick처럼 `git switch`가 거부하는 작업은 그
+  상태와 autostash가 그대로 남는다. 실패 답이 왔는데 worktree 목록에서 그 경로가 브랜치를 떠났으면(git은
+  끝냈는데 답만 사라진 경우) 분리된 것으로 알린다. 분리 뒤 삭제가 실패하면 "changed"와 함께
+  worktree가 분리된 채 남았고 `git switch <name>`으로 되돌릴 수 있다고 알린다
+  (`branches.detachedNotDeleted`).
+- **결과는 그 사본이 알린다.** 실패는 띠나 알림으로, 성공은 Log panel이 그 저장소를 보고 있으면
+  Restore 알림으로(`noteDeleted`가 true), 아니면 알림으로 알린다. Restore 알림이 없는 주인(VCS widget
+  블록, Status bar, Commit panel)과, Esc로 대화상자가 먼저 닫힌 뒤 Log panel이 다른 저장소로 옮긴
+  경우에도 결과가 보인다. 이 길의 git 호출은 모두 패널 시계(`wait`)를 받은 git 러너로 가서, 답이 오지
+  않는 exec도 잠금을 쥔 채 멈추지 않는다.
 - **기록이 중간에 실패하면 ref를 세워 둘 커밋으로 되돌린다.** ref가 비켜 선 커밋(부모 없는
   `git-tools: deleted-branches`)에 남으면 `git log --all`에 보이기 때문이다. 그다음 실패를 알리고
   지우지 않는다.
@@ -3707,12 +3707,10 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   될 수 있다.
 - 터미널이 worktree 안에 있는지는 Herdr가 알려 주는 폴더 문자열로만 가린다. 링크로 닿은 폴더
   (`/private/tmp` 대신 `/tmp`)는 안으로 보지 않고, Herdr가 아직 새 폴더를 모르는 셸은 옛 폴더로 본다.
-  git이 무시하는 파일은 세지도 묻지도 않고 worktree와 함께 지워진다(`git worktree remove`의 동작).
   두 번째 쓰기 잠금의 키는 git이 적어 둔 worktree 경로라, 같은 폴더를 링크로 연 화면은 다른 잠금을 쓴다.
-- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트가 마지막 확인과 `git worktree remove`
-  사이에 worktree를 바꾸는 것은 막지 못한다. git이 제거 전에 하는 확인이 바뀌었거나 추적하지 않는
-  파일은 거부하지만, status에서 빠진 변경은 거부하지 않는다. sparse checkout의 파일은 skip-worktree
-  표시라 그 worktree는 거부된다.
+- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트가 마지막 확인과 `switch --detach` 사이에
+  그 worktree에서 커밋하면 그 커밋도 분리된 HEAD에 남는다. 병합 안 된 커밋을 물었던 브랜치는 그 끝에서
+  기록되고 지워지고, 묻지 않았던 브랜치는 삭제가 거부되어 worktree만 분리된 채 남는다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.

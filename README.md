@@ -499,17 +499,17 @@ their license.
   deleted in this repository, newest first; check several and press Restore. git keeps
   them for about 30 days.
 - **A branch of that name made meanwhile** is left alone.
-- **A branch checked out in another worktree** asks once, only when that worktree has
-  nothing to lose: **Remove Worktree and Delete** removes it, never forcing, then deletes the
-  branch. The question also says how many commits only that branch has. If the branch leaves
-  that worktree or that count changes before you press the button, nothing is deleted and
-  the error says what changed. These worktrees aren't removed, and the error says why:
-  one with changed or untracked files (clean it up and delete again), files marked
-  assume-unchanged or skip-worktree, a submodule or another worktree inside; the main or a
-  locked worktree; a branch checked out in more than one worktree; and one a Herdr terminal
-  is in (close the space it's in, or end that terminal). Files git ignores go with the
-  worktree. Another git program changing the worktree just before it is removed isn't
-  stopped.
+- **A branch checked out in another worktree** asks once: **Detach and Delete** switches
+  that worktree to a detached HEAD at the commit it is on, then deletes the branch. Nothing in
+  the worktree is removed: changed, staged and untracked files stay as they are, and removing
+  the worktree folder is left to Herdr's worktree removal. The question also says how many
+  commits only that branch has; they stay at that worktree's HEAD. If the branch leaves that
+  worktree or that count changes before you press the button, nothing changes and the error
+  says what changed. Refused, with the reason in the error: a branch checked out in more than
+  one worktree, a worktree whose folder is gone or can't be entered, and one a Herdr terminal
+  is in (close the space it's in, or end that terminal), since an agent there would go on
+  committing on no branch. When git won't detach (a merge in progress), the error shows git's
+  reason and nothing changes.
 
 ### Force push
 
