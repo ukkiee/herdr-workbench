@@ -173,8 +173,8 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
   assert.deepEqual(tagReads(), [], "a HEAD detached at a tag shows its commit without reading the tags");
 }
 
-// The folder's repository goes, found again from the same folder: the git folder watch stops
-// then, not at that folder's next change.
+// The folder's repository goes, and the widget lets the folder go (leave) and reads it again: the
+// git folder watch stops then, not at that folder's next change.
 {
   const repo = realpathSync(tempDir("git-tools-widget-"));
   const raw = (args) => execFileSync("git", args, {
@@ -205,7 +205,10 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
   await settle();
   assert.ok(widget.watcher, "the repository's git folder is watched");
   renameSync(join(repo, ".git"), join(repo, "was-git"));
-  widget.refreshRoot(cx);
+  widget.leave();
+  // The read comes at once rather than after the folder's dwell, which this host's timers never ring.
+  widget.stay = { moved() {}, hold: () => false, late: () => false };
+  widget.refresh(cx);
   await settle();
   assert.equal(widget.repo, null);
   assert.deepEqual([stopped, widget.watcher], [1, null], "the watch stops with the repository");

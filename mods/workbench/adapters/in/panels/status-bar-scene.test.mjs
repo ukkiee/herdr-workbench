@@ -70,6 +70,8 @@ const kindsOf = (node, kind, out = []) => {
 let win = { platform: "macos", visible: true, active: true };
 let execs = [];
 let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+// gitGate(args): when set, every git call goes to it instead of running (a scene holds or fails them).
+let gitGate = null;
 // git runs for real (the runner starts it through env), wherever `on` says: this computer
 // stands in for the space's machine.
 const isGit = (args) => args[0] === "git" || (args[0] === "env" && args[1].includes("git"));
@@ -94,7 +96,7 @@ const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
-    exec: (...args) => { execs.push(args); return isGit(args) ? runGit(...args) : answer(...args); },
+    exec: (...args) => { execs.push(args); return isGit(args) ? (gitGate ? gitGate(args) : runGit(...args)) : answer(...args); },
     window: () => win, theme: () => COLORS, settings: () => appSettings,
     focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
     // No layout and no pane folder: the Git Section follows a folder only where a case gives one.
@@ -1094,7 +1096,8 @@ const focusOn = (space, pane, terminal) => { ws = { ...AGENTS, focused: { space,
 const onA = () => focusOn("s1", "p1", "t1"), onB = () => focusOn("s2", "p2", "t2"), onShell = () => focusOn("s3", "p9", "t9");
 // The copy's clock (its port's now), moved on by hand: a read of the same agent is due again only
 // after FAST_MS.
-const clocked = (bar) => { const clock = { shift: 0 }; bar.port.now = () => Date.now() + clock.shift; return clock; };
+// The base is taken once: only clock.shift moves it, so a pause of the machine running the test moves nothing.
+const clocked = (bar) => { const clock = { shift: 0 }, base = Date.now(); bar.port.now = () => base + clock.shift; return clock; };
 const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
 
 // The Agent Section: (a) an agent never read draws the faces of the frame before, (b) one read before draws
@@ -1596,6 +1599,79 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   assert.deepEqual([branch(), bar.widget.writeRepo()?.root], [[["main", false]], inner]);
   await readGit();
   assert.deepEqual([branch(), bar.widget.writeRepo()?.root], [[["inside", true]], inner]);
+}
+
+// Back on a folder while a read of the visit before is stuck past STUCK and a poll starts another:
+// neither may show or write to the repository held before the move. A repository made inside it
+// meanwhile is the one shown and written to, whichever read answers last.
+{
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  const { readTurns, STUCK } = await import("../logic/read-turns.js");
+  const outer = join(tmp, "outer-late");
+  raw(tmp, ["clone", "-q", origin, outer]);
+  const inner = join(outer, "inner");
+  mkdirSync(inner);
+  let at = inner;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const shift = { ms: 0 };
+  bar.widget.reads = readTurns({ now: () => Date.now() + shift.ms });
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
+  await readGit();
+  assert.equal(bar.widget.writeRepo()?.root, outer);
+  at = repo;
+  bar.render(h.cx);
+  at = inner;
+  bar.render(h.cx);
+  raw(inner, ["init", "-q", "-b", "inside"]);
+  raw(inner, ["commit", "-q", "--allow-empty", "-m", "b"]);
+  // Every git call waits from here until let go, in the order the scene picks.
+  const held = [];
+  gitGate = (args) => new Promise((go) => held.push({ args, go, done: false }));
+  const release = async (list) => {
+    await Promise.all(list.filter((one) => !one.done).map((one) => { one.done = true; const ran = runGit(...one.args); one.go(ran); return ran; }));
+    await flushAll();
+  };
+  ring(h, "after", 0);
+  await flushAll();
+  assert.ok(held.length > 0, "the visit's read asked git");
+  shift.ms = STUCK + 1;
+  ring(h, "every", 10000);
+  await flushAll();
+  const second = held.length;
+  // The first read answers first, then the poll's.
+  await release(held.slice(0, 1));
+  while (held.slice(second).some((one) => !one.done)) await release(held.slice(second));
+  gitGate = null;
+  while (held.some((one) => !one.done)) await release(held);
+  await h.settle();
+  bar.render(h.cx);
+  assert.equal(bar.widget.writeRepo()?.root, inner, "the repository held before the move is not written to");
+  assert.equal(bar.widget.repo?.root, inner);
+}
+
+// Back on a folder whose machine doesn't answer git: the Git Section says why, dim and with no
+// press, rather than showing the folder as one without a repository.
+{
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  let at = repo;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const branch = () => sectionOf(bar.render(h.cx), GIT_IDS).filter((f) => f.id === "branch").map((f) => [f.dim, f.press]);
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
+  await readGit();
+  assert.deepEqual(branch(), [[false, true]]);
+  at = tmp;
+  branch();
+  at = repo;
+  branch();
+  gitGate = async () => ({ code: 255, stdout: "", stderr: "ssh: connect to host m2 port 22: Connection refused" });
+  await readGit();
+  gitGate = null;
+  assert.deepEqual(branch(), [[true, false]], "the failed read shows dim, with no press");
+  assert.equal(bar.widget.writeRepo(), null);
 }
 
 // A repository found inside the one read before, whose branches can't be read: the failed read

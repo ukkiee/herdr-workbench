@@ -2,7 +2,7 @@
 // focus is new on one (status-held.js).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { keepFaces, heldFaces, heldOf, forgetHeld, HELD_MAX } from "./status-held.js";
+import { keepFaces, heldFaces, heldMatch, heldOf, forgetHeld, HELD_MAX } from "./status-held.js";
 
 const face = (id, text) => ({ id, icon: `/icons/${id}.svg`, text, cells: 2, tone: "warn", dim: true, tip: "read 3 minutes ago" });
 
@@ -41,6 +41,16 @@ test("past the cap the target used longest ago goes, per kind", () => {
   assert.equal(heldFaces("agent", "a1"), null, "a1 was used longest ago");
   assert.equal(heldFaces("agent", "a2")[0].text, "m2");
   assert.equal(heldFaces("git", "g")[0].text, "main", "another kind is counted apart");
+});
+
+test("a folder's match is kept and dropped with its faces, in the same order", () => {
+  for (let i = 0; i < HELD_MAX; i++) keepFaces("git", `g${i}`, [face("pr", `#${i}`)], `key${i}`);
+  heldFaces("git", "g0"); // g0 visited again: its match is the newest too
+  keepFaces("git", "extra", [face("pr", "#x")], "keyx");
+  assert.deepEqual([heldFaces("git", "g0")[0].text, heldMatch("git", "g0")], ["#0", "key0"]);
+  assert.deepEqual([heldFaces("git", "g1"), heldMatch("git", "g1")], [null, null], "g1 went, its match with it");
+  keepFaces("git", "none", []);
+  assert.equal(heldMatch("git", "none"), null);
 });
 
 test("a kept face is a copy: changing the face drawn changes nothing kept", () => {
