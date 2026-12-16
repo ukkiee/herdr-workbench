@@ -47,7 +47,8 @@ export function agentHead(items) {
 }
 
 // nextRun(view, now) → what the popup runs next, or null: "usage" when the Today or Accounts tab
-// shows and the index is due (usage-index.js usageDue); "limits" when Accounts shows and its
+// shows and the index is due (usage-index.js usageDue), or at once when its sums were read on an
+// earlier local day (a failed run after midnight waits as usageDue says); "limits" when Accounts shows and its
 // Claude accounts' limits weren't read yet (the tab was opened after Today's run); "node" to learn whether node runs on this
 // computer, when the tab's own run won't tell (no record to read here); "summary" when the This
 // session tab shows and its record is due (session-helper.js summaryDue).
@@ -59,7 +60,7 @@ export function nextRun(view, now) {
   const recheck = view.recheck ?? {};
   if (view.tab === "today" || view.tab === "accounts") {
     if (view.noNode) return null;
-    if (usageDue(view.usage, now)) return "usage";
+    if (usageDue(view.usage, now) || readYesterday(view.usage, now)) return "usage";
     return view.tab === "accounts" && view.accounts && !view.limits ? "limits" : null;
   }
   if (!view.nodeKnown && (!view.target?.path || view.target.on)) return "node";
@@ -195,6 +196,37 @@ const dateOf = (ms) => {
   const at = new Date(ms);
   return at.getFullYear() + "-" + String(at.getMonth() + 1).padStart(2, "0") + "-" + String(at.getDate()).padStart(2, "0");
 };
+const dayStart = (ms) => {
+  const at = new Date(ms);
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+};
+// Whether sums of another day than now were read before today began. The run's time, not the
+// sums' date, ends it: a run today whose date still differs (node in another time zone) doesn't
+// start another at every tick.
+const readYesterday = (kept, now) => Boolean(kept?.usage) && kept.usage.today !== dateOf(now) && kept.at < dayStart(now);
+// The sums the index gave for the local day of now: the index dates them by node's clock, which
+// runs on this computer too.
+const ofToday = (kept, now) => kept?.usage?.today === dateOf(now);
+// Whether two choices of account folders (view-status-bar.js statusFolders) are the same.
+export const sameFolders = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// Whether two lists of account folders found (agent-accounts.js readAccounts) are the same.
+export const sameAccounts = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// usageShown(view, folders, now) → { usage, limits }, what the Today and Accounts tabs draw
+// (todayModel's and accountsModel's usage and limits): this popup's answer, else the one an
+// earlier popup left (recallUsage), each only when read for the account folders chosen now
+// (folders: statusFolders().folders) and holding today's sums. A run of this popup that failed
+// before any sums of its own shows the kept sums with its reason. Checked on every draw: the
+// folders can change while a run goes, before the run looks again.
+//   view: { usage, limits, folders, recalled }: readUsage's kept, accountLimits', the folders
+//   both were read for, and recallUsage's entry
+export function usageShown(view, folders, now) {
+  const own = sameFolders(view.folders, folders) ? view.usage : null;
+  const kept = view.recalled && sameFolders(view.recalled.folders, folders) && ofToday(view.recalled.usage, now) ? view.recalled : null;
+  if (own?.usage && ofToday(own, now)) return { usage: own, limits: view.limits ?? kept?.limits ?? null };
+  if (kept) return { usage: own?.fail ? { ...kept.usage, fail: own.fail, why: own.why } : kept.usage, limits: view.limits ?? kept.limits };
+  return { usage: own ? { ...own, usage: null } : null, limits: null };
+}
 
 // What a Today or Accounts tab shows above its parts: how far the index is behind, or why the
 // last run failed; null when neither.
@@ -287,9 +319,10 @@ export function accountsModel(view, t, now) {
   return { kind: "accounts", note: usageNote(usage, fail, t), heads: [t("status.usage.account"), ...USAGE_SPANS.map((span) => t(SPAN_WORDS[span]))], rows, foot };
 }
 
-// ---- What a popup keeps for the next one: the session summaries. Each opening is a new popup,
-// so they live in the module: a popup opened again on a session draws its summary at once and its
-// first run reads the records whole again (view-agent-popup.js init). Plain data
+// ---- What a popup keeps for the next one: the session summaries and the Today and Accounts
+// tabs' last answer. Each opening is a new popup, so they live in the module: a popup opened again
+// on a session draws its summary at once and its first run reads the records whole again
+// (view-agent-popup.js init); Today and Accounts draw the sums kept and read again. Plain data
 // only, the helper's answers and the targets they were for: never a popup, a cx or a function,
 // since the shared heap keeps a cycle until Herdr restarts (docs/design.md 5).
 
@@ -319,7 +352,28 @@ export function recallSession(target) {
   return found;
 }
 
+// The Today and Accounts tabs' last good answer, so the next popup draws sums at once:
+// { folders, accounts, usage, limits }, the account folders chosen and found that the index
+// (readUsage's kept) and the Claude accounts' limits (accountLimits') were read for; null for
+// none. One entry, as there is one choice of folders: about one index answer of JSON.
+let usageKept = null;
+
+// rememberUsage({ folders, accounts, usage, limits }) keeps a run's answer when it holds sums and
+// no failure; a failure and a missing node stay with the popup that met them. The limits are kept
+// without their failures, the limits read before; none read yet keeps those kept for the same
+// folders.
+export function rememberUsage({ folders, accounts, usage, limits }) {
+  if (!usage?.usage || usage.fail) return;
+  const same = usageKept && sameFolders(usageKept.folders, folders) && sameAccounts(usageKept.accounts, accounts);
+  const good = limits ? Object.fromEntries(Object.entries(limits).filter(([, one]) => one.limits).map(([path, one]) => [path, one.fail ? { ...one, fail: null } : one])) : null;
+  usageKept = { folders, accounts, usage, limits: good ?? (same ? usageKept.limits : null) };
+}
+
+// recallUsage() → rememberUsage's entry, or null.
+export const recallUsage = () => usageKept;
+
 // forgetPopupMemory() drops all of it: for tests, which share the module.
 export function forgetPopupMemory() {
   sessions = [];
+  usageKept = null;
 }

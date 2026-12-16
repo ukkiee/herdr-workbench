@@ -1196,8 +1196,11 @@ nothing.
   The popup remembers the last summary of each session (for the last 8 sessions). Opened again
   on the same session, it shows that summary at once and checks it right away. A run that found
   no summary (it took too long, or there is no record) isn't remembered: the next popup starts
-  from faint blocks. Today and Accounts read again each time the popup opens. Until a tab has
-  read anything, its parts show as faint blocks, with no words.
+  from faint blocks. Today and Accounts remember their last sums too: opened again, they show
+  them at once and read again, then show the new ones. Remembered sums don't show once the
+  account folders you chose or the folders found differ, or on another day; a failed read keeps
+  them, with its reason above. Until a tab has anything to show, its parts show as faint
+  blocks, with no words.
 
 ### Git Section
 
