@@ -870,6 +870,25 @@ let spec;
     assert.equal(total(popup.render(h.cx)), "today $0.30");
     popup.close();
   }
+  // The clock jumps past the end of that day while a run goes: the timer, set as a delay, would
+  // ring late, so the popup's tick draws the tab again, once.
+  await seed(1200000);
+  {
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "today $1.20");
+    await later();
+    assert.equal(indexRuns().length, 1, "a run goes");
+    clock = dayEnd(clock) + 1000;
+    const notified = h.notified;
+    popup.tick(h.cx);
+    assert.equal(h.notified, notified + 1, "drawn again at the tick");
+    assert.equal(total(popup.render(h.cx)), null, "yesterday's sums are no longer drawn as today's");
+    popup.tick(h.cx);
+    assert.equal(h.notified, notified + 1, "once");
+    indexRuns()[0].done(sayJson(sums(300000)));
+    await h.settle();
+    popup.close();
+  }
 }
 
 // Heights, as the stand-in elements record them: a column is its rows and gaps and padding, a

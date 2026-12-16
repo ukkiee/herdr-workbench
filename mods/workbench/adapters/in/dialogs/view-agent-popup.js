@@ -124,6 +124,9 @@ export default class AgentPopup {
 
   tick(cx) {
     if (this.closed) return;
+    // A clock moved forward past the end of the day drawn leaves its timer, set as a delay, to
+    // ring late: the tick, which runs while a read goes too, draws the tab again in its place.
+    if (this.endsAt !== null && this.port.now() >= this.endsAt) this.dayEnded(cx);
     this.followFolders();
     const run = nextRun(this, this.port.now());
     if (run === "node") this.spawn(cx, () => this.learnNode());
@@ -240,8 +243,16 @@ export default class AgentPopup {
     this.endsAt = ends;
     this.endsTimer?.cancel?.();
     try {
-      this.endsTimer = cx.timer.after(Math.max(0, ends - now), (cx) => { this.endsTimer = null; this.endsAt = null; if (!this.closed) cx.notify(); });
+      this.endsTimer = cx.timer.after(Math.max(0, ends - now), (cx) => { this.endsTimer = null; this.dayEnded(cx); });
     } catch { this.endsAt = null; this.endsTimer = null; }
+  }
+
+  // The day drawn ended (its timer rang, or a tick found the clock past it): the tab is drawn again.
+  dayEnded(cx) {
+    this.endsTimer?.cancel?.();
+    this.endsTimer = null;
+    this.endsAt = null;
+    if (!this.closed) cx.notify();
   }
 
   close() {

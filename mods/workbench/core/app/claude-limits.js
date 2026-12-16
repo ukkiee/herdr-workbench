@@ -28,8 +28,10 @@ const TIMEOUT = 10000;
 const WINDOWS = [["5h", "five_hour"], ["7d", "seven_day"]];
 const KEYS = ["cachedUsageUtilization", "oauthAccount"];
 
-// usageFile(home, account) → the .claude.json of the account folder at the path account.
-export const usageFile = (home, account) => (account === `${home}/.claude` ? `${home}/.claude.json` : `${account}/.claude.json`);
+// usageFile(home, account, real) → the .claude.json of the account folder at the path account:
+// the default folder's sits beside it in home, another's inside it, taken in real when given (the
+// folder's real path when it was found), as a link may lead to another account by now.
+export const usageFile = (home, account, real = account) => (account === `${home}/.claude` ? `${home}/.claude.json` : `${real}/.claude.json`);
 
 // Run as `sh -c LIMITS_SCRIPT sh <file>`: "@@missing", or a line "@@usage" and then the lines of
 // KEYS' values at the top level.

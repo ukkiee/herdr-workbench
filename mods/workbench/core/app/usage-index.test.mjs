@@ -361,6 +361,23 @@ assert.equal(usageDue({ at: NOW, usage: { done: false }, fail: {}, why: "failed"
   assert.deepEqual(kept[claudeA].limits.windows, [{ id: "7d", used: 0.4, resetsAt: null }]);
 }
 
+// An account folder that is a link, led to another account after the folders were found: its
+// limits are read in the folder found (its real path), the account they are kept for, not in the
+// one the link leads to now.
+{
+  const one = join(base, "account-one"), two = join(base, "account-two"), link = join(base, "account-link");
+  for (const [dir, used] of [[one, 40], [two, 90]]) {
+    mkdirSync(dir);
+    writeFileSync(join(dir, ".claude.json"), `{\n  "cachedUsageUtilization": {"fetchedAtMs": 1764000000000, "utilization": {"five_hour": null, "seven_day": {"utilization": ${used}, "resets_at": null}}},\n  "oauthAccount": {"planDisplayName": "Max"}\n}\n`);
+  }
+  symlinkSync(one, link);
+  const found = { kind: "claude", path: link, real: realpathSync(link), sessions: null, projects: null };
+  rmSync(link);
+  symlinkSync(two, link);
+  const kept = await accountLimits(port, home, [found], null, NOW);
+  assert.deepEqual(kept[link].limits.windows, [{ id: "7d", used: 0.4, resetsAt: null }]);
+}
+
 assert.ok(!existsSync(indexFile + ".tmp-" + process.pid));
 // The chart's days start at the earlier of the day the index began and the first day it counts,
 // at most USAGE_DAYS back: the days it watched with nothing used are days of zero.
