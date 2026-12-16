@@ -1186,12 +1186,16 @@ nothing.
     session has no summary.
   - **Today**: the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each.
-  - **Accounts**: per account, today, 7 days, 30 days and all, with the account's usage
-    limits under it. A Codex account no folder is signed in to shows as
+  - **Accounts**: first each account's usage limits, a row a window: a small bar of the share
+    used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has
+    passed, the exact time in the tooltip) and the pace, the share used against the share of the
+    window gone (`Fast pace`, `On pace`, `Easy pace`; none in the window's first 10%). The bar
+    and the share turn yellow from 75% and red from 90%, as on the Status bar. Under them, per
+    account, today, 7 days, 30 days and all. A Codex account no folder is signed in to shows as
     `Codex · another account`, a Claude Code account folder the list no longer has
     (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
     before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
-    the rows scroll under the header.
+    the limits, the rows and the notes scroll.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;

@@ -94,6 +94,13 @@ const resetWords = (at, now, t) => {
 };
 // Limits used this much warn, and this much more show in the bad color.
 const LIMIT_WARN = 0.75, LIMIT_BAD = 0.9;
+// limitTone(used) → a limit window's warning color (TONE_COLORS), or null; used a share.
+export const limitTone = (used) => (used >= LIMIT_BAD ? "bad" : used >= LIMIT_WARN ? "warn" : null);
+// windowTip(one, now, t) → a limit window in words: its share used and its reset, by the day it
+// falls on, or that the reset has passed. one: { id, used, resetsAt } (claude-limits.js).
+export const windowTip = (one, now, t) => (one.resetsAt === null
+  ? t("status.limitsWindowOnly", { window: one.id, percent: percent(one.used) })
+  : t(one.resetsAt <= now ? "status.limitsWindowReset" : "status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now, t) }));
 
 // The cache item's time left: whole minutes, seconds in the last one.
 const left = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m` : ms > 0 ? `${Math.ceil(ms / 1000)}s` : "0m");
@@ -182,12 +189,10 @@ const FACES = {
     const main = v.windows.find((one) => one.id === "7d") ?? v.windows[v.windows.length - 1];
     const rest = v.windows.filter((one) => one !== main);
     const words = (one) => `${one.id} ${percent(one.used)}%`;
-    const windows = [main, ...rest].map((one) => (one.resetsAt === null
-      ? t("status.limitsWindowOnly", { window: one.id, percent: percent(one.used) })
-      : t(one.resetsAt <= now ? "status.limitsWindowReset" : "status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now, t) })));
+    const windows = [main, ...rest].map((one) => windowTip(one, now, t));
     return {
       text: [main, ...rest.filter((one) => one.used >= LIMIT_WARN)].map(words).join(" · "), share: main.used,
-      tone: most >= LIMIT_BAD ? "bad" : most >= LIMIT_WARN ? "warn" : null, aged: true, bright: true,
+      tone: limitTone(most), aged: true, bright: true,
       tip: [...windows, ...(v.plan ? [t("status.limitsPlan", { plan: v.plan })] : []), t("status.fetched", { agent: v.agent, age: ageSpan(v.age, t) })].join(" · "),
     };
   },

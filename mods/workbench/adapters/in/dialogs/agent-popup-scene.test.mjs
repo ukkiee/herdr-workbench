@@ -116,7 +116,8 @@ Bun.plugin({
 const { default: StatusBar, loadChoices } = await import("../panels/view-status-bar.js");
 const { usageIndexFile } = await import("../../out/app-files.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
-const { accountsModel, agentTabs, popupHead, forgetPopupMemory } = await import("../logic/agent-popup-model.js");
+const { accountsModel, agentTabs, popupHead, forgetPopupMemory, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
+const { textWidth } = await import("../logic/ui-size.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
 const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
@@ -351,9 +352,9 @@ let spec;
   drawn2 = popup.render(h.cx);
   assert.deepEqual(textOf(one(drawn2, "agent-accounts-head")), "AccountToday7 days30 daysAll");
   assert.equal(textOf(one(drawn2, "agent-account-sums-0")), "Claude · ~/.claude$4.50$4.50$4.50$4.50");
-  assert.equal(textOf(one(drawn2, "agent-account-limits-0")), "Claude Code left no usage in /home/someone/.claude.json");
+  assert.equal(textOf(one(drawn2, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
   assert.equal(textOf(one(drawn2, "agent-account-sums-1")), "Codex · Unassigned––9M tok9M tok");
-  assert.equal(find(drawn2, "agent-account-limits-1").length, 0);
+  assert.equal(find(drawn2, "agent-limit-account-1").length, 0, "no limits for sessions of no known account");
   assert.equal(textOf(one(drawn2, "agent-accounts-foot-0")).startsWith("Counted since "), true);
   // Within USAGE_MS no run; after it, the index again.
   clock += USAGE_MS - 1000;
@@ -524,8 +525,9 @@ let spec;
   popup.close();
 }
 
-// More accounts than the tab is tall: nine Claude folders, each with a limits line. The rows and
-// the notes under them scroll, with a scrollbar laid over the area; the header row stays above.
+// More accounts than the tab is tall: nine Claude folders, each with a limit. The limits come
+// first, then the header row and the sums; all of them and the notes under them scroll, with a
+// scrollbar laid over the area.
 {
   const folder = (i) => "/home/someone/.claude-" + i;
   const many = { ...USAGE, accounts: Array.from({ length: 9 }, (_, i) => ({ ...USAGE.accounts[0], path: folder(i) })) };
@@ -537,14 +539,58 @@ let spec;
   assert.ok(area, "the rows sit in their own area");
   assert.deepEqual(area.calls.overflow_y_scroll, []);
   assert.deepEqual(find(area, "agent-account-sums-").length, 9);
-  assert.equal(textOf(one(area, "agent-account-limits-8")), "5h 20% · Max plan · as of 0s ago");
+  assert.equal(textOf(one(area, "agent-limit-head-8")), "Claude · ~/.claude-8Max plan · as of 0s ago");
+  assert.equal(one(area, "agent-limit-head-8").calls.tooltip[0], "Claude · ~/.claude-8 · Max plan · as of 0s ago", "the whole line, which a long name cuts");
   assert.ok(one(area, "agent-accounts-foot-0"), "the notes scroll with the rows");
-  assert.equal(one(area, "agent-accounts-head"), undefined, "the header row stays above the rows");
-  assert.ok(one(tab, "agent-accounts-head"));
+  const order = area.children.map(view).map((node) => node?.calls.id?.[0]);
+  assert.deepEqual(order.slice(0, 2), ["agent-limits", "agent-accounts-head"], "the limits above the sums");
   const bars = find(tab, "").filter((node) => node.kind === "scrollbar");
   assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
 }
 
+// A limit's row: the bar, the share, the time left with the exact reset in its tooltip, the pace
+// in words; from 75% and 90% the Status bar's colors on the bar and the share, and a fast pace in
+// the warning color with its word. In en and ko the longest row fits the popup's width.
+{
+  const MIN = 60000;
+  const width = AGENT_POPUP.width - 2 * 14;
+  for (const lang of ["en", "ko"]) {
+    const tr = translator(lang);
+    const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN }];
+    const body = accountsModel({ noNode: null, usage: { at: clock, usage: USAGE, fail: null, why: null }, limits: { "/home/someone/.claude": { at: clock, limits: { windows, plan: null, fetchedAt: clock }, fail: null } }, home: "/home/someone" }, tr, clock);
+    const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body }, null, () => {});
+    const fast = one(drawn, "agent-limit-0-0");
+    assert.equal(textOf(one(fast, "agent-limit-percent-0-0")), "92%");
+    assert.deepEqual(one(fast, "agent-limit-fill-0-0").calls.bg, [COLORS.ansi1]);
+    assert.deepEqual(one(fast, "agent-limit-percent-0-0").calls.text_color, [COLORS.ansi1]);
+    assert.equal(textOf(one(fast, "agent-limit-pace-0-0")), tr("status.usage.paceFast"));
+    assert.deepEqual(one(fast, "agent-limit-pace-0-0").calls.text_color, [COLORS.ansi3]);
+    assert.match(one(fast, "agent-limit-left-0-0").calls.tooltip[0], /^5h /);
+    const calm = one(drawn, "agent-limit-0-1");
+    assert.deepEqual(one(calm, "agent-limit-fill-0-1").calls.bg, [COLORS.accent]);
+    assert.equal(textOf(one(drawn, "agent-limit-left-0-2")), tr("status.usage.resetDone"));
+    assert.equal(find(drawn, "agent-limit-pace-0-2").length, 0, "no pace past the reset");
+    // The widest row: every fixed column, the time left and the pace, with the gaps between them.
+    const row = one(drawn, "agent-limit-0-1");
+    const parts = row.children.map(view);
+    const used = parts.reduce((sum, part) => sum + (part.calls.w ? part.calls.w[0] : textWidth(textOf(part), 12.8)), 0) + row.calls.gap[0] * (parts.length - 1);
+    assert.ok(used <= width, lang + ": " + used + " px of " + width);
+    assert.equal(textOf(one(row, "agent-limit-left-0-1")), lang === "en" ? "resets in 23h 59m" : "23시간 59분 뒤 초기화");
+  }
+}
+
+// Before the first answer, the faint blocks take the tab's shape: limits, then the header and the
+// account rows, at the tab's height.
+{
+  const tr = translator("en");
+  const frame = (body) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body }, null, () => {});
+  const skeleton = one(frame({ kind: "skeleton", shape: "accounts" }), "agent-popup-skeleton");
+  const drawn = one(frame(accountsModel({ noNode: null, usage: { at: clock, usage: USAGE, fail: null, why: null }, limits: null, home: "/home/someone" }, tr, clock)), "agent-accounts");
+  assert.deepEqual(skeleton.calls.h, drawn.calls.h);
+  assert.deepEqual(skeleton.children.map(view).map((node) => node.calls.id?.[0]), ["agent-skeleton-limits", "agent-skeleton-table"]);
+  assert.equal(find(skeleton, "agent-skeleton-limit-").length, 2, "an account's two windows");
+  assert.equal(textOf(skeleton), "");
+}
 
 // What a popup leaves the next one of Today and Accounts: the last good index answer, for the
 // account folders chosen when it was read, drawn by the next popup at once while the folders

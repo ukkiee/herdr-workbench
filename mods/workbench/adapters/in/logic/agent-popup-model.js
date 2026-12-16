@@ -3,7 +3,7 @@
 // usage index (usage-index.js readUsage), in the copy's language, and what a popup keeps for the
 // next one (the memory at the end). No `herdr`, tested by agent-popup-model.test.mjs.
 
-import { compact, grouped, dollars, clock, ago, percent as percentOf } from "./status-face.js";
+import { compact, grouped, dollars, clock, ago, percent as percentOf, limitTone, windowTip } from "./status-face.js";
 import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
 import { formatMonthDay } from "../../../core/i18n/i18n.js";
 import { usageDue } from "../../../core/app/usage-index.js";
@@ -337,34 +337,78 @@ function accountWords(one, home, t) {
   return t(one.kind === "codex" ? "status.usage.codex" : "status.usage.claude", { folder });
 }
 
-// An account's limits in one line: each window's share used and how old the value is; the
-// reason when there is no value; null for an account without limits.
-function limitsWords(limits, fail, now, t) {
-  if (!limits) return fail ? t(fail.key, fail.args) : null;
-  const windows = limits.windows.map((one) => t("status.usage.window", { window: one.id, percent: percentOf(one.used) }));
-  return [...windows, ...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago(now - limits.fetchedAt) })].join(" · ");
+// The pace of a limit window: its share used over the share of the window gone. Before FROM of
+// the window has gone there is too little to tell; above FAST it runs out before its reset, under
+// EASY it leaves room.
+export const PACE = { from: 0.1, fast: 1.1, easy: 0.7 };
+const PACE_WORDS = { fast: "status.usage.paceFast", even: "status.usage.paceEven", easy: "status.usage.paceEasy" };
+const UNIT_MS = { m: 60000, h: 3600000, d: 86400000 };
+// A window's length from its id, as claude-limits.js and codex-session.js name them ("5h",
+// "7d"); null for an id of another shape, whose pace can't be told.
+function windowLength(id) {
+  const parts = /^(\d+)([mhd])$/.exec(id);
+  return parts ? Number(parts[1]) * UNIT_MS[parts[2]] : null;
+}
+function paceOf(one, now, t) {
+  const length = windowLength(one.id);
+  if (length === null || one.resetsAt === null || one.resetsAt <= now) return null;
+  const gone = (length - (one.resetsAt - now)) / length;
+  if (gone < PACE.from) return null;
+  const rate = one.used / gone;
+  const kind = rate > PACE.fast ? "fast" : rate < PACE.easy ? "easy" : "even";
+  return { kind, word: t(PACE_WORDS[kind]) };
+}
+// The time to a reset in two units at most, minutes rounded up so a window about to reset never
+// reads as reset: days and hours from a day, hours and minutes from an hour, else minutes.
+function leftWords(ms, t) {
+  const minutes = Math.ceil(ms / 60000);
+  const days = Math.floor(minutes / 1440), hours = Math.floor((minutes % 1440) / 60), rest = minutes % 60;
+  const span = days ? t("status.usage.spanDays", { d: days, h: hours })
+    : hours ? t("status.usage.spanHours", { h: hours, m: rest }) : t("status.usage.spanMinutes", { m: rest });
+  return t("status.usage.resetsIn", { time: span });
+}
+// A limit window's row: { id, share, percent, left, tip, pace, tone }. share the bar's fill (at
+// most 1); left the time to its reset, "reset" past it, null without a reset time; tip the
+// Status bar's words with the exact time; pace { kind, word } or null; tone the Status bar's color.
+function windowRow(one, now, t) {
+  return {
+    id: one.id, share: Math.min(1, Math.max(0, one.used)), percent: percentOf(one.used) + "%",
+    left: one.resetsAt === null ? null : one.resetsAt <= now ? t("status.usage.resetDone") : leftWords(one.resetsAt - now, t),
+    tip: windowTip(one, now, t), pace: paceOf(one, now, t), tone: limitTone(one.used),
+  };
+}
+// An account's limits: { label, age, tip, fail, windows }, age the plan and how old the values
+// are, fail the reason there are none; null for an account without limits or a reason.
+function limitsOf(label, limits, fail, now, t) {
+  if (!limits) return fail ? { label, age: null, tip: label + " · " + t(fail.key, fail.args), fail: t(fail.key, fail.args), windows: [] } : null;
+  const age = [...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago(now - limits.fetchedAt) })].join(" · ");
+  return { label, age, tip: label + " · " + age, fail: null, windows: limits.windows.map((one) => windowRow(one, now, t)) };
 }
 
 // accountsModel(view, t, now) → what the Accounts tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
-//   { kind: "accounts", note, heads, rows: [{ label, cells, limits }], foot: [line] }
+//   { kind: "accounts", note, limits: { title, accounts: [limitsOf's] } or null, heads, rows: [{ label, cells }], foot: [line] }
 // view: { noNode, usage, limits, home }: usage readUsage's kept; limits usage-index.js
 // accountLimits' for the Claude account folders; home the home folder.
 export function accountsModel(view, t, now) {
   const line = usageLine(view, "accounts", t);
   if (line) return line;
   const { usage, fail } = view.usage;
+  const limited = [];
   const rows = usage.accounts.map((one) => {
+    const label = accountWords(one, view.home, t);
     // A folder off the list isn't read (agent-accounts.js), so it has no limits.
     const read = one.kind === "claude" && one.path && !one.other ? view.limits?.[one.path] ?? null : null;
     const limits = one.kind === "codex" ? codexLimits(one.limits) : read?.limits ?? null;
-    return { label: accountWords(one, view.home, t), cells: USAGE_SPANS.map((span) => cellWords(one[span], t)), limits: one.unassigned ? null : limitsWords(limits, read?.fail ?? null, now, t) };
+    const shown = one.unassigned ? null : limitsOf(label, limits, read?.fail ?? null, now, t);
+    if (shown) limited.push(shown);
+    return { label, cells: USAGE_SPANS.map((span) => cellWords(one[span], t)) };
   });
   const foot = [t("status.usage.started", { date: dateOf(usage.started), since: usage.since ?? dateOf(usage.started) })];
   if (usage.accounts.some((one) => USAGE_SPANS.some((span) => partlyPriced(one[span])))) foot.push(t("status.usage.unpriced"));
   if (usage.skipped) foot.push(t("status.usage.skipped", { n: usage.skipped }));
   if (usage.unreadable) foot.push(t("status.usage.unreadable", { n: usage.unreadable }));
-  return { kind: "accounts", note: usageNote(usage, fail, t), heads: [t("status.usage.account"), ...USAGE_SPANS.map((span) => t(SPAN_WORDS[span]))], rows, foot };
+  return { kind: "accounts", note: usageNote(usage, fail, t), limits: limited.length ? { title: t("status.item.limits"), accounts: limited } : null, heads: [t("status.usage.account"), ...USAGE_SPANS.map((span) => t(SPAN_WORDS[span]))], rows, foot };
 }
 
 // ---- What a popup keeps for the next one: the session summaries and the Today and Accounts

@@ -1430,8 +1430,8 @@ background, text 12.8px.
 - **Before a tab's first answer**, when no earlier popup left what the tab may show (a summary
   of the same session; sums for the same folders and day): the tab's parts at their sizes as still blocks
   in `border` (8px bars in the text rows, the chart, the mix bar, 5 rows a list on This
-  session; the total row and 6 rows a list on Today; 3 account rows with a limits row each on
-  Accounts), no pulse, and no words: the tab's first row is an 8px bar too.
+  session; the total row and 6 rows a list on Today; on Accounts the limits' title, an account's
+  name and its 2 window rows (bar included), then the header and 3 account rows), no pulse, and no words: the tab's first row is an 8px bar too.
 - **This session**, 14px side padding, 8px between parts: the summary line, semibold and cut
   short when too long, `{n} requests · {amount} a request on average` (`{tokens} tokens a request
   on average` without list prices), then `{n} compactions (the last {pre} → {post})` (`{n}
@@ -1465,17 +1465,27 @@ background, text 12.8px.
   `No agent used tokens today`; then `Sessions today` and `Projects today`, 6 rows each
   (`{place} · {time}`, `· Codex` for a Codex session; `{place} · {n} sessions`) with the amount
   at the right, and `{n} more` beside the title past 6.
-- **Accounts**: the same note; a header row in `muted`, `Account` then `Today`, `7 days`,
+- **Accounts**: the same note; then `Usage limits` in `muted` and per account with limits its
+  name, cut short, with `{plan} plan · as of {age} ago` at the right in 11.5px `muted` (the
+  whole line in the tooltip), or the reason there are none (none for an unlisted folder or an
+  Unassigned row); under it a 16px row a window: the id in a 24px `muted` column, a 96×6px bar
+  in `border` filled by the share used in `accent`, the share in a 36px right-aligned column,
+  the time to the reset (`resets in {d}d {h}h` from a day, `{h}h {m}m` from an hour, else
+  `{m}m`, minutes rounded up; `reset` once passed; nothing without a reset time) with the
+  Status bar's `{window} limit {percent}% used, resets {time}` as its tooltip, and the pace:
+  share used ÷ share of the window gone (the window's length from its id, `5h`, `7d`; none for
+  another id, past the reset or before 10% of it has gone) over 1.1 `Fast pace` in `ansi3`,
+  under 0.7 `Easy pace`, else `On pace`, both `muted`. From 75% the bar and the share are
+  `ansi3`, from 90% `ansi1` (the Status bar's `LIMIT_WARN`, `LIMIT_BAD`). Then a header
+  row in `muted`, `Account` then `Today`, `7 days`,
   `30 days`, `All` in 78px cells, right-aligned; a row per account (`Claude · {folder}`,
   `Codex · {folder}`, `Claude · unlisted · {folder}` for a Claude Code folder the list no
   longer has (unticked, or gone from disk), `Codex · another account`, `Claude · Unassigned`,
   `Codex · Unassigned`)
-  with its sums (dollars when any of its tokens had a list price, else tokens, `—` for none)
-  and under it its limits (`{window} {percent}%`, `as of {age} ago`) or why there are none,
-  none for an unlisted folder; at
+  with its sums (dollars when any of its tokens had a list price, else tokens, `—` for none); at
   the bottom notes: `Counted since {date}; …`, `Dollar sums leave out models without a list
-  price`, the compressed records skipped and the files that couldn't be read. The rows and the
-  notes scroll under the header row when they are taller than the tab, with a scrollbar over
+  price`, the compressed records skipped and the files that couldn't be read. The limits, the
+  header row, the rows and the notes scroll when they are taller than the tab, with a scrollbar over
   them at the popup's right edge: the overlay keeps the height it opened with.
 - Esc, a press outside it, or a press on an Agent item while it is open closes it; the press
   that closes it opens nothing.
@@ -8419,10 +8429,11 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     with a dot, amount and share per kind; the costliest requests with their time and reason and
     no request number; the largest tool results and the hints. Open `Today`: while the first index runs it says `Indexing the agents' records:`
     with a percentage, then `Today <amount>` with sessions and projects, and
-    `workbench/usage-index.json` is in the app home. Open `Accounts`: a row per account folder
-    with four sums, limits under the Claude Code ones, the notes at the bottom. With more
-    accounts than the tab is tall, the scrollbar shows at the popup's right edge and the wheel
-    brings the last account and the notes into view under the header row. Esc closes it.
+    `workbench/usage-index.json` is in the app home. Open `Accounts`: the usage limits first, a row a
+    window with its bar, share, time to the reset (the exact time in its tooltip) and pace, then
+    a row per account folder with four sums, the notes at the bottom; no row runs past the
+    popup's edge in English or Korean. With more accounts than the tab is tall, the scrollbar
+    shows at the popup's right edge and the wheel brings the last account and the notes into view. Esc closes it.
     Before This session's first summary, faint blocks stand where its parts go. Press the model
     item again: This session shows the summary at once, with no blocks, and `Today` shows the
     sums it showed before at once, not faint, then the new ones when its run answers. Untick or
