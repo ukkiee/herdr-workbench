@@ -37,18 +37,22 @@ export const BARS = 60;
 export const TOP = 5;
 // A tool result this many characters or more counts when it comes back the same again.
 export const BIG_RESULT = 10000;
-// How many compactions and repeated results the summary lists at most.
+// How many compactions and repeated results the summary lists at most: the tab has room for two
+// repeated results under the cache gone cold.
 const COMPACTIONS = 20;
-const REPEATS = 3;
+export const REPEATS = 2;
+// The last hour before a run, in slots of a minute: the tab sums the slots still within an hour
+// of the time it draws, so a summary kept while the record doesn't change still ages.
+const RECENT_SLOTS = 60;
 
 // What the helper prices with and how large its lists are: one JSON argument.
-export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, bigResult: BIG_RESULT, compactions: COMPACTIONS, repeats: REPEATS };
+export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, bigResult: BIG_RESULT, compactions: COMPACTIONS, repeats: REPEATS, slots: RECENT_SLOTS };
 
-// Run as `node -e SESSION_SCRIPT <record> <rules> <stamp or "">`. Prints one JSON line:
+// Run as `node -e SESSION_SCRIPT <record> <rules> <stamp or ""> [<now ms>]`. Prints one JSON line:
 //   { ok: true, missing: true }                 no record at that path
 //   { ok: true, same: true, stamp }             the records didn't change since stamp
-//   { ok: true, stamp, requests, priced, unit, per, bars, totals, main, sub, top, tools,
-//     compactions, compacted, hints, model }     see takeSummary
+//   { ok: true, stamp, requests, priced, unit, per, bars, spans, first, last, totals, costs, main,
+//     sub, top, tools, compactions, compacted, hints, model, context, recent }     see takeSummary
 export const SESSION_SCRIPT = String.raw`
 const fs = require("fs");
 const path = require("path");
@@ -57,6 +61,7 @@ const crypto = require("crypto");
 const file = process.argv[1];
 const R = JSON.parse(process.argv[2]);
 const known = process.argv[3] || "";
+const NOW = Number(process.argv[4]) > 0 ? Number(process.argv[4]) : Date.now();
 const MODEL = new RegExp(R.pattern);
 const HOUR = 3600000, FIVE = 300000;
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -77,8 +82,10 @@ function rateOf(model, t, u) {
   return (prompt > R.longPrompt && R.long[k]) || R.prices[k] || null;
 }
 const geo = (u, d) => (u && u.inference_geo === "us" ? d * R.usOnly : d);
-const costOf = (t, rate, u) => geo(u, (t.input * rate.input + t.write5m * rate.write5m + t.write1h * rate.write1h + t.read * rate.read + t.output * rate.output) / 1e6);
-const writeCost = (t, rate, u) => geo(u, (t.write5m * rate.write5m + t.write1h * rate.write1h) / 1e6);
+const KINDS = ["input", "write", "read", "output"];
+const partsOf = (t, rate, u) => ({ input: geo(u, t.input * rate.input / 1e6), write: geo(u, (t.write5m * rate.write5m + t.write1h * rate.write1h) / 1e6),
+  read: geo(u, t.read * rate.read / 1e6), output: geo(u, t.output * rate.output / 1e6) });
+const costOf = (p) => p.input + p.write + p.read + p.output;
 function keepTop(list, item, max, by) {
   let i = list.length;
   while (i > 0 && list[i - 1][by] < item[by]) i--;
@@ -96,6 +103,10 @@ function textOf(c) {
 const seen = new Set(), names = new Map(), repeats = new Map();
 const main = [], tools = [], compactions = [];
 const totals = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 };
+const costs = { input: 0, write: 0, read: 0, output: 0 };
+// The main-thread requests that come right after a compaction, by index: every one, not only the
+// last ones the answer lists.
+const after = new Set();
 const sub = { files: 0, requests: 0, tokens: 0, cost: 0, priced: true };
 let priced = true, cost = 0, compacted = 0;
 function results(o, inSub) {
@@ -120,6 +131,7 @@ function take(line, inSub) {
     if (!o || o.type !== "system" || o.subtype !== "compact_boundary" || inSub || o.isSidechain) return;
     const m = o.compactMetadata || {};
     compacted++;
+    after.add(main.length);
     compactions.push({ at: Date.parse(o.timestamp) || null, n: main.length, trigger: typeof m.trigger === "string" ? m.trigger.slice(0, 20) : null, pre: n(m.preTokens), post: n(m.postTokens) });
     if (compactions.length > R.compactions) compactions.shift();
     return;
@@ -139,7 +151,9 @@ function take(line, inSub) {
   if (seen.has(id)) return;
   seen.add(id);
   const t = tokensOf(msg.usage), rate = rateOf(msg.model, t, msg.usage);
-  const one = rate ? costOf(t, rate, msg.usage) : null;
+  const parts = rate ? partsOf(t, rate, msg.usage) : null;
+  const one = parts ? costOf(parts) : null;
+  if (parts) for (const k of KINDS) costs[k] += parts[k];
   const tokens = t.input + t.write5m + t.write1h + t.read + t.output;
   for (const k in totals) totals[k] += t[k];
   if (one === null) priced = false; else cost += one;
@@ -150,13 +164,15 @@ function take(line, inSub) {
   }
   const asked = o.promptCacheRequested;
   const ttl = asked === "1h" ? HOUR : asked === "5m" ? FIVE : t.write1h > 0 ? HOUR : FIVE;
-  main.push({ at: Date.parse(o.timestamp), model: String(msg.model).slice(0, 60), cost: one, tokens, t, ttl, write: rate ? writeCost(t, rate, msg.usage) : null });
+  main.push({ at: Date.parse(o.timestamp), model: String(msg.model).slice(0, 60), cost: one, tokens, t, ttl, parts });
 }
 async function each(at, inSub) {
   const lines = readline.createInterface({ input: fs.createReadStream(at, { encoding: "utf8" }), crlfDelay: Infinity });
   for await (const line of lines) take(line, inSub);
 }
 const round = (v) => (v === null ? null : Math.round(v * 1e6) / 1e6);
+const roundParts = (p) => (p ? { input: round(p.input), write: round(p.write), read: round(p.read), output: round(p.output) } : null);
+const timeOf = (one) => (one && Number.isFinite(one.at) ? one.at : null);
 async function run() {
   let stat;
   try { stat = fs.statSync(file); } catch (e) { if (e.code === "ENOENT") return { ok: true, missing: true }; throw e; }
@@ -172,33 +188,54 @@ async function run() {
   const mainPriced = main.every((one) => one.cost !== null);
   const value = (one) => (mainPriced ? one.cost : one.tokens);
   const per = Math.max(1, Math.ceil(main.length / R.bars));
-  const bars = [];
+  const bars = [], spans = [], marks = [];
   for (let i = 0; i < main.length; i += per) {
-    let sum = 0;
-    for (let j = i; j < Math.min(main.length, i + per); j++) sum += value(main[j]);
+    const end = Math.min(main.length, i + per);
+    let sum = 0, mark = false;
+    for (let j = i; j < end; j++) { sum += value(main[j]); if (after.has(j)) mark = true; }
     bars.push(mainPriced ? round(sum) : sum);
+    spans.push([timeOf(main[i]), timeOf(main[end - 1]), end - i]);
+    marks.push(mark);
   }
+  const minutes = new Array(R.slots).fill(0);
+  for (const one of main) {
+    const slot = Math.floor((NOW - one.at) / 60000);
+    if (slot >= 0 && slot < R.slots) minutes[slot] += value(one);
+  }
+  const lastOne = main[main.length - 1];
+  // Whether request i wrote the cache again after it went cold: it came after its predecessor's
+  // cache lifetime and wrote more than it read. The costliest requests' "written again" and the
+  // cold hint both take it from here.
+  const coldAt = (i) => {
+    if (i < 1) return false;
+    const before = main[i - 1], one = main[i], write = one.t.write5m + one.t.write1h;
+    return one.at - before.at > before.ttl && write > 0 && one.t.read < write;
+  };
   const top = main.map((one, i) => ({ one, i })).sort((a, b) => value(b.one) - value(a.one) || a.i - b.i).slice(0, R.top)
-    .map(({ one, i }) => ({ n: i + 1, at: Number.isFinite(one.at) ? one.at : null, model: one.model, cost: round(one.cost), tokens: one.tokens, write: one.t.write5m + one.t.write1h, read: one.t.read, output: one.t.output }));
+    .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: round(one.cost), parts: roundParts(one.parts), after: after.has(i), cold: coldAt(i),
+      tokens: one.tokens, input: one.t.input, write: one.t.write5m + one.t.write1h, read: one.t.read, output: one.t.output }));
   let cold = null;
   for (let i = 1; i < main.length; i++) {
+    if (!coldAt(i)) continue;
     const before = main[i - 1], one = main[i];
     const gap = one.at - before.at, write = one.t.write5m + one.t.write1h;
-    if (!(gap > before.ttl) || write <= 0 || one.t.read >= write) continue;
     cold = cold || { count: 0, tokens: 0, cost: 0, priced: true, largest: null };
     cold.count++; cold.tokens += write;
-    if (one.write === null) cold.priced = false; else cold.cost += one.write;
+    if (one.parts === null) cold.priced = false; else cold.cost += one.parts.write;
     if (!cold.largest || write > cold.largest.tokens) cold.largest = { n: i + 1, tokens: write, gap };
   }
   if (cold) cold.cost = cold.priced ? round(cold.cost) : null;
   const repeated = [...repeats.values()].filter((one) => one.count > 1).sort((a, b) => b.chars * b.count - a.chars * a.count).slice(0, R.repeats);
   const mainTokens = main.reduce((s, one) => s + one.tokens, 0);
   return {
-    ok: true, stamp, requests: main.length, priced, unit: mainPriced ? "cost" : "tokens", per, bars,
+    ok: true, stamp, requests: main.length, priced, unit: mainPriced ? "cost" : "tokens", per, bars, first: timeOf(main[0]), last: timeOf(main[main.length - 1]),
     totals: { ...totals, tokens: totals.input + totals.write5m + totals.write1h + totals.read + totals.output, cost: priced ? round(cost) : null },
+    costs: priced ? roundParts(costs) : null,
     main: { tokens: mainTokens, cost: mainPriced ? round(main.reduce((s, one) => s + one.cost, 0)) : null },
     sub: { files: sub.files, requests: sub.requests, tokens: sub.tokens, cost: sub.priced ? round(sub.cost) : null },
-    top, tools, compactions, compacted, hints: { cold, repeated }, model: main.length ? main[main.length - 1].model : null,
+    top, tools, compactions, compacted, hints: { cold, repeated }, model: lastOne ? lastOne.model : null, spans, marks,
+    context: lastOne ? lastOne.t.input + lastOne.t.write5m + lastOne.t.write1h + lastOne.t.read : null,
+    recent: { at: NOW, minutes: mainPriced ? minutes.map(round) : minutes },
   };
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
@@ -248,30 +285,55 @@ export async function readSummary(port, target, kept) {
 const num = (v) => Number.isFinite(v) && v >= 0;
 const numOrNull = (v) => v === null || num(v);
 const arr = (v, max) => Array.isArray(v) && v.length <= max;
+// The kinds the money of a request or a session is split into, as the helper's partsOf splits it.
+export const COST_KINDS = ["input", "write", "read", "output"];
+const byKind = (v) => Boolean(v) && COST_KINDS.every((k) => num(v[k]));
 
 // takeSummary(value) → the helper's answer when it has the shape the tab draws, else null:
 //   requests, priced    main-thread requests counted, and whether every request had a price
 //   unit, per, bars     "cost" | "tokens", requests per bar, each bar's sum (at most BARS)
+//   spans               [first, last, count] a bar: its first and last request's time (ms or null)
+//                       and how many requests it holds
+//   marks               a boolean a bar: whether it holds a request that came right after a
+//                       compaction (top's after), from every compaction, not only those listed
+//   first, last         the first and the last main-thread request's time, ms, or null
 //   totals              { input, write5m, write1h, read, output, tokens, cost } of every request
+//   costs               { input, write, read, output } dollars of every request (write: both cache
+//                       lifetimes), null unless every request had a price
 //   main, sub           { tokens, cost } of the main thread, and of sub-agents with files and requests
-//   top                 [{ n, at, model, cost, tokens, write, read, output }] costliest first
+//   top                 [{ n, at, model, cost, parts, after, cold, tokens, input, write, read, output }]
+//                       costliest first; parts its dollars by kind as costs (null without a price),
+//                       after whether a compaction came right before it, cold whether it wrote the
+//                       cache again after it went cold (as hints.cold counts)
 //   tools               [{ name, chars, at, n, sub }] largest first; n null for a sub-agent's
 //   compactions         [{ at, n, trigger, pre, post }] the last ones, compacted how many in all
 //   hints               { cold: { count, tokens, cost, largest } | null, repeated: [{ name, chars, count }] }
 //   model               the last main-thread request's model
+//   context             the tokens the last main-thread request sent (input, cache writes and
+//                       read), or null with no request
+//   recent              { at, minutes }: the run's time and the main thread's sum in the unit for
+//                       each minute before it, newest first, RECENT_SLOTS of them
 export function takeSummary(value) {
   if (!value || value.ok !== true) return null;
-  const { requests, priced, unit, per, bars, totals, main, sub, top, tools, compactions, compacted, hints } = value;
+  const { requests, priced, unit, per, bars, first, last, totals, costs, main, sub, top, tools, compactions, compacted, hints } = value;
   if (!num(requests) || typeof priced !== "boolean" || (unit !== "cost" && unit !== "tokens") || !num(per) || per < 1) return null;
   if (!arr(bars, BARS) || !bars.every(num)) return null;
+  const { spans, context, recent } = value;
+  if (!Array.isArray(spans) || spans.length !== bars.length || !spans.every((one) => Array.isArray(one) && one.length === 3 && numOrNull(one[0]) && numOrNull(one[1]) && num(one[2]))) return null;
+  const { marks } = value;
+  if (!Array.isArray(marks) || marks.length !== bars.length || !marks.every((one) => typeof one === "boolean")) return null;
+  if (!numOrNull(context) || !recent || !num(recent.at) || !Array.isArray(recent.minutes) || recent.minutes.length !== RECENT_SLOTS || !recent.minutes.every(num)) return null;
+  if (!numOrNull(first) || !numOrNull(last)) return null;
   if (!totals || !["input", "write5m", "write1h", "read", "output", "tokens"].every((k) => num(totals[k])) || !numOrNull(totals.cost)) return null;
+  if (!(costs === null || byKind(costs))) return null;
   if (!main || !num(main.tokens) || !numOrNull(main.cost) || !sub || !num(sub.files) || !num(sub.requests) || !num(sub.tokens) || !numOrNull(sub.cost)) return null;
-  if (!arr(top, TOP) || !top.every((one) => num(one?.n) && num(one.tokens) && numOrNull(one.cost))) return null;
+  if (!arr(top, TOP) || !top.every((one) => num(one?.n) && numOrNull(one.cost) && (one.parts === null || byKind(one.parts)) && typeof one.after === "boolean" && typeof one.cold === "boolean"
+    && ["tokens", "input", "write", "read", "output"].every((k) => num(one[k])))) return null;
   if (!arr(tools, TOP) || !tools.every((one) => typeof one?.name === "string" && num(one.chars))) return null;
   if (!arr(compactions, COMPACTIONS) || !compactions.every((one) => num(one?.n)) || !num(compacted)) return null;
   if (!hints || !arr(hints.repeated, REPEATS) || !(hints.cold === null || num(hints.cold?.count))) return null;
   return {
-    requests, priced, unit, per, bars, totals, main, sub, top, tools, compactions, compacted,
-    hints: { cold: hints.cold, repeated: hints.repeated }, model: typeof value.model === "string" ? value.model : null,
+    requests, priced, unit, per, bars, spans, marks, first, last, totals, costs, main, sub, top, tools, compactions, compacted,
+    hints: { cold: hints.cold, repeated: hints.repeated }, model: typeof value.model === "string" ? value.model : null, context, recent,
   };
 }

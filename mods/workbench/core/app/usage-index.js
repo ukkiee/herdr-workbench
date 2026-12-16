@@ -46,9 +46,11 @@ export const BEHIND_MS = 500;
 export const BUSY_MS = 2000;
 // How many sessions and projects of today the summary lists at most.
 export const TODAY_ROWS = 6;
+// How many days, today the last, the summary sums a day each for the Today tab's chart.
+export const USAGE_DAYS = 30;
 
 // What the helper prices with and how long its lists are: one JSON argument.
-export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS };
+export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS };
 
 // Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
 // account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
@@ -360,12 +362,18 @@ const sum = () => [0, 0, 0];
 function plus(b, d) { b[0] += d[0]; b[1] = round(b[1] + d[1]); b[2] += d[2]; }
 function summary(state) {
   const today = dayOf(NOW);
+  const at = new Date(NOW);
+  const ends = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getTime();
   const week = new Set(daysBack(7)), month = new Set(daysBack(30));
   const owners = codexOwners();
   const rows = new Map();
   for (const a of ACCOUNTS) if (!rows.has(a.path)) rows.set(a.path, { kind: a.kind, path: a.path, other: false, unassigned: false, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
   const sessions = [], projects = new Map(), day = sum();
-  let since = null;
+  // The days of the chart, today's sum and today's sessions and projects count the sessions of the
+  // folders chosen: a Claude folder off the list keeps its row in Accounts but adds to none of them.
+  // A Codex account no folder holds is read from a folder chosen, so it counts.
+  const byDay = new Map(), chartDays = new Set(daysBack(R.days));
+  let since = null, first = null;
   for (const id of Object.keys(index.sessions)) {
     const s = index.sessions[id];
     const owner = s.k === "codex" && s.a ? owners.get(s.a) || s.a : s.a;
@@ -374,8 +382,16 @@ function summary(state) {
     // A Claude session's account is its folder's path; one not among ACCOUNTS is a folder this
     // run didn't list (unticked, or gone from disk), and keeps it. A Codex owner left here is an account id no folder holds.
     if (!row) rows.set(at, row = { kind: s.k, path: s.k === "claude" && owner ? owner : null, other: Boolean(owner), unassigned: !owner, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+    const charted = !(row.other && row.kind === "claude");
     for (const d of Object.keys(s.d)) {
       const b = s.d[d];
+      if (charted) {
+        if (chartDays.has(d)) {
+          if (!byDay.has(d)) byDay.set(d, sum());
+          plus(byDay.get(d), b);
+        }
+        if (first === null || d < first) first = d;
+      }
       plus(row.all, b);
       if (month.has(d)) plus(row.month, b);
       if (week.has(d)) plus(row.week, b);
@@ -384,6 +400,7 @@ function summary(state) {
     const t = s.d[today];
     if (!t) continue;
     plus(row.today, t);
+    if (!charted) continue;
     plus(day, t);
     sessions.push({ kind: s.k, project: s.p, start: s.s, account: row.path, tokens: t[0], cost: t[1], unpriced: t[2] });
     const p = projects.get(s.p) || { project: s.p, sessions: 0, tokens: 0, cost: 0, unpriced: 0 };
@@ -394,6 +411,10 @@ function summary(state) {
     const row = rows.get(owners.get(k) || k);
     if (row && (!row.limits || row.limits.at < kept.at)) row.limits = kept;
   }
+  // The chart starts on the day the index began, or earlier on the first day it counts: a day it
+  // watched with nothing used is a day of zero.
+  const began = dayOf(index.started);
+  const chartFrom = first !== null && first < began ? first : began;
   const order = (a, b) => b.cost - a.cost || b.tokens - a.tokens;
   sessions.sort(order);
   const listed = [...projects.values()].sort(order);
@@ -401,7 +422,8 @@ function summary(state) {
   const kindOrder = (one) => (one.path ? 0 : one.kind === "claude" ? 0 : 1);
   accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
-    ok: true, done: state.done, started: index.started, since, today, total: day,
+    ok: true, done: state.done, started: index.started, since, today, ends, total: day,
+    days: daysBack(R.days).reverse().filter((d) => d === today || d >= chartFrom).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
     projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows), accounts, ms: Date.now() - START,
@@ -418,6 +440,7 @@ const said = (msg) => (SAID[msg.key] ? { key: SAID[msg.key], args: msg.args } : 
 // readUsage(port, file, accounts, kept) → what the Today and Accounts tabs keep after one run of
 // the index helper on this computer:
 //   { at, usage, fail, why }
+//     at     when the run answered
 //     usage  takeUsage's, kept from the run before when this one failed
 //     fail   the msg of a run that failed, else null; why: node-helper.js's, or "broken" when the
 //            file is there but isn't an index this script wrote (it is left as it is)
@@ -454,8 +477,13 @@ const ACCOUNT_ROWS = 64;
 // takeUsage(value) → the helper's answer when it has the shape the tabs draw, else null:
 //   done       whether the index has read every record there is
 //   started    when the index was first made, ms; since: the first day it counts, or null
-//   today      this computer's date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
+//   today      node's local date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
 //              tokens without a list price])
+//   ends       when node's local day of today ends, ms: node may run in another time zone than the
+//              mod, so the tabs take the sums as today's until then, not by the mod's date
+//   days       a sum a day, oldest first, today last: the last USAGE_DAYS days, from the day the
+//              index began (or the first day it counts, when earlier) when that is later; without
+//              a Claude folder off the list, as total, sessions and projects
 //   progress   { files, bytes, left, read }: the records, their bytes, the bytes not read yet, and
 //              the bytes this run read
 //   skipped    compressed Codex records this node can't read (no zstd); unreadable: files or
@@ -471,7 +499,8 @@ const ACCOUNT_ROWS = 64;
 //              { at, raw }, else null
 export function takeUsage(value) {
   if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !textOrNull(value.since)) return null;
-  if (typeof value.today !== "string" || !isSum(value.total)) return null;
+  if (typeof value.today !== "string" || !num(value.ends) || !isSum(value.total)) return null;
+  if (!Array.isArray(value.days) || value.days.length < 1 || value.days.length > USAGE_DAYS || !value.days.every(isSum)) return null;
   const { progress } = value;
   if (!progress || !num(progress.files) || !num(progress.bytes) || !num(progress.left) || !num(progress.read) || !num(value.skipped) || !num(value.unreadable) || !num(value.size)) return null;
   const session = (one) => KINDS.has(one?.kind) && textOrNull(one.project) && numOrNull(one.start) && textOrNull(one.account) && num(one.tokens) && num(one.cost) && num(one.unpriced);
@@ -483,7 +512,7 @@ export function takeUsage(value) {
   if (!list(value.accounts, ACCOUNT_ROWS, account)) return null;
   const pick = (one, keys) => Object.fromEntries(keys.map((k) => [k, one[k]]));
   return {
-    done: value.done, started: value.started, since: value.since, today: value.today, total: value.total,
+    done: value.done, started: value.started, since: value.since, today: value.today, ends: value.ends, total: value.total, days: value.days,
     progress: pick(progress, ["files", "bytes", "left", "read"]), skipped: value.skipped, unreadable: value.unreadable, size: value.size,
     sessions: value.sessions.map((one) => pick(one, ["kind", "project", "start", "account", "tokens", "cost", "unpriced"])), moreSessions: value.moreSessions,
     projects: value.projects.map((one) => pick(one, ["project", "sessions", "tokens", "cost", "unpriced"])), moreProjects: value.moreProjects,
