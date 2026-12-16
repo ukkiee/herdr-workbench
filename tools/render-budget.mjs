@@ -266,13 +266,15 @@ export default class Budget extends View {
 // The Status bar the frame after the focus moved, drawn by its own render(): the Agent Section's six
 // faces kept for the agent now in front and the Git Section's four kept for its folder
 // (status-held.js), drawn in place of reads not answered yet, each kind holding as many targets as
-// it keeps, beside the System Section's four read. The draw takes the path a move takes: the
-// visits noted from the workspace and the folder, the faces looked up, shownParts and drawnFaces.
-// It fails unless the faces it drew are the ones kept.
+// it keeps, beside the System Section's four read. The draw takes the path a move takes: the bar
+// was drawn on another agent and folder before, the widget following that folder, so the draw
+// measured lets that visit go (widget.leave()) and notes the new ones from the workspace and the
+// folder, looks the faces up, and runs shownParts and drawnFaces. It fails unless it moved from the
+// visit before and drew the faces kept for the target now, which differ from every other target's.
 const statusHeldHarness = () => `import { View } from "gpui-kit";
 import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import { faceOf } from "./adapters/in/logic/status-face.js";
-import { keepFaces, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { keepFaces, heldOf, HELD_MAX } from "./adapters/in/logic/status-held.js";
 import { statusPort } from "./core/ports/status-port.js";
 import { translator } from "./core/i18n/i18n.js";
 
@@ -294,6 +296,12 @@ const WORKSPACE = {
   agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program: PROGRAM, status: "idle" }],
   spaces: [{ id: "s1", machine: null }], terminals: [{ address: "t1", foreground: { pid: 4242 } }],
 };
+// Where the focus was before it moved: another agent, in another space, and another folder.
+const BEFORE = {
+  focused: { space: "s0", tab: "s0-t", pane: "p0", terminal: "t0", shown: null, agent: null, cwd: "/work/before" },
+  agents: [{ address: "t0", pane: "p0", space: "s0", app: "claude-code", program: PROGRAM, status: "idle" }],
+  spaces: [{ id: "s0", machine: null }, { id: "s1", machine: null }], terminals: [{ address: "t0", foreground: { pid: 4141 } }],
+};
 
 export default class Budget extends View {
   init(props, cx) {
@@ -302,26 +310,40 @@ export default class Budget extends View {
     Object.assign(bar, { t: tr, lang: "en" });
     bar.init(props, cx);
     const now = Date.now();
+    let ws = BEFORE, at = { folder: "/work/before", on: null, space: "s0" };
     bar.port = statusPort({ snapshot: () => ({ platform: "macos", visible: true, active: true }), exec: async () => ({ code: 1, stdout: "", stderr: "" }),
-      readFile: async () => null, now: Date.now, settings: () => null, workspace: () => WORKSPACE, home: () => "/home/someone" });
-    bar.where = () => ({ folder: "/work/app", on: null, space: "s1" });
+      readFile: async () => null, now: Date.now, settings: () => null, workspace: () => ws, home: () => "/home/someone" });
+    bar.where = () => at;
     bar.kept = { ...bar.kept, asked: now, fail: {}, last: Object.fromEntries(Object.entries(SYSTEM).map(([id, [value, age]]) => [id, { value, at: now - age }])) };
+    // The visit before: drawn once, the widget following its folder (as its catchUp timer does).
+    bar.render(cx);
+    bar.widget.moveTo(bar.widget.contextKey());
+    this.before = { agent: bar.agentVisit.key, git: bar.gitVisit.key };
+    ws = WORKSPACE;
+    at = { folder: "/work/app", on: null, space: "s1" };
     const face = (item) => faceOf(item, tr);
     this.agent = AGENT.map(face).filter(Boolean);
     this.git = GIT.map(face).filter(Boolean);
-    for (let i = 1; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, this.agent); keepFaces("git", "folder-" + i, []); }
+    const other = (faces, i) => faces.map((one) => ({ ...one, text: "other " + i }));
+    for (let i = 1; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, other(this.agent, i)); keepFaces("git", "folder-" + i, other(this.git, i)); }
     keepFaces("agent", bar.agentKeyNow(), this.agent);
     keepFaces("git", bar.gitKeyNow(), this.git);
     this.bar = bar;
   }
 
   render(cx) {
+    const bar = this.bar;
+    if (this.before.agent === undefined || this.before.git === undefined || bar.widget.context === null) throw new Error("no visit before the move to measure");
     const start = Date.now();
-    this.bar.render(cx);
+    bar.render(cx);
     const took = Date.now() - start;
-    const drawn = this.bar.drawn;
-    if (drawn.agent.length !== this.agent.length || drawn.git.length !== this.git.length) {
-      throw new Error(\`the bar drew \${drawn.agent.length} agent and \${drawn.git.length} git faces, not the \${this.agent.length} and \${this.git.length} kept\`);
+    if (bar.agentVisit.key === this.before.agent || bar.gitVisit.key === this.before.git || bar.widget.context !== null) {
+      throw new Error("the draw measured didn't leave the visit before");
+    }
+    const drawn = bar.drawn;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (!same(drawn.agent, heldOf(this.agent)) || !same(drawn.git, heldOf(this.git))) {
+      throw new Error(\`the bar drew other faces than the ones kept for the target now: \${JSON.stringify(drawn)}\`);
     }
     throw new Error(\`[budget] \${took} ms, \${drawn.agent.length + drawn.git.length + Object.keys(SYSTEM).length} items\`);
   }
