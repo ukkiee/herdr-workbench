@@ -252,7 +252,7 @@ mods/workbench/
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
 | `adapters/out` | `system-lang.js`, `file-access.js`, `local-write.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
-| `adapters/out` | `worktree-host.js`, `worktree-folder.js` | New Worktree가 git 밖에서 쓰는 것: Herdr의 `settings.json` 읽기, space 기계의 파일 시스템에 묻기(폴더의 실제 경로와 있는지, 이름이 차 있는지) |
+| `adapters/out` | `worktree-host.js` | New Worktree가 git 밖에서 쓰는 것: Herdr의 `settings.json` 읽기, space 기계의 홈 폴더 |
 | `adapters/out` | `head-watch.js` | 저장소마다 하나인 HEAD 감시: 열 때·bus "changed"·보이고 pane이 그려지는 동안 10초마다 HEAD를 읽어 듣는 쪽에 알림 |
 | `adapters/in/viewer` | `editor-pane.js`, `file-view.js`, `file-popup.js`, `editors.js`, `tab-strip.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 편집기 pane 사본(`EditorPane`: 파일 탭, 탭 줄과 메뉴, 닫기와 묻는 띠, 초안과 되살리기, 요청), 파일 하나의 보기(`FileView`: 읽기, 감시, 편집과 저장, 찾기, 탭·셸 명령의 배선), 파일 팝업과 경로 고르기 창의 사본, 편집기를 만드는 곳(`editors.js`), 머리줄, 찾기 막대, 세 보기 |
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
@@ -1438,37 +1438,50 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **위치는 Herdr가 worktree를 만들 때와 같은 자리다**: `<worktrees.directory>/<주 저장소 이름>/<slug>`.
   같은 자리에 모여야 Herdr 사이드바와 다른 worktree 도구가 한 곳에서 찾는다. 칸은 사람이 고치기 전까지
   브랜치를 따라가고, 고친 값은 그대로 쓴다.
+  - 칸은 브랜치가 바뀐 그 차례에 정해진다(`worktreePath`는 기계에 묻지 않는 계산이다). 그래서 Create가
+    새 브랜치를 앞 브랜치의 경로로 보내는 틈이 없다. 그 앞의 폴더(설정, 홈, git common dir)는 창을 열 때
+    한 번 읽고, 읽기 전에는 제안이 없어 경로를 직접 넣어야 Create가 켜진다.
   - slug(`git-worktree.js` `pathSlug`): NFC로 맞춘 뒤 유니코드 글자·결합 기호·숫자·`.`·`_`·`-`는
     대소문자까지 그대로 두고, 그 밖의 연속은 `-` 하나, 양끝 `-` 제거. 남는 게 없으면(기호만 든 이름)
-    `branch-`와 코드 포인트의 FNV-1a 해시 8자리라 그런 브랜치끼리 폴더를 나눠 쓰지 않는다.
+    `branch-`와 코드 포인트의 FNV-1a 해시 8자리라 그런 브랜치끼리 폴더를 나눠 쓰지 않는다. slug가
+    `.`이나 `..`이면(`!.!`) 저장소 폴더 자신이나 그 위를 가리키므로 같은 해시 이름을 쓴다. Herdr의 slug는
+    여기서만 다르다.
   - 주 저장소 이름은 git common dir에서 얻어 연결된 worktree에서 열어도 같다. `<project>/.bare`처럼
     worktree 옆에 숨긴 bare 저장소는 `<project>`다.
-  - Herdr는 이름이 차 있으면 만들지 못하지만 이 창은 `-2`, `-3`…으로 넘어간다. 차 있음은 space 기계의
-    파일 시스템에 묻는다(`worktree-folder.js` `pathTaken`: 파일·끊긴 링크 포함, 대소문자를 가리지 않는
-    볼륨이면 `Other`가 `other`도 채운다). git이 worktree를 등록해 둔 경로(폴더가 지워졌어도)는
-    부모 폴더의 실제 경로(`folderPlace`, 링크를 푼 것)로 견준다: git은 실제 경로를 적어 둔다.
-  - 부모 폴더가 없으면 아무 이름도 차 있지 않다. 부모나 그 위 폴더가 파일이거나 끊긴 링크, 또는 들어갈
-    수 없는 폴더면 칸을 비우고 이유를 보인다(git이 만들 수 없는 경로를 제안하지 않는다).
+  - 자리가 차 있어도 다른 이름으로 넘어가지 않는다. Herdr처럼 그 경로를 제안하고, Create를 누르면 git이
+    거절해 그 말이 창에 보인다. 차 있는지를 미리 맞히려면 대소문자를 가리지 않는 볼륨, 링크, 폴더는
+    지웠지만 등록은 남은 worktree를 git과 똑같이 판단해야 하는데, 어긋나면 git이 거절할 이름을 제안하게
+    된다.
 - **`worktrees.directory`는 Herdr와 같은 규칙으로 읽는다**(`worktree-host.js` `readHerdrSettings`가
   글을 읽고 `worktreesRoot`가 JSON 파서로 해석한다). 파일이 없거나 `worktrees.directory`가 없거나
   `null`이면 기본값 `~/.herdr/worktrees`. `\`는 `/`로, `~`와 `~/…`는 space 기계의 홈 폴더로 펼쳐
   칸에 전체 경로로 넣고(`createWorktree`가 `~`를 받지 않으므로), 끝의 `/`는 뗀다. 읽기 실패, JSON이
   아닌 파일(빈 파일 포함), 규칙 밖 값(빈 값, 문자열 아님, 상대 경로, `~user/…`)이면 칸을 비우고 이유를
   칸 아래에 보인다. 기본값으로 덮으면 사람이 고른 자리가 아닌 곳에 몰래 만들기 때문이다. 직접 입력은
-  그때도 받는다. git이나 파일 시스템에 묻기가 실패해도 같다.
-- **드라이브 경로(`C:/…`)는 space 기계가 Windows일 때만 받는다.** 기계의 홈이 `/`로 시작하면(또는 홈을
-  모르면) 설정값의 드라이브 경로를 거절하고, `createWorktree`도 저장소가 `/`로 시작하면 `/`로 시작하는
-  경로만 받는다. 아니면 git이 `C:/Dev/wt`를 상대 경로로 읽어 저장소 안에 worktree를 만든다.
+  그때도 받는다. 홈 폴더나 git common dir 읽기가 실패해도 같다.
+- **드라이브 경로(`C:/…`)는 space 기계가 Windows일 때만 받는다.** 아니면 git이 `C:/Dev/wt`를 상대
+  경로로 읽어 저장소 안에 worktree를 만든다. 기계 종류는 홈 폴더의 형태로 정한다(`git-worktree.js`
+  `machineOf`: 드라이브나 `//`로 시작하면 Windows, `/` 하나로 시작하면 Unix, 홈을 모르면 드라이브 경로를
+  받지 않는다). 설정값과 `createWorktree`가 같은 판정을 쓴다. 저장소 경로로는 가를 수 없다: git은 Windows
+  공유의 저장소를 `//server/share/repo`로 적는다. `/`로 시작하는 경로는 어디서나 전체 경로라, owner
+  사본은 그 밖의 경로일 때만 홈을 묻는다(`runWorktreeCreate`).
 - **원격 브랜치에서 New branch를 켜고 만들면 `--no-track`이다.** git의 `branch.autoSetupMerge` 기본값은
   원격 추적 브랜치를 새 브랜치의 upstream으로 잡아, 새 브랜치의 push가 `origin/main` 같은 원래 브랜치로
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
 - **New branch를 끄고 원격 브랜치를 고르면 같은 이름의 로컬 브랜치를 체크아웃한다**(분리된 HEAD가
   아니다). 로컬 이름은 원격 이름 뒤의 부분이다(`git-branch.js` `localNameOf`: 이름에 `/`가 든 원격도
   가장 긴 원격으로 자른다). 그 로컬 브랜치가 없으면(`hasRef`) `--track -b`로 원격을 따라가게 만들고,
-  있으면 그 브랜치를 그대로 쓴다(upstream도 건드리지 않는다). 원격 목록이나 그 브랜치가 있는지를 git이
+  있으면 그 브랜치를 그대로 쓴다(upstream도 건드리지 않는다: 그 브랜치가 다른 원격을 따라가고 있으면
+  그대로 그 원격을 따라간다). 원격 목록이나 그 브랜치가 있는지를 git이
   답하지 못하면 아무것도 쓰지 않고 그 실패를 돌려준다: 추측한 이름은 상관없는 브랜치를 체크아웃하거나
   만든다. 그 브랜치가 다른 worktree에 체크아웃돼 있으면 로컬 source와 같이 git이 거절하고, 창은 미리
   경고한다(`worktreeSources`가 원격 항목에 그 로컬 브랜치의 worktree를 싣는다).
+- **새 브랜치를 만드는 worktree add가 실패해도 git이 만든 브랜치는 남는다.** git은 `-b`의 브랜치를 먼저
+  만들고 자리를 본다(New branch를 켰을 때와, 끄고 로컬 브랜치가 없는 원격 브랜치를 골랐을 때). 그래서
+  실패 뒤 그 브랜치가 있으면 git의 말에 남은 브랜치와 따라가는 원격 브랜치를 붙여 알리고
+  (`worktree.leftTracking`, `worktree.leftBranch`), `changed`로 화면들이 저장소를 다시 읽게 한다. 지우지는
+  않는다: source 커밋에 있는 브랜치라 잃는 것이 없고, 다른 위치로 다시 만들 때 그대로 쓸 수 있다.
+  `checkBranchName`이 이미 있는 이름을 먼저 거절하므로, 실패 뒤 있는 브랜치는 이번에 만든 것이다.
 - **새 space에는 이름을 주지 않는다**(`space.new`에 `name` 없음). Herdr가 worktree로 여는 space와 같이
   checkout 폴더를 따라 이름이 붙고 사이드바에서 저장소 아래에 묶인다. worktree add와 `space.new`는
   저장소 쓰기 잠금 안에서 owner 사본이 돈다(`serve-actions.js` `worktree-create`). Herdr가 worktree를
@@ -3799,7 +3812,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   옛 자리가 아니라 새 자리에 열린다.
 - 떨어진 여러 커밋의 패치는 사이의 고르지 않은 커밋도 담는다.
 - 새 워크트리의 위치는 전체 경로만 받는다(`~`와 상대 경로는 거절). 새 space가 열리지 않아도 따로
-  알리지 않는다.
+  알리지 않는다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
+  읽는다)는 Unix로 보여 드라이브 경로를 받지 않는다.
 - Git console은 쓰기 흐름 안에서 `READ` 없이 부르는 읽기도 기록한다. 쓰기 명령마다 기록 파일(최대
   512 KiB)을 다시 쓰고 창을 다시 그리므로, 명령이 많은 동작(Rollback 등)은 한 번에 십수 번 다시 그린다.
 - "콘솔에서 보기"는 글로 맞춘다. 띠가 git의 오류를 담지 않은 우리 문장만 보이면 콘솔에 기록이 있어도

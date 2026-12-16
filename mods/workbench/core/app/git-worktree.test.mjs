@@ -5,11 +5,10 @@
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { createWorktree, worktreeSources, worktreePath, worktreePlace, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
-import { folderPlace, pathTaken } from "../../adapters/out/worktree-folder.js";
+import { createWorktree, worktreeSources, worktreePath, worktreeFolder, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
 import { translator } from "../i18n/i18n.js";
 
 // The user's own git settings stay out of every git these tests start.
@@ -180,8 +179,11 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "" }), "worktree.needPath");
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "relative/dir" }), "worktree.pathNotFull");
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "~/wt" }), "worktree.pathNotFull");
-  // A drive path for a repository that isn't on Windows: git would make it inside the repository.
-  worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "C:/Dev/wt" }), "worktree.pathNotFull");
+  // A drive path when the space's machine isn't Windows (its home starts at "/") or its home
+  // isn't known: git would make it inside the repository.
+  for (const home of [undefined, null, "/home/me"]) {
+    worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "C:/Dev/wt", home }), "worktree.pathNotFull");
+  }
   assert.equal(existsSync(`${repo}/C:`), false);
   worded(await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, newBranch: "bad name", path: `${base}/location-bad` }), "log.invalidBranchName");
   assert.equal(existsSync(`${base}/location-bad`), false);
@@ -193,6 +195,47 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(r.ok, false);
   assert.ok(r.err);
   assert.equal(sh(full, "ls").trim(), "keep");
+}
+
+// Which paths are full is the space's machine's matter, told by its home folder, not by the
+// repository's path: a Windows repository on a share is "//server/share/repo" in git's form,
+// and a drive path is full there all the same.
+{
+  const calls = [];
+  const fake = Object.assign(async (_root, args) => { calls.push(args); return { ok: true, code: 0, out: "", err: "" }; }, {
+    read: async () => ({ ok: true, code: 0, out: "", err: "" }),
+  });
+  const source = { name: "feature", scope: "local" };
+  const r = await createWorktree(fake, "//server/share/repo", { source, path: "C:/Dev/topic", home: "C:/Users/me" });
+  assert.equal(r.ok, true, r.err);
+  assert.deepEqual(calls.at(-1).slice(-2), ["C:/Dev/topic", "feature"]);
+  assert.equal((await createWorktree(fake, "//server/share/repo", { source, path: "C:/Dev/topic", home: "\\\\server\\home\\me" })).ok, true);
+  const before = calls.length;
+  worded(await createWorktree(fake, "C:/repo", { source, path: "C:/Dev/topic", home: "/home/me" }), "worktree.pathNotFull");
+  assert.equal(calls.length, before, "nothing runs for a path that isn't full");
+}
+
+// git makes the new branch before it finds the location taken, and leaves it: the result
+// says so, with the branch (and what it tracks), and that the repository changed, so the
+// screens read it again.
+{
+  const { repo } = setup("left");
+  sh(repo, "git branch -q -D feature");
+  const full = `${base}/left-full`;
+  mkdirSync(full);
+  writeFileSync(`${full}/keep`, "x");
+  const tracked = await createWorktree(git, repo, { source: { name: "origin/feature", scope: "remote" }, path: full });
+  worded(tracked, "worktree.leftTracking");
+  assert.equal(tracked.changed, true);
+  assert.deepEqual([tracked.msg.args.branch, tracked.msg.args.upstream], ["feature", "origin/feature"]);
+  assert.equal(upstreamOf(repo, "feature"), "origin/feature");
+
+  const made = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "topic", path: full });
+  worded(made, "worktree.leftBranch");
+  assert.equal(made.changed, true);
+  assert.equal(made.msg.args.branch, "topic");
+  assert.equal(rev(repo, "refs/heads/topic"), rev(repo, "main"));
+
 }
 
 // The folder name a branch gets, as Herdr names it when it makes a worktree: Unicode
@@ -211,6 +254,18 @@ assert.equal(pathSlug("cafe\u0301"), "caf\u00e9");
 assert.equal(pathSlug("\u212Aelvin"), "Kelvin");
 assert.equal(pathSlug("///"), "branch-1d37d324");
 assert.equal(pathSlug("@@@"), "branch-d06525f7");
+// A slug of "." or ".." would name the repository's folder or the one above it: git takes
+// "<folder>/." as the folder itself. Those get the hash too (of the branch's name, counted
+// here apart from pathSlug).
+const fnv = (name) => {
+  let h = 2166136261n;
+  for (const char of name) h = ((h ^ BigInt(char.codePointAt(0))) * 16777619n) % 4294967296n;
+  return `branch-${h.toString(16).padStart(8, "0")}`;
+};
+assert.equal(pathSlug("///"), fnv("///"), "the counting here agrees with pathSlug's");
+assert.equal(pathSlug("!.!"), fnv("!.!"));
+assert.equal(pathSlug("!..!"), fnv("!..!"));
+assert.equal(pathSlug("a.b"), "a.b");
 
 // Where worktrees go: Herdr's settings.json `worktrees.directory`, "~" the home folder of
 // the space's machine; Herdr's default when the file, the key or its value isn't there. A
@@ -241,6 +296,8 @@ assert.equal(pathSlug("@@@"), "branch-d06525f7");
   worded(worktreesRoot(text({ worktrees: { directory: "C:/Dev/wt" } }), home), "worktree.settingsNotWindows");
   assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "C:\\Dev\\wt\\" } }), "C:/Users/me"), { ok: true, root: "C:/Dev/wt" });
   assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), "C:\\Users\\me"), { ok: true, root: "C:/Users/me/wt" });
+  // A home on a share (\\server\home\me, "//server/…" in git's form) is a Windows machine's.
+  assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "C:/wt" } }), "\\\\server\\home\\me"), { ok: true, root: "C:/wt" });
   // The home folder isn't known (the machine didn't say): a "~" folder needs it, and a
   // drive path needs to know the machine is Windows.
   worded(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), null), "worktree.noHome");
@@ -248,80 +305,39 @@ assert.equal(pathSlug("@@@"), "branch-d06525f7");
   assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "/srv/wt" } }), null), { ok: true, root: "/srv/wt" });
 }
 
-// The suggested location: <root>/<the main repository's folder name>/<slug>, then -2, -3, …
-// past a name the machine's file system says is there (a file or a dangling link too; on a
-// case-insensitive volume a name in another case) or a path git still has a worktree
-// registered at, even one whose folder is gone, compared through the folder's real path.
+// The suggested location: <root>/<the main repository's folder name>/<slug>, worked out at
+// once from the branch (no question to the machine, so the field never holds the last
+// branch's path while the next one is asked about). A name that is taken is suggested all
+// the same: git refuses it when Create is pressed, and its words show.
 {
   const { repo } = setup("place");
   const root = `${base}/place-root`;
-  const run = (cmd, args) => exec(cmd, args);
-  const probe = (folder) => folderPlace(run, folder);
-  const taken = (path) => pathTaken(run, path);
-  const pathOf = async (place, branch) => {
-    const r = await worktreePath(place, branch, taken);
-    assert.equal(r.ok, true, r.err);
-    return r.path;
-  };
-  // No folder yet: nothing in it is taken.
-  let place = await worktreePlace(git, repo, root, probe);
+  const place = await worktreeFolder(git, repo, root);
   assert.equal(place.ok, true, place.err);
   assert.equal(place.folder, `${root}/place`);
-  assert.equal(await pathOf(place, "Feature/Login"), `${root}/place/Feature-Login`);
-  assert.equal(await pathOf(place, ""), "");
+  assert.equal(worktreePath(place.folder, "Feature/Login"), `${root}/place/Feature-Login`);
+  assert.equal(worktreePath(place.folder, ""), "");
+  assert.equal(worktreePath(null, "feature"), "", "no folder yet: no suggestion, so Create waits for a typed path");
 
   mkdirSync(`${root}/place/feature`, { recursive: true });
-  sh(repo, `git worktree add -q ${root}/place/feature-2 feature`);
-  rmSync(`${root}/place/feature-2`, { recursive: true, force: true });
-  symlinkSync(`${base}/nowhere`, `${root}/place/feature-3`);
-  place = await worktreePlace(git, repo, root, probe);
-  assert.equal(await pathOf(place, "feature"), `${root}/place/feature-4`);
-  assert.equal(await pathOf(place, "other"), `${root}/place/other`);
-
-  // Another case of a name that is there: taken where the volume ignores case.
-  mkdirSync(`${root}/place/Mixed`);
-  const caseless = existsSync(`${root}/place/mixed`);
-  assert.equal(await pathOf(place, "mixed"), `${root}/place/${caseless ? "mixed-2" : "mixed"}`);
-
-  // Reached through a link: git keeps the real path of a worktree whose folder is gone.
-  symlinkSync(root, `${base}/place-link`);
-  sh(repo, `git worktree add -q ${base}/place-link/place/gone feature~1`);
-  rmSync(`${root}/place/gone`, { recursive: true, force: true });
-  place = await worktreePlace(git, repo, `${base}/place-link`, probe);
-  assert.equal(place.folder, `${base}/place-link/place`);
-  assert.equal(await pathOf(place, "gone"), `${base}/place-link/place/gone-2`);
+  writeFileSync(`${root}/place/feature/keep`, "x");
+  const taken = worktreePath(place.folder, "feature");
+  assert.equal(taken, `${root}/place/feature`);
+  const r = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "topic", path: taken });
+  assert.equal(r.ok, false);
+  assert.match(r.err, /feature/);
 
   // From a linked worktree: still the main repository's name.
   sh(repo, `git worktree add -q ${base}/place-linked main~1`);
-  place = await worktreePlace(git, `${base}/place-linked`, `${root}/`, probe);
-  assert.equal(place.folder, `${root}/place`);
+  assert.equal((await worktreeFolder(git, `${base}/place-linked`, `${root}/`)).folder, `${root}/place`);
 
   // A repository kept bare beside its worktrees (<project>/.bare) is named after the project.
   const project = `${base}/bare-project`;
   sh(base, `git clone -q --bare ${repo} ${project}/.bare && git -C ${project}/.bare worktree add -q ${project}/main main`);
-  place = await worktreePlace(git, `${project}/main`, root, probe);
-  assert.equal(place.folder, `${root}/bare-project`);
+  assert.equal((await worktreeFolder(git, `${project}/main`, root)).folder, `${root}/bare-project`);
 
-  // The folder is a file, or a folder on the way can't be entered: why, and no place.
-  writeFileSync(`${base}/place-file`, "x");
-  const file = await worktreePlace(git, repo, `${base}/place-file`, probe);
-  worded(file, "worktree.placeNotFolder");
-  if (process.getuid?.() !== 0) {
-    mkdirSync(`${base}/place-shut/inner`, { recursive: true });
-    chmodSync(`${base}/place-shut`, 0o000);
-    try { worded(await worktreePlace(git, repo, `${base}/place-shut/inner`, probe), "worktree.placeShut"); }
-    finally { chmodSync(`${base}/place-shut`, 0o755); }
-  }
-
-  // The machine can't be asked: that failure, not a path that may be taken.
-  const unread = await worktreePlace(git, repo, root, async () => { throw new Error("ssh: connect to host box port 22: Operation timed out"); });
-  assert.equal(unread.ok, false);
-  assert.match(unread.err, /timed out/);
-  const lost = await worktreePath(await worktreePlace(git, repo, root, probe), "feature", async () => { throw new Error("exec lost"); });
-  assert.equal(lost.ok, false);
-  assert.match(lost.err, /exec lost/);
-  const outside = await worktreePlace(git, base, root, probe);
-  assert.equal(outside.ok, false);
+  // Outside a repository: git's failure, no folder.
+  assert.equal((await worktreeFolder(git, base, root)).ok, false);
 }
 
 // The source list: local branches, then remote ones (no remote HEAD), each with the

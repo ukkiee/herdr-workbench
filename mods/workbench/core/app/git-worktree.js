@@ -3,15 +3,15 @@
 //
 //   worktreeSources(git, root)                      the New Worktree dialog's source list
 //   worktreesRoot(settings, home)                   where worktrees go (Herdr's setting)
-//   worktreePlace(git, root, base, probe)           the repository's folder there, and what git holds
-//   worktreePath(place, branch, taken)              the location the dialog suggests
-//   createWorktree(git, root, { source, newBranch?, path })
+//   worktreeFolder(git, root, base)                 the repository's folder there
+//   worktreePath(folder, branch)                    the location the dialog suggests
+//   createWorktree(git, root, { source, newBranch?, path, home? })
 //   checkoutRef(git, root, text)                    a detached HEAD at a tag, branch or hash
 //
 // The location is where Herdr puts a worktree it makes: <worktrees.directory>/<repository>/
 // <slug of the branch>, with the same setting, default, repository name and slug, so a
-// worktree made here sits with Herdr's own and its sidebar finds it the same way. Past a
-// name that is taken this dialog goes on to -2, -3, …
+// worktree made here sits with Herdr's own and its sidebar finds it the same way. As with
+// Herdr, a name that is taken is not stepped past: git refuses it, and says why.
 //
 // The new worktree's git folder is under this repository's, outside the folder the
 // panels watch: its own writes show here on the next read, not at once.
@@ -24,11 +24,19 @@ const refused = (err, msg) => ({ ok: false, code: -1, out: "", err, msg });
 // Checking out a big tree can take a while: as long as a commit may.
 const ADD_TIMEOUT = 600000;
 
+// The kind of machine a home folder is on: "windows" for a drive or a share (C:/Users/me,
+// //server/home/me, either slash), "unix" for one from a single "/", null when not known.
+// The repository's path can't tell: git names a Windows share "//server/share/repo".
+const machineOf = (home) => {
+  const own = typeof home === "string" ? home.replace(/\\/g, "/") : "";
+  if (/^([A-Za-z]:\/|\/\/)/.test(own)) return "windows";
+  return own.startsWith("/") ? "unix" : null;
+};
+
 // A path the dialog may hand to git as is: from the root, or on Windows from a drive or a
-// share. `unix`: the machine is not Windows (its paths start at "/"), where git takes a
-// drive path as a folder inside the repository. "~" isn't one: nothing expands it on the
-// way to git.
-const fullPath = (path, unix) => path.startsWith("/") || (!unix && /^([A-Za-z]:[\\/]|\\\\)/.test(path));
+// share. Only when the machine is known to be Windows: elsewhere git takes a drive path as
+// a folder inside the repository. "~" isn't one: nothing expands it on the way to git.
+const fullPath = (path, home) => path.startsWith("/") || (machineOf(home) === "windows" && /^([A-Za-z]:[\\/]|\\\\)/.test(path));
 
 // worktreeSources(git, root) → { ok, branches: [{ name, scope: "local" | "remote", local?,
 // checkedOut: path | null }], current: branch | null } or { ok: false, err }. Local
@@ -76,11 +84,12 @@ export function sourceTaken(source, { newBranch = false } = {}) {
 // letters, combining marks, digits, ".", "_" and "-" stay as they are (case too); each run
 // of anything else is one "-"; no "-" at either end. A name with nothing left (only
 // symbols) is "branch-" and the FNV-1a hash of its code points, so two such branches don't
-// share a folder.
+// share a folder; so is "." or ".." (from "!.!"), which would name the repository's folder
+// itself or the one above it.
 export function pathSlug(branch) {
   const normalized = String(branch ?? "").normalize("NFC");
   const slug = normalized.replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
-  if (slug) return slug;
+  if (slug && slug !== "." && slug !== "..") return slug;
   let hash = 2166136261;
   for (const char of normalized) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
   return `branch-${(hash >>> 0).toString(16).padStart(8, "0")}`;
@@ -96,8 +105,8 @@ export const DEFAULT_WORKTREES = "~/.herdr/worktrees";
 // `home`, the home folder of the space's machine; the end's "/" go. Anything else gives no
 // folder and the dialog says why rather than suggest one Herdr wouldn't use: a file that
 // can't be read or isn't JSON (an empty one too), a value that isn't a non-empty string
-// starting at "/", "~/" or a drive, and a drive path when the machine isn't Windows (a
-// home from "/") or isn't known.
+// starting at "/", "~/" or a drive, and a drive path when the machine isn't known to be
+// Windows (machineOf).
 export function worktreesRoot(settings, home) {
   const file = settings?.file ?? "settings.json";
   if (settings?.state === "error") return refused(`Herdr's settings (${file}) can't be read, so no location is suggested: ${settings.err ?? ""}`, { key: "worktree.settingsUnread", args: { file, err: settings.err ?? "" } });
@@ -108,7 +117,7 @@ export function worktreesRoot(settings, home) {
   const dir = value?.worktrees?.directory ?? DEFAULT_WORKTREES;
   const bad = () => refused(`worktrees.directory in Herdr's settings (${file}) must be a full path or start with ~/, so no location is suggested.`, { key: "worktree.settingsBadDir", args: { file } });
   if (typeof dir !== "string" || !dir.trim()) return bad();
-  const own = typeof home === "string" && home ? home.replace(/\\/g, "/").replace(/\/$/, "") : null;
+  const own = machineOf(home) ? home.replace(/\\/g, "/").replace(/\/$/, "") : null;
   const noHome = () => refused("The home folder of the space's machine isn't known, so no location is suggested.", { key: "worktree.noHome", args: {} });
   let path = dir.replace(/\\/g, "/");
   if (path === "~" || path.startsWith("~/")) {
@@ -118,61 +127,33 @@ export function worktreesRoot(settings, home) {
   if (!path.startsWith("/")) {
     if (!/^[A-Za-z]:\//.test(path)) return bad();
     if (!own) return noHome();
-    if (own.startsWith("/")) return refused(`worktrees.directory in Herdr's settings (${file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.`, { key: "worktree.settingsNotWindows", args: { file } });
+    if (machineOf(own) !== "windows") return refused(`worktrees.directory in Herdr's settings (${file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.`, { key: "worktree.settingsNotWindows", args: { file } });
   }
   return { ok: true, root: path.replace(/\/+$/, "") };
 }
 
-// worktreePlace(git, root, base, probe) → { ok: true, folder, real, here, registered } or
-// { ok: false, err, msg? }: the folder this repository's worktrees go in under `base`
-// (worktreesRoot), named after the main repository's folder (git's common dir, the same
-// from a linked worktree; for a repository kept bare as <project>/.bare, the project's),
-// and what git holds: every path it has a worktree registered at, even one whose folder is
-// gone. probe(folder) → worktree-folder.js folderPlace's answer from the space's machine:
-// real, the folder with its links resolved (git keeps that path), and here, whether it is
-// there. A failure of either is returned, not a place whose free names aren't known.
-export async function worktreePlace(git, root, base, probe) {
+// worktreeFolder(git, root, base) → { ok: true, folder } or git's failure: the folder this
+// repository's worktrees go in under `base` (worktreesRoot), named after the main
+// repository's folder (git's common dir, the same from a linked worktree; for a repository
+// kept bare as <project>/.bare, the project's).
+export async function worktreeFolder(git, root, base) {
   const common = await git.read(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const dir = common.ok ? common.out.trim().replace(/\/+$/, "") : "";
   if (!dir) return { ok: false, code: common.code, out: "", err: common.err || "git rev-parse failed." };
   const main = dir.endsWith("/.git") ? dir.slice(0, -5) : dir;
   const parts = main.split("/");
   const name = parts.at(-1) === ".bare" && parts.length > 2 ? parts.at(-2) : parts.at(-1);
-  const folder = `${String(base).replace(/\/+$/, "")}/${name}`;
-  const listed = await git.read(root, ["worktree", "list", "--porcelain"]);
-  if (!listed.ok) return { ok: false, code: listed.code, out: "", err: listed.err || "git worktree list failed." };
-  let at;
-  try { at = await probe(folder); } catch (error) { return { ok: false, code: -1, out: "", err: String(error?.message ?? error) }; }
-  if (!at?.ok) return { ok: false, code: at?.code ?? -1, out: "", err: at?.err || "The folder can't be read.", ...(at?.msg ? { msg: at.msg } : {}) };
-  const registered = new Set(listed.out.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9)));
-  return { ok: true, code: 0, out: "", err: "", folder, real: at.real, here: at.here, registered };
+  return { ok: true, code: 0, out: "", err: "", folder: `${String(base).replace(/\/+$/, "")}/${name}` };
 }
 
-// The suggestions worktreePath tries before it gives up: a folder with that many taken is
-// someone's mistake, not a place to look further.
-const MAX_TRIES = 100;
-
-// worktreePath(place, branch, taken) → Promise<{ ok: true, path } or { ok: false, err }>:
-// <folder>/<slug>, else the first of -2, -3, … that git holds no worktree at (compared
-// under the folder's real path) and the machine has nothing at (taken(path) →
-// Promise<boolean>, worktree-folder.js pathTaken: its file system says, so on a volume
-// that ignores case "Other" takes "other"). path "" without a place or a branch.
-export async function worktreePath(place, branch, taken) {
-  if (!place?.folder || !String(branch ?? "")) return { ok: true, path: "" };
-  const stem = pathSlug(branch);
-  for (let n = 1; n <= MAX_TRIES; n++) {
-    const leaf = n === 1 ? stem : `${stem}-${n}`;
-    if (place.registered?.has(`${place.real}/${leaf}`) || place.registered?.has(`${place.folder}/${leaf}`)) continue;
-    if (!place.here) return { ok: true, path: `${place.folder}/${leaf}` };
-    let there;
-    try { there = await taken(`${place.folder}/${leaf}`); } catch (error) { return { ok: false, code: -1, out: "", err: String(error?.message ?? error) }; }
-    if (!there) return { ok: true, path: `${place.folder}/${leaf}` };
-  }
-  return { ok: false, code: -1, out: "", err: `No free name for ${stem} in ${place.folder}.` };
+// worktreePath(folder, branch) → <folder>/<slug>, or "" without a folder or a branch. Worked
+// out at once, so the dialog's field never shows the path of a branch no longer chosen.
+export function worktreePath(folder, branch) {
+  return folder && String(branch ?? "") ? `${folder}/${pathSlug(branch)}` : "";
 }
 
-// createWorktree(git, root, { source: { name, scope }, newBranch?, path }) → git's result
-// with path and branch (the branch checked out there). With newBranch, that branch is made
+// createWorktree(git, root, { source: { name, scope }, newBranch?, path, home? }) → git's
+// result with path and branch (the branch checked out there). With newBranch, that branch is made
 // at the source and checked out there; from a remote branch it tracks nothing
 // (--no-track: git would make the remote branch its upstream, and a push would go there).
 // Without one, a local source is checked out there: git refuses one another worktree has,
@@ -180,22 +161,28 @@ export async function worktreePath(place, branch, taken) {
 // of its name (what follows its remote's name): that one when there is one (refused the
 // same way), else one made at it that tracks it. When git can't say what the remotes are
 // or whether that branch is there, its failure comes back and nothing is written. path must
-// be a full path on the repository's machine: a drive path only when the repository isn't
-// at one from "/".
-export async function createWorktree(git, root, { source, newBranch, path } = {}) {
+// be a full path on the repository's machine: a drive path only when `home`, that machine's
+// home folder, says it is Windows (machineOf).
+//
+// git makes a new branch before it finds the location taken, and keeps it when it then
+// fails: that failure comes back as worktree.leftTracking or worktree.leftBranch (the
+// branch, and the remote branch it tracks) with changed: true, so the screens read the
+// repository again.
+export async function createWorktree(git, root, { source, newBranch, path, home } = {}) {
   if (!source || typeof source.name !== "string" || !source.name) return refused("Choose a branch to start from.", { key: "worktree.needSource", args: {} });
   const where = String(path ?? "").trim();
   if (!where) return refused("Enter a location.", { key: "worktree.needPath", args: {} });
-  if (!fullPath(where, String(root ?? "").startsWith("/"))) return refused(`'${where}' is not a full path.`, { key: "worktree.pathNotFull", args: { path: where } });
+  if (!fullPath(where, home)) return refused(`'${where}' is not a full path.`, { key: "worktree.pathNotFull", args: { path: where } });
   const remote = source.scope === "remote";
   const from = remote ? REMOTES + source.name : source.name;
   const args = ["worktree", "add"];
   const wanted = typeof newBranch === "string" ? newBranch.trim() : "";
-  let branch = source.name;
+  let branch = source.name, upstream = null, made = false;
   if (wanted) {
     const check = await checkBranchName(git, root, wanted);
     if (!check.ok) return refused(check.reason, check.msg);
-    branch = wanted;
+    // checkBranchName refuses a name a branch has: any branch there after a failure is new.
+    branch = wanted; made = true;
     // The full ref: a local branch and a tag may share a name.
     args.push(...(remote ? ["--no-track"] : []), "-b", wanted, "--end-of-options", where, remote ? from : HEADS + source.name);
   } else if (remote) {
@@ -210,12 +197,26 @@ export async function createWorktree(git, root, { source, newBranch, path } = {}
       const check = await checkBranchName(git, root, branch);
       if (!check.ok) return refused(check.reason, check.msg);
       args.push("--track", "-b", branch, "--end-of-options", where, from);
+      upstream = source.name; made = true;
     }
   } else {
     // A local branch by its short name: the full ref would detach HEAD instead.
     args.push("--end-of-options", where, from);
   }
-  return { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
+  const r = { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
+  return r.ok || !made ? r : leftBehind(git, root, r, upstream);
+}
+
+// The failure of a worktree add that was to make r.branch: with worktree.leftTracking or
+// worktree.leftBranch when the branch is there now. When git can't say, the failure as it
+// came, still marked changed (a read too many is harmless; a branch nobody sees isn't).
+async function leftBehind(git, root, r, upstream) {
+  const there = await hasRef(git, root, HEADS + r.branch);
+  if (!there.ok || !there.found) return { ...r, changed: !there.ok };
+  const why = (r.err || "").trim();
+  return upstream
+    ? { ...r, changed: true, err: `The worktree wasn't made: ${why} The branch '${r.branch}' git made for it stays, tracking '${upstream}'.`, msg: { key: "worktree.leftTracking", args: { err: why, branch: r.branch, upstream } } }
+    : { ...r, changed: true, err: `The worktree wasn't made: ${why} The branch '${r.branch}' git made for it stays.`, msg: { key: "worktree.leftBranch", args: { err: why, branch: r.branch } } };
 }
 
 // checkoutRef(git, root, text, { run }) → git's result: HEAD detached at the commit a tag,

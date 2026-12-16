@@ -1,5 +1,5 @@
 // The words of New Worktree and Checkout Tag or Revision (i18n.js), and the sentences
-// git-worktree.js and worktree-folder.js word themselves. Keys start with "worktree.".
+// git-worktree.js words itself. Keys start with "worktree.".
 
 export const en = {
   "worktree.title": "New Worktree",
@@ -20,8 +20,8 @@ export const en = {
   "worktree.settingsBadDir": "worktrees.directory in Herdr's settings ({file}) must be a full path or start with ~/, so no location is suggested.",
   "worktree.settingsNotWindows": "worktrees.directory in Herdr's settings ({file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.",
   "worktree.noHome": "The home folder of the space's machine isn't known, so no location is suggested.",
-  "worktree.placeNotFolder": "'{path}' is not a folder.",
-  "worktree.placeShut": "'{path}' can't be opened.",
+  "worktree.leftTracking": "The worktree wasn't made: {err} The branch '{branch}' git made for it stays, tracking '{upstream}'.",
+  "worktree.leftBranch": "The worktree wasn't made: {err} The branch '{branch}' git made for it stays.",
   "worktree.refTitle": "Checkout Tag or Revision",
   "worktree.refLabel": "Enter reference (branch, tag) name or commit hash:",
   "worktree.enterRef": "Enter a reference name or a commit hash.",
@@ -47,8 +47,8 @@ export const ko = {
   "worktree.settingsBadDir": "Herdr 설정 파일 {file} 안의 worktrees.directory는 전체 경로이거나 ~/로 시작해야 해서 위치를 제안하지 않습니다.",
   "worktree.settingsNotWindows": "Herdr 설정 파일 {file} 안의 worktrees.directory가 Windows 경로인데 space 기계가 Windows가 아니라서 위치를 제안하지 않습니다.",
   "worktree.noHome": "space 기계의 홈 폴더를 알 수 없어 위치를 제안하지 않습니다.",
-  "worktree.placeNotFolder": "폴더가 아닙니다: '{path}'",
-  "worktree.placeShut": "열 수 없는 폴더입니다: '{path}'",
+  "worktree.leftTracking": "워크트리를 만들지 못했습니다: {err} 이때 git이 만든 '{branch}' 브랜치는 남아 있고, upstream은 '{upstream}'입니다.",
+  "worktree.leftBranch": "워크트리를 만들지 못했습니다: {err} 이때 git이 만든 '{branch}' 브랜치는 남아 있습니다.",
   "worktree.refTitle": "태그 또는 리비전 체크아웃",
   "worktree.refLabel": "참조(브랜치, 태그) 이름 또는 커밋 해시 입력:",
   "worktree.enterRef": "참조 이름이나 커밋 해시를 입력하세요.",
