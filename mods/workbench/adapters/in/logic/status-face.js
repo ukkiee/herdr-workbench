@@ -124,7 +124,8 @@ export const ageSpan = (ms, t) => {
 
 // Per item: the text, the share its meter shows (null: no meter), its warning color, and the
 // tooltip; aged: the tooltip already says how old the value is, so a stale one adds no age and a
-// failed read keeps it after the reason (the limits list windows the text leaves out). A Git item may name its icon's
+// failed read keeps it after the reason (the limits list windows the text leaves out). bright: the
+// value is drawn as a fresh one however old it is or after a failed read, the tooltip saying both. A Git item may name its icon's
 // theme color (iconColor) and draw icon-and-text parts in place of one icon and text (parts);
 // the pr item names its icon (icon) and a badge after its text (badge). named: the tooltip holds
 // the whole value, which the text may cut, so a failed read keeps it before the reason.
@@ -171,7 +172,8 @@ const FACES = {
   // The text and the meter are the 7-day limit's, which every plan has, else the longest there
   // is (the windows go shortest first). Another window joins the text once it warns, so the
   // color, the most used window's, has its reason on the bar. The tooltip lists them all, the
-  // one on the bar first.
+  // one on the bar first. Claude Code fetches them only every few hours, so a dim item would be dim
+  // most of the time: the item stays bright, and a window whose reset has passed says so.
   limits: (v, t) => {
     const most = Math.max(...v.windows.map((one) => one.used));
     // The clock the values were read by: fetchedAt + age is later when the fetch is stamped ahead
@@ -182,10 +184,10 @@ const FACES = {
     const words = (one) => `${one.id} ${percent(one.used)}%`;
     const windows = [main, ...rest].map((one) => (one.resetsAt === null
       ? t("status.limitsWindowOnly", { window: one.id, percent: percent(one.used) })
-      : t("status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now, t) })));
+      : t(one.resetsAt <= now ? "status.limitsWindowReset" : "status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now, t) })));
     return {
       text: [main, ...rest.filter((one) => one.used >= LIMIT_WARN)].map(words).join(" · "), share: main.used,
-      tone: most >= LIMIT_BAD ? "bad" : most >= LIMIT_WARN ? "warn" : null, aged: true,
+      tone: most >= LIMIT_BAD ? "bad" : most >= LIMIT_WARN ? "warn" : null, aged: true, bright: true,
       tip: [...windows, ...(v.plan ? [t("status.limitsPlan", { plan: v.plan })] : []), t("status.fetched", { agent: v.agent, age: ageSpan(v.age, t) })].join(" · "),
     };
   },
@@ -215,11 +217,11 @@ export function faceOf(item, t) {
   const own = item.id === "model" && value?.icon;
   const base = { id: item.id, icon: own ? value.icon : STATUS_ICONS[item.id], ...(own && !value.tint ? { image: true } : {}) };
   if (!value) return { ...base, text: "—", cells: null, tone: null, dim: true, tip: t(item.msg.key, item.msg.args) };
-  const { text, share, tone, tip, aged, named, iconColor, parts, icon, badge } = face(value, t);
+  const { text, share, tone, tip, aged, bright, named, iconColor, parts, icon, badge } = face(value, t);
   const failure = item.state === "failed" ? t(item.msg.key, item.msg.args) : null;
   const words = failure !== null ? (named ? `${tip} · ${failure}` : aged ? `${failure} · ${tip}` : failure) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
   return {
     ...base, ...(icon ? { icon } : {}), ...(iconColor ? { iconColor } : {}), ...(parts ? { parts } : {}), ...(badge ? { badge } : {}),
-    text, cells: share === null ? null : cellsOf(share), tone, dim: item.state !== "shown", tip: words,
+    text, cells: share === null ? null : cellsOf(share), tone, dim: !bright && item.state !== "shown", tip: words,
   };
 }

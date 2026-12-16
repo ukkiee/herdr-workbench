@@ -2022,8 +2022,11 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   지점·정가는 모델 id로 `claude-models.js`가 정한다(기록에 창 크기가 없다).
 - **구독 한도는 Claude Code의 캐시에서 `awk`로 두 키만 꺼낸다**(`claude-limits.js`, [ADR 0014](adr/0014-agent-values-come-from-records-and-caches.md)). 계정의 `.claude.json`(기본 계정
   `~/.claude`는 옆의 `~/.claude.json`)은 1 MiB를 넘게 자라므로, `cachedUsageUtilization`과 `oauthAccount` 두 최상위 키의
-  줄만 출력한다. 문서 없는 내부 캐시라 키가 없거나 모양이 다르면 짐작하지 않고 failed다. 60초(`LIMITS_MS`)마다 읽고,
-  Claude Code가 받은 지 30분(`LIMITS_STALE_MS`, 5시간 창의 10분의 1)이 넘은 값은 흐리게 그린다. Claude Code가 이 값을 고치는
+  줄만 출력한다. 문서 없는 내부 캐시라 키가 없거나 모양이 다르면 짐작하지 않고 failed다. 60초(`LIMITS_MS`)마다 읽는다.
+  받은 지 30분(`LIMITS_STALE_MS`, 5시간 창의 10분의 1)이 넘으면 상태는 stale이지만, 값이 있는 한 막대는 오래된 값도 실패한
+  읽기 뒤의 마지막 값도 흐리게 그리지 않는다(`status-face.js` `limits`의 `bright`). Claude Code가 이 값을 몇 시간에 한 번만
+  받기도 해서, 흐림이 거의 늘 켜져 아무것도 알리지 못한다. 나이와 실패 이유는 툴팁이 말하고, 읽은 시계로 초기화 시각이 지난 창은
+  `reset {time}`·`{time}에 초기화됨`으로 지난 일임을 적는다. Claude Code가 이 값을 고치는
   때가 일정하지 않아 그 주기로 기준을 정할 수 없다. 막대의 글과 미터는 7일 창이고(없으면 가장 긴 창), 다른 창은 경고 기준
   (75%) 이상일 때만 글 뒤에 붙는다(`status-face.js` `limits`). 5시간 창은 캐시에 있을 때도 없을 때도 있어, 그 창을 앞에 두면
   같은 계정의 글이 읽을 때마다 바뀐다. 색은 가장 많이 쓴 창을 따르므로, 그 창이 글에 보여야 색의 이유가 보인다. 초기화
