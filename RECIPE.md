@@ -1287,7 +1287,8 @@ is then the bar's top. An item only as tall as its text would put the popup that
   items with a name read before (`Branch {name} · Couldn't read git: {detail}`): their text may
   be cut short. A failed pull request read keeps the one shown last for the same folder,
   repository and branch, dim (or `—`), with `Couldn't read the pull request: {detail}`. A folder
-  outside any repository, a machine that can't be reached, or every Git item off: no Git items.
+  outside any repository (git's "not a git repository") or every Git item off: no Git items; a
+  machine that can't be reached is a failed read.
   The pull request hides when there is none to show, and the Settings popup's row says why.
 
 - **A System item**, 10px from the next: its icon at 12px in `ansi6`, 4px, a meter of 6 cells

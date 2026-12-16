@@ -1249,8 +1249,8 @@ and Git items are cut at their right end, so the System Section and the settings
 
 It reads git every 10 seconds while the Herdr window shows, behind other windows too, and at
 once when a terminal's git moves a branch or HEAD or starts or ends an operation in a repository
-on this computer. A folder outside any repository, or a machine that can't be reached, shows no
-Git items. When a read fails, the items go dim with the values read before and git's first line
+on this computer. A folder outside any repository shows no Git items; a machine that can't be
+reached is a failed read. When a read fails, the items go dim with the values read before and git's first line
 in the tooltip, after the branch's or the operation's whole name.
 
 - **Press a Git item** to open the VCS widget's popup right above it, its left edge on the
