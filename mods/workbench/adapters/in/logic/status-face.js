@@ -61,12 +61,17 @@ export const gb = (bytes) => {
 export const percent = (share) => Math.round(share * 100);
 const cellsOf = (share) => Math.max(0, Math.min(CELLS, Math.round((Number.isFinite(share) ? share : 0) * CELLS)));
 
-// A count of tokens in a few characters: 950, 121K, 1.2M.
+// A count of tokens in a few characters: 950, 121K, 1.2M, 9.2B, 1.5T. A unit takes over where the
+// one under it would need a fourth digit, so a sum fits a narrow column.
+const TENTH_UNITS = [[1e5, "M"], [1e8, "B"], [1e11, "T"]];
 export function compact(n) {
   if (n < 1000) return String(n);
   if (n < 999500) return `${Math.round(n / 1000)}K`;
-  const tenths = Math.round(n / 100000);
-  return tenths % 10 === 0 ? `${tenths / 10}M` : `${(tenths / 10).toFixed(1)}M`;
+  const last = TENTH_UNITS.length - 1;
+  const at = TENTH_UNITS.findIndex(([step], i) => i === last || Math.round(n / step) < 10000);
+  const [step, unit] = TENTH_UNITS[at];
+  const tenths = Math.round(n / step);
+  return tenths % 10 === 0 ? `${tenths / 10}${unit}` : `${(tenths / 10).toFixed(1)}${unit}`;
 }
 // Digits in groups of three: 1,234,567.
 export const grouped = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");

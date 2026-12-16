@@ -15,6 +15,14 @@ const en = translator("en"), ko = translator("ko");
 const GiB = 2 ** 30;
 const item = (id, state, rest) => ({ id, section: "system", state, ...rest });
 
+// A count of tokens in a few characters: thousands without a decimal, then millions, billions
+// and trillions with one, so a sum never takes more than three digits before the unit.
+{
+  const { compact } = await import("./status-face.js");
+  assert.deepEqual([950, 121400, 999499, 999500, 1.2e6, 999.9e6, 999.949e6, 999.95e6, 1e9, 1.05e9, 9.2426e9, 1718.2e6, 999.94e9, 999.95e9, 1.5e12].map(compact),
+    ["950", "121K", "999K", "1M", "1.2M", "999.9M", "999.9M", "1B", "1B", "1.1B", "9.2B", "1.7B", "999.9B", "1T", "1.5T"]);
+}
+
 // A hidden item draws nothing.
 assert.equal(faceOf(item("cpu", "none"), en), null);
 
