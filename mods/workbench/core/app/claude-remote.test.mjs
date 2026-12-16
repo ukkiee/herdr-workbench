@@ -287,4 +287,41 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   assert.equal(agentValues(short, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
 }
 
+// An older candidate's line comes out short after the newest came out whole (the file cut short
+// between the two): the read fails as a whole and keeps the values read before. tail stands in
+// for the real one there and fails at the call that takes that line out: the window, then the
+// newest candidate's request and line, then the older one's request and line.
+{
+  const shims = realpathSync(tempDir("claude-remote-tail-late-"));
+  const realTail = spawnSync("/bin/sh", ["-c", "command -v tail"], { encoding: "utf8" }).stdout.trim();
+  const count = join(shims, "count");
+  writeFileSync(join(shims, "tail"), [
+    "#!/bin/sh",
+    "n=$(cat \"$TAIL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$TAIL_COUNT\"",
+    `[ "$n" -ne 5 ] && exec ${realTail} "$@"`,
+    "echo 'tail: read error' >&2; exit 1",
+    "",
+  ].join("\n"));
+  chmodSync(join(shims, "tail"), 0o755);
+  const shimmed = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far, TAIL_COUNT: count } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const late = await readRemoteAgent(shimmed, before, agent, "far");
+  assert.equal(late.fail?.key, "status.remoteFailed");
+  assert.equal(agentValues(late, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// The record ends inside a candidate's line, one byte into a character of three (Claude Code still
+// writing it): every byte awk counted comes out, so the read doesn't fail. The newest candidate
+// can't be read whole, so the last response is unknown and none shows.
+{
+  const writing = Buffer.from(answer("claude-haiku-5-5", { id: "m7", ref: "r2", at: T0 + 9500, extra: { note: "가".repeat(10) } }));
+  const into = writing.indexOf(Buffer.from("가")) + 1;
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, Buffer.concat([Buffer.from(RECORD), writing.subarray(0, into)]));
+  const writingNow = await readRemoteAgent(port, before, agent, "far");
+  assert.deepEqual([writingNow.fail, writingNow.record?.last], [null, null]);
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+}
+
 console.log("ok");

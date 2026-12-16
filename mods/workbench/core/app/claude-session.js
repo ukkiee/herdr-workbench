@@ -123,11 +123,13 @@ const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && i
 // sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
 // awk, or fewer bytes went through it than the window holds): a look that failed is not one that
 // found nothing; cut is 1 when $start is inside a line (the byte before it is no line break). batch
-// prints, newest first, "@@cand <offset> <length> <request length>", the
-// request line (empty when left out, length 0) and the candidate, for each candidate within ANSWER_LINE and the exec's
-// ANSWER_BYTES ($spent: bytes the script printed before); then "@@more", "@@long" or "@@over" when
-// it stopped short of the older candidates, and "@@cut" in place of a candidate the window's start
-// cut, the oldest. Here and on another machine (claude-remote.js).
+// prints, newest first, "@@cand <offset> <length>", the request line (empty when left out) and the
+// candidate, for each candidate within ANSWER_LINE and the exec's ANSWER_BYTES ($spent: bytes the
+// script printed before); then "@@more", "@@long" or "@@over" when it stopped short of the older
+// candidates, and "@@cut" in place of a candidate the window's start cut, the oldest. A line taken
+// out with other bytes than awk counted (wc -c, as the bytes may end inside a character) stops it
+// with "@@short": the tail failed, or the file was cut short since the candidates were picked. Here
+// and on another machine (claude-remote.js).
 export const ANSWER_SH = [
   "win() { tail -c +$((start + 1)) \"$f\" | head -c $((end - start)); }",
   `pick() {`,
@@ -144,11 +146,11 @@ export const ANSWER_SH = [
   `    q=0; if [ "$qo" != - ] && [ "$ql" -le ${REQUEST_LINE} ]; then q=$ql; fi`,
   `    if [ $((total + l + q)) -gt ${ANSWER_BYTES} ]; then echo "@@over"; break; fi`,
   "    total=$((total + l + q))",
-  "    echo \"@@cand $o $l $q\"",
-  "    if [ \"$q\" -gt 0 ]; then tail -c +$((qo + 1)) \"$f\" | head -c \"$q\"; fi",
-  "    echo",
-  "    tail -c +$((o + 1)) \"$f\" | head -c \"$l\"",
-  "    echo",
+  "    r=; if [ \"$q\" -gt 0 ]; then r=$(tail -c +$((qo + 1)) \"$f\" | head -c \"$q\"; echo .); r=${r%.}; fi",
+  "    a=$(tail -c +$((o + 1)) \"$f\" | head -c \"$l\"; echo .); a=${a%.}",
+  "    if [ $(($(printf %s \"$r\" | wc -c) + 0)) -ne \"$q\" ] || [ $(($(printf %s \"$a\" | wc -c) + 0)) -ne \"$l\" ]; then echo \"@@short\"; break; fi",
+  "    echo \"@@cand $o $l\"",
+  "    printf '%s\\n%s\\n' \"$r\" \"$a\"",
   "  done",
   "}",
 ];
@@ -262,16 +264,13 @@ const isAnswer = (one) => one?.type === "assistant" && !one.isSidechain && Boole
 //                      candidates handed over hold none and older ones are left, or the next one
 //                      is cut by the window's start (@@cut)
 //   { done: true }     no candidate of the window is one
-//   { failed: true }   a candidate or its request line came with other than the bytes its header
-//                      says: the tail that took it out failed, or the file was cut short since the
-//                      candidates were picked. What came is not the line, so nothing can be told.
+//   { failed: true }   a line of the batch, any of them, came out short (@@short): what came is not
+//                      the line, and the file may have changed, so nothing can be told.
 export function answerOf(lines) {
+  if (lines.includes("@@short")) return { failed: true };
   for (let i = 0; i < lines.length; i++) {
-    const cand = /^@@cand \d+ (\d+) (\d+)$/.exec(lines[i]);
-    if (cand) {
-      const request = lines[i + 1] ?? "", line = lines[i + 2] ?? "";
-      if (utf8Length(request) !== Number(cand[2]) || utf8Length(line) !== Number(cand[1])) return { failed: true };
-      const one = parsed(line);
+    if (/^@@cand \d+ \d+$/.test(lines[i])) {
+      const request = lines[i + 1] ?? "", one = parsed(lines[i + 2]);
       i += 2;
       if (!one) return { unknown: true };
       if (isAnswer(one)) return { lines: request ? [request, lines[i]] : [lines[i]] };

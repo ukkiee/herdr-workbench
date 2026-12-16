@@ -892,18 +892,15 @@ const ghAnswer = async (cmd, args) => {
   const iso = (ms) => new Date(ms).toISOString();
   const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
     cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 } };
-  const requestLine = JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] });
-  const answerLine = JSON.stringify({ isSidechain: false, type: "assistant", message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
-    timestamp: iso(T0 + 5000), effort: "high", version: "2.1.345" });
   const printed = [
     "@@session\t/home/far/.claude\t/home/far/.claude/projects/-home-far-app/aaaa-1111.jsonl",
     JSON.stringify({ pid: 35780, sessionId: "aaaa-1111", cwd: "/home/far/app", updatedAt: T0, version: "2.1.345" }),
-    // The session picked, then one candidate with its request line, as ANSWER_SH's batch prints
-    // them: the header gives both lines' bytes.
+    // The session picked, then one candidate with its request line, as ANSWER_SH's batch prints them.
     "@@answer\t/home/far/.claude",
-    `@@cand 400 ${Buffer.byteLength(answerLine)} ${Buffer.byteLength(requestLine)}`,
-    requestLine,
-    answerLine,
+    "@@cand 400 300",
+    JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
+    JSON.stringify({ isSidechain: false, type: "assistant", message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
+      timestamp: iso(T0 + 5000), effort: "high", version: "2.1.345" }),
     "",
   ].join("\n");
   const program = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
@@ -1240,6 +1237,16 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   modelPress()(PRESS_AT, h.cx);
   assert.equal(overlays.length, 1);
   assert.ok(overlays[0].props.target.path.endsWith("5555-6666.jsonl"), "the session read now");
+  // The same session goes on in another process (resumed under a new pid), read before the press:
+  // the item was drawn on the process before, so the press opens nothing.
+  bar.presses = popupPress();
+  const resumed = modelPress();
+  files["/home/someone/.claude/sessions/5151.json"] = sessionFile(5151, "5555-6666");
+  ws = { ...ws, terminals: ws.terminals.map((one) => (one.address === "t2" ? { ...one, foreground: { pid: 5151 } } : one)) };
+  clock.shift += FAST_MS;
+  await readNow(bar, h);
+  resumed(PRESS_AT, h.cx);
+  assert.equal(overlays.length, 1, "drawn on the process before: opens nothing");
 
   bar.presses = popupPress();
   const before = modelPress();
