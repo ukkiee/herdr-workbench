@@ -2023,15 +2023,17 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   한도가 계정 폴더 옆에 있는지 기록에 실려 오는지, This session을 요약하는지(`summaryTarget`), Settings popup·Today·Accounts에
   보이는 이름과 Usage index의 종류 순서가 모두 이 표에서 나온다. 이유: 종류 분기를 파일마다 두면 하나를 빠뜨린 자리에서 새
   에이전트가 조용히 Claude Code 경로로 떨어진다(Claude 기록 찾기를 돌리거나 Claude 문구를 보인다). 표는 데이터만 두고, 읽는
-  함수는 `status-agent.js`의 `AGENT_READS`가 키별로 쥔다. `core/domain`은 `core/app`을 가져오지 않기 때문이다. 둘이
-  갈리면 `status-agent.test.mjs`가, 표의 기록 폴더가 `ACCOUNTS_SCRIPT`가 알리는 폴더 밖이면 `agent-accounts.test.mjs`가
+  함수는 `status-agent.js`의 `AGENT_READS`가 키별로 쥔다. `core/domain`은 `core/app`을 가져오지 않기 때문이다. 둘의 키가
+  갈리거나 항목의 `read`·`values`가 함수가 아니면 `status-agent.test.mjs`가, 표의 기록 폴더가 `ACCOUNTS_SCRIPT`가 알리는 폴더 밖이면 `agent-accounts.test.mjs`가
   실패한다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex)는 `readAgent`가 명령도 파일
   읽기도 없이 `unread` 상태를 돌려준다. model 항목 자리에 Herdr의 프로그램 이름과 아이콘만 흐리지 않게 보이고, 누르면
-  Agent popup이 열려 This session이 "이 탭은 <이름> 기록을 읽지 않습니다" 한 줄을 보인다. Codex 세션도 같은 줄이다. 팝업 머리줄은 이름을 한 번만 보인다(`unread` 값의 `agent`는 null).
+  Agent popup이 열려 This session이 "이 탭은 <이름> 기록을 읽지 않습니다" 한 줄을 보인다. Codex 세션도 같은 줄이고, 이름은
+  둘 다 Herdr가 그 프로그램에 준 이름, 없을 때만 표의 이름이다. 팝업 머리줄은 이름을 한 번만 보인다(`unread` 값의 `agent`는 null).
   `unread` 상태는 그 앞의 마지막 읽기를 `last`로 지니고, 같은 터미널로 돌아오면 `readAgent`가 그 읽기에서 잇는다. 이유:
   Claude Code 기록은 꼬리 `RECORD_MAX`부터 읽고 늘어난 만큼 더하므로, 새로 읽으면 그보다 앞에서 센 토큰이 빠져 수가 준다. 이어
   읽기 전에 종류·pid·세션 경로를 다시 확인하므로(다른 종류는 새로, 다른 pid는 다른 세션, 다른 기록은 처음부터) 남의 세션 값을
-  잇지 않고, `unread` 상태인 동안 `last`의 값·누름·실패는 보이지 않는다.
+  잇지 않고, `unread` 상태인 동안 `last`의 값·누름·실패는 보이지 않는다. Accounts의 행 이름은 목록 밖 폴더와 폴더 없는 계정까지
+  모두 표의 `short`를 쓰고, 다른 기계의 계정 폴더 찾기(`REMOTE_SCRIPT`)도 표의 Claude Code `folder`에서 만든다.
   Usage index의 기록 파일 이름 규칙과 줄 해석은 도우미 스크립트 안에 남는다: node로 따로 도는 스크립트라 표의 함수를 부를 수
   없고, 그 규칙은 표의 칸이 아니라 그 에이전트의 줄 해석과 함께 바뀐다.
 - **포커스를 옮겨도 Status bar는 자리를 지키고, 확인하기 전의 값은 누를 수 없다**(`status-held.js`, `view-status-bar.js`).
@@ -2083,7 +2085,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   거른다. 계정 폴더는 링크로 서로의 `projects/`·`sessions/`를 함께 쓰기도 해서 그 폴더들의 실제 경로도 실어, 기록을 읽는
   쪽이 같은 폴더를 한 번만 센다. 목록은 10분(`ACCOUNTS_MS`)마다, 그리고 고른 것(`accountFolders`)이 바뀌면 곧바로 다시
   읽는다. 고른 것은 `statusItems`와 같은 설정 파일의 다른 키이고 같은 네 결과(`takeFolders`)를 따른다. 다른 기계의 space는
-  그 기계의 `~/.claude*`만 보고 고른 것을 쓰지 않는다: 고른 것은 이 컴퓨터의 경로다.
+  그 기계의 `~/.claude*`(표의 Claude Code `folder`)만 보고 고른 것을 쓰지 않는다: 고른 것은 이 컴퓨터의 경로다.
 - **Claude Code 기록은 꼬리부터, 그다음 늘어난 부분만 읽는다**(`claude-session.js`). `<계정 폴더>/sessions/<pid>.json`이
   세션 id와 폴더를 알려 주고, 기록은 `projects/<폴더 이름>/<id>.jsonl`이다. 여러 계정 폴더가 같은 pid를 가지면
   `updatedAt`(없으면 `startedAt`)이 가장 새 것을 고른다. 기록은 수백 MB까지 크고 `readTextFile`은 1 MiB에서 멈추므로

@@ -285,7 +285,10 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
 // Every entry of the reader table has its read and values here, and a read on another machine
 // exactly when the table says it is read there.
 assert.deepEqual(Object.keys(AGENT_READS).sort(), AGENT_READERS.map((one) => one.key).sort());
-for (const one of AGENT_READERS) assert.equal(typeof AGENT_READS[one.key].remote === "function", one.remote, one.key);
+for (const one of AGENT_READERS) {
+  assert.deepEqual([typeof AGENT_READS[one.key].read, typeof AGENT_READS[one.key].values], ["function", "function"], one.key);
+  assert.equal(typeof AGENT_READS[one.key].remote === "function", one.remote, one.key);
+}
 
 // The person's account folders: a removed folder's session isn't the Active session's from the
 // next read on (the choices changed, so the folders are listed again at once); an added folder's

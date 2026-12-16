@@ -727,13 +727,14 @@ export default class StatusBar extends WidgetHost {
         // The terminal runs another process than the read saw (another pid, or Codex in place of
         // Claude Code) with its address the same: that session is no longer the agent's, so
         // nothing opens and the agent is read again at once.
-        if (!readsNow(state, activeAgent(this.kept, this.port), this.port)) {
+        const agent = activeAgent(this.kept, this.port);
+        if (!readsNow(state, agent, this.port)) {
           this.kept = readAgain(this.kept);
           this.staleAsk = this.asks;
           this.soon.after(cx, 0, (cx) => this.tick(cx));
           return;
         }
-        this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state), head }, "left");
+        this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state, agent.program?.name ?? null), head }, "left");
       } : null,
       git: repo ? (e, cx) => { if (this.gitLive() && sameRepo(this.widget.writeRepo(), repo)) this.widget.press(e, cx); } : null,
       pr: (e, cx) => this.openPr(e, cx, url),

@@ -242,15 +242,16 @@ async function run() {
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
 `;
 
-// summaryTarget(state) → the record to sum up for the Agent Section's read state
+// summaryTarget(state, name?) → the record to sum up for the Agent Section's read state
 // (status-agent.js readAgent): { path, on, address } with on the machine of the agent's space
 // (null for this computer), or { none: msg } when there is none to read (msg: why, for the tab).
-// Only an entry of the agent reader table with summary is summed up; another agent's tab names it.
-export function summaryTarget(state) {
+// Only an entry of the agent reader table with summary is summed up; another agent's tab names it
+// by name, Herdr's name for its program, else the table's.
+export function summaryTarget(state, name = null) {
   if (state?.unread) return unreadLine(state.name);
   if (!state?.session) return { none: { key: "status.agent.noSession", args: {} } };
   const reader = readerByKey(state.kind);
-  if (!reader?.summary) return unreadLine(reader?.name ?? String(state.kind));
+  if (!reader?.summary) return unreadLine(name ?? reader?.name ?? String(state.kind));
   const at = state.session.path;
   if (typeof at !== "string" || !at.endsWith(".jsonl")) return { none: { key: "status.agent.noSession", args: {} } };
   return { path: at, on: state.machine ?? null, address: state.address };

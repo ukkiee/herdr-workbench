@@ -434,9 +434,9 @@ const SPAN_WORDS = { today: "status.usage.today", week: "status.usage.week", mon
 function accountWords(one, home, t) {
   const agent = readerByKey(one.kind)?.short ?? one.kind;
   if (one.unassigned) return t("status.usage.unassigned", { agent });
-  if (!one.path) return t("status.usage.otherCodex");
+  if (!one.path) return t("status.usage.otherAccount", { agent });
   const folder = home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
-  if (one.other) return t("status.usage.unlistedClaude", { folder });
+  if (one.other) return t("status.usage.unlisted", { agent, folder });
   return t("status.usage.folder", { agent, folder });
 }
 

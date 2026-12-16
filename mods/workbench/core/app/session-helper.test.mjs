@@ -257,6 +257,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session }), { path: record, on: null, address: "t1" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", machine: "far", session }), { path: record, on: "far", address: "t1" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session }, "Work Codex"), { none: { key: "status.agent.unread", args: { name: "Work Codex" } } }, "Herdr's name first");
   assert.deepEqual(summaryTarget({ address: "t1", kind: null, unread: true, name: "Pi", session: null }), { none: { key: "status.agent.unread", args: { name: "Pi" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", machine: "far", unread: true, name: "Codex", session: null }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
   assert.equal(summaryTarget({ address: "t1", kind: "claude", session: null }).none.key, "status.agent.noSession");
