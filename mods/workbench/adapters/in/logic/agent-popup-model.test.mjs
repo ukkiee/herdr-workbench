@@ -2,7 +2,8 @@
 // summary and the usage index, and what it runs next.
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
-import { agentHead, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS } from "./agent-popup-model.js";
+import { agentHead, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS,
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator } from "../../../core/i18n/i18n.js";
 import { REREAD_MS } from "../../../core/app/session-helper.js";
@@ -68,7 +69,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.equal(line({ none: { key: "status.agent.noSession", args: {} } }).text, "No Claude Code session record for this agent");
   assert.equal(line({ kept: { summary: null, fail: { key: "status.agent.slow", args: { seconds: 20 } } } }).text, "The session summary took over 20 s");
   assert.equal(line({ kept: { summary: null, fail: null, missing: true } }).text, "The session has no record yet");
-  assert.deepEqual(line({ kept: null }), { kind: "line", text: "Reading the session record…", dim: false });
+  assert.deepEqual(line({ kept: null }), { kind: "skeleton", shape: "session" }, "nothing kept: the summary's places, faint, with no words");
 }
 
 // A summary in tokens (a model without a price): the chart and the list go by tokens, the cold
@@ -129,8 +130,9 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual(accountsModel({ noNode, usage: kept() }, t, NOW).kind, "line");
   const fail = { key: "status.usage.broken", args: { file: "/app/workbench/usage-index.json" } };
   assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail, why: "broken" } }, t), { kind: "line", text: t("status.usage.broken", fail.args), dim: true });
-  assert.deepEqual(todayModel({ usage: null }, t), { kind: "line", text: "Reading the usage index…", dim: false });
-  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail: { key: "status.agent.busy", args: {} }, why: "busy" } }, t).text, "Reading the usage index…");
+  assert.deepEqual(todayModel({ usage: null }, t), { kind: "skeleton", shape: "today" });
+  assert.deepEqual(accountsModel({ usage: null }, t, NOW), { kind: "skeleton", shape: "accounts" });
+  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail: { key: "status.agent.busy", args: {} }, why: "busy" } }, t), { kind: "skeleton", shape: "today" });
 }
 
 // Today: the day's sum, sessions and projects with how many more; tokens alone without a price.
@@ -196,6 +198,53 @@ for (const lang of ["en", "ko"]) {
   const label = accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, tr, NOW).rows.find((row) => row.label.endsWith("~/.claude-old")).label;
   assert.equal(label.includes(tr("status.folders.removed")), false, lang + ": " + label);
   assert.equal(label, tr("status.usage.unlistedClaude", { folder: "~/.claude-old" }));
+}
+
+// What a popup remembers for the next one: the last summary per target, the least recently used
+// dropped past KEPT_SESSIONS.
+{
+  forgetPopupMemory();
+  const target = (i) => ({ path: "/r" + i + ".jsonl", on: null, address: "t" + i });
+  const kept = (i) => ({ target: target(i), at: i, stamp: "s" + i, summary: { n: i }, missing: false, fail: null, why: null });
+  assert.equal(recallSession(target(0)), null);
+  for (let i = 0; i < KEPT_SESSIONS; i++) rememberSession(kept(i));
+  assert.equal(recallSession(target(0)).stamp, "s0", "recalled, so now the most recently used");
+  rememberSession(kept(KEPT_SESSIONS));
+  assert.equal(recallSession(target(1)), null, "the least recently used goes first");
+  assert.equal(recallSession(target(0)).stamp, "s0");
+  assert.equal(recallSession(target(KEPT_SESSIONS)).stamp, "s" + KEPT_SESSIONS);
+  assert.equal(recallSession({ ...target(0), on: "far" }), null, "the same path on another machine is another target");
+  rememberSession({ ...kept(0), stamp: "s0b" });
+  assert.equal(recallSession(target(0)).stamp, "s0b", "one entry per target, the last kept");
+  forgetPopupMemory();
+  assert.equal(recallSession(target(0)), null);
+}
+
+// A popup remembers summaries, never a failure: an answer with no summary (a run past its time, no
+// record yet) forgets what was kept for its target, and one that failed after a summary keeps the
+// summary without the failure.
+{
+  forgetPopupMemory();
+  const target = { path: "/r.jsonl", on: null, address: "t1" };
+  rememberSession({ target, at: 1, stamp: "s1", summary: { n: 1 }, missing: false, fail: null, why: null });
+  const late = { key: "status.agent.slow", args: {} };
+  rememberSession({ target, at: 2, stamp: "s1", summary: { n: 1 }, missing: false, fail: late, why: "timeout" });
+  assert.deepEqual([recallSession(target)?.summary, recallSession(target)?.fail, recallSession(target)?.why], [{ n: 1 }, null, null]);
+  rememberSession({ target, at: 3, stamp: null, summary: null, missing: false, fail: late, why: "timeout" });
+  assert.equal(recallSession(target), null, "no summary: nothing kept");
+  rememberSession({ target, at: 4, stamp: "s4", summary: { n: 4 }, missing: false, fail: null, why: null });
+  rememberSession({ target, at: 5, stamp: null, summary: null, missing: true, fail: null, why: null });
+  assert.equal(recallSession(target), null, "the record gone: nothing kept");
+  forgetPopupMemory();
+}
+
+// What a popup opened again runs first: the summary it recalled, once, even before it is due.
+{
+  const target = { path: "/r.jsonl", on: null, address: "t1" };
+  const base = { tab: "session", target, kept: { target, at: 0, why: null }, noNode: null, nodeKnown: true, running: false };
+  assert.equal(nextRun(base, 1), null);
+  assert.equal(nextRun({ ...base, recheck: { summary: true } }, 1), "summary");
+  assert.equal(nextRun({ ...base, recheck: { summary: true }, noNode: { key: "status.agent.noNode", args: {} } }, 1), null);
 }
 
 // An account's limits say how old they are by the Status bar's rule: days from 24 hours.

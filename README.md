@@ -1189,6 +1189,12 @@ nothing.
   records the agents delete. The first index reads every record there is and takes a few runs;
   the tab shows how much is left meanwhile.
 
+  The popup remembers the last summary of each session (for the last 8 sessions). Opened again
+  on the same session, it shows that summary at once and checks it right away. A run that found
+  no summary (it took too long, or there is no record) isn't remembered: the next popup starts
+  from faint blocks. Today and Accounts read again each time the popup opens. Until a tab has
+  read anything, its parts show as faint blocks, with no words.
+
 ### Git Section
 
 The Git Section follows the repository of the focused pane, on the machine of its space, and
