@@ -270,11 +270,13 @@ export default class Budget extends View {
 // was drawn on another agent and folder before, the widget following that folder, so the draw
 // measured lets that visit go (widget.leave()) and notes the new ones from the workspace and the
 // folder, looks the faces up, and runs shownParts and drawnFaces. It fails unless it moved from the
-// visit before and drew the faces kept for the target now, which differ from every other target's.
+// visit before, drew the faces kept for the target now, which differ from every other target's,
+// and scheduled the reads of the target now (the widget's catch-up and the agent's read).
 const statusHeldHarness = () => `import { View } from "gpui-kit";
 import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import { faceOf } from "./adapters/in/logic/status-face.js";
 import { keepFaces, heldOf, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { oneTimer } from "./adapters/in/logic/later.js";
 import { statusPort } from "./core/ports/status-port.js";
 import { translator } from "./core/i18n/i18n.js";
 
@@ -315,9 +317,14 @@ export default class Budget extends View {
       readFile: async () => null, now: Date.now, settings: () => null, workspace: () => ws, home: () => "/home/someone" });
     bar.where = () => at;
     bar.kept = { ...bar.kept, asked: now, fail: {}, last: Object.fromEntries(Object.entries(SYSTEM).map(([id, [value, age]]) => [id, { value, at: now - age }])) };
-    // The visit before: drawn once, the widget following its folder (as its catchUp timer does).
+    // The visit before, settled: drawn once, then the widget's catch-up timer that draw set has rung
+    // and the widget follows its folder (moveTo, what that timer does), and the choices are read
+    // (readChoices). Timers don't ring here: one left set would have the frame measured skip
+    // scheduling the reads of the target now.
     bar.render(cx);
+    bar.widget.catching = oneTimer();
     bar.widget.moveTo(bar.widget.contextKey());
+    bar.choicesRead = true;
     this.before = { agent: bar.agentVisit.key, git: bar.gitVisit.key };
     ws = WORKSPACE;
     at = { folder: "/work/app", on: null, space: "s1" };
@@ -340,6 +347,8 @@ export default class Budget extends View {
     if (bar.agentVisit.key === this.before.agent || bar.gitVisit.key === this.before.git || bar.widget.context !== null) {
       throw new Error("the draw measured didn't leave the visit before");
     }
+    // It scheduled the reads of the target now: the widget's catch-up of the folder and the agent's read.
+    if (!bar.widget.catching.busy() || !bar.soon.busy()) throw new Error("the draw measured didn't schedule the reads of the target now");
     const drawn = bar.drawn;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (!same(drawn.agent, heldOf(this.agent)) || !same(drawn.git, heldOf(this.git))) {

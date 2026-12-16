@@ -5322,10 +5322,11 @@ plain strings (`VIEWER_TABLES`).
   Claude Code session, for a Codex session and for a Claude Code session on another machine (no
   tokens or limits, two items failed), its Git items and its System items, `status-bar-held`, the
   Status bar's own `render()` the frame after the focus moved from another agent and folder the
-  bar drew before (the widget letting that folder go), the Agent and Git faces kept for
-  the targets in front drawn in place of reads not answered yet, the memory full (no budget line
-  unless it left the visit before and the faces drawn are the ones kept for the targets now, which
-  differ from every other target's), `system-popup`, the System popup
+  bar drew before (the widget letting that folder go and the reads of the targets now scheduled:
+  the visit before settled first, its catch-up timer rung and the choices read), the Agent and Git
+  faces kept for the targets in front drawn in place of reads not answered yet, the memory full (no
+  budget line unless it left the visit before, scheduled the widget's catch-up and the agent's read,
+  and the faces drawn are the ones kept for the targets now, which differ from every other target's), `system-popup`, the System popup
   with its four cells, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, with the pointer on a bar of This session's chart and of Today's days, Accounts with more account rows than the tab is tall,
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
