@@ -7541,7 +7541,9 @@ a changed, staged tracked file)
      branch, one dialog whichever panels show; with the Files panel alone it does nothing.
      Click into a space of another repository and press `cmd-shift-n` at once, with only the
      Commit panel showing: the dialog is for that repository or doesn't open, never for the
-     one left.
+     one left. With the Commit panel on a subfolder `sub` of a repository, move to another
+     space, run `git init` in `sub`, come back and press `cmd-shift-n` at once: the dialog is
+     for `sub` or doesn't open, never for the outer repository.
 
 **Patches and remotes** (a practice repository with a remote, local changes to `a.txt`
 and `b.txt` and a new file `c.txt`)

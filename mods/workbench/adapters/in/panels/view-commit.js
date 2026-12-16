@@ -219,6 +219,11 @@ export default class CommitView {
   // that writes would write there.
   settled() { return this.contextKey() === this.context; }
 
+  // rootConfirmed(): settled, and git has named the root of the folder for this visit. A
+  // folder come back to shows the repository kept from before (recall) until then, and the
+  // folder may hold a repository of its own by now (vcs-ops.js actingRepo).
+  rootConfirmed() { return Boolean(this.confirmed) && this.settled(); }
+
   // included() →[{ path, status }]: the files checked for the next commit, both groups,
   // the operation's staged files with them.
   included() { return this.including.included(this); }
@@ -350,9 +355,9 @@ export default class CommitView {
           this.error = top.notRepo ? null : readFailure(this.t, top);
           if (top.notRepo) { this.op = null; this.apply({ hasHead: false, changes: [], unversioned: [] }); }
         };
-        // The root is asked for once per folder, and again after a failed read (the
-        // folder may have stopped being a repository).
-        if (!repo || this.lost) {
+        // The root is asked for once per visit to a folder, a recalled one too, and again
+        // after a failed read (the folder may have stopped being a repository).
+        if (!repo || this.lost || !this.confirmed) {
           asked = true;
           const git = makeGit(exec, on, { wait: this.wait });
           const top = await repoRoot(git, folder);
@@ -361,7 +366,7 @@ export default class CommitView {
           repo = { git, root: top.root, on, folder };
           // Just arrived on a repository someone writes to: its files are read once the
           // write is over (the release redraws, render takes the wait up).
-          if (readBlocked(this, repo)) { this.repo = repo; this.waiting = held = true; return; }
+          if (readBlocked(this, repo)) { this.repo = repo; this.confirmed = true; this.waiting = held = true; return; }
         }
         const status = await readStatus(repo.git, repo.root);
         if (this.contextKey() !== context) return;
@@ -389,6 +394,7 @@ export default class CommitView {
         used = this.reads.use(turn);
         if (!used) return;
         this.repo = repo; this.notRepo = false;
+        if (asked) this.confirmed = true;
         this.lost = !status.ok;
         if (!status.ok || !status.hasHead || !amend) this.last = null;
         else if (last.ok && !last.same) this.last = last.hash ? { hash: last.hash, subject: last.subject, files: last.files } : null;
@@ -435,7 +441,7 @@ export default class CommitView {
     const left = this.context, kept = this.remember();
     // Before the first move nothing is held: the panel's first look reads at once.
     this.parted = left !== undefined;
-    this.context = context; this.repo = null; this.lost = false;
+    this.context = context; this.repo = null; this.lost = false; this.confirmed = false;
     // A write's failure belongs to the repository it ran on, like a read's.
     this.error = null; this.writeError = null; this.note = null; this.notRepo = false; this.missing = false; this.read = false;
     this.picked = new Set(); this.selected = null; this.last = null; this.op = null;
