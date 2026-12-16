@@ -367,9 +367,9 @@ function summary(state) {
   const rows = new Map();
   for (const a of ACCOUNTS) if (!rows.has(a.path)) rows.set(a.path, { kind: a.kind, path: a.path, other: false, unassigned: false, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
   const sessions = [], projects = new Map(), day = sum();
-  // The days of the chart count the sessions of the folders chosen: a Claude folder off the list
-  // keeps its row in Accounts but adds to no day. A Codex account no folder holds is read from a
-  // folder chosen, so it counts.
+  // The days of the chart, today's sum and today's sessions and projects count the sessions of the
+  // folders chosen: a Claude folder off the list keeps its row in Accounts but adds to none of them.
+  // A Codex account no folder holds is read from a folder chosen, so it counts.
   const byDay = new Map(), chartDays = new Set(daysBack(R.days));
   let since = null, first = null;
   for (const id of Object.keys(index.sessions)) {
@@ -398,6 +398,7 @@ function summary(state) {
     const t = s.d[today];
     if (!t) continue;
     plus(row.today, t);
+    if (!charted) continue;
     plus(day, t);
     sessions.push({ kind: s.k, project: s.p, start: s.s, account: row.path, tokens: t[0], cost: t[1], unpriced: t[2] });
     const p = projects.get(s.p) || { project: s.p, sessions: 0, tokens: 0, cost: 0, unpriced: 0 };
@@ -408,6 +409,10 @@ function summary(state) {
     const row = rows.get(owners.get(k) || k);
     if (row && (!row.limits || row.limits.at < kept.at)) row.limits = kept;
   }
+  // The chart starts on the day the index began, or earlier on the first day it counts: a day it
+  // watched with nothing used is a day of zero.
+  const began = dayOf(index.started);
+  const chartFrom = first !== null && first < began ? first : began;
   const order = (a, b) => b.cost - a.cost || b.tokens - a.tokens;
   sessions.sort(order);
   const listed = [...projects.values()].sort(order);
@@ -416,7 +421,7 @@ function summary(state) {
   accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
     ok: true, done: state.done, started: index.started, since, today, total: day,
-    days: daysBack(R.days).reverse().filter((d) => d === today || (first !== null && d >= first)).map((d) => byDay.get(d) || sum()),
+    days: daysBack(R.days).reverse().filter((d) => d === today || d >= chartFrom).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
     projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows), accounts, ms: Date.now() - START,
@@ -473,8 +478,9 @@ const ACCOUNT_ROWS = 64;
 //   started    when the index was first made, ms; since: the first day it counts, or null
 //   today      this computer's date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
 //              tokens without a list price])
-//   days       a sum a day, oldest first, today last: the last USAGE_DAYS days, from the first
-//              day the index counts when that is later; without a Claude folder off the list
+//   days       a sum a day, oldest first, today last: the last USAGE_DAYS days, from the day the
+//              index began (or the first day it counts, when earlier) when that is later; without
+//              a Claude folder off the list, as total, sessions and projects
 //   progress   { files, bytes, left, read }: the records, their bytes, the bytes not read yet, and
 //              the bytes this run read
 //   skipped    compressed Codex records this node can't read (no zstd); unreadable: files or

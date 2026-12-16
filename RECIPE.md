@@ -1487,14 +1487,22 @@ background, text 12.8px.
   {percent}% · {left} left`) or failed (`Showing the last index. {reason}`); `today {amount} ·
   yesterday {amount} · 7-day average {amount}` semibold (the average of the days before today, at
   most 7, a day with nothing counting as zero; fewer when the index is younger; today alone when
-  it has no day before), the chart's title. Under it a bar a day for the last 30 days the index holds, oldest first,
+  it has no day before), the chart's title. In dollars, a day whose tokens had no list price
+  isn't `$0.00`: with no priced use it reads `no list price` (`정가 없음`), with some its dollars
+  and `+` (`$1.20+`); the average is of the dollars, with `+` when those days hold such tokens,
+  and the line's tooltip then says `Dollar sums leave out models without a list price`. Under it
+  a bar a day for the last 30 days, from the day the index began (or the first day it counts,
+  when earlier), oldest first,
   44px tall, 2px apart, in `accent` as tall as their share of the tallest day, today's whole and
   the others at 45% opacity, each in a column as tall as the chart that takes the `hover`
   background under the pointer; under them at 11.5px in `muted` the first day's word at the left
-  and `today` at the right, or the day under the pointer and its amount (`3 days ago $12.30`).
-  Dollars when any day had a list price, else tokens. The days count every session but those of a
-  Claude Code folder off the list. Then `Sessions today` and `Projects today`, 6 rows each
-  (`{place} · {time}`, `· Codex` for a Codex session; `{place} · {n} sessions`) with the amount
+  and `today` at the right, or the day under the pointer and its amount (`3 days ago $12.30`,
+  `yesterday $1.20 + 3.4M tokens without a list price`, `어제 $1.20 + 정가 없는 토큰 3.4M`).
+  Dollars when any day had a list price, else tokens. The days, today's amount and the sessions
+  and projects count every session but those of a Claude Code folder off the list. Then
+  `Sessions today` and `Projects today`, 6 rows each (`{place} · {time}`, the session's start
+  as a past time, `yesterday 21:26` for one begun yesterday; `· Codex` for a Codex session;
+  `{place} · {n} sessions`) with the amount
   at the right, and `{n} more` beside the title past 6.
 - **The header's total** has a tooltip saying its money is at API list prices, in the words of the
   Status bar's tokens tooltip (`{cost} at API list prices`, `API 정가 환산 {cost}`): every sum of

@@ -1191,7 +1191,8 @@ nothing.
     prices, as the tooltip of the header's amount says.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
-    amount); then the tokens of this computer's agents today and their list-price amount, by
+    amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
+    use, never `$0.00`; then the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each.
   - **Accounts**: first each account's usage limits, a row a window: a small bar of the share
     used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has

@@ -99,10 +99,10 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   // A failed first run: the sums before, with its reason.
   const shown = usageShown(view({ usage: { at: now, usage: null, fail: failed, why: "failed" }, folders: chosen, recalled }), chosen, now);
   assert.deepEqual([shown.usage.usage, shown.usage.fail], [recalled.usage.usage, failed]);
-  assert.equal(todayModel({ noNode: null, usage: shown.usage }, t).note, "Showing the last index. " + t("status.usage.failed", failed.args));
+  assert.equal(todayModel({ noNode: null, usage: shown.usage }, t, now).note, "Showing the last index. " + t("status.usage.failed", failed.args));
   // A failed run after midnight with nothing of today: the reason alone.
   assert.equal(usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage.usage, null);
-  assert.equal(todayModel({ noNode: null, usage: usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage }, t).kind, "line");
+  assert.equal(todayModel({ noNode: null, usage: usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage }, t, now).kind, "line");
 
   // What is kept: plain data, a good answer only, the limits without a failure.
   assert.equal(recallUsage(), null);
@@ -263,7 +263,6 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   for (const one of [m, over, late, k, days]) assert.doesNotMatch(JSON.stringify(one), /Dec \d|12월|월 \d+일/);
 }
 
-console.log("ok");
 
 // The usage tabs. Sums are [tokens, dollars, tokens without a list price].
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
@@ -297,13 +296,13 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
 // Before sums: node missing, a failure, reading; a busy run reads on.
 {
   const noNode = { key: "status.agent.noNode", args: {} };
-  assert.deepEqual(todayModel({ noNode, usage: null }, t), { kind: "line", text: t("status.agent.noNode"), dim: true });
+  assert.deepEqual(todayModel({ noNode, usage: null }, t, NOW), { kind: "line", text: t("status.agent.noNode"), dim: true });
   assert.deepEqual(accountsModel({ noNode, usage: kept() }, t, NOW).kind, "line");
   const fail = { key: "status.usage.broken", args: { file: "/app/workbench/usage-index.json" } };
-  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail, why: "broken" } }, t), { kind: "line", text: t("status.usage.broken", fail.args), dim: true });
-  assert.deepEqual(todayModel({ usage: null }, t), { kind: "skeleton", shape: "today" });
+  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail, why: "broken" } }, t, NOW), { kind: "line", text: t("status.usage.broken", fail.args), dim: true });
+  assert.deepEqual(todayModel({ usage: null }, t, NOW), { kind: "skeleton", shape: "today" });
   assert.deepEqual(accountsModel({ usage: null }, t, NOW), { kind: "skeleton", shape: "accounts" });
-  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail: { key: "status.agent.busy", args: {} }, why: "busy" } }, t), { kind: "skeleton", shape: "today" });
+  assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail: { key: "status.agent.busy", args: {} }, why: "busy" } }, t, NOW), { kind: "skeleton", shape: "today" });
 }
 
 // Today: the last 30 days a bar each, today's lit and named; a line of today, yesterday and the
@@ -311,17 +310,17 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
 // pointer read out by its day word; then the sessions and projects with how many more; tokens
 // alone without a price.
 {
-  const m = todayModel({ usage: kept() }, t);
+  const m = todayModel({ usage: kept() }, t, NOW);
   assert.equal(m.kind, "today");
   assert.equal(m.note, null);
-  assert.equal(m.line, "today $4.50 · yesterday $2.00 · 7-day average $2.33", "(0.5 · 4 + 0 + 12.3 + 2) / 7, eight days ago left out");
+  assert.equal(m.line, "today $4.50+ · yesterday $2.00 · 7-day average $2.33", "(0.5 · 4 + 0 + 12.3 + 2) / 7, eight days ago left out; today holds 3K unpriced tokens");
   assert.equal(m.chart.bars.length, 30);
   assert.deepEqual(m.chart.bars.slice(-2).map((bar) => [bar.today, bar.on]), [[false, false], [true, false]]);
   assert.deepEqual([m.chart.bars[26].share, m.chart.bars[28].share], [1, 2 / 12.3], "shares of the tallest day");
   assert.deepEqual(m.chart.axis, { from: "29 days ago", to: "today" });
-  assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t).chart.axis, { text: "3 days ago $12.30" });
-  assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko")).chart.axis, { text: "오늘 $4.50" });
-  assert.equal(todayModel({ usage: kept() }, translator("ko")).line, "오늘 $4.50 · 어제 $2.00 · 7일 평균 $2.33");
+  assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t, NOW).chart.axis, { text: "3 days ago $12.30" });
+  assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko"), NOW).chart.axis, { text: "오늘 $4.50 + 정가 없는 토큰 3K" });
+  assert.equal(todayModel({ usage: kept() }, translator("ko"), NOW).line, "오늘 $4.50+ · 어제 $2.00 · 7일 평균 $2.33");
   assert.deepEqual([m.sessions.title, m.sessions.note], ["Sessions today", "2 more"]);
   const at = new Date(T).toTimeString().slice(0, 5);
   assert.deepEqual(m.sessions.rows, [
@@ -331,12 +330,12 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   ]);
   assert.deepEqual([m.projects.note, m.projects.rows], [null, [{ left: "work/app · 2 sessions", right: "1.2M · $4.50" }]]);
   // An index of three days: three bars, the average of the two before today.
-  const short = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 3), sum(1000, 4.5)] } }) }, translator("ko"));
+  const short = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 3), sum(1000, 4.5)] } }) }, translator("ko"), NOW);
   assert.deepEqual([short.chart.bars.length, short.chart.axis, short.line], [3, { from: "그제", to: "오늘" }, "오늘 $4.50 · 어제 $3.00 · 2일 평균 $2.00"]);
   // Today alone: nothing to compare.
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(0, 0)] } }) }, t).line, "today $0.00");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(0, 0)] } }) }, t, NOW).line, "today $0.00");
   // No price on any day: tokens.
-  const tokens = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(500, 0, 500), sum(47000, 0, 47000)] } }) }, t);
+  const tokens = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(500, 0, 500), sum(47000, 0, 47000)] } }) }, t, NOW);
   assert.deepEqual([tokens.line, tokens.chart.bars.map((bar) => bar.share)], ["today 47K tok · yesterday 500 tok · 1-day average 500 tok", [500 / 47000, 1]]);
   for (const one of [m, short]) assert.doesNotMatch(JSON.stringify(one), /Dec \d|12월/);
 }
@@ -344,8 +343,8 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
 // Behind: how much is left, at most 99%; a failure after sums: the last ones and why.
 {
   const behind = { ...USAGE, done: false, progress: { files: 40, bytes: 2e10, left: 7.5e9 } };
-  assert.equal(todayModel({ usage: kept({ usage: behind }) }, t).note, "Indexing the agents' records: 62% · 7.5 GB left");
-  assert.equal(todayModel({ usage: kept({ usage: { ...behind, progress: { files: 1, bytes: 1e9, left: 1 } } }) }, t).note.startsWith("Indexing the agents' records: 99% · "), true);
+  assert.equal(todayModel({ usage: kept({ usage: behind }) }, t, NOW).note, "Indexing the agents' records: 62% · 7.5 GB left");
+  assert.equal(todayModel({ usage: kept({ usage: { ...behind, progress: { files: 1, bytes: 1e9, left: 1 } } }) }, t, NOW).note.startsWith("Indexing the agents' records: 99% · "), true);
   const fail = { key: "status.usage.slow", args: { seconds: 20 } };
   assert.equal(accountsModel({ usage: kept({ fail, why: "slow" }) }, t, NOW).note, "Showing the last index. Indexing took over 20 s");
   assert.deepEqual([bytesWords(2e10), bytesWords(5.12e8), bytesWords(64000), bytesWords(10)], ["20.0 GB", "512 MB", "64 KB", "1 KB"]);
@@ -498,3 +497,34 @@ for (const lang of ["en", "ko"]) {
   assert.deepEqual([aged(59000), aged(1017 * 60000), aged(24 * 3600000), aged(2 * 86400000 + 5 * 3600000)],
     ["as of 59s ago", "as of 16h ago", "as of 1d ago", "as of 2d ago"]);
 }
+
+// A day whose tokens had no list price isn't a day of $0.00: a day with no priced use says so,
+// a day with both says its dollars and "+"; the bar under the pointer says both; the average is
+// of the priced dollars, "+" when those days hold unpriced tokens; the line's tooltip says what
+// "+" means.
+{
+  const days = [sum(1000, 0.5), sum(3.4e6, 0, 3.4e6), sum(3.6e6, 1.2, 3.4e6), sum(5e5, 0, 5e5)];
+  const m = todayModel({ usage: kept({ usage: { ...USAGE, days } }) }, t, NOW);
+  assert.equal(m.line, "today no list price · yesterday $1.20+ · 3-day average $0.57+", "(0.5 + 0 + 1.2) / 3");
+  assert.equal(m.tip, t("status.usage.unpriced"));
+  assert.deepEqual(m.chart.bars.map((bar) => bar.share), [0.5 / 1.2, 0, 1, 0], "one scale: dollars");
+  const read = (bar, tr = t) => todayModel({ usage: kept({ usage: { ...USAGE, days } }), bar }, tr, NOW).chart.axis.text;
+  assert.deepEqual([read(0), read(1), read(2), read(3)], ["3 days ago $0.50", "2 days ago 3.4M tokens without a list price", "yesterday $1.20 + 3.4M tokens without a list price", "today 500K tokens without a list price"]);
+  const ko = translator("ko");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days } }) }, ko, NOW).line, "오늘 정가 없음 · 어제 $1.20+ · 3일 평균 $0.57+");
+  assert.equal(read(2, ko), "어제 $1.20 + 정가 없는 토큰 3.4M");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(5, 0, 5), sum(1000, 1)] } }) }, t, NOW).line, "today $1.00 · yesterday no list price · 1-day average no list price");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 2)] } }) }, t, NOW).tip, null, "every day priced: no tooltip");
+}
+
+// A session of today that began yesterday says its day, as every past time of the popup does.
+{
+  const evening = new Date(NOW);
+  evening.setDate(evening.getDate() - 1);
+  evening.setHours(21, 26, 0, 0);
+  const sessions = [{ ...USAGE.sessions[0], start: evening.getTime() }];
+  const m = todayModel({ usage: kept({ usage: { ...USAGE, sessions } }) }, t, NOW);
+  assert.equal(m.sessions.rows[0].left, "work/app · yesterday 21:26");
+}
+
+console.log("ok");

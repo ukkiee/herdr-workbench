@@ -203,6 +203,12 @@ assert.equal(placeOf(fileB), undefined);
   ]);
   assert.deepEqual(rowOf(left, (one) => one.other && one.kind === "claude").today, [3000, 0, 3000]);
   assert.equal(left.days[29][0], u.total[0] - 3000, "a Claude folder off the list counts in no day");
+  // Nor in today's sum, sessions or projects: Today draws them with the chart.
+  assert.deepEqual(left.total, left.days[29]);
+  assert.equal(left.sessions.length + left.moreSessions, u.sessions.length + u.moreSessions - 1, "b left out");
+  assert.equal(left.sessions.some((one) => one.account === claudeB), false);
+  const app = (usage) => usage.projects.find((one) => one.project === "/work/app");
+  assert.deepEqual([app(left).tokens, app(left).sessions], [app(u).tokens - 3000, app(u).sessions - 1]);
   u = run();
   assert.equal(rowOf(u, byPath(claudeB)).other, false, "listed again, a folder of the list");
 }
@@ -355,6 +361,19 @@ assert.equal(usageDue({ at: NOW, usage: { done: false }, fail: {}, why: "failed"
 }
 
 assert.ok(!existsSync(indexFile + ".tmp-" + process.pid));
+// The chart's days start at the earlier of the day the index began and the first day it counts,
+// at most USAGE_DAYS back: the days it watched with nothing used are days of zero.
+{
+  const empty = join(base, "empty");
+  mkdirSync(join(empty, ".claude", "projects"), { recursive: true });
+  const list = JSON.stringify([{ kind: "claude", path: join(empty, ".claude"), sessions: null, projects: join(empty, ".claude", "projects") }]);
+  const file = join(empty, "index.json");
+  assert.equal(run({ file, list }).days.length, 1, "made today");
+  const later = run({ file, list, now: NOW + 5 * DAY });
+  assert.deepEqual(later.days, Array.from({ length: 6 }, () => [0, 0, 0]), "five days watched and today");
+  assert.equal(run({ file, list, now: NOW + 40 * DAY }).days.length, 30);
+}
+
 // A run keeps when it began apart from when it answered: a run begun before midnight answers the
 // day before (agent-popup-model.js nextRun).
 {

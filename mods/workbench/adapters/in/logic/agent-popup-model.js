@@ -352,15 +352,19 @@ function usageLine(view, shape, t) {
 
 // todayModel(view, t) → what the Today tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "today" }
-//   { kind: "today", note, line, chart: { bars, axis }, sessions: { title, note, rows }, projects: { title, note, rows } }
+//   { kind: "today", note, line, tip, chart: { bars, axis }, sessions: { title, note, rows }, projects: { title, note, rows } }
+// tip: what "+" in the line leaves out, null when the line has no tokens without a list price.
 // view: { noNode, usage, bar }: usage readUsage's kept; bar the index of the day's bar under the
 // pointer, or null.
 // The line: today, yesterday and the average of the days before today, up to 7 (a day with
 // nothing counts as zero; an index younger than a week averages the days it has). The chart: a
 // bar a day, today's the last (today), as shares of the tallest; in the axis's row the first
 // day's word and today's, or the day under the pointer with its sum. Dollars when any day had a
-// list price or none was used, else tokens.
-export function todayModel(view, t) {
+// list price or none was used, else tokens. In dollars a day's tokens without a list price aren't
+// $0.00: a day with only those says it has no list price, a day with both its dollars and "+"
+// (the line's tip says what "+" leaves out), the bar under the pointer both amounts; the average
+// is of the dollars, with "+" alike. now: the time drawn at, for the sessions' start.
+export function todayModel(view, t, now) {
   const line = usageLine(view, "today", t);
   if (line) return line;
   const { usage, fail } = view.usage;
@@ -369,13 +373,18 @@ export function todayModel(view, t) {
   const priced = !(days.some((sum) => sum[0] > 0) && days.every((sum) => sum[0] === sum[2]));
   const value = (sum) => (priced ? sum[1] : sum[0]);
   const words = (n) => (priced ? money(n) : t("status.usage.tokens", { tokens: compact(Math.round(n)) }));
-  const dayAmount = (i) => t("status.usage.dayAmount", { day: dayWord(last - i, t), amount: words(value(days[i])) });
-  const parts = [dayAmount(last)];
+  const short = (sum) => (!priced || !sum[2] ? words(value(sum)) : sum[0] === sum[2] ? t("status.usage.noListPrice") : t("status.usage.pricedPlus", { amount: money(sum[1]) }));
+  const long = (sum) => (!priced || !sum[2] ? words(value(sum))
+    : sum[0] === sum[2] ? t("status.usage.unpricedTokens", { tokens: compact(sum[2]) }) : t("status.usage.withUnpriced", { amount: money(sum[1]), tokens: compact(sum[2]) }));
+  const dayWords = (i, amount) => t("status.usage.dayAmount", { day: dayWord(last - i, t), amount: amount(days[i]) });
+  const parts = [dayWords(last, short)];
   const before = days.slice(Math.max(0, last - 7), last);
   if (before.length) {
-    parts.push(dayAmount(last - 1));
-    parts.push(t("status.usage.average", { n: before.length, amount: words(before.reduce((sum, one) => sum + value(one), 0) / before.length) }));
+    parts.push(dayWords(last - 1, short));
+    const mean = [0, 1, 2].map((k) => before.reduce((sum, one) => sum + one[k], 0) / before.length);
+    parts.push(t("status.usage.average", { n: before.length, amount: short(mean) }));
   }
+  const unpriced = priced && [days[last], ...before].some((sum) => sum[2] > 0);
   const most = Math.max(0, ...days.map(value));
   const on = Number.isInteger(view.bar) && view.bar >= 0 && view.bar <= last ? view.bar : null;
   const more = (n) => (n ? t("status.usage.more", { n }) : null);
@@ -383,14 +392,15 @@ export function todayModel(view, t) {
     kind: "today",
     note: usageNote(usage, fail, t),
     line: parts.join(" · "),
+    tip: unpriced ? t("status.usage.unpriced") : null,
     chart: {
       bars: days.map((sum, i) => ({ share: share(value(sum), most), today: i === last, on: i === on })),
-      axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayAmount(on) },
+      axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayWords(on, long) },
     },
     sessions: {
       title: t("status.usage.sessions"), note: more(usage.moreSessions),
       rows: usage.sessions.map((one) => ({
-        left: t(one.kind === "codex" ? "status.usage.codexSession" : "status.usage.session", { place: placeOf(one.project, t), time: one.start === null ? "–" : clock(one.start) }),
+        left: t(one.kind === "codex" ? "status.usage.codexSession" : "status.usage.session", { place: placeOf(one.project, t), time: one.start === null ? "–" : pastTime(one.start, now, t) }),
         right: amountWords(one.tokens, one.cost, one.unpriced, t),
       })),
     },

@@ -239,7 +239,7 @@ export default class AgentPopup {
     const now = this.port.now();
     const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, now);
     const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
-      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar }, t)
+      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar }, t, now)
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
     const model = { head: popupHead(this.head, this.kept?.summary ?? null, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body };
     return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, cx) => this.point(bar, cx))
@@ -408,7 +408,7 @@ function todayElement(t, body, font, point) {
   return v_flex().id("agent-today").h(BODY_H).flex_none().px(PAD).py(10).gap(BLOCK_GAP).overflow_hidden()
     .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-usage-note", body.note)))
     .child(v_flex().id("agent-today-head").flex_none().gap(TITLE_GAP)
-      .child(div().id("agent-today-total").h(ROW_H).flex_none().truncate().font_semibold().child(body.line))
+      .child((body.tip ? tip(div(), body.tip, "agent-today-total") : div().id("agent-today-total")).h(ROW_H).flex_none().truncate().font_semibold().child(body.line))
       .child(v_flex().id("agent-today-chart").flex_none().gap(2)
       .child(h_flex().id("agent-days").h(DAYS_H).flex_none().gap(2).items_end()
         .on_hover((over, cx) => { if (!over) point(null, cx); })

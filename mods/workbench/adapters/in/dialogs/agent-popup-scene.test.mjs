@@ -53,7 +53,9 @@ function find(el, prefix, out = []) {
 const textOf = (node) => node.children.map((c) => (typeof c === "string" ? c : view(c) ? textOf(view(c)) : "")).join("");
 const one = (el, id) => find(el, id)[0];
 
-let clock = Date.parse("2026-12-01T10:00:00.000Z");
+// Local noon: the requests of the scenes fall on the same local day in every time zone; the
+// rollover scenes move the clock across midnight themselves.
+let clock = new Date(2026, 11, 1, 12).getTime();
 Date.now = () => clock;
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -910,6 +912,23 @@ function boxOf(node, id, y = 0) {
     assert.ok(!pct.calls.text_right, "the share starts right after the bar");
     assert.ok(textWidth("100%", 12.8) <= pct.calls.w[0], "the widest share fits its column");
     assert.ok(limitRows[0].calls.gap[0] <= 10, "the share about 8 px after the bar");
+  }
+}
+
+// Today's line at its widest, with tokens without a list price today, yesterday and in the week,
+// fits the popup's width in en and ko.
+{
+  for (const lang of ["en", "ko"]) {
+    const tr = translator(lang);
+    const days = [...Array.from({ length: 7 }, () => [9e9, 9999.99, 1e6]), [1e6, 0, 1e6]];
+    const body = todayModel({ noNode: null, usage: { at: clock, usage: { ...USAGE, days }, fail: null, why: null } }, tr, clock);
+    const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("today", null, tr), body }, null, () => {});
+    const line = textOf(one(drawn, "agent-today-total"));
+    assert.equal(line, tr("status.usage.dayAmount", { day: tr("status.agent.day.today"), amount: tr("status.usage.noListPrice") }) + " · "
+      + tr("status.usage.dayAmount", { day: tr("status.agent.day.yesterday"), amount: "$9,999.99+" }) + " · " + tr("status.usage.average", { n: 7, amount: "$9,999.99+" }));
+    const room = AGENT_POPUP.width - 2 * 14;
+    assert.ok(textWidth(line, 12.8) <= room, lang + ": " + line + " is " + textWidth(line, 12.8) + " px in " + room);
+    assert.deepEqual(find(drawn, "agent-today-total")[0].calls.tooltip, [tr("status.usage.unpriced")], "what + leaves out");
   }
 }
 
