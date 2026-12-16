@@ -174,15 +174,17 @@ Running `node install.mjs` later rebuilds the layout from your own `main`.
 | `cmd-k` | `layout:workbench` | opens the Commit panel, with the keys going to its list (through the launcher `workbench-commit`) |
 | `cmd-shift-g` | `layout:workbench` | shows or hides the Git panel |
 | `cmd-shift-v` | `layout:workbench` | opens the VCS Operations popup (while the Commit panel or the Log panel shows) |
+| `cmd-shift-n` | `layout:workbench` | opens the New Worktree dialog on the focused space's repository, from its current branch (while the Commit panel or the Log panel shows) |
 
-`cmd-o` works in every layout, the other three only in the `workbench` layout. The install
+`cmd-o` works in every layout, the other four only in the `workbench` layout. The install
 merges them into Herdr's `keys.json` and prints what it did under `Shortcut keys`:
 
 - **Already there**: left as it is, so running it again adds nothing.
 - **A key you already use for something else** is left alone wherever it meets the new one: in
   any section, except that a layout's key doesn't meet one in another layout's section (only
   one layout shows at a time). The install says so; bind the action to another key in
-  `keys.json` yourself.
+  `keys.json` yourself. A `cmd-shift-n` you bound in `global` to another action, for one,
+  stays, and `<name>.new-worktree` isn't added.
 - **No `keys.json` yet, or a `keys.json` that isn't valid JSON**: nothing is changed and the
   output shows the lines to add by hand.
 - **A `keys.json` it can't write** stays as it was; the install shows the keys to add and
@@ -270,7 +272,8 @@ Herdr's gallery gave it, such as `workbench-2` (the install says it; the layout'
    Workbench is left: it opens whichever copy stays.
 5. In `keys.json`, delete only the keys this mod added, and only where they still say what the
    install wrote: `"cmd-o": "mod.open:<name>"` under `global`, and under the layout's section
-   (`layout:workbench`) `cmd-k`, `cmd-shift-g` and `cmd-shift-v` (`<name>.vcs-ops`). A key
+   (`layout:workbench`) `cmd-k`, `cmd-shift-g`, `cmd-shift-v` (`<name>.vcs-ops`) and
+   `cmd-shift-n` (`<name>.new-worktree`). A key
    you bound yourself, in that section or any other, stays; so does the section with what's
    left in it.
 6. Take `"<name>"` out of the `link_handlers` of your personal layouts. Other mods' entries,

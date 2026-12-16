@@ -1664,6 +1664,9 @@ layout is told the same as a peek, so the screens hold then too.
   doesn't show: with `Console` in front and no Commit panel, pick `Log` or open the
   Commit panel first. In it 1–9 and 0 run the numbered items, ↑ ↓ and Enter pick, Esc
   closes.
+- **`cmd-shift-n`**: the New Worktree dialog on the repository of the focused space,
+  Source branch the current branch: what `cmd-shift-v` → New Worktree… opens, from the
+  same panel, and nothing when neither panel shows.
 - In the Commit list, Shift-click picks a range, Cmd-click adds or takes off one,
   Cmd-Shift-click adds a range; ← goes to the child commit and → to the parent.
 - In the Files panel, Cmd-click on a file (Ctrl-click on Windows and Linux) opens it as a
@@ -1679,7 +1682,7 @@ layout is told the same as a peek, so the screens hold then too.
   The text comes back only when the closed pane's file is opened in another such pane, as the
   `되살리기` band, never by itself. An editor pane opened with only `file` in its props has
   no key (`editor-start.js` `editorKeyOf`): it neither writes drafts nor offers one.
-- `cmd-k`, `cmd-shift-g` and `cmd-shift-v` work only while the `workbench` layout shows:
+- `cmd-k`, `cmd-shift-g`, `cmd-shift-v` and `cmd-shift-n` work only while the `workbench` layout shows:
   they are installed for that layout (`keys.json` `layout:workbench`). `cmd-s` works in an
   editor pane in any layout. F2 is Herdr's (renaming a tab) and doesn't rename a branch.
 
@@ -3565,8 +3568,10 @@ bun and under node.
 `layout:workbench`: `cmd-k` → `mod.open:workbench-commit` (the launcher, which opens the
 Commit panel), `cmd-shift-g` → `layout.toggle:git-log`, `cmd-shift-v` → `workbench.vcs-ops`
 (a mod command: every shown copy gets it, and `takesVcsOps` in `vcs-ops.js` lets one of
-them open the popup). The install gives `mod.open:` and the mod command the mods' install
-names (`mod.open:workbench-2`, `workbench-2.vcs-ops`, `mod.open:workbench-commit-2`); the
+them open the popup), `cmd-shift-n` → `workbench.new-worktree` (the same way, running the
+popup's New Worktree… at once; `VCS_COMMANDS` in `vcs-ops.js` names both). The install
+gives `mod.open:` and the mod commands the mods' install names (`mod.open:workbench-2`,
+`workbench-2.vcs-ops`, `workbench-2.new-worktree`, `mod.open:workbench-commit-2`); the
 section stays `layout:workbench`, the layout it builds. Added from the gallery under other
 names, the section takes the layout file's name (`layout:workbench-2` for
 `layouts/workbench-2.json`), and `mod.open:` and the mod command take the mods' (the
@@ -4480,7 +4485,7 @@ filter or read run everywhere.
   `branch-dialog-cancel` anywhere; `branch-new-create`, `branch-new-name:<text>` and
   `branch-delete-confirm` with the guard above.
 - `vcs-ops` (`cmd-shift-v`): opens the VCS Operations popup from the copy `takesVcsOps`
-  picks. `commit-stash`, `commit-unstash`: open the Stash and Unstash dialogs. The git
+  picks. `new-worktree` (`cmd-shift-n`): runs its New Worktree… from that copy. `commit-stash`, `commit-unstash`: open the Stash and Unstash dialogs. The git
   operations have no commands that write; they run from the screens only.
 - Deleted Branches dialog: `refresh`, `deleted-branches-toggle-all`,
   `deleted-branches-cancel` anywhere; `deleted-branches-run` with the guard above.
@@ -6687,7 +6692,7 @@ runs it before both steps.
 3. Run `node install.mjs` with Herdr open: it ends with `Layout workbench is shown.`, the
    window shows the `workbench` layout, `layouts/main.json` is byte for byte as before, the app
    home holds `mods/workbench/` and `mods/workbench-commit/`, and its `keys.json` has
-   `cmd-k`, `cmd-shift-g` and `cmd-shift-v` under `layout:workbench` and `cmd-o` under `global`
+   `cmd-k`, `cmd-shift-g`, `cmd-shift-v` and `cmd-shift-n` under `layout:workbench` and `cmd-o` under `global`
    (or a line saying which key was already taken).
 4. Run `node install.mjs` again: it prints `0 files updated, …` for each mod, and
    `layouts/workbench.json` and `keys.json` are byte for byte as after the first run. The
@@ -7532,7 +7537,9 @@ a changed, staged tracked file)
      with '<current>'` and `Show Diff with Working Tree`, each opening its tab.
 244. `cmd-shift-v` → New Worktree… opens the New Worktree dialog from the Commit panel and
      from the Log panel alike. Branches… opens the VCS widget popup from both too; with
-     only the Log panel showing, Push… is there and Rollback… isn't.
+     only the Log panel showing, Push… is there and Rollback… isn't. `cmd-shift-n` opens the
+     same dialog at once, on the focused space's repository with its current branch as Source
+     branch, one dialog whichever panels show; with the Files panel alone it does nothing.
 
 **Patches and remotes** (a practice repository with a remote, local changes to `a.txt`
 and `b.txt` and a new file `c.txt`)

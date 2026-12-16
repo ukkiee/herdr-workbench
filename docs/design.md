@@ -943,6 +943,12 @@ Herdr의 내장 `main` 레이아웃은 구조 변경을 받지 않는다. 그래
   있으면(Files panel만 보일 때) 받을 사본이 없어 아무 일도 없다. 콘솔 뒤의 Log panel도 숨은 것이라
   받지 않는다: 콘솔이 앞이고 Commit panel이 없으면 로그 탭을 고르거나 Commit panel을 연 뒤 쓴다.
   `ctrl-v`는 터미널의 붙여넣기와 겹쳐 쓰지 않는다.
+- `cmd-shift-n`은 mod 명령 `workbench.new-worktree`이고 `cmd-shift-v`와 같은 길로 간다: 받을 사본은
+  `takesVcsOps`가 고르고, 그 사본이 팝업 없이 VCS Operations popup의 New Worktree…를 바로 실행한다
+  (`vcs-ops.js` `VCS_COMMANDS`가 명령과 항목을 잇고, `vcs-ops.test.mjs`가 `keys.json`의 `workbench.*` 명령이
+  모두 거기 있는지 본다). 쓰기를 맡을 주인(owner)과 저장소 쓰기 잠금이 그대로 있기 때문이다. 대가로
+  `workbench` 레이아웃에서만 동작한다: 다른 레이아웃에는 받을 사본이 없다. 사람이 이미 묶은
+  `cmd-shift-n`(예: `global`의 다른 동작)은 다른 키와 같이 설치가 덮지 않는다.
 
 ## 4. 동작 규칙과 이유
 

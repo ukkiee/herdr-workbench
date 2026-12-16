@@ -22,6 +22,11 @@ export const VCS_OPS = [
   "manageRemotes", "console",
 ];
 
+// The mod commands (keys.json, `workbench.<command>`) the Log and Commit panels take as
+// the popup's key: the item each runs at once, or null for the popup itself. The copy that
+// takes one is the one takesVcsOps picks (view-vcs-ops.js vcsOpsCommand).
+export const VCS_COMMANDS = { "vcs-ops": null, "new-worktree": "newWorktree" };
+
 // The reference product numbers the first ten rows 1 … 9, 0.
 const NUMBERS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 

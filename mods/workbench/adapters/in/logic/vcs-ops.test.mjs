@@ -1,6 +1,6 @@
 // node mods/workbench/adapters/in/logic/vcs-ops.test.mjs
 import assert from "node:assert/strict";
-import { VCS_OPS, vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget } from "./vcs-ops.js";
+import { VCS_OPS, VCS_COMMANDS, vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget } from "./vcs-ops.js";
 import { translator } from "../../../core/i18n/i18n.js";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -82,6 +82,20 @@ const en = translator("en"), ko = translator("ko");
     }
   }
   assert.ok(VCS_OPS.length > 0);
+}
+
+// The mod commands the panels take as the popup does (main.js): cmd-shift-v opens the popup,
+// cmd-shift-n runs New Worktree… at once. Each names an item the popup has, and every
+// `workbench.<command>` key in the repository's keys.json is one of them, so no key reaches
+// a command nothing takes.
+{
+  assert.deepEqual(VCS_COMMANDS, { "vcs-ops": null, "new-worktree": "newWorktree" });
+  const every = vcsOpsItems(all).concat(vcsOpsItems(all, "patch"), vcsOpsItems(all, "uncommitted")).map((it) => it.id);
+  for (const item of Object.values(VCS_COMMANDS)) if (item !== null) assert.ok(every.includes(item), item);
+  const here = dirname(fileURLToPath(import.meta.url));
+  const keys = JSON.parse(readFileSync(join(here, "../../../../../keys.json"), "utf8"));
+  const commands = Object.values(keys).flatMap((binds) => Object.values(binds)).filter((a) => typeof a === "string" && a.startsWith("workbench.")).map((a) => a.slice("workbench.".length));
+  assert.deepEqual(commands.sort(), Object.keys(VCS_COMMANDS).sort());
 }
 
 // A digit picks the item with that number; other keys and missing numbers pick nothing.

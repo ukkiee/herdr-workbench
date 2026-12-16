@@ -13,7 +13,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, theme, layout, openOverlay, closeOverlay } from "herdr";
 import { MOD, answerMenu, logPanelShown, openCommitPanel, showLogPanel, showConsole, serveRequest, uiGlyph, darkLook } from "../shared/ui.js";
-import { vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget } from "../logic/vcs-ops.js";
+import { vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget, VCS_COMMANDS } from "../logic/vcs-ops.js";
 import { makeGit } from "../../out/git.js";
 import { sameRepo } from "../../out/lock.js";
 import { fetchAll } from "../../../core/app/git-branch.js";
@@ -150,10 +150,15 @@ async function ask(panel, kind, group) {
   return answer;
 }
 
-// vcsOpsCommand(panel, kind, cx, { folder }): the panel's `vcs-ops` command. kind: "log"
-// or "commit". folder: the copy's props.folder (a tab on a chosen folder never opens it).
-export function vcsOpsCommand(panel, kind, cx, { folder = null } = {}) {
+export { VCS_COMMANDS };
+
+// vcsOpsCommand(panel, kind, cx, { folder, item }): the panel's `vcs-ops` command, or
+// another of vcs-ops.js VCS_COMMANDS (item: the popup's item it runs at once, as if picked
+// there; cmd-shift-n's New Worktree…). kind: "log" or "commit". folder: the copy's
+// props.folder (a tab on a chosen folder never takes it).
+export function vcsOpsCommand(panel, kind, cx, { folder = null, item = null } = {}) {
   if (!takesVcsOps(kind, { commitShown: commitPanelShown(layout()), logShown: logPanelShown() === true, folder })) return;
+  if (item) { if (handledBy(kind)(item)) VCS_ACTIONS[item].run(panel, cx, { kind, shown: panel.repo }); return; }
   openGroup(panel, kind, undefined, cx, panel.repo);
 }
 
