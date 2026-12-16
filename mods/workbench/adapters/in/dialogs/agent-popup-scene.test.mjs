@@ -67,6 +67,8 @@ let files = {};
 // What listing the account folders prints: the folders found, one a line.
 const FOUND = "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someone/.claude/sessions\t/home/someone/.claude/projects\n";
 let found = FOUND;
+// What reading an account's limits prints (claude-limits.js LIMITS_SCRIPT): none by default.
+let limitsOut = "@@usage\n";
 let overlays = [], execs = [];
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
@@ -87,7 +89,7 @@ async function answer(command, args, options) {
   if (script.startsWith("command -v node")) return new Promise((done) => runs.push({ args, on: options?.on, done }));
   if (script.startsWith("home=")) return { code: 0, stdout: found, stderr: "" };
   if (script.startsWith("set -f")) return { code: 0, stdout: "@@record 77 " + record.length + " 0\n" + record, stderr: "" };
-  if (script.startsWith("f=$1")) return { code: 0, stdout: "@@usage\n", stderr: "" };
+  if (script.startsWith("f=$1")) return { code: 0, stdout: limitsOut, stderr: "" };
   return { code: 0, stdout: BUNDLE, stderr: "" };
 }
 const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", selected: "#2a2a2a", hover: "#262626", ansi1: "#f00", ansi2: "#0f0", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi6: "#0ff" };
@@ -492,6 +494,7 @@ let spec;
   for (const tab of find(drawn, "agent-tab-")) {
     assert.deepEqual(tab.calls.opacity, [0.5]);
     assert.equal(tab.calls.on_mouse_down, undefined);
+    assert.deepEqual(tab.calls.disabled, [true], "a screen reader hears the tab is off");
   }
   clock += 2 * REREAD_MS;
   await h.tick();
@@ -783,6 +786,55 @@ let spec;
     await later();
   }
 
+  // The first popup's index run failed and its limits read didn't: the next popup's first read of
+  // the limits stands on them, though no index answer was kept beside them.
+  forgetPopupMemory();
+  {
+    limitsOut = "@@usage\n" + JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: clock - 60000, utilization: { five_hour: { utilization: 40, resets_at: iso(clock + 3600000) } } } }, null, 2).split("\n").slice(1, -1).join("\n") + "\n";
+    const { popup, h } = await openToday();
+    press(find(popup.render(h.cx), "agent-tab-accounts")[0], h);
+    await later();
+    indexRuns()[0].done({ code: 1, stdout: "", stderr: "boom" });
+    await h.settle();
+    assert.equal(recallUsage(), null, "no index answer kept");
+    popup.close();
+    await later();
+  }
+  {
+    limitsOut = "@@usage\n";
+    const { popup, h } = await openToday();
+    press(find(popup.render(h.cx), "agent-tab-accounts")[0], h);
+    await later();
+    indexRuns()[0].done(sayJson(sums(1200000)));
+    await h.settle();
+    const drawn = popup.render(h.cx);
+    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits the popup before read, though this popup's read of them failed");
+    assert.equal(textOf(one(drawn, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
+    popup.close();
+    await later();
+  }
+  forgetPopupMemory();
+
+  // The clock set back after the day's timer was set: the timer rings before the day ends, and the
+  // draw it asks for sets it again for what is left of the day.
+  await seed(1200000);
+  {
+    const was = clock;
+    const { popup, h } = await openToday();
+    await later();
+    const ends = dayEnd(clock);
+    const atEnd = h.timers.filter((one) => one.after === ends - clock);
+    assert.equal(atEnd.length, 1);
+    clock = ends - 60000;
+    atEnd[0].fn(h.cx);
+    assert.equal(total(popup.render(h.cx)), "today $1.20", "the day hasn't ended");
+    assert.equal(h.timers.filter((one) => one.after === 60000).length, 1, "set again for the minute left");
+    indexRuns()[0].done(sayJson(sums(1200000)));
+    await h.settle();
+    popup.close();
+    clock = was;
+  }
+
   // Another local day: not drawn, and read at once.
   await seed(1200000);
   {
@@ -794,6 +846,47 @@ let spec;
     indexRuns()[0].done(sayJson(sums(800000)));
     await h.settle();
     assert.equal(total(popup.render(h.cx)), "today $0.80");
+    popup.close();
+  }
+
+  // Open across midnight while a run goes: the sums drawn are drawn again once, when the day they
+  // are of ends (the answer's ends), so yesterday's money doesn't stay on as today's.
+  await seed(1200000);
+  {
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "today $1.20");
+    await later();
+    assert.equal(indexRuns().length, 1, "a run goes");
+    const ends = dayEnd(clock);
+    const atEnd = h.timers.filter((one) => one.after === ends - clock);
+    assert.equal(atEnd.length, 1, "one timer, at the end of the day the sums are of");
+    clock = ends;
+    const notified = h.notified;
+    atEnd[0].fn(h.cx);
+    assert.equal(h.notified, notified + 1);
+    assert.equal(total(popup.render(h.cx)), null, "yesterday's sums are no longer drawn as today's");
+    indexRuns()[0].done(sayJson(sums(300000)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), "today $0.30");
+    popup.close();
+  }
+  // The clock jumps past the end of that day while a run goes: the timer, set as a delay, would
+  // ring late, so the popup's tick draws the tab again, once.
+  await seed(1200000);
+  {
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "today $1.20");
+    await later();
+    assert.equal(indexRuns().length, 1, "a run goes");
+    clock = dayEnd(clock) + 1000;
+    const notified = h.notified;
+    popup.tick(h.cx);
+    assert.equal(h.notified, notified + 1, "drawn again at the tick");
+    assert.equal(total(popup.render(h.cx)), null, "yesterday's sums are no longer drawn as today's");
+    popup.tick(h.cx);
+    assert.equal(h.notified, notified + 1, "once");
+    indexRuns()[0].done(sayJson(sums(300000)));
+    await h.settle();
     popup.close();
   }
 }

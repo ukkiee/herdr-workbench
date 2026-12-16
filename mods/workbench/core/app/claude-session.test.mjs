@@ -272,6 +272,40 @@ let record;
   assert.deepEqual([failed.ok, failed.record.looked, failed.record.fallback?.at], [false, undefined, T0 + 1]);
 }
 
+// The candidates found, a line that then can't be taken out whole (tail failing, or the file cut
+// short meanwhile) fails the look as a missing awk does: the response before falls back and the
+// next read looks again. tail stands in for the real one: the first call (the window the
+// candidates are picked from) runs it, the later ones fail or cut the file first.
+{
+  const shims = join(base, "bin-tail");
+  mkdirSync(shims);
+  const realTail = spawnSync("/bin/sh", ["-c", "command -v tail"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(shims, "tail"), [
+    "#!/bin/sh",
+    "n=$(cat \"$TAIL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$TAIL_COUNT\"",
+    `[ "$n" -le 1 ] && exec ${realTail} "$@"`,
+    "case $TAIL_MODE in fail) echo 'tail: read error' >&2; exit 1;; cut) : > \"$TAIL_FILE\"; exec " + realTail + " \"$@\";; esac",
+    "",
+  ].join("\n"));
+  chmodSync(join(shims, "tail"), 0o755);
+  const plain = join(sub.path, "projects", "-work-my-repo-x", "taken.jsonl");
+  for (const mode of ["fail", "cut"]) {
+    writeFileSync(plain, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: 20 }, () => user("x".repeat(400))), ""].join("\n"));
+    const count = join(base, `tail-count-${mode}`);
+    const shimmed = { exec: async (command, args, options) => {
+      const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout,
+        env: { ...process.env, PATH: `${shims}:${process.env.PATH}`, TAIL_COUNT: count, TAIL_MODE: mode, TAIL_FILE: plain } });
+      if (r.error) throw r.error;
+      return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+    } };
+    const tail = takeRecord(null, (await readRecord(port, plain, null, { max: 4000 })).chunk);
+    const before = { ...tail, last: { at: T0 + 1 } };
+    const failed = await lookBack(shimmed, plain, tail, before);
+    assert.deepEqual([failed.ok, failed.record.looked, failed.record.fallback?.at], [false, undefined, T0 + 1], mode);
+    assert.equal(failed.msg.key, "status.recordFailed", mode);
+  }
+}
+
 // The response just before the first bytes read: looked for in the `back` bytes before where those
 // bytes start, not before where they end, and a response cut by their start is found whole.
 {
@@ -290,6 +324,21 @@ let record;
   const cut = takeRecord(null, (await readRecord(port, near, null, { max: size - Buffer.byteLength(head) + 200 })).chunk);
   assert.equal(cut.last, null);
   assert.equal((await lookBack(port, near, cut, null, { back: 4000 })).record.last?.at, T0 + 3000);
+}
+
+// The bytes looked through start inside a line, one byte into a character of three: that line is
+// cut by where the look starts, not a line taken out short, so the look doesn't fail on it.
+{
+  const wide = join(sub.path, "projects", "-work-my-repo-x", "wide.jsonl");
+  const first = request("r1", T0) + "\n";
+  const response = JSON.stringify({ note: "가".repeat(200), ...JSON.parse(answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 })) });
+  const fillers = Array.from({ length: 12 }, () => user("x".repeat(400))).join("\n") + "\n";
+  writeFileSync(wide, first + response + "\n" + fillers);
+  const tail = takeRecord(null, (await readRecord(port, wide, null, { max: 4000 })).chunk);
+  assert.ok(tail.last === null && tail.start > Buffer.byteLength(first + response), "the response is before the bytes read");
+  const inside = Buffer.byteLength(first + '{"note":"') + 3 * 10 + 1;
+  const looked = await lookBack(port, wide, tail, null, { back: tail.start - inside });
+  assert.deepEqual([looked.ok, looked.msg, looked.record.looked], [true, undefined, true]);
 }
 
 // Cut short in place (the same file, smaller than the read before ended): what the read before

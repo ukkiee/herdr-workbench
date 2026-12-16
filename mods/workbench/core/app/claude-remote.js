@@ -61,7 +61,9 @@ export const REMOTE_SCRIPT = [
   "printf '@@answer\\t%s\\n' \"$pick_d\"",
   "[ \"$pick_j\" = - ] && exit 0",
   "f=$pick_j",
-  "set -- $(wc -c < \"$f\"); end=$1",
+  "end=$(wc -c < \"$f\") || { echo \"cannot read $f\" >&2; exit 3; }",
+  "set -- $end; end=$1",
+  "case $end in ''|*[!0-9]*) echo \"cannot read the size of $f\" >&2; exit 3;; esac",
   "start=$((end - max)); [ \"$start\" -gt 0 ] || start=0; pick",
   "case $cands in *\"$nl\"more\"$nl\"*) ;; *) if [ \"$start\" -gt 0 ]; then start=$((end - back)); [ \"$start\" -gt 0 ] || start=0; pick; fi;; esac",
   "batch",
@@ -84,7 +86,8 @@ const UNANSWERED = Symbol("unanswered");
 // readRemoteAgent(port, state, agent, machine) → the agent's state after one read on machine,
 // in readAgent's shape (status-agent.js), kind "claude", with machine set, accounts kept for a later read of
 // this computer, limits null and record { last } (takeRecord's last, or null before an
-// answer). A failure keeps the session and record read before.
+// answer). A failure keeps the session and record read before: one there too (the record picked
+// unreadable, or a candidate's line that came out short, answerOf's failed).
 //   machine: the name of the machine of the agent's space (spaces()[i].machine)
 export async function readRemoteAgent(port, state, agent, machine) {
   const now = port.now();
@@ -98,6 +101,7 @@ export async function readRemoteAgent(port, state, agent, machine) {
   if (!read.ok) return { ...next, fail: read.fail };
   const found = sessionOf(read.stdout, next.pid);
   if (!found) return { ...next, session: null, record: null };
+  if (found.said.failed) return { ...next, fail: failure(machine, `cannot read ${found.session.path} whole`) };
   return { ...next, session: found.session, record: { last: lastOf(found.said) } };
 }
 
