@@ -181,7 +181,7 @@ const flat = (text) => text.replace(/\s+/g, " ").trim();
     "view-conflicts.js": "the Conflicts dialog's working-tree file",
     "view-file.js": "the File tab's file",
     "view-status-bar.js": "the Status bar's Claude Code `sessions/<pid>.json`",
-    "worktree-host.js": "New Worktree's Herdr `settings.json` and `plugins.json`",
+    "worktree-host.js": "New Worktree's Herdr `settings.json`",
   };
   const readers = Object.entries(code)
     .filter(([, text]) => [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"herdr"/g)].some((m) => /\breadTextFile\b/.test(m[1])))

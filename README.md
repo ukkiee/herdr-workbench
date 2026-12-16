@@ -468,14 +468,13 @@ their license.
   against a branch or a commit, two commits, a file against its commit's parents, the
   repository at a revision, history up to a commit, Get from Revision or Branch. While
   one of these tabs has the focus, the panels show the repository it was opened on.
-- **New Worktree** from a branch, opened as a new space. The location starts where Herdr's
-  own New worktree puts one: `<worktrees.directory>/<repository>/<branch>` from Herdr's
-  settings.json (`~/.herdr/worktrees` when it isn't set), the branch in lowercase letters,
-  digits and dashes. A remote branch without New branch becomes the local branch of its
-  name, tracking it; a new branch made from a remote branch tracks nothing. For a space on
-  this computer, every enabled Herdr plugin that listens for `worktree.created` runs first,
-  each for up to 5 minutes; one that fails or runs out of time shows a warning, and the
-  worktree and its space stay.
+- **New Worktree** from a branch, opened as a new space that sits under the repository in
+  the sidebar. The location starts where Herdr puts a worktree it makes:
+  `<worktrees.directory>/<repository>/<branch>` from Herdr's settings.json
+  (`~/.herdr/worktrees` when it isn't set), the branch's letters, digits, `.`, `_` and `-`
+  kept as they are and anything else a dash. A remote branch without New branch becomes
+  the local branch of its name, tracking it; a new branch made from a remote branch tracks
+  nothing. As when Herdr makes a worktree, no Herdr plugin runs after it.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
   git command Workbench ran that may change the repository and its output (the start and
   the end of a long one), under a row for each day, with passwords and tokens in URLs

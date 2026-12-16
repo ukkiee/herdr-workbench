@@ -1,16 +1,15 @@
 // New Worktree dialog: Source branch ▾ (with a warning when another worktree has it
 // checked out), ☐ New branch [field], Location [path] with a line on what it is, Cancel
-// and Create Worktree and Open. The location is where Herdr's own New worktree puts one
+// and Create Worktree and Open. The location is where Herdr puts a worktree it makes
 // (git-worktree.js worktreesRoot, worktreePlace, worktreePath) and follows the branch until
-// it is edited; when Herdr's setting can't be used the line under it says why and the
-// field stays empty for a path typed in.
+// it is edited; when Herdr's setting or the folder can't be used the line under it says
+// why and the field stays empty for a path typed in.
 //
 // The dialog runs no git that writes: it asks the screen copy that opened it
 // (props.owner) to make the worktree under the repository's write lock
-// ("worktree-create" in serve-actions.js). That copy then, with the lock given back, runs
-// the worktree setup step on this computer (afterWorktreeCreate) and opens the new space
-// on the folder, on the space's machine. Herdr closes a dialog on Esc even while it waits;
-// the opener still finishes, runs the setup and opens the space.
+// ("worktree-create" in serve-actions.js), and that copy opens the new space on the
+// folder, on the space's machine. Herdr closes a dialog on Esc even while it waits; the
+// opener still finishes and opens the space.
 //
 // props: { view: "worktree", root, on, source: { name, scope } | null, owner, lang, who, overlay }.
 
@@ -18,10 +17,9 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, theme, run, pickFolder } from "herdr";
 import { makeGit } from "../../out/git.js";
-import { accessOf } from "../../out/file-access.js";
-import { readHerdrSettings, folderNames, setupPlan, runHook } from "../../out/worktree-host.js";
+import { readHerdrSettings, homeOn, placeOn, takenOn } from "../../out/worktree-host.js";
 import { worktreeSources, worktreesRoot, worktreePlace, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
-import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure, broadcast, notify } from "../shared/ui.js";
+import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
 
 // openNewWorktree(host, repo, source, who): New Worktree… from the VCS widget popup
@@ -34,45 +32,20 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
   openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: from, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 300 });
 }
 
-// The opener's side of "worktree-create" { source, newBranch, path, on, tag } (serve-actions.js),
-// under the lock: makes the worktree.
+// The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js):
+// makes the worktree, then a new space on its folder on the same machine. The space gets
+// no name, as one Herdr makes for a worktree: it then follows the checkout's folder and
+// sits under the repository in the sidebar.
 export async function runWorktreeCreate(git, root, args) {
   const source = args.source && typeof args.source.name === "string" ? { name: args.source.name, scope: args.source.scope === "remote" ? "remote" : "local" } : null;
-  return createWorktree(git, root, {
+  const r = await createWorktree(git, root, {
     source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path: typeof args.path === "string" ? args.path : "",
   });
-}
-
-// The progress the opener tells the dialog that asked (props tag) while the setup runs.
-const SETUP_EVENT = "worktree-setup";
-
-// afterWorktreeCreate(panel, args, r): once the worktree is made (r: runWorktreeCreate's,
-// with path and branch) and the lock given back: the worktree setup step, on this
-// computer only, then a new space on the folder on the space's machine. The setup runs each
-// Herdr plugin with a worktree.created command, one after another, each for at most
-// worktree-setup.js SETUP_TIMEOUT; one that fails or runs out of time is a warning
-// notice naming it, and the worktree stays and its space still opens.
-export async function afterWorktreeCreate(panel, args, r) {
-  const on = typeof args.on === "string" ? args.on : null;
-  const tag = typeof args.tag === "string" ? args.tag : null;
-  if (!on) await runSetup(panel, { path: r.path, branch: r.branch ?? null }, tag);
-  run("space.new", { folder: r.path, machine: on ?? "", name: r.branch });
-}
-
-async function runSetup(panel, worktree, tag) {
-  const t = panel.t;
-  const plan = await setupPlan(worktree);
-  if (!plan.ok) {
-    notify({ title: t("worktree.setupSkipped"), body: t(plan.msg.key, plan.msg.args), level: "warning" }, t);
-    return;
+  if (r.ok) {
+    const on = typeof args.on === "string" ? args.on : null;
+    run("space.new", { folder: r.path, machine: on ?? "" });
   }
-  for (const hook of plan.hooks) {
-    if (tag) broadcast({ type: SETUP_EVENT, tag, plugin: hook.name });
-    const done = await runHook(hook);
-    if (done.ok) continue;
-    const body = typeof done.code === "number" ? t("worktree.setupExit", { code: done.code, said: done.err }) : t("worktree.setupStopped", { err: done.err });
-    notify({ title: t("worktree.setupFailed", { plugin: hook.name }), body, level: "warning" }, t);
-  }
+  return r;
 }
 
 const LABEL_W = 110;
@@ -92,16 +65,16 @@ export default class NewWorktree {
     this.error = null;
     this.suggested = "";
     // Where suggested locations go (git-worktree.js worktreePlace), or null; placeNote: why
-    // there is none. setting: the plugin the opener's setup step runs now (event).
+    // there is none, or why the last suggestion in it failed. asked: the latest suggestion
+    // asked for (follow).
     this.place = null;
     this.placeNote = null;
-    this.setting = null;
-    this.tag = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    this.asked = 0;
     this.handle = cx.focus_handle();
     this.branchInput = InputState.new({ value: "" });
     this.branchInput.on("change", (_e, cx) => {
       if (this.branchInput.value().trim()) this.makeBranch = true;
-      this.error = null; this.follow(); cx.notify();
+      this.error = null; this.follow(cx); cx.notify();
     });
     this.branchInput.on("submit", (_e, cx) => this.ok(cx));
     this.pathInput = InputState.new({ value: "" });
@@ -113,12 +86,12 @@ export default class NewWorktree {
   read(cx) {
     if (!this.root) return;
     cx.spawn(async (cx) => {
-      const [settings, home] = await Promise.all([readHerdrSettings(), accessOf(this.on).home().catch(() => null)]);
+      const [settings, home] = await Promise.all([readHerdrSettings(), homeOn(this.on)]);
       const base = worktreesRoot(settings, home);
-      const place = base.ok ? await worktreePlace(makeGit(exec, this.on, { wait: this.wait }), this.root, base.root, (folder) => folderNames(this.on, folder)) : base;
+      const place = base.ok ? await worktreePlace(makeGit(exec, this.on, { wait: this.wait }), this.root, base.root, placeOn(this.on)) : base;
       if (place.ok) this.place = place;
       else this.placeNote = failureOf(this.t, place);
-      this.follow();
+      this.follow(cx);
       cx.notify();
     });
     cx.spawn(async (cx) => {
@@ -128,21 +101,30 @@ export default class NewWorktree {
       const w = this.wanted;
       this.source = (w && r.branches.find((b) => b.name === w.name && b.scope === w.scope))
         ?? r.branches.find((b) => b.scope === "local" && b.name === r.current) ?? r.branches[0] ?? null;
-      this.follow();
+      this.follow(cx);
       cx.notify();
     });
   }
 
   // The location follows the branch while it still shows what was suggested. A remote
-  // source without a new branch is checked out as the local branch of its name.
-  follow() {
+  // source without a new branch is checked out as the local branch of its name. Whether a
+  // name is taken is the machine's answer, so it comes later: one for an older branch is
+  // dropped.
+  follow(cx) {
     if (!this.root) return;
     const s = this.source;
-    const branch = (this.makeBranch && this.branchInput.value().trim()) || (s?.scope === "remote" ? s.local : s?.name) || "";
-    const next = worktreePath(this.place, branch);
-    const now = this.pathInput.value();
-    if (now === this.suggested && next !== now) this.pathInput.set_value(next);
-    this.suggested = next;
+    const branch = (this.makeBranch && this.branchInput.value().trim()) || (s?.scope === "remote" ? s.local ?? s.name : s?.name) || "";
+    const asked = ++this.asked, place = this.place;
+    cx.spawn(async (cx) => {
+      const r = await worktreePath(place, branch, takenOn(this.on));
+      if (asked !== this.asked) return;
+      if (place) this.placeNote = r.ok ? null : failure(r.err, this.t);
+      const next = r.ok ? r.path : "";
+      const now = this.pathInput.value();
+      if (now === this.suggested && next !== now) this.pathInput.set_value(next);
+      this.suggested = next;
+      cx.notify();
+    });
   }
 
   // Another write on the repository, or null. This dialog's own runs under `waiting`.
@@ -156,11 +138,10 @@ export default class NewWorktree {
     cx.notify();
     const args = {
       root: this.root, on: this.on, source: { name: this.source.name, scope: this.source.scope },
-      newBranch: this.makeBranch ? this.branchInput.value().trim() : "", path: this.pathInput.value().trim(), tag: this.tag,
+      newBranch: this.makeBranch ? this.branchInput.value().trim() : "", path: this.pathInput.value().trim(),
     };
     askOwner(this, "worktree-create", args, this.who, cx, (r) => {
       this.waiting = false;
-      this.setting = null;
       if (r.ok) close(this.overlay);
       else this.error = failureOf(this.t, r, "ui.gitFailed");
     });
@@ -179,7 +160,7 @@ export default class NewWorktree {
       const picked = await openMenu(this.bus, items, { width: 300, at, lang: this.lang });
       this.listOpen = false;
       const b = picked == null ? null : this.sources[Number(picked)];
-      if (!this.waiting && b) { this.source = b; this.error = null; this.follow(); }
+      if (!this.waiting && b) { this.source = b; this.error = null; this.follow(cx); }
       cx.notify();
     });
   }
@@ -195,13 +176,6 @@ export default class NewWorktree {
   }
 
   shut() { if (!this.waiting) close(this.overlay); }
-
-  // The opener's word that its setup step runs a plugin for this dialog's worktree.
-  event(e, cx) {
-    if (e?.type !== SETUP_EVENT || e.tag !== this.tag || !this.waiting || typeof e.plugin !== "string") return;
-    this.setting = e.plugin;
-    cx.notify();
-  }
 
   label(t, text) { return div().w(LABEL_W).flex_none().text_color(t.muted).child(text); }
 
@@ -226,7 +200,7 @@ export default class NewWorktree {
         .child(div().flex_1().min_w(0).child(`⚠ ${this.t("worktree.checkedOut")}`))))
       .child(h_flex().w_full().items_center()
         .child(h_flex().w(LABEL_W).flex_none().gap(6).items_center()
-          .child(checkbox("worktree-new-branch", this.makeBranch, t, { disabled: this.waiting, onClick: (_e, cx) => { this.makeBranch = !this.makeBranch; this.error = null; this.follow(); if (this.makeBranch) this.branchInput.focus(); cx.notify(); } }))
+          .child(checkbox("worktree-new-branch", this.makeBranch, t, { disabled: this.waiting, onClick: (_e, cx) => { this.makeBranch = !this.makeBranch; this.error = null; this.follow(cx); if (this.makeBranch) this.branchInput.focus(); cx.notify(); } }))
           .child(div().text_color(t.muted).child(this.t("worktree.newBranch"))))
         .child(this.field("worktree-branch", this.branchInput, t, { disabled: !this.makeBranch })))
       .child(h_flex().w_full().gap(6).items_center().child(this.label(t, this.t("worktree.location")))
@@ -239,7 +213,7 @@ export default class NewWorktree {
       body, onClose: () => this.shut(),
       footer: [
         button("worktree-cancel", this.t("dialogs.cancel"), t, { disabled: this.waiting, onClick: () => this.shut() }),
-        button("worktree-ok", this.waiting && this.setting ? this.t("worktree.settingUp", { plugin: this.setting }) : this.t("worktree.create"), t, { kind: "primary", disabled: !this.ready() && !this.waiting, busy: this.waiting, onClick: (_e, cx) => this.ok(cx) }),
+        button("worktree-ok", this.t("worktree.create"), t, { kind: "primary", disabled: !this.ready() && !this.waiting, busy: this.waiting, onClick: (_e, cx) => this.ok(cx) }),
       ],
     }).track_focus(this.handle).on_key_down((e, cx) => {
       if (e.key !== "escape") return;

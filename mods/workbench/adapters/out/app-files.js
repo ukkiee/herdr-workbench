@@ -77,12 +77,8 @@ const parseSettings = (text) => {
 // caller does differently (status-settings.js takeSettings): "missing" (no file yet), "ok" with
 // value (the settings object; an empty file is {}), "broken" (not one JSON object) and "error"
 // with err (the read failed). file: the file's path.
-export function readAppSettings() {
-  return readObjectFile(pathOf(SETTINGS));
-}
-
-// readObjectFile(file) → readAppSettings's answer for another file of one JSON object.
-export async function readObjectFile(file) {
+export async function readAppSettings() {
+  const file = pathOf(SETTINGS);
   let text;
   try { text = await readTextFile(file); } catch (error) { return { state: "error", file, err: String(error?.message ?? error) }; }
   if (text == null) return { state: "missing", file };
