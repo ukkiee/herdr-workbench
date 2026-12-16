@@ -1083,7 +1083,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   폴더의 git이 그 worktree의 그 브랜치가 아님(`branches.worktreeNotThere`), 그 기계의 Herdr 터미널(자기
   폴더나 포그라운드 프로세스의 폴더)이 들어가 있는 worktree. 터미널은 space에 있으면 그 space 이름을,
   아니면 터미널을 끝내거나 나가라고 말한다. 분리한 뒤 그 안의 에이전트가 커밋하면 어느 브랜치에도 없는
-  커밋이 쌓이기 때문이다. 터미널 위치는 git 읽기가 다 끝난 뒤에 읽고, space는 mod가 대신 닫지 않는다.
+  커밋이 쌓이기 때문이다. 터미널 위치는 git 읽기가 다 끝난 뒤에 읽고, 버튼을 누른 뒤에는 쓰기 바로 앞에
+  한 번 더 읽는다(마지막 git 읽기 동안 들어간 터미널도 보게). space는 mod가 대신 닫지 않는다.
   주 worktree와 잠긴 worktree는 거부하지 않는다. 분리는 폴더를 옮기거나 지우지 않아서다.
 - **읽은 대상은 물은 사본이 갖고, 대화상자는 그 번호만 돌려보낸다**(`asked-deletes.js`). 요청과
   답은 공유 값이라 잘릴 수 있어(`shareAnswer`) 경로를 실어 보내면 다른 곳을 바꿀 수 있다. 번호가
@@ -1096,7 +1097,10 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   물은 브랜치를 지운다. git은 symbolic ref를 확인하면서 같은 트랜잭션에서 바꾸지 못하므로(같은 ref를 두
   번 쓰는 트랜잭션은 거절) `update-ref --stdin` 한 번에 트랜잭션 셋을 둔다: HEAD를 그 브랜치에서
   mod의 ref(`refs/git-tools/detaching/<name>`, 그 커밋)로 옮기며 옛 대상을 확인하고, HEAD를 그 커밋에
-  떼고, 그 ref를 지운다. `symref-delete`로 HEAD를 지웠다 만드는 길은 HEAD의 reflog까지 지워서 쓰지
+  떼고, 그 ref를 지운다. 두 번째 트랜잭션은 브랜치 끝이 아직 마지막으로 읽은 커밋인지도 확인한다
+  (`verify`, 첫 트랜잭션에 두면 git이 HEAD의 대상을 두 번 쓴다고 거절한다). 그 사이에 다른 클라이언트가
+  그 브랜치에 커밋했으면 HEAD를 브랜치로 되돌리고 아무것도 지우지 않고 `branches.worktreeNewCommits`로
+  멈춘다: 옛 커밋에서 떼고 새 끝을 가진 브랜치를 지우지 않게. `symref-delete`로 HEAD를 지웠다 만드는 길은 HEAD의 reflog까지 지워서 쓰지
   않는다. exec에 stdin이 없어 트랜잭션은 변수에 담아 셸 별칭(`alias.gittools-detach`)으로 넘긴다.
   `symref-update`는 git 2.46부터라 더 낮은 git은 그 줄에서 멈추고 아무것도 바꾸지 않는다
   (`branches.detachNeedsGit`). 답이 어떻든 HEAD를 다시 읽는다: 분리돼 있으면 그대로 가고, mod의 ref에
@@ -1104,6 +1108,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **진행 중인 merge·cherry-pick·revert는 분리 전에 거부한다**(`branches.worktreeOperation`,
   `readOperation`). ref만 쓰는 분리는 git이 거부하지 않아 `MERGE_HEAD` 등이 남고, 그 Continue가 브랜치가
   아니라 분리된 HEAD에 커밋하기 때문이다. rebase는 이미 HEAD가 분리돼 있어 여기 닿지 않는다.
+  그 worktree의 git 폴더 경로에 줄바꿈이 있으면 진행 중 작업을 확실히 읽지 못해(`readOperation`은 git이
+  준 경로를 줄로 나눈다) 거부한다(`branches.worktreeOperationUnread`).
 - **git이 분리를 거부하면 그 이유를 그대로 띠로 보이고 아무것도 바꾸지 않는다**
   (`branches.detachFailed`). 분리 뒤 삭제의 실패 답은 결과가 아니다(git은 지웠는데 답만 사라질 수
   있다). 그 worktree의 HEAD와 브랜치 ref를 다시 읽어, 브랜치가 없으면 성공, 분리됐고 브랜치가 남았으면
@@ -3753,9 +3759,17 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 터미널이 worktree 안에 있는지는 Herdr가 알려 주는 폴더 문자열로만 가린다. 링크로 닿은 폴더
   (`/private/tmp` 대신 `/tmp`)는 안으로 보지 않고, Herdr가 아직 새 폴더를 모르는 셸은 옛 폴더로 본다.
   두 번째 쓰기 잠금의 키는 git이 적어 둔 worktree 경로라, 같은 폴더를 링크로 연 화면은 다른 잠금을 쓴다.
-- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트가 마지막 확인과 분리 사이에
-  그 worktree에서 커밋하면 그 커밋도 분리된 HEAD에 남는다. 병합 안 된 커밋을 물었던 브랜치는 그 끝에서
-  기록되고 지워지고, 묻지 않았던 브랜치는 삭제가 거부되어 worktree만 분리된 채 남는다.
+- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트·훅이 같은 worktree를 같은 순간에 바꾸는 경우는
+  막지 않는다. 분리 직전에 그 브랜치에 들어온 커밋은 분리를 멈추지만(`branches.worktreeNewCommits`), 다음은
+  막지 않는다:
+  - 다른 클라이언트가 같은 커밋에서 먼저 HEAD를 떼면, mod의 트랜잭션은 거절되지만 다시 읽은 HEAD가 그
+    커밋이라 분리된 것으로 보고 브랜치를 지운다.
+  - 마지막 확인 뒤 그 폴더가 같은 브랜치·같은 커밋의 다른 clone으로 바뀌면 그 clone의 HEAD를 뗀다.
+  - 첫 트랜잭션 뒤에 멈춘 분리를 되돌리는 쓰기가 실패해도 확인하지 않아, HEAD가
+    `refs/git-tools/detaching/<name>`에 남은 채 보통의 분리 실패로 알린다("changed" 없이).
+  - 분리 뒤 HEAD를 읽지 못하면 분리됐어도 "HEAD가 아직 브랜치에 있다"는 분리 실패로 알린다("changed" 없이).
+  - 브랜치를 지운 답이 사라지면 성공으로 되살리지만 지운 브랜치 정보가 없어 Restore 알림이 이번 삭제를
+    가리키지 않는다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.

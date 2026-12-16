@@ -504,8 +504,8 @@ their license.
   the worktree is removed: changed, staged and untracked files stay as they are, and removing
   the worktree folder is left to Herdr's worktree removal. The question also says how many
   commits only that branch has; they stay at that worktree's HEAD. If the branch leaves that
-  worktree or that count changes before you press the button, nothing changes and the error
-  says what changed. Refused, with the reason in the error: a branch checked out in more than
+  worktree or that count changes before you press the button, or a commit lands on the branch
+  as the button runs, nothing changes and the error says what changed. Refused, with the reason in the error: a branch checked out in more than
   one worktree, a worktree whose folder is gone or can't be entered, and one a Herdr terminal
   is in (close the space it's in, or end that terminal), since an agent there would go on
   committing on no branch. A merge, cherry-pick or revert in progress there is refused too, so
