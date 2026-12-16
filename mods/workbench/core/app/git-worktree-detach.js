@@ -72,7 +72,13 @@ export async function readDetachDelete(git, root, name, { spacesAt = () => ({ sp
   if (!there.ok) return refused(`Cannot delete branch '${name}': git in the folder at ${path} doesn't see the branch checked out there.`, { key: "branches.worktreeNotThere", args });
   const count = await unmergedCount(git, root, name);
   if (!count.ok) return count;
-  // A shell or an agent there would go on committing to a detached HEAD, on no branch.
+  return occupied(name, path, spacesAt) ?? { ok: true, target: { name, path, unmerged: count.n } };
+}
+
+// occupied(name, path, spacesAt) → the refusal when a terminal is in the worktree now, or null.
+//   A shell or an agent there would go on committing to a detached HEAD, on no branch.
+function occupied(name, path, spacesAt) {
+  const args = { name, path };
   const using = spacesAt(path) ?? {};
   const spaces = Array.isArray(using.spaces) ? using.spaces : [], loose = Array.isArray(using.terminals) ? using.terminals : [];
   if (spaces.length > 0) {
@@ -83,7 +89,7 @@ export async function readDetachDelete(git, root, name, { spacesAt = () => ({ sp
     return refused(err, { key: "branches.worktreeInUse", args: { ...args, spaces: listed, n } });
   }
   if (loose.length > 0) return refused(`Cannot delete branch '${name}': a terminal is in the worktree at ${path}. End it or leave that folder first.`, { key: "branches.worktreeTerminal", args });
-  return { ok: true, target: { name, path, unmerged: count.n } };
+  return null;
 }
 
 // detachAndDelete(git, root, target, { spacesAt }) → deleteBranch's answer, with changed: true
@@ -92,9 +98,11 @@ export async function readDetachDelete(git, root, name, { spacesAt = () => ({ sp
 //   refusal holds now, the branch is checked out somewhere else or nowhere
 //   (branches.worktreeMoved), it has another count of commits only it has than the question
 //   showed (branches.worktreeNewCommits), or a merge, cherry-pick or revert is in progress
-//   there (branches.worktreeOperation), nothing changes. Then the worktree's HEAD is detached
-//   at the commit it is on only while it still points at refs/heads/<name> (detachHead): no
-//   file, index entry or prepared commit message there changes. Not detached (git refusing,
+//   there (branches.worktreeOperation) or can't be ruled out (branches.worktreeOperationUnread),
+//   nothing changes. A terminal there is asked about once more after the last read. Then the
+//   worktree's HEAD is detached at the commit it is on only while it still points at
+//   refs/heads/<name> and that branch is still at that commit (detachHead; a commit since is
+//   branches.worktreeNewCommits): no file, index entry or prepared commit message there changes. Not detached (git refusing,
 //   or a git older than 2.46: branches.detachFailed, branches.detachNeedsGit) changes nothing.
 //   Then the branch is deleted, recorded as any Delete is; asked about its commits only when
 //   the question was. A failed delete is read again: the branch gone is a success, the
@@ -105,18 +113,27 @@ export async function detachAndDelete(git, root, target, ports = {}) {
   const now = await readDetachDelete(git, root, name, ports);
   if (!now.ok) return { ...now, unmerged: 0 };
   if (!now.target || now.target.path !== path) return { ...moved(name, path), unmerged: 0 };
-  if (now.target.unmerged !== target.unmerged) {
-    const n = now.target.unmerged;
-    return { ...refused(`Nothing was deleted: branch '${name}' has ${n} unmerged ${n === 1 ? "commit" : "commits"} now.`, { key: "branches.worktreeNewCommits", args: { name, n } }), unmerged: 0 };
-  }
+  if (now.target.unmerged !== target.unmerged) return { ...newCommits(name, now.target.unmerged), unmerged: 0 };
   // Detaching under one would change what its Continue commits to: the branch it started on
-  // would be gone.
+  // would be gone. readOperation splits git's paths at newlines, so a git folder with one in
+  // its path could hide a merge: refused, as an operation that can't be ruled out.
+  const gitDir = await git.read(null, ["-C", path, "rev-parse", "--absolute-git-dir"]);
+  if (!gitDir.ok) return { ...gitDir, ok: false, unmerged: 0, err: gitDir.err || "git rev-parse failed." };
+  if (gitDir.out.replace(/\n$/, "").includes("\n")) return { ...refused(`Nothing was deleted: whether a merge, cherry-pick or revert is in progress in the worktree at ${path} couldn't be read, as its git folder's path has a line break.`, { key: "branches.worktreeOperationUnread", args: { name, path } }), unmerged: 0 };
   const op = await readOperation(git, path);
   if (!op.ok) return { ...op, ok: false, unmerged: 0 };
   if (op.kind) return { ...refused(`Nothing was deleted: a ${op.kind} is in progress in the worktree at ${path}. Finish or abort it first.`, { key: "branches.worktreeOperation", args: { name, path, kind: op.kind } }), unmerged: 0 };
   const tip = await headCommit(git, path);
   if (!tip.ok || !tip.hash) return { ...tip, ok: false, unmerged: 0, err: tip.err || "git rev-parse failed." };
+  // Last before the write: a terminal may have gone in while the reads above ran.
+  const using = occupied(name, path, ports.spacesAt ?? (() => null));
+  if (using) return { ...using, unmerged: 0 };
   const detached = await detachHead(git, path, name, tip.hash);
+  if (detached.advanced) {
+    const count = await unmergedCount(git, root, name);
+    if (!count.ok) return { ...count, ok: false, unmerged: 0 };
+    return { ...newCommits(name, count.n), unmerged: 0 };
+  }
   if (!detached.ok) return { ...detached, unmerged: 0 };
   const d = await deleteBranch(git, root, name, { confirmed: target.unmerged > 0 });
   if (d.ok) return { ...d, changed: true };
@@ -135,13 +152,17 @@ export async function detachAndDelete(git, root, target, ports = {}) {
     msg: { key: "branches.detachUnknown", args: { name, path, err: why } } };
 }
 
+const newCommits = (name, n) => refused(`Nothing was deleted: branch '${name}' has ${n} unmerged ${n === 1 ? "commit" : "commits"} now.`, { key: "branches.worktreeNewCommits", args: { name, n } });
 const moved = (name, path) => refused(`Nothing was deleted: branch '${name}' is no longer checked out in the worktree at ${path}.`, { key: "branches.worktreeMoved", args: { name, path } });
 
 // detachHead(git, path, name, oid) → { ok: true } once HEAD in `path` is detached at `oid`,
-//   or a refusal with nothing changed.
+//   { ok: false, advanced: true } when the branch had moved on from `oid` (another client
+//   committed after the last read), or a refusal; nothing changed in both.
 //   git can't check a symbolic ref and replace it in one transaction, so it takes three, in
 //   one update-ref run: HEAD moves from refs/heads/<name> (checked as it is written) to a ref
-//   of its own at `oid`, then is detached at `oid`, then that ref goes. Another git client
+//   of its own at `oid`, then is detached at `oid` while the branch is still at `oid` (so never
+//   at an older commit than the branch's; checked here, as git refuses a check of the branch in
+//   the transaction that moves HEAD off it), then that ref goes. Another git client
 //   switching the worktree before the first finds HEAD elsewhere and nothing changes; between
 //   the first two, it would find HEAD on a ref no one else checks out.
 //   symref-update needs git 2.46.
@@ -149,7 +170,7 @@ async function detachHead(git, path, name, oid) {
   const own = `refs/${KEPT}/detaching/${name}`;
   const lines = [
     "start", `create ${own} ${oid}`, `symref-update HEAD ${own} ref ${HEADS}${name}`, "prepare", "commit",
-    "start", `update HEAD ${oid} ${oid}`, "prepare", "commit",
+    "start", `verify ${HEADS}${name} ${oid}`, `update HEAD ${oid} ${oid}`, "prepare", "commit",
     "start", `delete ${own} ${oid}`, "prepare", "commit",
   ];
   const r = await updateRefs(git, path, lines, name);
@@ -165,12 +186,18 @@ async function detachHead(git, path, name, oid) {
   }
   const err = r.ok ? "HEAD is still on a branch." : r.err || "git update-ref failed.";
   if (!head.ok) return { ok: false, code: -1, out: "", err: `Nothing was deleted: git couldn't detach the worktree at ${path}: ${err}`, msg: { key: "branches.detachFailed", args: { path, err } } };
-  const ref = head.out.trim();
+  let ref = head.out.trim();
   if (ref === own) {
     // Stopped between the first and second transactions: put the branch back.
     await updateRefs(git, path, ["start", `symref-update HEAD ${HEADS}${name} ref ${own}`, "prepare", "commit", "start", `delete ${own} ${oid}`, "prepare", "commit"], name);
+    const back = await headBranch(git, path);
+    if (back.ok) ref = back.out.trim();
   } else if (ref !== HEADS + name) return moved(name, path);
   if (/unknown command: symref-update/.test(err)) return refused(`Nothing was deleted: detaching the worktree at ${path} needs git 2.46 or later.`, { key: "branches.detachNeedsGit", args: { path } });
+  if (ref === HEADS + name) {
+    const at = await headCommit(git, path);
+    if (at.ok && at.hash && at.hash !== oid) return { ok: false, advanced: true };
+  }
   return { ok: false, code: -1, out: "", err: `Nothing was deleted: git couldn't detach the worktree at ${path}: ${err}`, msg: { key: "branches.detachFailed", args: { path, err } } };
 }
 
