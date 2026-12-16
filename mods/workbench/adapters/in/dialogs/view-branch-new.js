@@ -2,6 +2,8 @@
 // dialog with other words): about the commits only that branch has, or about the worktree
 // that has it checked out, which goes first (git-worktree-remove.js). Either is one question:
 // what it shows was read before it opened, and the owner reads it again when it is answered.
+// A worktree is only removed when nothing in it would be lost; otherwise the panel's strip
+// says why and no question opens.
 //
 // Neither runs git that writes: they ask the Log panel copy that opened them
 // (props.owner) to create or delete the branch under the repository's write lock
@@ -23,14 +25,31 @@ import { makeGit } from "../../out/git.js";
 import { checkBranchName, createBranch, deleteBranch } from "../../../core/app/git-branch.js";
 import { readWorktreeDelete, removeWorktreeAndDelete, spacesInside } from "../../../core/app/git-worktree-remove.js";
 import { keepAsked, takeAsked } from "../logic/asked-deletes.js";
-import { openDialog, dialogFrame, button, checkbox, close, scriptedRepo, askOwner, serveRequest, writeBlock, workName, scrollText, sentence, failureOf } from "../shared/ui.js";
+import { openDialog, dialogFrame, button, checkbox, close, scriptedRepo, askOwner, serveRequest, writeBlock, workName, scrollText, sentence, failureOf, notify } from "../shared/ui.js";
 
 const NAME_COMMAND = "branch-new-name:";
 
-// spacesUsing(path, on) → the names of the spaces with a terminal in the worktree at `path`
-// on machine `on` (git-worktree-remove.js spacesInside), read from Herdr now.
+// spacesUsing(path, on) → { spaces, terminals }: the terminals in the worktree at `path` on
+// machine `on` (git-worktree-remove.js spacesInside), read from Herdr now.
 export function spacesUsing(path, on = null) {
   return spacesInside({ terminals: terminals(), panes: panes(), spaces: spaces() }, path, on);
+}
+
+// How long one look at a worktree may take: status and the index of a big one run on its
+// machine (git-worktree-remove.js INSPECT).
+const LOOK_TIMEOUT = 120000;
+
+// worktreePorts(on) → git-worktree-remove.js's ports for the repository on machine `on`.
+function worktreePorts(on) {
+  const sh = async (script, args) => {
+    try {
+      const r = await exec("sh", ["-c", script, "sh", ...args], { on, timeout: LOOK_TIMEOUT });
+      return { ok: r.code === 0, code: r.code, out: r.stdout ?? "", err: (r.stderr ?? "").trim() || (r.code === 0 ? "" : `sh exited with ${r.code}`) };
+    } catch (error) {
+      return { ok: false, code: -1, out: "", err: String(error?.message ?? error) };
+    }
+  };
+  return { sh, spacesAt: (path) => spacesUsing(path, on) };
 }
 
 // askDelete(repo, name, r, { keeper, chosen, lang }) → what a panel's Delete returns
@@ -49,7 +68,7 @@ export async function askDelete(repo, name, r, { keeper, chosen = false, lang } 
     return { ok: false, quiet: true };
   }
   if (r.msg?.key !== "branches.checkedOutElsewhere" || !keeper) return r;
-  const read = await readWorktreeDelete(repo.git, repo.root, name, { spacesAt: (path) => spacesUsing(path, repo.on) });
+  const read = await readWorktreeDelete(repo.git, repo.root, name, worktreePorts(repo.on));
   if (!read.ok) return read;
   if (!read.target) return r;
   const ask = keepAsked(keeper, repo, read.target);
@@ -89,7 +108,9 @@ export function serveBranch(panel, e, cx) {
 // runAskedDelete(panel, git, repo, args) → removeWorktreeAndDelete's answer
 //   The worktree delete request args { name, ask } names (asked-deletes.js), run by the screen
 //   that asked, under the lock of that worktree too: a screen on it may be checking out or
-//   fetching there. The caller holds the lock of `repo` (serveRequest).
+//   fetching there. The caller holds the lock of `repo` (serveRequest). A screen without the
+//   Log panel's Restore notice (panel.noteDeleted) tells the success in a notification, which
+//   stays when Esc closed the dialog first.
 export async function runAskedDelete(panel, git, repo, args, work = { key: "log.deleting" }) {
   const asked = takeAsked(panel, repo, args);
   if (!asked.ok) return asked;
@@ -100,7 +121,9 @@ export async function runAskedDelete(panel, git, repo, args, work = { key: "log.
     return { ok: false, code: -1, out: "", err: `Nothing was deleted: another git operation is running in the worktree at ${target.path}: ${label}`, msg: { key: "branches.worktreeBusy", args: { path: target.path, label } } };
   }
   try {
-    return await removeWorktreeAndDelete(git, repo.root, target, { spacesAt: (path) => spacesUsing(path, repo.on) });
+    const r = await removeWorktreeAndDelete(git, repo.root, target, worktreePorts(repo.on));
+    if (r.ok && typeof panel.noteDeleted !== "function") notify({ title: panel.t("branches.worktreeRemoved", { path: target.path, name: target.name }), level: "info" }, panel.t);
+    return r;
   } finally {
     panel.locks.release(there);
   }
@@ -128,8 +151,8 @@ export function openBranchNew({ root, on = null, from = null, label = "HEAD", na
 //   Asks before deleting local branch `name`, which has `unmerged` commits nothing else
 //   has (git-branch.js `deleteBranch` refused it and said how many), or, given `worktree`
 //   (readWorktreeDelete's target, for its words only) and `ask` (keepAsked's number), is
-//   checked out in that worktree. Delete (or Remove Worktree and Delete, Force Remove and
-//   Delete when the worktree has files to lose) has the owner do it, the screens are told
+//   checked out in that worktree. Delete (or Remove Worktree and Delete) has the owner do
+//   it, the screens are told
 //   "changed" the same way, and it closes; Cancel changes nothing. A failure stays in the
 //   dialog and goes to the owner's own strip or notification too. lang: as for openBranchNew.
 export function openBranchDelete({ root, on = null, name, unmerged = 0, worktree = null, ask = null, chosen = false, owner = null, lang } = {}) {
@@ -156,7 +179,7 @@ export default class BranchNewView {
       this.unmerged = Number(p.unmerged) || 0;
       // The worktree question's words; what is removed is what the owner kept (ask).
       const w = p.worktree && typeof p.worktree === "object" ? p.worktree : null;
-      this.target = w ? { path: String(w.path ?? ""), files: Number(w.files) || 0, unmerged: Number(w.unmerged) || 0 } : null;
+      this.target = w ? { path: String(w.path ?? ""), unmerged: Number(w.unmerged) || 0 } : null;
       this.ask = Number.isInteger(p.ask) ? p.ask : null;
       this.handle.focus();
       return;
@@ -249,14 +272,13 @@ export default class BranchNewView {
 
   renderDelete(t) {
     const n = this.unmerged, shut = () => this.shut(), writing = this.writing(), said = this.error ?? writing, w = this.target;
-    // The worktree question: what goes with it, a line for each kind there is to lose.
+    // The worktree question, with the branch's own commits when it has some.
     const lines = w
       ? [this.t("branches.worktreeAsk", { name: this.name, path: w.path }),
-        ...(w.files > 0 ? [this.t("branches.worktreeFiles", { n: w.files })] : []),
         ...(w.unmerged > 0 ? [this.t("branches.worktreeUnmerged", { n: w.unmerged, name: this.name })] : [])]
       : [this.t("dialogs.branch.unmergedLost", { n, name: this.name })];
     const note = w ? "" : this.t("dialogs.branch.noOtherHas", { n });
-    const ok = !w ? "dialogs.branch.delete" : w.files > 0 ? "branches.forceRemoveAndDelete" : "branches.removeAndDelete";
+    const ok = w ? "branches.removeAndDelete" : "dialogs.branch.delete";
     const body = v_flex().size_full().min_h(0).px(14).py(12).gap(8)
       .children(lines.map((line) => div().w_full().child(line)))
       .when(Boolean(note), (el) => el.child(div().w_full().text_size(12).text_color(t.muted).child(note)))
