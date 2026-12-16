@@ -119,8 +119,8 @@ const tipOf = (wt) => raw(wt, ["rev-parse", "HEAD"]);
   assert.deepEqual(registered(dir), [dir, wt]);
 }
 
-// A merge in progress: git refuses to switch, and its reason is the answer. Nothing changes:
-// the merge, the branch and the worktree's HEAD stay.
+// A merge in progress is refused: its Continue would commit to a detached HEAD, the branch it
+// started on gone. Nothing changes: the merge, the branch and the worktree's HEAD stay.
 {
   const { dir, wt } = placed("merging");
   raw(dir, ["switch", "-q", "-c", "other"]);
@@ -130,8 +130,8 @@ const tipOf = (wt) => raw(wt, ["rev-parse", "HEAD"]);
   const read = await readDetachDelete(git, dir, "w");
   assert.equal(read.ok, true, read.err);
   const r = await detachAndDelete(git, dir, read.target);
-  worded(r, "branches.detachFailed");
-  assert.match(r.err, /merg/);
+  worded(r, "branches.worktreeOperation");
+  assert.equal(r.msg.args.kind, "merge");
   assert.equal(r.changed, undefined);
   assert.equal(headOf(wt), "refs/heads/w");
   assert.equal(exists(wt, "MERGE_HEAD"), true);
@@ -300,27 +300,138 @@ const tipOf = (wt) => raw(wt, ["rev-parse", "HEAD"]);
   assert.equal(r.changed, true);
   worded(r, "branches.detachedNotDeleted");
   assert.match(r.err, /cannot lock ref/);
-  assert.match(r.err, /git switch w/);
+  // The way back names the branch, not a command to paste: a name like topic/$v would be
+  // read by the shell.
+  assert.doesNotMatch(r.err, /git switch/);
+  assert.doesNotMatch(ko(r.msg.key, r.msg.args), /git switch/);
   assert.equal(headOf(wt), "HEAD");
   assert.equal(exists(dir, "refs/heads/w"), true);
 }
 
-// git's answer to the switch lost though it switched (the runner gave up waiting): the
-// worktree is read again, so the answer says it is detached, not that nothing changed.
+// The delete's answer lost though git deleted the branch: read again, it is a success. Both
+// reads failing: the answer says the outcome isn't known, not that the branch is still there.
+{
+  const { dir, wt } = placed("deleted-lost");
+  const read = await readDetachDelete(git, dir, "w");
+  const losing = Object.assign(async (cwd, args, o) => {
+    const r = await git(cwd, args, o);
+    return args.includes("branch") && args.includes("-D") ? { ok: false, code: -1, out: "", err: "no answer" } : r;
+  }, { read: git.read });
+  const r = await detachAndDelete(losing, dir, read.target);
+  assert.equal(r.ok, true, r.err);
+  assert.equal(r.changed, true);
+  assert.equal(headOf(wt), "HEAD");
+  assert.equal(exists(dir, "refs/heads/w"), false);
+}
+{
+  const { dir, wt } = placed("unknown");
+  const read = await readDetachDelete(git, dir, "w");
+  let deleting = false;
+  const blind = Object.assign(async (cwd, args, o) => {
+    if (args.includes("branch") && args.includes("-D")) { deleting = true; return { ok: false, code: -1, out: "", err: "no answer" }; }
+    return git(cwd, args, o);
+  }, { read: (cwd, args, o) => (deleting ? Promise.resolve({ ok: false, code: -1, out: "", err: "no answer" }) : git.read(cwd, args, o)) });
+  const r = await detachAndDelete(blind, dir, read.target);
+  assert.equal(r.ok, false);
+  assert.equal(r.changed, true);
+  worded(r, "branches.detachUnknown");
+  assert.equal(headOf(wt), "HEAD");
+}
+
+// Another git client switching the worktree to another branch after every read, just before
+// the detach: that branch is not detached and the branch asked about is not deleted.
+{
+  const { dir, wt } = placed("raced");
+  raw(dir, ["branch", "other", "main"]);
+  const read = await readDetachDelete(git, dir, "w");
+  let first = true;
+  const racing = Object.assign(async (cwd, args, o) => {
+    if (first) { first = false; raw(wt, ["switch", "-q", "other"]); }
+    return git(cwd, args, o);
+  }, { read: git.read });
+  const r = await detachAndDelete(racing, dir, read.target);
+  worded(r, "branches.worktreeMoved");
+  assert.equal(headOf(wt), "refs/heads/other");
+  assert.equal(exists(dir, "refs/heads/w"), true);
+}
+// The detach failing with the worktree switched to another branch meanwhile: that is not a
+// detached worktree, so no way back is offered.
+{
+  const { dir, wt } = placed("failed-moved");
+  raw(dir, ["branch", "other", "main"]);
+  const read = await readDetachDelete(git, dir, "w");
+  let first = true;
+  const failing = Object.assign(async (cwd, args, o) => {
+    if (!first) return git(cwd, args, o);
+    first = false;
+    raw(wt, ["switch", "-q", "other"]);
+    return { ok: false, code: 128, out: "", err: "fatal: no" };
+  }, { read: git.read });
+  const r = await detachAndDelete(failing, dir, read.target);
+  worded(r, "branches.worktreeMoved");
+  assert.equal(r.changed, undefined);
+  assert.equal(headOf(wt), "refs/heads/other");
+  assert.equal(exists(dir, "refs/heads/w"), true);
+}
+
+// A git that can't detach on a condition (older than 2.46) changes nothing and says why.
+{
+  const { dir, wt } = placed("old-git");
+  const read = await readDetachDelete(git, dir, "w");
+  let first = true;
+  const old = Object.assign(async (cwd, args, o) => {
+    if (!first) return git(cwd, args, o);
+    first = false;
+    return { ok: false, code: 128, out: "", err: "fatal: unknown command: symref-update" };
+  }, { read: git.read });
+  const r = await detachAndDelete(old, dir, read.target);
+  worded(r, "branches.detachNeedsGit");
+  assert.equal(headOf(wt), "refs/heads/w");
+  assert.equal(exists(dir, "refs/heads/w"), true);
+}
+
+// A squash merged in and not committed yet: its prepared message and staged changes stay.
+{
+  const { dir, wt } = placed("squash");
+  raw(dir, ["switch", "-q", "-c", "s"]);
+  commit(dir, "s.txt", "squashed");
+  raw(dir, ["switch", "-q", "main"]);
+  raw(wt, ["merge", "-q", "--squash", "s"]);
+  const msgFile = raw(wt, ["rev-parse", "--path-format=absolute", "--git-path", "SQUASH_MSG"]);
+  const message = readFileSync(msgFile, "utf8");
+  const read = await readDetachDelete(git, dir, "w");
+  const r = await detachAndDelete(git, dir, read.target);
+  assert.equal(r.ok, true, r.err);
+  assert.equal(headOf(wt), "HEAD");
+  assert.equal(readFileSync(msgFile, "utf8"), message);
+  assert.equal(raw(wt, ["status", "--porcelain"]), "A  s.txt");
+}
+
+// A newline in the main repository's path: its worktree is still the one on the branch.
+{
+  const { dir, wt } = placed("main\nline");
+  const read = await readDetachDelete(git, dir, "w");
+  assert.equal(read.target?.path, wt, read.err);
+}
+
+// git's answer to the detach lost though it detached (the runner gave up waiting): the
+// worktree is read again, found detached, and the branch is deleted.
 {
   const { dir, wt } = placed("lost");
   const read = await readDetachDelete(git, dir, "w");
+  let first = true;
   const losing = Object.assign(async (cwd, args, o) => {
-    if (!args.includes("switch")) return git(cwd, args, o);
+    if (!first) return git(cwd, args, o);
+    first = false;
     await git(cwd, args, o);
     return { ok: false, code: -1, out: "", err: "no answer" };
   }, { read: git.read });
   const r = await detachAndDelete(losing, dir, read.target);
-  assert.equal(r.ok, false);
+  assert.equal(r.ok, true, r.err);
   assert.equal(r.changed, true);
-  worded(r, "branches.detachedNotDeleted");
   assert.equal(headOf(wt), "HEAD");
-  assert.equal(exists(dir, "refs/heads/w"), true);
+  assert.equal(exists(dir, "refs/heads/w"), false);
+  assert.equal(exists(dir, "refs/git-tools/detaching/w"), false);
 }
 
 // spacesInside: the spaces whose live terminals on the repository's machine are in the
