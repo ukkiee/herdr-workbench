@@ -272,6 +272,40 @@ let record;
   assert.deepEqual([failed.ok, failed.record.looked, failed.record.fallback?.at], [false, undefined, T0 + 1]);
 }
 
+// The candidates found, a line that then can't be taken out whole (tail failing, or the file cut
+// short meanwhile) fails the look as a missing awk does: the response before falls back and the
+// next read looks again. tail stands in for the real one: the first call (the window the
+// candidates are picked from) runs it, the later ones fail or cut the file first.
+{
+  const shims = join(base, "bin-tail");
+  mkdirSync(shims);
+  const realTail = spawnSync("/bin/sh", ["-c", "command -v tail"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(shims, "tail"), [
+    "#!/bin/sh",
+    "n=$(cat \"$TAIL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$TAIL_COUNT\"",
+    `[ "$n" -le 1 ] && exec ${realTail} "$@"`,
+    "case $TAIL_MODE in fail) echo 'tail: read error' >&2; exit 1;; cut) : > \"$TAIL_FILE\"; exec " + realTail + " \"$@\";; esac",
+    "",
+  ].join("\n"));
+  chmodSync(join(shims, "tail"), 0o755);
+  const plain = join(sub.path, "projects", "-work-my-repo-x", "taken.jsonl");
+  for (const mode of ["fail", "cut"]) {
+    writeFileSync(plain, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), ...Array.from({ length: 20 }, () => user("x".repeat(400))), ""].join("\n"));
+    const count = join(base, `tail-count-${mode}`);
+    const shimmed = { exec: async (command, args, options) => {
+      const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout,
+        env: { ...process.env, PATH: `${shims}:${process.env.PATH}`, TAIL_COUNT: count, TAIL_MODE: mode, TAIL_FILE: plain } });
+      if (r.error) throw r.error;
+      return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+    } };
+    const tail = takeRecord(null, (await readRecord(port, plain, null, { max: 4000 })).chunk);
+    const before = { ...tail, last: { at: T0 + 1 } };
+    const failed = await lookBack(shimmed, plain, tail, before);
+    assert.deepEqual([failed.ok, failed.record.looked, failed.record.fallback?.at], [false, undefined, T0 + 1], mode);
+    assert.equal(failed.msg.key, "status.recordFailed", mode);
+  }
+}
+
 // The response just before the first bytes read: looked for in the `back` bytes before where those
 // bytes start, not before where they end, and a response cut by their start is found whole.
 {

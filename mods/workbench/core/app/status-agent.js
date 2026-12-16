@@ -42,6 +42,12 @@ export function activeAgent(kept, port) {
 
 const spaceOf = (ws, agent) => (ws?.spaces ?? []).find((one) => one.id === agent.space) ?? null;
 
+// readsNow(state, agent, port) → whether a read state is of what the agent's terminal runs now: the
+// same kind of agent and the same foreground pid in Herdr's terminals(). The pid or the program
+// can change between a read and the next with the terminal and its address the same.
+export const readsNow = (state, agent, port) => Boolean(state && agent)
+  && state.kind === agentKind(agent) && state.pid === pidOf(port.workspace?.()?.terminals, agent.address);
+
 // machineOf(port, agent) → the name of the machine of the agent's space, or null for this computer.
 export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.machine ?? null;
 

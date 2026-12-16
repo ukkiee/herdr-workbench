@@ -1184,7 +1184,9 @@ tell a whole session's tokens or which account's limits apply. A Codex agent the
 nothing.
 
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
-  Node.js: without `node`, every tab is off and says why, and the bar goes on without it.
+  Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A
+  press after the agent's terminal started another program (Codex in place of Claude Code, or
+  Claude Code again) opens nothing and reads the agent again.
   - **This session**, for a Claude Code session: its whole record summed up, on the machine of
     its space. Four numbers first: the total (`total tokens` when a request had no list price),
     the money of the last hour (on another machine, counted by this computer's clock), the cache hits, and the

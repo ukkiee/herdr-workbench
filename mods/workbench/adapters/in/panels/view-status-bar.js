@@ -73,7 +73,7 @@ import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
 import { statusItems, readStatus, dueRead, systemKept, activeState, ages, sectionsOn, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
 import { summaryTarget } from "../../../core/app/session-helper.js";
-import { noteFocus, activeAgent, machineOf } from "../../../core/app/status-agent.js";
+import { noteFocus, activeAgent, machineOf, readsNow } from "../../../core/app/status-agent.js";
 import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFolders, choose, savedWith, withPending, unsent, shownOf, foldersOf, addedFolder } from "../../../core/app/status-settings.js";
 import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
@@ -713,9 +713,18 @@ export default class StatusBar extends WidgetHost {
     const head = agentHead(items);
     return statusBarElement(t, faces, settings()?.font_family, {
       system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
-      agent: session ? (e) => {
+      agent: session ? (e, cx) => {
         const state = activeState(this.kept, this.port);
-        if (this.agentLive() && this.session === session && sessionOf(state) === session) this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state), head }, "left");
+        if (!this.agentLive() || this.session !== session || sessionOf(state) !== session) return;
+        // The terminal runs another process than the read saw (another pid, or Codex in place of
+        // Claude Code) with its address the same: that session is no longer the agent's, so
+        // nothing opens and the agent is read again at once.
+        if (!readsNow(state, activeAgent(this.kept, this.port), this.port)) {
+          this.kept = readAgain(this.kept);
+          this.soon.after(cx, 0, (cx) => this.tick(cx));
+          return;
+        }
+        this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state), head }, "left");
       } : null,
       git: repo ? (e, cx) => { if (this.gitLive() && sameRepo(this.widget.writeRepo(), repo)) this.widget.press(e, cx); } : null,
       pr: (e, cx) => this.openPr(e, cx, url),

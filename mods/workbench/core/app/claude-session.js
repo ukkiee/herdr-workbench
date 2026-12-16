@@ -120,8 +120,8 @@ export const ANSWER_BYTES = 4 * 1024 * 1024;
 const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
 // sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
 // awk, or fewer bytes went through it than the window holds): a look that failed is not one that
-// found nothing. batch prints, newest first, "@@cand <offset> <length>", the request line (empty
-// when left out) and the candidate, for each candidate within ANSWER_LINE and the exec's
+// found nothing. batch prints, newest first, "@@cand <offset> <length> <request length>", the
+// request line (empty when left out, length 0) and the candidate, for each candidate within ANSWER_LINE and the exec's
 // ANSWER_BYTES ($spent: bytes the script printed before); then "@@more", "@@long" or "@@over" when
 // it stopped short of the older candidates. Here and on another machine (claude-remote.js).
 export const ANSWER_SH = [
@@ -138,7 +138,7 @@ export const ANSWER_SH = [
   `    q=0; if [ "$qo" != - ] && [ "$ql" -le ${REQUEST_LINE} ]; then q=$ql; fi`,
   `    if [ $((total + l + q)) -gt ${ANSWER_BYTES} ]; then echo "@@over"; break; fi`,
   "    total=$((total + l + q))",
-  "    echo \"@@cand $o $l\"",
+  "    echo \"@@cand $o $l $q\"",
   "    if [ \"$q\" -gt 0 ]; then tail -c +$((qo + 1)) \"$f\" | head -c \"$q\"; fi",
   "    echo",
   "    tail -c +$((o + 1)) \"$f\" | head -c \"$l\"",
@@ -255,10 +255,16 @@ const isAnswer = (one) => one?.type === "assistant" && !one.isSidechain && Boole
 //   { unknown: true }  a newer candidate can't be read (not JSON: cut, or not handed over), or the
 //                      candidates handed over hold none and older ones are left
 //   { done: true }     no candidate of the window is one
+//   { failed: true }   a candidate or its request line came with other than the bytes its header
+//                      says: the tail that took it out failed, or the file was cut short since the
+//                      candidates were picked. What came is not the line, so nothing can be told.
 export function answerOf(lines) {
   for (let i = 0; i < lines.length; i++) {
-    if (/^@@cand \d+ \d+$/.test(lines[i])) {
-      const request = lines[i + 1] ?? "", one = parsed(lines[i + 2]);
+    const cand = /^@@cand \d+ (\d+) (\d+)$/.exec(lines[i]);
+    if (cand) {
+      const request = lines[i + 1] ?? "", line = lines[i + 2] ?? "";
+      if (utf8Length(request) !== Number(cand[2]) || utf8Length(line) !== Number(cand[1])) return { failed: true };
+      const one = parsed(line);
       i += 2;
       if (!one) return { unknown: true };
       if (isAnswer(one)) return { lines: request ? [request, lines[i]] : [lines[i]] };
@@ -285,8 +291,8 @@ function ttlOf(one, tokens) {
 // When no candidate there is a response, the last response of before (the record of the read
 // before) stays if the file still holds it: the same file, not cut short below where before ended.
 // It stays with no counts. When the look can't tell (answerOf's unknown), none stays: the response
-// before may not be the last one. A look that fails comes back with it as fallback, and looked
-// unset. One exec.
+// before may not be the last one. A look that fails (answerOf's failed among them) comes back with
+// it as fallback, and looked unset. One exec.
 export async function lookBack(port, path, record, before, { back = LOOK_BACK } = {}) {
   if (!record || record.last || record.whole || record.looked) return { ok: true, record };
   const kept = before?.inode === record.inode && record.offset >= before.offset ? before.last ?? before.fallback ?? null : null;
@@ -303,6 +309,7 @@ export async function lookBack(port, path, record, before, { back = LOOK_BACK } 
   if (out.startsWith("@@moved")) return { ok: true, record: { ...record, looked: true, fallback: null } };
   if (!out.startsWith("@@batch")) return failed(out);
   const said = answerOf(out.split("\n").slice(1));
+  if (said.failed) return failed(`cannot read ${path} whole`);
   if (said.lines) {
     const next = { ...record, seen: [], requests: [], looked: true, fallback: null };
     for (const line of said.lines) takeLine(next, line);

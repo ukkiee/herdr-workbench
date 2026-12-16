@@ -6,7 +6,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readRemoteAgent, REMOTE_MS } from "./claude-remote.js";
@@ -244,6 +244,42 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   const failed = await readRemoteAgent(noAwk, before, agent, "far");
   assert.equal(failed.fail?.key, "status.remoteFailed");
   assert.equal(agentValues(failed, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// The record picked can't be read there: the read fails with the reason and keeps the values read
+// before, rather than looking through no bytes and finding no answer.
+{
+  const record = join(far, ".claude", "projects", "-home-someone-app", "aaaa-1111.jsonl");
+  chmodSync(record, 0o000);
+  const locked = await readRemoteAgent(port, before, agent, "far");
+  chmodSync(record, 0o644);
+  assert.equal(locked.fail?.key, "status.remoteFailed");
+  assert.match(locked.fail.args.detail, /aaaa-1111\.jsonl/);
+  assert.equal(agentValues(locked, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// A candidate's line that comes out short (tail failing after the candidates were picked): the read
+// fails and keeps the values read before, rather than clearing the model. tail stands in for the
+// real one there: its first call (the window the candidates are picked from) runs it.
+{
+  const shims = realpathSync(tempDir("claude-remote-tail-"));
+  const realTail = spawnSync("/bin/sh", ["-c", "command -v tail"], { encoding: "utf8" }).stdout.trim();
+  const count = join(shims, "count");
+  writeFileSync(join(shims, "tail"), [
+    "#!/bin/sh",
+    `n=$(cat ${count} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > ${count}`,
+    `[ "$n" -le 1 ] && exec ${realTail} "$@"`,
+    "echo 'tail: read error' >&2; exit 1",
+    "",
+  ].join("\n"));
+  chmodSync(join(shims, "tail"), 0o755);
+  const shimmed = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const short = await readRemoteAgent(shimmed, before, agent, "far");
+  assert.equal(short.fail?.key, "status.remoteFailed");
+  assert.equal(agentValues(short, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
 }
 
 console.log("ok");

@@ -488,6 +488,32 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   const saved = Object.entries(files).find(([path]) => path.startsWith(HOME) && path.endsWith("/settings.json"));
   assert.deepEqual(JSON.parse(saved[1]), { statusItems: { context: false } });
 
+  // The terminal runs another process since the bar was drawn: a press opens no popup on the
+  // session read before, and asks for a read at once. Codex in its place, then back: read again,
+  // the items are the first one's. Another Claude Code (a pid the read didn't see): read, it has no
+  // session file, so the Agent items go.
+  {
+    const PRESS0 = { position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } };
+    const modelItem = () => items(bar, h).find((n) => n.calls.id[0].split("~")[0] === "status-item-model");
+    const readAsked = async (mark) => { for (const one of h.timers.slice(mark)) if (one.after === 0) one.fn(h.cx); await h.settle(); };
+    const first = ws;
+    const pressAfter = async (swap, restore) => {
+      const drawn = modelItem();
+      ws = { ...first, ...swap };
+      const before = overlays.length, mark = h.timers.length;
+      bar.presses = popupPress();
+      drawn.calls.on_mouse_down[1](PRESS0, h.cx);
+      assert.equal(overlays.length, before, "no popup on the session read before");
+      if (restore) ws = first;
+      await readAsked(mark);
+    };
+    await pressAfter({ agents: [{ ...first.agents[0], app: "codex", program: { ...program, key: "codex", name: "Codex" } }] }, true);
+    assert.equal(textOf(modelItem()), "Opus 5.5 · high", "read again on the first one");
+    await pressAfter({ terminals: [{ address: "t1", foreground: { pid: 5151 } }] }, false);
+    assert.equal(modelItem(), undefined, "read at once: no session for that pid");
+    ws = first;
+  }
+
   // The agent's pane closes: the Agent Section goes at the next draw, without a read.
   ws = { ...ws, focused: { ...ws.focused, pane: "shell", terminal: "t9" }, agents: [] };
   assert.deepEqual(find(bar.render(h.cx), "status-left"), []);
@@ -866,15 +892,18 @@ const ghAnswer = async (cmd, args) => {
   const iso = (ms) => new Date(ms).toISOString();
   const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
     cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 } };
+  const requestLine = JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] });
+  const answerLine = JSON.stringify({ isSidechain: false, type: "assistant", message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
+    timestamp: iso(T0 + 5000), effort: "high", version: "2.1.345" });
   const printed = [
     "@@session\t/home/far/.claude\t/home/far/.claude/projects/-home-far-app/aaaa-1111.jsonl",
     JSON.stringify({ pid: 35780, sessionId: "aaaa-1111", cwd: "/home/far/app", updatedAt: T0, version: "2.1.345" }),
-    // The session picked, then one candidate with its request line, as ANSWER_SH's batch prints them.
+    // The session picked, then one candidate with its request line, as ANSWER_SH's batch prints
+    // them: the header gives both lines' bytes.
     "@@answer\t/home/far/.claude",
-    "@@cand 400 300",
-    JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
-    JSON.stringify({ isSidechain: false, type: "assistant", message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
-      timestamp: iso(T0 + 5000), effort: "high", version: "2.1.345" }),
+    `@@cand 400 ${Buffer.byteLength(answerLine)} ${Buffer.byteLength(requestLine)}`,
+    requestLine,
+    answerLine,
     "",
   ].join("\n");
   const program = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
