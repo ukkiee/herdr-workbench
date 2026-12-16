@@ -237,7 +237,7 @@ mods/workbench/
 | 루트 | `link.js` | 링크 핸들러 `handleLink`: Herdr에 묻고(`panes`, 파일 접근, 확장자 목록) 판단은 `link-target.js`, 열기는 `open-beside.js`에 맡긴다 |
 | 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`, `icons/phosphor/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
-| `core/domain` | `status-items.js`, `active-session.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
+| `core/domain` | `status-items.js`, `active-session.js`, `agent-readers.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. 기록을 읽는 에이전트마다 규칙을 두는 기록 읽기 표. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/domain` | `line-changes.js` | 줄 변경: HEAD 글과 지금 글의 바뀐 줄 범위와 그 종류, 다음·이전 변경, 줄 롤백의 편집, 줄 diff(`sameRuns`) |
@@ -2012,11 +2012,30 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **Agent Section은 Active session 하나만 읽는다**(`active-session.js`의 `followAgent`, `status-agent.js`). 포커스된 pane의
   에이전트, 에이전트가 아닌 pane에서는 같은 space에서 마지막으로 포커스한 에이전트이고, 그 에이전트의 pane이 닫히거나 다른
   space로 옮겨 가면 없다. Herdr는 포커스 기록을 두지 않고 포커스가 움직이면 Status bar를 다시 그리므로, 그릴 때마다
-  `noteFocus`가 space별 기억을 고치고 다른 에이전트로 옮겨 가면 곧바로 읽는다. 에이전트 종류는 `AgentInfo.app`이나 Herdr가
-  아는 프로그램으로 가른다(`agentKind`). Claude Code는 어느 기계의 space든, Codex는 이 컴퓨터의 space만 따른다. 주기는
+  `noteFocus`가 space별 기억을 고치고 다른 에이전트로 옮겨 가면 곧바로 읽는다. Herdr가 에이전트로 알리는 것은 모두 따르고,
+  읽을지는 아래의 기록 읽기 표로 정한다. 주기는
   System과 같은 `dueRead`이고(앞 5초, 뒤 30초, 숨으면 읽지 않음), Agent 항목을 모두 끄면 읽지 않는다. 에이전트의 pid는
   읽을 때만 Herdr의 `terminals()`에서 그 터미널의 전경 프로세스로 얻는다. 그리기에서 `terminals()`를 읽으면 터미널이 바뀔
   때마다 다시 그려지기 때문이다.
+- **에이전트별 규칙은 기록 읽기 표 하나에서 나온다**(`core/domain/agent-readers.js`의 `AGENT_READERS`). 항목은 Herdr 프로그램
+  표의 키(`Program.key`)로 찾고, 없으면 에이전트가 스스로 알린 이름(`AgentInfo.app`)으로 찾는다(사람이 Herdr 표에 다른 키로
+  더한 Claude Code). 종류 판정(`agentKind`), 계정 폴더 이름과 그 안의 기록 폴더(`agent-accounts.js`), 다른 기계에서 읽는지,
+  한도가 계정 폴더 옆에 있는지 기록에 실려 오는지, This session을 요약하는지(`summaryTarget`), Settings popup·Today·Accounts에
+  보이는 이름과 Usage index의 종류 순서가 모두 이 표에서 나온다. 이유: 종류 분기를 파일마다 두면 하나를 빠뜨린 자리에서 새
+  에이전트가 조용히 Claude Code 경로로 떨어진다(Claude 기록 찾기를 돌리거나 Claude 문구를 보인다). 표는 데이터만 두고, 읽는
+  함수는 `status-agent.js`의 `AGENT_READS`가 키별로 쥔다. `core/domain`은 `core/app`을 가져오지 않기 때문이다. 둘의 키가
+  갈리거나 항목의 `read`·`values`가 함수가 아니면 `status-agent.test.mjs`가, 표의 기록 폴더가 `ACCOUNTS_SCRIPT`가 알리는 폴더 밖이면 `agent-accounts.test.mjs`가
+  실패한다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex)는 `readAgent`가 명령도 파일
+  읽기도 없이 `unread` 상태를 돌려준다. model 항목 자리에 Herdr의 프로그램 이름과 아이콘만 흐리지 않게 보이고, 누르면
+  Agent popup이 열려 This session이 "이 탭은 <이름> 기록을 읽지 않습니다" 한 줄을 보인다. Codex 세션도 같은 줄이고, 이름은
+  둘 다 Herdr가 그 프로그램에 준 이름, 없을 때만 표의 이름이다. 팝업 머리줄은 이름을 한 번만 보인다(`unread` 값의 `agent`는 null).
+  `unread` 상태는 그 앞의 마지막 읽기를 `last`로 지니고, 같은 터미널로 돌아오면 `readAgent`가 그 읽기에서 잇는다. 이유:
+  Claude Code 기록은 꼬리 `RECORD_MAX`부터 읽고 늘어난 만큼 더하므로, 새로 읽으면 그보다 앞에서 센 토큰이 빠져 수가 준다. 이어
+  읽기 전에 종류·pid·세션 경로를 다시 확인하므로(다른 종류는 새로, 다른 pid는 다른 세션, 다른 기록은 처음부터) 남의 세션 값을
+  잇지 않고, `unread` 상태인 동안 `last`의 값·누름·실패는 보이지 않는다. Accounts의 행 이름은 목록 밖 폴더와 폴더 없는 계정까지
+  모두 표의 `short`를 쓰고, 다른 기계의 계정 폴더 찾기(`REMOTE_SCRIPT`)도 표의 Claude Code `folder`에서 만든다.
+  Usage index의 기록 파일 이름 규칙과 줄 해석은 도우미 스크립트 안에 남는다: node로 따로 도는 스크립트라 표의 함수를 부를 수
+  없고, 그 규칙은 표의 칸이 아니라 그 에이전트의 줄 해석과 함께 바뀐다.
 - **포커스를 옮겨도 Status bar는 자리를 지키고, 확인하기 전의 값은 누를 수 없다**(`status-held.js`, `view-status-bar.js`).
   막대가 키가 바뀐 것을 본 순간 새 방문이 시작된다. Agent Section의 키는 기계와 터미널, Git Section의 키는 기계와 포커스된
   폴더다. 방문의 읽기가 답하기 전에는 그 대상에서 마지막으로 그린 얼굴을 진하게, 처음 보는 대상이면 옮기기 직전 프레임에
@@ -2044,7 +2063,13 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   누름은 그린 때의 대상(세션 경로나 rollout과 그것을 읽은 pid, 저장소 루트, 풀 리퀘스트
   주소)과 누른 때의 대상을 견주고, 다르면 아무것도 열지 않는다. pid가 대상에 드는 까닭: 같은 세션을 새 pid로 이어 가면(재개) 세션
   경로는 같고, 그 사이 끝난 읽기는 새 pid를 보아 아래 `readsNow`도 맞으므로, 옛 프로세스 위에 그린 항목의 누름이 열린다. 실패한 Agent 읽기는 앞 세션을 지닐 수 있어 누를 수 없다.
-  Agent 항목은 그 읽기가 본 에이전트 종류와 포그라운드 pid가 누른 때의 터미널 것과 같은지도 본다(`readsNow`). 다르면 열지 않고
+  Agent 항목은 그 읽기가 본 Herdr 프로그램(`programOf`: `program.key`와 `app`을 함께), 에이전트 종류, 포그라운드 pid가 누른 때의
+  터미널 것과 같은지도 본다(`readsNow`). 프로그램은 그리기(`activeState`)와 읽을 때(`agentDue`)도 대조한다(`sameAgent`): 표에
+  없는 두 에이전트는 종류가 둘 다 null이고 Herdr가 pid를 주지 않으면 pid도 같아, 프로그램을 보지 않으면 Pi를 끄고 다른
+  에이전트를 띄운 터미널에 Pi 이름이 새 아이콘과 함께 남고 누르면 Pi의 팝업이 뜬다. 키만으로는 모자라다: Herdr는 자기 표에 없는
+  프로그램에 모두 키 `program`을 주므로(`herdr.d.ts`의 `Program.key`), 그런 두 에이전트는 알린 `app`으로만 갈린다. 누름은 그린
+  세션을 지금 에이전트의 읽기(`activeState`)가 아니라 쥐고 있는 읽기와 견준다: 그 사이 프로그램이 바뀌면 `activeState`는 null이라
+  그것과 견주면 `readsNow`에 닿기 전에 끝나 다시 읽기를 청하지 못한다. 다르면 열지 않고
   곧바로 다시 읽는다: 읽기는 5초마다라, 그 사이 같은 터미널에서 Claude Code를 끄고 Codex를 띄우면 앞 세션의 팝업이 새 에이전트
   위에 뜬다. 누를 때 이미 떠난 읽기(Agent는 답하고 System을 기다리는 읽기 등)가 있으면 그 읽기가 끝나며 남기는 Agent 값도 다시 읽을
   때로 둔다(`staleAsk`): 읽기는 한 번에 하나라 누름이 청한 읽기는 그 읽기 뒤에 돌고, 그 읽기가 끝나며 읽은 시각을 되돌리면 청한
@@ -2058,12 +2083,12 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   그린다. `latestKept`는 System을 실제로 읽었고 그 시각(`asked`)이 공유된 것보다 같거나 새로운 읽기만 바꾼다. Agent만 읽은
   사본이 자기 옛 표본을 다시 내면 다른 사본의 새 표본이 뒤로 간다. space를 옮길 때 사본이 새로 시작되지는 않는다(작성 가이드: 블록이 레이아웃에 있는 동안 사본이 살아 있고,
   다른 레이아웃이 새로 시작한다). 레이아웃을 바꾸면 새로 시작한다.
-- **계정 폴더는 `sh` 하나로 찾고 실제 경로로 하나로 친다**(`agent-accounts.js`). 홈의 `.claude*`·`.codex*`와 사람이 더한
+- **계정 폴더는 `sh` 하나로 찾고 실제 경로로 하나로 친다**(`agent-accounts.js`). 홈의 `.claude*`·`.codex*`(기록 읽기 표의 `folder`)와 사람이 더한
   폴더를 `cd`·`pwd -P`로 실제 경로와 함께 나열하고, 기록(`sessions/`, Claude는 `projects/`도)이 없는 폴더와 뺀 폴더를
   거른다. 계정 폴더는 링크로 서로의 `projects/`·`sessions/`를 함께 쓰기도 해서 그 폴더들의 실제 경로도 실어, 기록을 읽는
   쪽이 같은 폴더를 한 번만 센다. 목록은 10분(`ACCOUNTS_MS`)마다, 그리고 고른 것(`accountFolders`)이 바뀌면 곧바로 다시
   읽는다. 고른 것은 `statusItems`와 같은 설정 파일의 다른 키이고 같은 네 결과(`takeFolders`)를 따른다. 다른 기계의 space는
-  그 기계의 `~/.claude*`만 보고 고른 것을 쓰지 않는다: 고른 것은 이 컴퓨터의 경로다.
+  그 기계의 `~/.claude*`(표의 Claude Code `folder`)만 보고 고른 것을 쓰지 않는다: 고른 것은 이 컴퓨터의 경로다.
 - **Claude Code 기록은 꼬리부터, 그다음 늘어난 부분만 읽는다**(`claude-session.js`). `<계정 폴더>/sessions/<pid>.json`이
   세션 id와 폴더를 알려 주고, 기록은 `projects/<폴더 이름>/<id>.jsonl`이다. 여러 계정 폴더가 같은 pid를 가지면
   `updatedAt`(없으면 `startedAt`)이 가장 새 것을 고른다. 기록은 수백 MB까지 크고 `readTextFile`은 1 MiB에서 멈추므로
@@ -2147,7 +2172,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   나눈 값을 더하고, 총액은 그 합이라 둘이 갈리지 않는다. 정가는 `claude-models.js`의 `priceRules()`를
   인자로 넘기고, 도우미 안의 `costOf`·`tokensOf` 사본은 `session-helper.test.mjs`가 같은 usage로 mod의 것과 대조한다. 탭이
   보이는 동안 30초(`REREAD_MS`)마다 다시 돌리고, 기록과 하위 기록의 크기·시각이 같으면 도우미가 곧바로 `same`으로 답한다.
-  다른 기계의 세션은 그 기계에서 돌린다. Codex rollout은 요청별 캐시 쓰기와 정가가 없어 요약하지 않는다.
+  다른 기계의 세션은 그 기계에서 돌린다. 요약은 기록 읽기 표에서 `summary`인 항목(Claude Code)만 한다. Codex rollout은
+  아직 요약하지 않아 탭이 "이 탭은 Codex 기록을 읽지 않습니다"라고 말한다.
 - **This session 탭은 금액을 기준으로 그린다**(`agent-popup-model.js` `sessionModel`). 캐시 읽기는 토큰당 가장 싸서, 토큰
   비중으로는 돈이 어디로 갔는지 보이지 않는다. 그래서 구성 띠와 범례는 종류별 금액이고, 정가가 없는 요청이 하나라도 있으면
   토큰으로 그리며 제목이 그렇다고 말한다. 압축 직후 막대는 색만 바꾸고, 차트 제목 줄 오른쪽의 범례가 같은 색
@@ -3505,7 +3531,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - Agent Section의 값은 에이전트가 남기는 기록과 내부 캐시에서 읽는다([ADR 0014](adr/0014-agent-values-come-from-records-and-caches.md)). 그래서
   Claude Code나 Codex가 기록의 모양이나 캐시 키를 바꾸면 그 항목이 failed나 none이 된다. 구독 한도는 Claude Code가 캐시를
   고친 때의 값이고, 흐림 기준(30분)보다 드물게 고쳐 자주 흐리게 보인다.
-- 다른 기계의 Active session은 Claude Code만, 모델·컨텍스트·캐시·버전만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
+- 다른 기계의 Active session은 Claude Code만 읽어 모델·컨텍스트·캐시·버전을 보이고, 그 밖의 에이전트는 이름과 아이콘만 보인다.
+  기록 읽기 표에 없는 에이전트도 어느 기계에서든 이름과 아이콘만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
   Usage index는 이 컴퓨터의 기록만 센다.
 - Codex 프로세스가 세션 rollout(`source` "cli") 두 개를 함께 열어 두면 Codex Active session은 빈칸이다. 실제 codex 프로세스가
   `/new` 뒤 옛 rollout을 닫는지는 확인하지 않았다.
