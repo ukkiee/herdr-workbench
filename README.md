@@ -499,8 +499,11 @@ their license.
   deleted in this repository, newest first; check several and press Restore. git keeps
   them for about 30 days.
 - **A branch of that name made meanwhile** is left alone.
-- **A branch checked out in another worktree** isn't deleted, and the error names that
-  worktree.
+- **A branch checked out in another worktree** asks first: **Remove Worktree and Delete**
+  removes that worktree, then deletes the branch. A worktree with changed or untracked files
+  asks once more before a forced removal, which deletes those files for good. The main
+  worktree, a locked one and one a Herdr terminal is in aren't removed: the error says why,
+  naming the spaces to close first.
 
 ### Force push
 

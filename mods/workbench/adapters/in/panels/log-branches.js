@@ -36,7 +36,7 @@ import { writeTarget } from "../../out/lock.js";
 import { branchContext } from "../logic/log-menus.js";
 import { folderKeys } from "../../../core/domain/tree.js";
 import { oneTimer, each, spawnOrUndo } from "../logic/later.js";
-import { openBranchNew, openBranchDelete } from "../dialogs/view-branch-new.js";
+import { openBranchNew, askDelete } from "../dialogs/view-branch-new.js";
 import { openDeletedBranches } from "../dialogs/view-deleted-branches.js";
 import { tip, uiGlyph, darkLook, ICON, row, iconButton, notice, skeleton, skeletonSize, faded, heldText, broadcast, openMenu, sentence, WindowedList } from "../shared/ui.js";
 
@@ -530,18 +530,15 @@ export default class LogBranches {
   }
 
   // Deleted at once when nothing would be lost. Otherwise git-branch.js refuses and
-  // says how many commits would go; the dialog asks, and deletes if the answer is yes.
+  // says how many commits would go, or which worktree has the branch checked out; the
+  // dialog asks (view-branch-new.js askDelete), and deletes if the answer is yes.
   // A branch deleted takes over the panel's Restore notice; a refusal leaves it.
   remove(b, cx) {
     if (this.deleteBlock(b)) return;
     this.act({ key: "log.deleting" }, async (repo) => {
       const r = await deleteBranch(repo.git, repo.root, b.name);
       if (r.ok) this.host.noteDeleted(repo, r.deleted);
-      if (!r.ok && r.unmerged > 0) {
-        openBranchDelete({ root: repo.root, on: repo.on, name: b.name, unmerged: r.unmerged, chosen: Boolean(this.host.fixed), owner: this.host.bus.id, lang: this.host.lang });
-        return { ok: false, quiet: true };
-      }
-      return r;
+      return askDelete(repo, b.name, r, { chosen: Boolean(this.host.fixed), owner: this.host.bus.id, lang: this.host.lang });
     }, cx);
   }
 

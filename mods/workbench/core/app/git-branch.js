@@ -304,10 +304,10 @@ export async function readMyBranches(git, root) {
   return { ok: true, code: 0, out: "", err: "", email, mine: [...mine] };
 }
 
-// deleteBranch(git, root, name, { confirmed }) → { ok, code, out, err, unmerged, deleted? }
+// deleteBranch(git, root, name, { confirmed }) → { ok, code, out, err, unmerged, deleted?, worktree? }
 //   Local branches only; the current branch, one another worktree has checked out (msg
-//   branches.checkedOutElsewhere, with its path) and remote branches are refused,
-//   confirmed or not.
+//   branches.checkedOutElsewhere, with its path, and `worktree`: that path, for
+//   git-worktree-remove.js) and remote branches are refused, confirmed or not.
 //   unmerged: how many of its commits no other branch, remote branch, tag or HEAD
 //   reaches, so would be lost. With any, it is refused (ok false, unmerged > 0) until
 //   confirmed is true. This is our own count, not `git branch -d`'s idea of merged
@@ -327,7 +327,7 @@ export async function deleteBranch(git, root, name, { confirmed = false } = {}) 
   // git refuses it too, but only after it was recorded: a record of a branch never deleted.
   const elsewhere = await checkedOutAt(git, root, name);
   if (!elsewhere.ok) return no(elsewhere.err);
-  if (elsewhere.path) return no(`Cannot delete branch '${name}': it is checked out in the worktree at ${elsewhere.path}.`, 0, { key: "branches.checkedOutElsewhere", args: { name, path: elsewhere.path } });
+  if (elsewhere.path) return { ...no(`Cannot delete branch '${name}': it is checked out in the worktree at ${elsewhere.path}.`, 0, { key: "branches.checkedOutElsewhere", args: { name, path: elsewhere.path } }), worktree: elsewhere.path };
   // Unless HEAD is counted, a branch only a detached HEAD also holds would look unmerged.
   const at = await hasRef(git, root, "HEAD");
   if (!at.ok) return { ...at, unmerged: 0 };

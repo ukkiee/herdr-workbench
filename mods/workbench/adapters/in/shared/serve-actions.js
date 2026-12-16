@@ -19,7 +19,8 @@ import { saveRequest, keepRequest } from "../logic/merge-revisions-model.js";
 import { placerOn } from "../dialogs/view-merge-revisions.js";
 import { runStashCreate, runStashDrop, runStashClear } from "../dialogs/view-stash.js";
 import { runUnstash } from "../dialogs/view-unstash.js";
-import { createBranch, deleteBranch } from "../../../core/app/git-branch.js";
+import { createBranch } from "../../../core/app/git-branch.js";
+import { runBranchDelete } from "../dialogs/view-branch-new.js";
 import { serveReword, serveSquash, serveDrop } from "../panels/log-rewrite.js";
 import { runSmartRequest } from "../dialogs/view-smart.js";
 import { runTagCreate } from "../dialogs/view-tag.js";
@@ -54,9 +55,12 @@ export const SERVE_ACTIONS = {
   // The New Branch dialog opened from the VCS Operations popup over the Commit panel; the
   // Log panel's own chain takes it first (view-branch-new.js serveBranch).
   "branch-create": { work: "dialogs.branch.creating", run: (git, root, args) => createBranch(git, root, { name: text(args.name) ?? "", from: text(args.from), checkout: args.checkout !== false }) },
-  // The confirmed delete of a branch with unmerged commits, from the Branches popup the
-  // VCS Operations popup opens over the Commit panel; the Log panel's chain takes it first.
-  "branch-delete": { work: "log.deleting", run: (git, root, args) => deleteBranch(git, root, text(args.name) ?? "", { confirmed: true }) },
+  // The Delete Branch dialog's deletes (the confirmed delete of a branch with unmerged
+  // commits; the removal of the worktree that has it checked out, then the delete), from the
+  // Branches popup the VCS Operations popup opens over the Commit panel; the Log panel's
+  // chain takes them first.
+  "branch-delete": { work: "log.deleting", run: (git, root, args) => runBranchDelete(git, root, { name: text(args.name) ?? "", on: text(args.on) }) },
+  "branch-delete-worktree": { work: "log.deleting", run: (git, root, args) => runBranchDelete(git, root, { name: text(args.name) ?? "", on: text(args.on), path: text(args.path), force: args.force === true }) },
   "rewrite-reword": { work: "rewrite.rewording", run: (git, root, args, panel) => serveReword(git, root, args, panel) },
   "rewrite-squash": { work: "rewrite.squashing", run: (git, root, args, panel) => serveSquash(git, root, args, panel) },
   "rewrite-drop": { work: "rewrite.dropping", run: (git, root, args, panel) => serveDrop(git, root, args, panel) },

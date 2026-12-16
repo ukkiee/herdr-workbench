@@ -432,8 +432,9 @@ export function askOwner(screen, action, args, who, cx, done) {
 // serveRequest(screen, e, label, work, cx)
 //   From a panel's serve(): runs request `e` ({ key, args: { root, on, … } }) as this
 //   copy's write on that repository, under `label` (a work: { key, args? }, see
-//   takeWrite). work(repo) → { ok, err, changed?, … }
-//   (`changed`: the repository changed although the write failed). After it: the lock
+//   takeWrite). work(repo) → { ok, err, changed?, quiet?, … }
+//   (`changed`: the repository changed although the write failed; `quiet`: a failure only
+//   the dialog shows, as its next question). After it: the lock
 //   goes, every screen on the repository is told "changed" (by: e.key), a failure goes to the
 //   panel's error strip (screen.writeFailed; see fromRepo when the panel moved on), and
 //   the dialog gets the answer. The repository is the request's, never the panel's.
@@ -483,8 +484,11 @@ export function serveRequest(screen, e, label, work, cx, failed) {
     // step's time, the dialog still has its answer.
     const answered = answer({ ok: r.ok, moved: r.moved, err: r.ok ? "" : err, msg: r.ok ? undefined : r.msg, inConsole: has });
     if (!r.ok && !threw) failed?.(repo, r, answered);
-    if (sameRepo(repo, screen.repo)) screen.writeFailed(failure(err, tr, has), cx);
-    else if (err) screen.writeFailed(failure(fromRepo(screen, repo, err), tr, has), cx);
+    // quiet: a failure the dialog turns into its next question; the strip stays as it was.
+    if (r.ok || !r.quiet) {
+      if (sameRepo(repo, screen.repo)) screen.writeFailed(failure(err, tr, has), cx);
+      else if (err) screen.writeFailed(failure(fromRepo(screen, repo, err), tr, has), cx);
+    }
     cx.notify();
   });
 }
