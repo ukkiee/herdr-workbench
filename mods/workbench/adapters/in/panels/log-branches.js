@@ -538,7 +538,7 @@ export default class LogBranches {
     this.act({ key: "log.deleting" }, async (repo) => {
       const r = await deleteBranch(repo.git, repo.root, b.name);
       if (r.ok) this.host.noteDeleted(repo, r.deleted);
-      return askDelete(repo, b.name, r, { chosen: Boolean(this.host.fixed), owner: this.host.bus.id, lang: this.host.lang });
+      return askDelete(repo, b.name, r, { keeper: this.host, chosen: Boolean(this.host.fixed), lang: this.host.lang });
     }, cx);
   }
 

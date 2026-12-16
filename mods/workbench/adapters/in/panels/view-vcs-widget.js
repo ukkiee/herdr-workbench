@@ -375,7 +375,7 @@ export class VcsWidget {
     this.write({ key: "log.deleting" }, async (repo) => {
       const r = await deleteBranch(repo.git, repo.root, b.name);
       if (r.ok) host.noteDeleted?.(repo, r.deleted);
-      return askDelete(repo, b.name, r, { owner: host.bus.id, lang: host.lang });
+      return askDelete(repo, b.name, r, { keeper: host, lang: host.lang });
     }, cx);
   }
 

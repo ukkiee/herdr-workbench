@@ -304,10 +304,10 @@ export async function readMyBranches(git, root) {
   return { ok: true, code: 0, out: "", err: "", email, mine: [...mine] };
 }
 
-// deleteBranch(git, root, name, { confirmed }) → { ok, code, out, err, unmerged, deleted?, worktree? }
+// deleteBranch(git, root, name, { confirmed }) → { ok, code, out, err, unmerged, deleted? }
 //   Local branches only; the current branch, one another worktree has checked out (msg
-//   branches.checkedOutElsewhere, with its path, and `worktree`: that path, for
-//   git-worktree-remove.js) and remote branches are refused, confirmed or not.
+//   branches.checkedOutElsewhere, with its path) and remote branches are refused,
+//   confirmed or not.
 //   unmerged: how many of its commits no other branch, remote branch, tag or HEAD
 //   reaches, so would be lost. With any, it is refused (ok false, unmerged > 0) until
 //   confirmed is true. This is our own count, not `git branch -d`'s idea of merged
@@ -327,14 +327,10 @@ export async function deleteBranch(git, root, name, { confirmed = false } = {}) 
   // git refuses it too, but only after it was recorded: a record of a branch never deleted.
   const elsewhere = await checkedOutAt(git, root, name);
   if (!elsewhere.ok) return no(elsewhere.err);
-  if (elsewhere.path) return { ...no(`Cannot delete branch '${name}': it is checked out in the worktree at ${elsewhere.path}.`, 0, { key: "branches.checkedOutElsewhere", args: { name, path: elsewhere.path } }), worktree: elsewhere.path };
-  // Unless HEAD is counted, a branch only a detached HEAD also holds would look unmerged.
-  const at = await hasRef(git, root, "HEAD");
-  if (!at.ok) return { ...at, unmerged: 0 };
-  // --exclude takes the name without refs/heads/ and applies to the --branches after it.
-  const lost = await git.read(root, ["rev-list", "--count", HEADS + name, "--not", `--exclude=${name}`, "--branches", "--remotes", "--tags", ...(at.found ? ["HEAD"] : [])]);
-  if (!lost.ok) return no(lost.err);
-  const unmerged = Number(lost.out.trim()) || 0;
+  if (elsewhere.path) return no(`Cannot delete branch '${name}': it is checked out in the worktree at ${elsewhere.path}.`, 0, { key: "branches.checkedOutElsewhere", args: { name, path: elsewhere.path } });
+  const count = await unmergedCount(git, root, name);
+  if (!count.ok) return { ...count, unmerged: 0 };
+  const unmerged = count.n;
   if (unmerged > 0 && !confirmed) return no(`Branch '${name}' has ${unmerged} unmerged ${unmerged === 1 ? "commit" : "commits"} that would be lost.`, unmerged, { key: "log.unmerged", args: { name, n: unmerged } });
   // Read before deleting: `branch -D` drops the branch's config section with it.
   const was = await branchState(git, root, name);
@@ -346,6 +342,19 @@ export async function deleteBranch(git, root, name, { confirmed = false } = {}) 
   // or the remote has all of it. The count above is the check.
   const r = await git(root, ["branch", "-D", "--", name]);
   return r.ok ? { ...r, unmerged, deleted: { name, hash: was.hash, upstream: was.upstream } } : { ...r, unmerged };
+}
+
+// unmergedCount(git, root, name) → { ok: true, n } or git's failure
+//   How many commits of local branch `name` no other branch, remote branch, tag or HEAD
+//   reaches: what deleteBranch asks about.
+export async function unmergedCount(git, root, name) {
+  // Unless HEAD is counted, a branch only a detached HEAD also holds would look unmerged.
+  const at = await hasRef(git, root, "HEAD");
+  if (!at.ok) return at;
+  // --exclude takes the name without refs/heads/ and applies to the --branches after it.
+  const lost = await git.read(root, ["rev-list", "--count", HEADS + name, "--not", `--exclude=${name}`, "--branches", "--remotes", "--tags", ...(at.found ? ["HEAD"] : [])]);
+  if (!lost.ok) return refused(lost.err);
+  return { ok: true, n: Number(lost.out.trim()) || 0 };
 }
 
 // restoreBranch(git, root, { name, hash, upstream }) → { ok, code, out, err, msg? }
