@@ -504,6 +504,7 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
       bar.presses = popupPress();
       drawn.calls.on_mouse_down[1](PRESS0, h.cx);
       assert.equal(overlays.length, before, "no popup on the session read before");
+      assert.ok(h.timers.slice(mark).some((one) => one.after === 0), "a read asked at once");
       if (restore) ws = first;
       await readAsked(mark);
     };

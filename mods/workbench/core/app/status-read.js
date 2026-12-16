@@ -147,7 +147,7 @@ function agentItems(kept, port, now) {
 
 // activeState(kept, port) → the agent read's state when it is the Active session's, and of the
 // program its terminal runs now (status-agent.js sameAgent), else null.
-export function activeState(kept, port) {
+function activeState(kept, port) {
   const active = activeAgent(kept, port);
   return sameAgent(kept?.agent, active) ? kept.agent : null;
 }

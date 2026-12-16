@@ -71,7 +71,7 @@ import { readPr, keepPr, prDue, prState, prKey } from "../../../core/app/status-
 import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
-import { statusItems, readStatus, dueRead, systemKept, activeState, ages, sectionsOn, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
+import { statusItems, readStatus, dueRead, systemKept, ages, sectionsOn, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
 import { summaryTarget } from "../../../core/app/session-helper.js";
 import { noteFocus, activeAgent, machineOf, readsNow } from "../../../core/app/status-agent.js";
 import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFolders, choose, savedWith, withPending, unsent, shownOf, foldersOf, addedFolder } from "../../../core/app/status-settings.js";
@@ -722,7 +722,9 @@ export default class StatusBar extends WidgetHost {
     return statusBarElement(t, faces, settings()?.font_family, {
       system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
       agent: session ? (e, cx) => {
-        const state = activeState(this.kept, this.port);
+        // The read held, not the Active session's (status-read.js activeState): a read of another
+        // program than the terminal runs now is still the one drawn, and the check below finds it.
+        const state = this.kept.agent;
         if (!this.agentLive() || this.session !== session || sessionOf(state) !== session) return;
         // The terminal runs another process than the read saw (another pid, or Codex in place of
         // Claude Code) with its address the same: that session is no longer the agent's, so
