@@ -105,7 +105,7 @@ export const en = {
 };
 
 export const ko = {
-  "dialogs.gitCommandFailed": "{command}이(가) 실패했습니다",
+  "dialogs.gitCommandFailed": "{command} 명령이 실패했습니다",
   "dialogs.cancel": "취소",
   "dialogs.files": "{n}개 파일",
 
@@ -121,7 +121,7 @@ export const ko = {
   "dialogs.push.pushTo": "{branch}을(를) {remote}/{target}(으)로 푸시",
   "dialogs.push.pushingTo": "{remote}(으)로 푸시 중…",
   "dialogs.push.pushingToRemote": "원격으로 푸시 중…",
-  "dialogs.push.willTrack": "{branch}이(가) {remote}/{target}을(를) 추적합니다",
+  "dialogs.push.willTrack": "{branch} 브랜치가 {remote}/{target} 브랜치를 추적합니다",
   "dialogs.push.new": "신규",
   "dialogs.push.commits": "{n}개 커밋",
   "dialogs.push.manyCommits": "{n}+개 커밋",
@@ -135,14 +135,14 @@ export const ko = {
   "dialogs.push.movedSomething": "이제 푸시할 것이 있습니다",
   "dialogs.push.movedBranch": "현재 브랜치가 이제 {branch}입니다",
   "dialogs.push.movedDetached": "현재 브랜치가 이제 분리된 HEAD입니다",
-  "dialogs.push.movedTarget": "이제 {remote}/{target}(으)로 푸시됩니다",
+  "dialogs.push.movedTarget": "이제 {remote}/{target} 브랜치로 푸시됩니다",
   "dialogs.push.movedTop": "푸시할 최신 커밋이 이제 다른 커밋입니다",
 
   "dialogs.push.detached": "HEAD가 분리되어 있습니다. 푸시하려면 브랜치를 체크아웃하세요.",
   "dialogs.push.noHead": "git이 HEAD를 읽지 못했습니다.",
   "dialogs.push.noRemoteList": "git이 원격 목록을 읽지 못했습니다.",
   "dialogs.push.noRemote": "이 저장소에는 원격이 없습니다. 먼저 원격을 추가하세요: git remote add origin <url>",
-  "dialogs.push.upstreamUndefined": "{branch}의 업스트림 원격 \"{remote}\"이(가) 정의되어 있지 않습니다.",
+  "dialogs.push.upstreamUndefined": "{branch}의 업스트림 원격이 정의되어 있지 않습니다: \"{remote}\".",
   "dialogs.push.noOrigin": "{branch}에 업스트림 브랜치가 없고 \"origin\"이라는 원격도 없습니다.",
   "dialogs.push.protected": "보호된 브랜치 \"{name}\"에는 푸시 강제 실행을 할 수 없습니다.",
 

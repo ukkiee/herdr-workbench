@@ -30,7 +30,7 @@ export const en = {
 };
 
 export const ko = {
-  "vcs.search": "브랜치 검색 및 액션",
+  "vcs.search": "브랜치와 액션 검색",
   "vcs.refresh": "새로고침",
   "vcs.updateProject": "프로젝트 업데이트…",
   "vcs.commit": "커밋…",
@@ -48,10 +48,10 @@ export const ko = {
   "vcs.continueCherryPick": "Cherry-Pick 계속",
   "vcs.continueRevert": "되돌리기 계속",
   "vcs.nothing": "맞는 브랜치나 액션이 없습니다",
-  "vcs.abortMergeAsk": "병합을(를) 중단하시겠습니까?",
-  "vcs.abortRebaseAsk": "리베이스을(를) 중단하시겠습니까?",
-  "vcs.abortCherryPickAsk": "체리픽을(를) 중단하시겠습니까?",
-  "vcs.abortRevertAsk": "되돌리기을(를) 중단하시겠습니까?",
+  "vcs.abortMergeAsk": "병합을 중단하시겠습니까?",
+  "vcs.abortRebaseAsk": "리베이스를 중단하시겠습니까?",
+  "vcs.abortCherryPickAsk": "체리픽을 중단하시겠습니까?",
+  "vcs.abortRevertAsk": "되돌리기를 중단하시겠습니까?",
   "vcs.abort": "중단",
   "vcs.detachedHead": "분리된 HEAD",
   "vcs.widget": "VCS 위젯",

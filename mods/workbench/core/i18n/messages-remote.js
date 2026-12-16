@@ -56,8 +56,8 @@ export const ko = {
   "remote.pickBranch": "풀할 원격과 브랜치를 고르세요.",
   "remote.detached": "HEAD가 분리되어 업데이트할 브랜치가 없습니다.",
   "remote.noTracked": "브랜치 '{name}'에 추적 브랜치가 없습니다.",
-  "remote.diverged": "'{name}'와(과) '{upstream}'이(가) 갈라졌습니다. 빨리 감기로만 옮길 수 있습니다.",
-  "remote.trackedGone": "추적 브랜치 '{name}'이(가) 없습니다.",
+  "remote.diverged": "'{name}' 브랜치와 '{upstream}' 브랜치가 갈라졌습니다. 빨리 감기로만 옮길 수 있습니다.",
+  "remote.trackedGone": "'{name}' 추적 브랜치가 없습니다.",
   "remote.credentialHint": "원격이 비밀번호나 passphrase를 묻는다면 credential helper나 SSH agent를 설정하세요. 여기에는 입력할 곳이 없습니다.",
 
   "remote.pulling": "풀 처리 중…",
@@ -83,7 +83,7 @@ export const ko = {
   "remote.noRemotes": "이 저장소에는 원격 브랜치가 없습니다. 먼저 페치하거나 원격을 추가하세요.",
 
   "remote.updateTitle": "프로젝트 업데이트",
-  "remote.methodMerge": "후속 변경 내용을 현재 브랜치로 병합",
+  "remote.methodMerge": "들어오는 변경 내용을 현재 브랜치에 병합",
   "remote.methodRebase": "후속 변경 내용을 포함하여 현재 브랜치를 리베이스",
   "remote.resetToRemote": "원격 브랜치로 재설정",
   "remote.resetAsk": "로컬 브랜치 {name}을(를) {upstream}(으)로 재설정하시겠습니까? 로컬 커밋이 삭제됩니다.",

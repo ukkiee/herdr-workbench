@@ -184,7 +184,7 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   const date = started.getFullYear() + "-" + String(started.getMonth() + 1).padStart(2, "0") + "-" + String(started.getDate()).padStart(2, "0");
   assert.deepEqual(m.foot, ["Counted since " + date + "; records from before then count while they were on disk (from 2026-10-22)", "Dollar sums leave out models without a list price"]);
   const more = accountsModel({ usage: kept({ usage: { ...USAGE, skipped: 3, unreadable: 1, accounts: [USAGE.accounts[0]] } }), limits: null, home: "/home/someone" }, translator("ko"), NOW);
-  assert.deepEqual(more.foot.slice(2), ["압축된 Codex 기록 3개를 건너뜀: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"]);
+  assert.deepEqual(more.foot.slice(2), ["압축된 Codex 기록 3개를 건너뛰었습니다: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"]);
   assert.equal(more.rows[0].limits, null, "no limits read yet");
 }
 

@@ -61,7 +61,7 @@ export const ko = {
   "revision.saved": "패치를 저장했습니다: {file}",
   "revision.needFile": "패치 파일의 경로를 입력하세요.",
   "revision.enterHash": "해시 또는 브랜치/태그 이름 입력:",
-  "revision.baseOutside": "베이스 경로 {path}은(는) 저장소를 담고 있지도, 저장소 안에 있지도 않습니다.",
+  "revision.baseOutside": "베이스 경로가 저장소를 담고 있지도, 저장소 안에 있지도 않습니다: {path}",
   "revision.noCommits": "패치를 만들 커밋이 없습니다.",
-  "revision.notFound": "{text}(이)라는 이름이 없습니다.",
+  "revision.notFound": "{text}에 해당하는 이름이 없습니다.",
 };

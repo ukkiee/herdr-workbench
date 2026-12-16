@@ -4687,7 +4687,7 @@ plain strings (`VIEWER_TABLES`).
 
 | key | English | Korean |
 |---|---|---|
-| `ui.notRepository` | `{folder} is not in a git repository.` | `{folder}은(는) git 저장소 안에 있지 않습니다.` |
+| `ui.notRepository` | `{folder} is not in a git repository.` | `{folder} 폴더는 git 저장소 안에 있지 않습니다.` |
 | `ui.folderGone` | `{folder} no longer exists.` | `{folder} 폴더가 더 이상 없습니다.` |
 | `ui.thisFolder` | `This folder` | `이 폴더` |
 | `ui.loading` | `Loading…` | `로드 중…` |
@@ -4696,8 +4696,8 @@ plain strings (`VIEWER_TABLES`).
 | `ui.anotherRepository` | `{label} (another repository)` | `{label} (다른 저장소)` |
 | `ui.commitPanel` | `Commit panel` | `커밋 패널` |
 | `ui.logPanel` | `Log panel` | `로그 패널` |
-| `ui.notTaken` | `Nothing was started: the {who} that opened this dialog didn't respond. Try again.` | `아무것도 시작하지 않았습니다. 이 창을 연 {who}이(가) 응답하지 않았습니다. 다시 시도하세요.` |
-| `ui.lostWhileRunning` | `The result didn't reach this dialog. The {who} closed while git was running; check the repository before trying again.` | `결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who}이(가) 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.` |
+| `ui.notTaken` | `Nothing was started: the {who} that opened this dialog didn't respond. Try again.` | `아무것도 시작하지 않았습니다. 이 창을 연 {who}에서 응답이 없었습니다. 다시 시도하세요.` |
+| `ui.lostWhileRunning` | `The result didn't reach this dialog. The {who} closed while git was running; check the repository before trying again.` | `결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who} 쪽이 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.` |
 | `ui.lostShownThere` | `The result didn't reach this dialog. The {who} shows how it ended.` | `결과가 이 창에 도착하지 않았습니다. 어떻게 끝났는지는 {who}에 표시됩니다.` |
 | `ui.noRepository` | `No repository to work in.` | `작업할 저장소가 없습니다.` |
 | `ui.gitFailed` | `git failed.` | `git이 실패했습니다.` |
@@ -4744,7 +4744,7 @@ plain strings (`VIEWER_TABLES`).
 | `commit.selectFiles` | `Select files to commit` | `커밋할 파일을 선택하세요` |
 | `commit.specifyMessage` | `Specify a commit message` | `커밋 메시지를 입력하세요` |
 | `commit.noCommitsToAmend` | `No commits to amend yet` | `아직 수정할 커밋이 없습니다` |
-| `commit.amendWarning` | `The last commit is already pushed: after amending it, the next push needs Force Push.` | `마지막 커밋이 이미 푸시되었습니다. 수정한 뒤의 다음 푸시에는 푸시 강제 실행이 필요합니다.` |
+| `commit.amendWarning` | `The last commit is already pushed: after amending it, the next push needs Force Push.` | `마지막 커밋이 이미 푸시되었습니다. 수정하면 다음 푸시에 푸시 강제 실행이 필요합니다.` |
 | `commit.detachedWarning` | `HEAD is detached: a commit made here is on no branch. Create a branch to keep it.` | `HEAD가 분리되어 있습니다. 여기서 만든 커밋은 어느 브랜치에도 없습니다. 보존하려면 브랜치를 만드세요.` |
 | `commit.commitFailed` | `git commit failed.` | `git commit이 실패했습니다.` |
 | `commit.noMessage` | `Specify a commit message.` | `커밋 메시지를 입력하세요.` |
@@ -4759,21 +4759,21 @@ plain strings (`VIEWER_TABLES`).
 
 | key | English | Korean |
 |---|---|---|
-| `log.noCommit` | `No commit {text}` | `커밋 {text}이(가) 없습니다` |
+| `log.noCommit` | `No commit {text}` | `{text} 커밋이 없습니다` |
 | `log.noUser` | `git has no user.name or user.email set.` | `git에 user.name 또는 user.email이 설정되어 있지 않습니다.` |
-| `log.notRemoteBranch` | `'{name}' is not a remote branch.` | `'{name}'은(는) 원격 브랜치가 아닙니다.` |
-| `log.notLocalBranch` | `'{name}' is not a local branch.` | `'{name}'은(는) 로컬 브랜치가 아닙니다.` |
+| `log.notRemoteBranch` | `'{name}' is not a remote branch.` | `원격 브랜치가 아닙니다: '{name}'.` |
+| `log.notLocalBranch` | `'{name}' is not a local branch.` | `로컬 브랜치가 아닙니다: '{name}'.` |
 | `log.enterBranchName` | `Enter a branch name.` | `브랜치 이름을 입력하세요.` |
-| `log.invalidBranchName` | `'{name}' is not a valid branch name.` | `'{name}'은(는) 올바른 브랜치 이름이 아닙니다.` |
-| `log.branchExists` | `Branch '{name}' already exists.` | `브랜치 '{name}'이(가) 이미 있습니다.` |
-| `log.branchUnder` | `'{name}' is taken: branch '{existing}' exists under it.` | `'{name}'은(는) 사용할 수 없습니다: 그 아래에 브랜치 '{existing}'이(가) 있습니다.` |
-| `log.branchAbove` | `Branch '{existing}' exists, so nothing can be named '{existing}/…'.` | `브랜치 '{existing}'이(가) 있으므로 '{existing}/…' 이름은 쓸 수 없습니다.` |
-| `log.notBranchOrCommit` | `'{from}' is not a branch or a commit.` | `'{from}'은(는) 브랜치나 커밋이 아닙니다.` |
-| `log.notFullRef` | `'{from}' is not a full ref name or commit hash.` | `'{from}'은(는) 전체 ref 이름이나 커밋 해시가 아닙니다.` |
-| `log.onlyLocalDelete` | `'{name}' is not a local branch. Only local branches can be deleted.` | `'{name}'은(는) 로컬 브랜치가 아닙니다. 로컬 브랜치만 삭제할 수 있습니다.` |
-| `log.deleteCurrent` | `Cannot delete the current branch '{name}'.` | `현재 브랜치 '{name}'은(는) 삭제할 수 없습니다.` |
+| `log.invalidBranchName` | `'{name}' is not a valid branch name.` | `올바른 브랜치 이름이 아닙니다: '{name}'.` |
+| `log.branchExists` | `Branch '{name}' already exists.` | `'{name}' 브랜치가 이미 있습니다.` |
+| `log.branchUnder` | `'{name}' is taken: branch '{existing}' exists under it.` | `'{name}' 이름은 사용할 수 없습니다: 그 아래에 '{existing}' 브랜치가 있습니다.` |
+| `log.branchAbove` | `Branch '{existing}' exists, so nothing can be named '{existing}/…'.` | `'{existing}' 브랜치가 있으므로 '{existing}/…' 이름은 쓸 수 없습니다.` |
+| `log.notBranchOrCommit` | `'{from}' is not a branch or a commit.` | `브랜치나 커밋이 아닙니다: '{from}'.` |
+| `log.notFullRef` | `'{from}' is not a full ref name or commit hash.` | `전체 ref 이름이나 커밋 해시가 아닙니다: '{from}'.` |
+| `log.onlyLocalDelete` | `'{name}' is not a local branch. Only local branches can be deleted.` | `로컬 브랜치가 아닙니다: '{name}'. 로컬 브랜치만 삭제할 수 있습니다.` |
+| `log.deleteCurrent` | `Cannot delete the current branch '{name}'.` | `'{name}' 브랜치는 현재 브랜치라서 삭제할 수 없습니다.` |
 | `log.unmerged` | `Branch '{name}' has {n} unmerged commit that would be lost. / Branch '{name}' has {n} unmerged commits that would be lost.` | `브랜치 '{name}'에 병합되지 않은 커밋 {n}개가 있어 삭제하면 잃게 됩니다.` |
-| `log.configFailed` | `git config {key} failed.` | `git config {key}이(가) 실패했습니다.` |
+| `log.configFailed` | `git config {key} failed.` | `git config {key} 명령이 실패했습니다.` |
 | `log.last24Hours` | `Last 24 hours` | `지난 24시간` |
 | `log.last7Days` | `Last 7 days` | `지난 7일` |
 | `log.dateFrom` | `From {since}` | `{since}부터` |
@@ -4811,9 +4811,9 @@ plain strings (`VIEWER_TABLES`).
 | `log.clearFilter` | `Clear the {label} filter` | `{label} 필터 지우기` |
 | `log.clearAllFilters` | `Clear all filters` | `모든 필터 지우기` |
 | `log.moreFilters` | `More filters` | `필터 더 보기` |
-| `log.commitNotFound` | `Commit {text} not found.` | `커밋 {text}을(를) 찾을 수 없습니다.` |
-| `log.commitFiltered` | `Commit {text} doesn't match the filters in use.` | `커밋 {text}이(가) 사용 중인 필터와 일치하지 않습니다.` |
-| `log.commitNowhere` | `Commit {text} is not on any branch or tag.` | `커밋 {text}이(가) 어느 브랜치나 태그에도 없습니다.` |
+| `log.commitNotFound` | `Commit {text} not found.` | `{text} 커밋을 찾을 수 없습니다.` |
+| `log.commitFiltered` | `Commit {text} doesn't match the filters in use.` | `{text} 커밋이 사용 중인 필터와 일치하지 않습니다.` |
+| `log.commitNowhere` | `Commit {text} is not on any branch or tag.` | `{text} 커밋이 어느 브랜치나 태그에도 없습니다.` |
 | `log.searchBranches` | `Search branches` | `브랜치 검색` |
 | `log.detached` | `detached` | `분리됨` |
 | `log.noMatchingBranches` | `No matching branches` | `일치하는 브랜치 없음` |
@@ -4862,14 +4862,14 @@ plain strings (`VIEWER_TABLES`).
 |---|---|---|
 | `branches.deleted` | `Deleted branch '{name}' ({hash}).` | `삭제된 브랜치: '{name}' ({hash})` |
 | `branches.restore` | `Restore` | `복원` |
-| `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `브랜치 '{name}'을(를) 복원할 수 없습니다: 커밋을 알 수 없습니다.` |
-| `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `브랜치 '{name}'을(를) 삭제하지 않았습니다: 나중에 복원할 수 있게 기록하지 못했습니다. {err}` |
-| `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `브랜치 '{name}'을(를) 삭제할 수 없습니다: {path}의 worktree에서 체크아웃되어 있습니다.` |
+| `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `'{name}' 브랜치를 복원할 수 없습니다: 커밋을 알 수 없습니다.` |
+| `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `'{name}' 브랜치를 삭제하지 않았습니다: 나중에 복원할 수 있게 기록하지 못했습니다. {err}` |
+| `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path}의 worktree에서 체크아웃되어 있습니다.` |
 | `branches.nameTaken` | `a branch of this name exists now at another commit` | `같은 이름의 브랜치가 지금 다른 커밋에 있습니다` |
 | `branches.skipExists` | `a branch of this name exists now` | `같은 이름의 브랜치가 지금 있습니다` |
 | `branches.notAllRestored` | `Restored 1 branch. Not restored:⏎{list} / Restored {n} branches. Not restored:⏎{list}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}` |
-| `branches.notAllUpstream` | `Restored 1 branch. Restored without their upstream:⏎{untracked} / Restored {n} branches. Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 추적 브랜치는 되돌리지 못한 브랜치:⏎{untracked}` |
-| `branches.notAllRestoredUpstream` | `Restored 1 branch. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked} / Restored {n} branches. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}⏎추적 브랜치는 되돌리지 못한 브랜치:⏎{untracked}` |
+| `branches.notAllUpstream` | `Restored 1 branch. Restored without their upstream:⏎{untracked} / Restored {n} branches. Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 추적 브랜치 없이 복원한 브랜치:⏎{untracked}` |
+| `branches.notAllRestoredUpstream` | `Restored 1 branch. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked} / Restored {n} branches. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}⏎추적 브랜치 없이 복원한 브랜치:⏎{untracked}` |
 | `branches.openDeleted` | `Deleted Branches…` | `삭제된 브랜치…` |
 | `branches.dialogTitle` | `Deleted Branches` | `삭제된 브랜치` |
 | `branches.keptNote` | `Deleted branches are kept for about 30 days.` | `삭제된 브랜치는 약 30일 동안 보관됩니다.` |
@@ -4883,7 +4883,7 @@ plain strings (`VIEWER_TABLES`).
 
 | key | English | Korean |
 |---|---|---|
-| `dialogs.gitCommandFailed` | `{command} failed` | `{command}이(가) 실패했습니다` |
+| `dialogs.gitCommandFailed` | `{command} failed` | `{command} 명령이 실패했습니다` |
 | `dialogs.cancel` | `Cancel` | `취소` |
 | `dialogs.files` | `1 file / {n} files` | `{n}개 파일` |
 | `dialogs.push.title` | `Push Commits` | `커밋 푸시` |
@@ -4898,7 +4898,7 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.push.pushTo` | `Push {branch} to {remote}/{target}` | `{branch}을(를) {remote}/{target}(으)로 푸시` |
 | `dialogs.push.pushingTo` | `Pushing to {remote}…` | `{remote}(으)로 푸시 중…` |
 | `dialogs.push.pushingToRemote` | `Pushing to the remote…` | `원격으로 푸시 중…` |
-| `dialogs.push.willTrack` | `{branch} will track {remote}/{target}` | `{branch}이(가) {remote}/{target}을(를) 추적합니다` |
+| `dialogs.push.willTrack` | `{branch} will track {remote}/{target}` | `{branch} 브랜치가 {remote}/{target} 브랜치를 추적합니다` |
 | `dialogs.push.new` | `New` | `신규` |
 | `dialogs.push.commits` | `1 commit / {n} commits` | `{n}개 커밋` |
 | `dialogs.push.manyCommits` | `{n}+ commits` | `{n}+개 커밋` |
@@ -4912,13 +4912,13 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.push.movedSomething` | `there is something to push now` | `이제 푸시할 것이 있습니다` |
 | `dialogs.push.movedBranch` | `the current branch is {branch} now` | `현재 브랜치가 이제 {branch}입니다` |
 | `dialogs.push.movedDetached` | `the current branch is a detached HEAD now` | `현재 브랜치가 이제 분리된 HEAD입니다` |
-| `dialogs.push.movedTarget` | `it goes to {remote}/{target} now` | `이제 {remote}/{target}(으)로 푸시됩니다` |
+| `dialogs.push.movedTarget` | `it goes to {remote}/{target} now` | `이제 {remote}/{target} 브랜치로 푸시됩니다` |
 | `dialogs.push.movedTop` | `the newest commit to push is a different one now` | `푸시할 최신 커밋이 이제 다른 커밋입니다` |
 | `dialogs.push.detached` | `HEAD is detached: check out a branch to push.` | `HEAD가 분리되어 있습니다. 푸시하려면 브랜치를 체크아웃하세요.` |
 | `dialogs.push.noHead` | `git could not read HEAD.` | `git이 HEAD를 읽지 못했습니다.` |
 | `dialogs.push.noRemoteList` | `git could not list the remotes.` | `git이 원격 목록을 읽지 못했습니다.` |
 | `dialogs.push.noRemote` | `This repository has no remote. Add one first: git remote add origin <url>` | `이 저장소에는 원격이 없습니다. 먼저 원격을 추가하세요: git remote add origin <url>` |
-| `dialogs.push.upstreamUndefined` | `The upstream remote "{remote}" of {branch} is not defined.` | `{branch}의 업스트림 원격 "{remote}"이(가) 정의되어 있지 않습니다.` |
+| `dialogs.push.upstreamUndefined` | `The upstream remote "{remote}" of {branch} is not defined.` | `{branch}의 업스트림 원격이 정의되어 있지 않습니다: "{remote}".` |
 | `dialogs.push.noOrigin` | `{branch} has no upstream branch and there is no remote named "origin".` | `{branch}에 업스트림 브랜치가 없고 "origin"이라는 원격도 없습니다.` |
 | `dialogs.push.protected` | `Force Push is not allowed on the protected branch "{name}".` | `보호된 브랜치 "{name}"에는 푸시 강제 실행을 할 수 없습니다.` |
 | `dialogs.branch.newTitle` | `Create Branch from {label}` | `{label}에서 브랜치 생성` |
@@ -5054,10 +5054,10 @@ plain strings (`VIEWER_TABLES`).
 | `files.name.field` | `Name` | `이름` |
 | `files.name.confirm` | `OK` | `확인` |
 | `files.trash.title` | `Move to Trash` | `휴지통으로 이동` |
-| `files.trash.body` | `Move '{name}' to the Trash?` | `'{name}'을(를) 휴지통으로 이동하시겠습니까?` |
+| `files.trash.body` | `Move '{name}' to the Trash?` | `'{name}' 항목을 휴지통으로 이동하시겠습니까?` |
 | `files.trash.folder` | `The directory and everything in it go to the Trash.` | `디렉터리와 그 안의 모든 항목이 함께 휴지통으로 이동합니다.` |
 | `files.trash.confirm` | `Move to Trash` | `휴지통으로 이동` |
-| `files.fail.exists` | `'{name}' already exists.` | `'{name}'이(가) 이미 있습니다.` |
+| `files.fail.exists` | `'{name}' already exists.` | `'{name}' 항목이 이미 있습니다.` |
 | `files.fail.invalid` | `This name can't be used.` | `이 이름은 쓸 수 없습니다.` |
 | `files.fail.missing` | `The file is no longer there.` | `파일이 더 이상 없습니다.` |
 | `files.fail.denied` | `No permission.` | `권한이 없습니다.` |
@@ -5071,10 +5071,10 @@ plain strings (`VIEWER_TABLES`).
 | `files.fail.pasteInside` | `A directory can't be pasted into itself.` | `디렉터리를 자기 안에 붙여넣을 수 없습니다.` |
 | `files.reveal.outside` | `The file is outside the folder the Files panel shows.` | `파일 패널이 보는 폴더 밖의 파일입니다.` |
 | `files.fail.noTrash` | `This Mac can't move files to the Trash (macOS 15 or later is needed).` | `이 Mac에서는 휴지통으로 이동할 수 없습니다(macOS 15 이상 필요).` |
-| `files.revealFailed` | `Finder could not show this file.` | `Finder에서 이 파일을 보이지 못했습니다.` |
+| `files.revealFailed` | `Finder could not show this file.` | `Finder에서 이 파일을 보여 주지 못했습니다.` |
 | `files.openBeside` | `Open in Right Split` | `오른쪽 분할에서 열기` |
 | `files.openInNewTab` | `Open in New Tab` | `새 탭으로 열기` |
-| `files.besideNone` | `No pane has the focus to open the file beside. Open in New Tab still works.` | `파일을 옆에 열 pane에 포커스가 없습니다. 새 탭으로는 열 수 있습니다.` |
+| `files.besideNone` | `No pane has the focus to open the file beside. Open in New Tab still works.` | `포커스가 있는 pane이 없어 파일을 옆에 열 수 없습니다. 새 탭으로는 열 수 있습니다.` |
 | `files.popup.readOnly` | `Read only` | `읽기 전용` |
 | `files.popup.besideFailed` | `Can't keep the file beside` | `파일을 옆에 둘 수 없습니다` |
 | `files.popup.anchorGone` | `The pane that had the focus when the file opened is closed. Open in New Tab still works.` | `파일을 열 때 포커스가 있던 pane이 닫혔습니다. 새 탭으로는 열 수 있습니다.` |
@@ -6818,7 +6818,7 @@ two emails, and one author reached only by a tag)
 98. With the side panel at 280px in Korean: the toolbar, the Amend line, `커밋` and
     `커밋 및 푸시…`, and the Rollback notice with `복원…` and `x` don't overlap.
 99. In a folder outside a repository, a Commit panel tab says
-    `<folder>은(는) git 저장소 안에 있지 않습니다.`; the app home's `shared.json` has
+    `<folder> 폴더는 git 저장소 안에 있지 않습니다.`; the app home's `shared.json` has
     `"workbench.lang": "ko"`.
 
 **Diff tab follows the file**
@@ -8352,7 +8352,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    pick a folder with session records anyway, and it is added (`accountFolders` `add`); take it
    off the list again.
 11. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
-   Settings popup `Status bar`, `14개 중 14개 보임`, `에이전트`, `계정 폴더` and `시스템`, the Agent
+   Settings popup `Status bar`, `14/14개 표시`, `에이전트`, `계정 폴더` and `시스템`, the Agent
    popup's tabs `이 세션`, `오늘` and `계정`.
 12. In a space on this computer, start Claude Code and send it a prompt: within 5 seconds of the
     answer the bar's left side shows the model and effort, the context with a meter, the cache

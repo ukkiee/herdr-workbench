@@ -23,7 +23,7 @@ export const en = {
 
 export const ko = {
   "worktree.title": "새 워크트리",
-  "worktree.source": "출처 브랜치:",
+  "worktree.source": "시작 브랜치:",
   "worktree.checkedOut": "선택된 브랜치는 이미 다른 워크트리에서 체크아웃되었습니다",
   "worktree.newBranch": "새 브랜치:",
   "worktree.location": "위치:",
@@ -34,9 +34,9 @@ export const ko = {
   "worktree.creating": "워크트리 생성 중…",
   "worktree.needSource": "시작할 브랜치를 고르세요.",
   "worktree.needPath": "위치를 입력하세요.",
-  "worktree.pathNotFull": "'{path}'은(는) 전체 경로가 아닙니다.",
+  "worktree.pathNotFull": "전체 경로가 아닙니다: '{path}'",
   "worktree.refTitle": "태그 또는 리비전 체크아웃",
   "worktree.refLabel": "참조(브랜치, 태그) 이름 또는 커밋 해시 입력:",
   "worktree.enterRef": "참조 이름이나 커밋 해시를 입력하세요.",
-  "worktree.unknownRef": "'{ref}'(이)라는 이름이 없습니다.",
+  "worktree.unknownRef": "'{ref}'에 해당하는 이름이 없습니다.",
 };

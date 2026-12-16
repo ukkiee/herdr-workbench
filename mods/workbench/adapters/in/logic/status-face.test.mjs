@@ -66,7 +66,7 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   const git = (id, state, rest) => ({ id, section: "git", state, ...rest });
   assert.deepEqual(faceOf(git("branch", "shown", { value: { name: "feat/bar", detached: false } }), en),
     { id: "branch", icon: STATUS_ICONS.branch, text: "feat/bar", cells: null, tone: null, dim: false, tip: "Branch feat/bar" });
-  assert.equal(faceOf(git("branch", "shown", { value: { name: "1a2b3c4", detached: true } }), ko).tip, "1a2b3c4 커밋에 분리된 HEAD");
+  assert.equal(faceOf(git("branch", "shown", { value: { name: "1a2b3c4", detached: true } }), ko).tip, "분리된 HEAD · 1a2b3c4");
   const sync = faceOf(git("sync", "shown", { value: { ahead: 2, behind: 1 } }), en);
   assert.deepEqual([sync.parts, sync.cells, sync.tip], [[{ icon: STATUS_ICONS.sync, text: "2" }, { icon: BEHIND_ICON, text: "1" }], null, "2 commits to push · 1 commit to pull"]);
   const behind = faceOf(git("sync", "shown", { value: { ahead: 0, behind: 3 } }), ko);

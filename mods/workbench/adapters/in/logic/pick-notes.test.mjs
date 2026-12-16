@@ -12,8 +12,8 @@ const said = (t, notes) => notes.map((n) => noteText(t, n));
 {
   const notes = pickNotes("cherry-pick", [{ hash: A, subject: "one" }, { hash: B, subject: "two" }], { outcome: "done", skipped: [A, B] });
   assert.deepEqual(said(ko, notes), [
-    { title: "cherry-pick할 항목이 없습니다", body: "aaaaaaaa의 모든 변경 내용이 이미 적용되었습니다", level: "info" },
-    { title: "cherry-pick할 항목이 없습니다", body: "bbbbbbbb의 모든 변경 내용이 이미 적용되었습니다", level: "info" },
+    { title: "체리픽할 항목이 없습니다", body: "aaaaaaaa의 모든 변경 내용이 이미 적용되었습니다", level: "info" },
+    { title: "체리픽할 항목이 없습니다", body: "bbbbbbbb의 모든 변경 내용이 이미 적용되었습니다", level: "info" },
   ]);
 }
 
@@ -42,7 +42,7 @@ const said = (t, notes) => notes.map((n) => noteText(t, n));
   assert.deepEqual(commitsOf({ type: "revert", commits: [A] }), [{ hash: A, subject: "" }]);
   assert.deepEqual(commitsOf({ type: "revert" }), []);
   const notes = pickNotes("revert", commitsOf({ commits: [A] }), { outcome: "done" });
-  assert.deepEqual(said(ko, notes), [{ title: "Revert에 성공했습니다", body: "aaaaaaaa", level: "info" }]);
+  assert.deepEqual(said(ko, notes), [{ title: "커밋을 되돌렸습니다", body: "aaaaaaaa", level: "info" }]);
 }
 
 console.log("ok");

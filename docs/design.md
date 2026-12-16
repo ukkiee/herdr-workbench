@@ -77,7 +77,7 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
 - **Settings popup** (`view-status-settings.js`, 줄은 `status-settings-rows.js`): Status bar의 설정 단추나 우클릭이 여는
   620×430 팝업. Status bar가 그리는 Section의 항목마다 체크박스를 두고, 단 자리는 왼쪽에 Agent, 오른쪽에 Git·System이다.
   세 Section을 다 그려 왼쪽 Agent, 오른쪽 Git과 System 두 단이다. 켜 두었는데 숨은 풀 리퀘스트 항목은 그 줄 아래에 이유
-  한 줄을 보인다. Agent Section 아래에 계정 폴더 목록과 더하기 단추가 있다.
+  한 줄을 보인다. Agent Section 아래에 계정 폴더 목록과 추가 단추가 있다.
 - **Agent popup** (`view-agent-popup.js`, 내용은 `agent-popup-model.js`): Agent 항목을 누르면 그 위에 뜨는 560×470 팝업.
   머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`, `usage-index.js`)가
   돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다. Accounts 탭은 머리 줄 아래의 계정 줄과 발 줄을 스크롤 막대를 겹친
@@ -1064,7 +1064,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   개를 되살릴 때 하나가 실패해도 나머지는 계속한다.
 - 추적 브랜치는 `branch -D` 전에 읽어 두었다가 `branch.<이름>.remote`와 `.merge`로 되돌린다.
   체크아웃은 하지 않는다. 여러 개를 되살릴 때 되살렸는지는 `update-ref`의 결과로 가른다.
-  브랜치는 만들었는데 추적 설정만 실패하면 되살린 수에 넣고 "추적 브랜치는 되돌리지 못한 브랜치"
+  브랜치는 만들었는데 추적 설정만 실패하면 되살린 수에 넣고 "추적 브랜치 없이 복원한 브랜치"
   단락에 git의 글과 함께 적는다. 브랜치가 있는지로 가르면 "같은 이름이 지금 있다"로 잘못
   알리고, 목록에서도 빠져 추적이 빠진 것을 알 길이 없기 때문이다. Deleted Branches dialog는 이
   결과도 오류 띠가 아니라 결과 줄로 보인다.
@@ -1383,8 +1383,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `branch --set-upstream-to`를 따로 부른다. 푸시 직전 다시 읽기와 Force Push 규칙은 보통 푸시와 같다.
 - 원격 편집은 `remote rename`·`set-url` 뒤 "원격으로 가져오기"가 켜져 있으면 그 원격만
   `fetch --prune`한다. 원격 추가는 `remote add --end-of-options <이름> <URL>` 뒤 같은 체크로 그 원격을
-  가져온다. 원격 정의는 됐는데 가져오기만 실패하면 원격 정의 창은 닫히고 원격은 남으며, "원격
-  {name}을(를) 정의했지만 가져오지 못했습니다" 알림에 git의 글을 싣는다(`defineRemote`의
+  가져온다. 원격 정의는 됐는데 가져오기만 실패하면 원격 정의 창은 닫히고 원격은 남으며, "{name}
+  원격을 정의했지만 가져오지 못했습니다" 알림에 git의 글을 싣는다(`defineRemote`의
   `fetchFailed`). 다시 물어도 이름이 이미 있어 실패할 뿐이기 때문이다.
   빈 이름·URL은 git을 부르기 전에 거절하고, 이미 있는 이름은 git의 글로 실패한다. 원격
   제거는 그 원격 추적 브랜치도 git이 지운다. 태그 푸시는 `push <원격> refs/tags/T:refs/tags/T`다.
@@ -1479,7 +1479,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 
 - 값은 앱 설정 `log.options` 하나다. 잘못된 값은 항목마다 기본값으로 돌아간다. 저장한 뒤 버스 사건
   `log-options`로 다른 Log panel이 다시 읽는다.
-- Commit details 툴바의 옵션 표시는 "그룹화 기준: 디렉터리"(기본 켜짐) 하나이고 앱 설정
+- Commit details 툴바의 보기 옵션은 "그룹화 기준: 디렉터리"(기본 켜짐) 하나이고 앱 설정
   `log.detailsOptions`에 둔다. 끄면 파일 옆에 폴더를 흐리게 보이는 평면 목록이다. 저장한 뒤 다른 Log
   panel도 다시 읽는다.
 - 정렬과 첫 번째 상위 항목은 `git log` 인자다. 병합 없음은 git의 `--no-merges`가 부모를 다시 쓰지
@@ -1990,7 +1990,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   버린다. 실패 이유(`failure`)는 그것을 그린 Settings popup이 닫히거나(`forgetFailure`가 그 팝업이 그린 실패만 지움)
   다음 저장이 성공할 때까지 남는다: 팝업을 닫은 뒤에 실패한 저장은 다음에 여는 팝업이 알린다. 계정 폴더 알림
   (`folderNote`)도 그것을 그린 팝업이 닫힐 때만 지우고, 저장 실패 알림은 폴더 저장이 성공하면 지운다.
-- **폴더 더하기도 팝업을 연 막대가 한다**(`status-add-folder`). 시스템의 폴더 고르기 창이 떠 있는 동안 팝업이 닫힐 수
+- **폴더 추가도 팝업을 연 막대가 한다**(`status-add-folder`). 시스템의 폴더 고르기 창이 떠 있는 동안 팝업이 닫힐 수
   있고(창이 팝업을 닫는지는 실제 창에서 확인할 것), 닫힌 팝업은 고른 폴더를 받지 못한다. 그래서 막대가 창을 열고, 고른
   폴더를 목록의 `exec` 하나로 검사해 더한 뒤 위처럼 저장한다. 거절 이유는 모듈 상태(`folderNotice`)로 남기고
   `status-choices`로 팝업을 다시 그린다. 막대마다 창은 한 번에 하나다.

@@ -90,7 +90,7 @@ test("a taken name keeps the dialog open with the words under the field, and ann
   const r = await confirmName(run, nameJob({ use: "newFile", path: "/w" }), "a.txt", announce);
   assert.equal(r.close, false);
   assert.equal(failureText(en, r.field), "'a.txt' already exists.");
-  assert.equal(failureText(ko, r.field), "'a.txt'이(가) 이미 있습니다.");
+  assert.equal(failureText(ko, r.field), "'a.txt' 항목이 이미 있습니다.");
   assert.equal(r.line, undefined);
   assert.equal(calls.length, 1);
   assert.equal(events.length, 0);
