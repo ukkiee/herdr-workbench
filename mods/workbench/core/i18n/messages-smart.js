@@ -61,7 +61,7 @@ export const ko = {
   "smart.verbRevert": "되돌리기",
   "smart.verbCheckoutRebase": "체크아웃 및 리베이스",
   "smart.title": "Git {name} 문제",
-  "smart.explain": "다음 파일의 로컬 변경을 {op} 작업이 덮어쓰게 됩니다. 스마트 {name} 동작은 변경 사항을 스태시하고 {op} 작업을 한 뒤 스태시를 해제할 수 있습니다.",
+  "smart.explain": "다음 파일의 로컬 변경 때문에 {op} 작업을 진행할 수 없습니다. 스마트 {name} 동작은 변경 사항을 스태시하고 {op} 작업을 한 뒤 스태시를 해제할 수 있습니다.",
   "smart.force": "강제 체크아웃",
   "smart.dont": "{name} 안 함",
   "smart.smart": "스마트 {name}",
