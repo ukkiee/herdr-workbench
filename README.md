@@ -1122,6 +1122,7 @@ Section); on macOS its right side shows this Mac (the System Section).
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
 value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
 fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
+The usage limits are the exception: they never dim (below).
 The Agent and System Sections read every 5 seconds while the Herdr window is in front, every 30
 seconds while it is behind other windows, and not while it is hidden or minimized; the Git
 Section reads on its own times, below. A Section with every item off isn't read, and neither is
@@ -1161,8 +1162,10 @@ the agent's.
   75% and red from 90% of the most used one. The tooltip lists every limit, the one on the bar
   first, with when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
   plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
-  days: `16 hours`). They are dim once fetched more than 30 minutes ago. When a read fails, the
-  tooltip gives the reason first, then the limits read before and how long ago they were fetched.
+  days: `16 hours`). The value never dims, however old it is and after a failed read: the
+  tooltip says how old it is, and a limit whose reset has passed says so (`reset 06:59`). When a
+  read fails, the tooltip gives the reason first, then the limits read before and how long ago
+  they were fetched.
 - **Version**: the agent's version.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
@@ -1196,8 +1199,11 @@ nothing.
   The popup remembers the last summary of each session (for the last 8 sessions). Opened again
   on the same session, it shows that summary at once and checks it right away. A run that found
   no summary (it took too long, or there is no record) isn't remembered: the next popup starts
-  from faint blocks. Today and Accounts read again each time the popup opens. Until a tab has
-  read anything, its parts show as faint blocks, with no words.
+  from faint blocks. Today and Accounts remember their last sums too: opened again, they show
+  them at once and read again, then show the new ones. Remembered sums don't show once the
+  account folders you chose or the folders found differ, or on another day; a failed read keeps
+  them, with its reason above. Until a tab has anything to show, its parts show as faint
+  blocks, with no words.
 
 ### Git Section
 
@@ -1751,9 +1757,9 @@ no file is open.
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB. The tooltip says
   from when it counts; This session counts the whole record.
-- **Usage limits are often dim.** Claude Code fetches its limits at no steady pace, often less
-  than once in 30 minutes, and the item dims a value fetched more than 30 minutes ago.
-  Workbench never fetches them itself. Codex's come with its last response.
+- **Usage limits can be hours old.** Claude Code fetches its limits at no steady pace, often
+  hours apart. The item shows the last value it fetched, as bright as a fresh one, and its
+  tooltip says how long ago. Workbench never fetches them itself. Codex's come with its last response.
 - **The context window goes by the model's name.** A window lowered by an environment
   variable isn't seen, and a model the rules don't know shows its tokens without a meter.
 - **Amounts are API list prices**, not what a subscription is billed. A model with no list

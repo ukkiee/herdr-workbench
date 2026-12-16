@@ -3,7 +3,7 @@
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { agentHead, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS } from "./agent-popup-model.js";
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator } from "../../../core/i18n/i18n.js";
 import { REREAD_MS } from "../../../core/app/session-helper.js";
@@ -59,6 +59,58 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.equal(nextRun({ ...base, target: { ...target, on: "far" } }, 0), "node", "a remote record says nothing of node here");
   assert.equal(nextRun({ ...base, target: { ...target, on: "far" }, nodeKnown: true }, 0), "summary");
   assert.equal(nextRun({ ...base, noNode: { key: "status.agent.noNode", args: {} }, nodeKnown: true }, 0), null);
+  // A new local day: the sums read yesterday are read again at the first look after midnight,
+  // well before USAGE_MS; a run that failed after midnight waits as any failure does.
+  const night = new Date(2026, 11, 1, 23, 59, 50).getTime(), morning = new Date(2026, 11, 2, 0, 0, 5).getTime();
+  const read = (at, today, fail = null) => ({ at, usage: { done: true, today }, fail, why: fail ? "failed" : null });
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(night, "2026-12-01"), accounts: [] }, morning), "usage");
+  assert.equal(nextRun({ ...base, tab: "accounts", usage: read(night, "2026-12-01"), accounts: [], limits: {} }, morning), "usage");
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(night, "2026-12-01"), accounts: [] }, night + 5000), null, "the same day");
+  assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, "2026-12-01", { key: "status.usage.failed", args: {} }), accounts: [] }, morning + 1000), null);
+}
+
+// What Today and Accounts draw: this popup's answer, else what the popup before left, each only
+// for the account folders chosen now and of today by the local clock.
+{
+  forgetPopupMemory();
+  const now = new Date(2026, 11, 2, 9, 0).getTime();
+  const chosen = { add: ["/a"], remove: [] };
+  const accounts = [{ kind: "claude", path: "/a" }];
+  const answer = (today, tokens, fail = null) => ({ at: now - 1000, usage: { done: true, today, total: [tokens, 0, 0], sessions: [], moreSessions: 0, projects: [], moreProjects: 0 }, fail, why: fail ? "failed" : null });
+  const failed = { key: "status.usage.failed", args: { machine: "", detail: "boom" } };
+  const limits = { "/a": { at: now - 1000, limits: { windows: [], plan: null, fetchedAt: now - 5000 }, fail: null } };
+  const recalled = { folders: chosen, accounts, usage: answer("2026-12-02", 5), limits };
+  const own = answer("2026-12-02", 7);
+  const view = (rest) => ({ usage: null, accounts: null, limits: null, folders: null, recalled: null, ...rest });
+  assert.deepEqual(usageShown(view({ usage: own, accounts, folders: chosen }), chosen, now), { usage: own, limits: null });
+  assert.deepEqual(usageShown(view({ usage: own, accounts, folders: chosen, recalled }), chosen, now), { usage: own, limits }, "the limits before until this popup reads them");
+  assert.deepEqual(usageShown(view({ recalled }), chosen, now), { usage: recalled.usage, limits });
+  assert.deepEqual(usageShown(view({ recalled }), { add: [], remove: [] }, now), { usage: null, limits: null }, "other folders chosen");
+  assert.deepEqual(usageShown(view({ recalled: { ...recalled, usage: answer("2026-12-01", 5) } }), chosen, now), { usage: null, limits: null }, "yesterday's");
+  assert.deepEqual(usageShown(view({ usage: own, accounts, folders: { add: [], remove: [] } }), chosen, now).usage, null, "read for other folders");
+  // A failed first run: the sums before, with its reason.
+  const shown = usageShown(view({ usage: { at: now, usage: null, fail: failed, why: "failed" }, folders: chosen, recalled }), chosen, now);
+  assert.deepEqual([shown.usage.usage, shown.usage.fail], [recalled.usage.usage, failed]);
+  assert.equal(todayModel({ noNode: null, usage: shown.usage }, t).note, "Showing the last index. " + t("status.usage.failed", failed.args));
+  // A failed run after midnight with nothing of today: the reason alone.
+  assert.equal(usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage.usage, null);
+  assert.equal(todayModel({ noNode: null, usage: usageShown(view({ usage: answer("2026-12-01", 7, failed), accounts, folders: chosen }), chosen, now).usage }, t).kind, "line");
+
+  // What is kept: plain data, a good answer only, the limits without a failure.
+  assert.equal(recallUsage(), null);
+  rememberUsage({ folders: chosen, accounts, usage: answer("2026-12-02", 5, failed), limits: null });
+  rememberUsage({ folders: chosen, accounts, usage: { at: now, usage: null, fail: { key: "status.agent.noNode", args: {} }, why: "noNode" }, limits: null });
+  assert.equal(recallUsage(), null, "no failed answer, no missing node");
+  const lost = { "/a": { at: now, limits: null, fail: failed }, "/b": { at: now, limits: limits["/a"].limits, fail: failed } };
+  rememberUsage({ folders: chosen, accounts, usage: own, limits: lost });
+  assert.deepEqual(recallUsage(), { folders: chosen, accounts, usage: own, limits: { "/b": { at: now, limits: limits["/a"].limits, fail: null } } });
+  // An answer read before the limits keeps the limits kept for the same folders.
+  rememberUsage({ folders: chosen, accounts, usage: answer("2026-12-02", 9), limits: null });
+  assert.deepEqual(recallUsage().limits, { "/b": { at: now, limits: limits["/a"].limits, fail: null } });
+  rememberUsage({ folders: { add: [], remove: [] }, accounts, usage: answer("2026-12-02", 9), limits: null });
+  assert.equal(recallUsage().limits, null, "not the limits of other folders");
+  forgetPopupMemory();
+  assert.equal(recallUsage(), null);
 }
 
 // The tab's line before a summary: node missing, no record, a failure, a record not written yet,

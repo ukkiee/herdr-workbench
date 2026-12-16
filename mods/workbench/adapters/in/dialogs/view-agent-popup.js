@@ -14,8 +14,11 @@
 //
 // The session summary outlives the popup (agent-popup-model.js rememberSession), a failure does
 // not: one opened again on the same session draws the summary from its first render and runs the summary once
-// as soon as the tab shows, without the kept stamp, so its first run reads the records whole. The Today and Accounts tabs start empty in each popup. A tab with
-// nothing yet draws its parts' places as faint blocks until its first answer.
+// as soon as the tab shows, without the kept stamp, so its first run reads the records whole.
+// Today's and Accounts' last good answer outlives it too (rememberUsage): the next popup draws it
+// while the account folders chosen, the folders found and the local day are the same
+// (agent-popup-model.js usageShown), and reads again as it would without it. A tab with nothing
+// yet draws its parts' places as faint blocks until its first answer.
 // props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
 
 import { div, svg, image } from "gpui-kit";
@@ -28,7 +31,8 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession } from "../logic/agent-popup-model.js";
+import { AGENT_POPUP, USAGE_SPANS, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+  usageShown, rememberUsage, recallUsage, sameAccounts, sameFolders } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS } from "../logic/status-face.js";
 import { answerMenu } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -42,6 +46,10 @@ const HEAD_H = 36, TABS_H = 30, CHART_H = 52, MIX_H = 8, ROW_H = 16;
 const MARK_H = 3, BARS_H = CHART_H + MARK_H + 2, SCALE_W = 48;
 // The small words of the chart's axis and of the mix's legend, px.
 const SMALL = 11.5;
+// A tab's box, px: every tab the same whichever is shown, so no label moves. The side padding lines
+// the first label up with the header's text (PAD); the corners follow Herdr's menu rows' (7 px on
+// 31 px) at this height.
+const TAB_H = 22, TAB_PX = 8, TAB_RADIUS = 5;
 // The Accounts tab's columns of sums, px; the account's name takes the rest.
 const SPAN_W = 78;
 // The Accounts tab's scrolling area's id, which its scrollbar shares.
@@ -69,11 +77,14 @@ export default class AgentPopup {
     const recalled = this.target.path ? recallSession(this.target) : null;
     this.kept = recalled ? { ...recalled, stamp: null } : null;
     this.recheck = { summary: Boolean(this.kept) };
-    // The Today and Accounts tabs': the index's last answer, the account folders it was run on and
-    // the Claude accounts' limits.
+    // The Today and Accounts tabs': the index's last answer, the account folders found that it was
+    // run on, the Claude accounts' limits, and the account folders chosen that all three were read
+    // for; recalled what an earlier popup left (recallUsage), drawn until this popup's own answer.
     this.usage = null;
     this.accounts = null;
     this.limits = null;
+    this.folders = null;
+    this.recalled = recallUsage();
     this.home = home();
     this.running = false;
     this.noNode = null;
@@ -89,6 +100,7 @@ export default class AgentPopup {
 
   tick(cx) {
     if (this.closed) return;
+    this.followFolders();
     const run = nextRun(this, this.port.now());
     if (run === "node") this.spawn(cx, () => this.learnNode());
     else if (run === "summary") this.spawn(cx, () => this.summarize());
@@ -126,26 +138,47 @@ export default class AgentPopup {
     }
   }
 
+  // The account folders chosen changed since this popup's answers were read: they are dropped, so
+  // the next run lists the folders again and reads the index anew.
+  followFolders() {
+    if ((this.accounts || this.usage) && !sameFolders(this.folders, statusFolders().folders)) {
+      this.usage = null;
+      this.accounts = null;
+      this.limits = null;
+      this.folders = null;
+    }
+  }
+
   // One run of the index helper, after the account folders when this popup hasn't listed them;
-  // then the Claude accounts' limits when the Accounts tab shows.
+  // then the Claude accounts' limits when the Accounts tab shows. A run whose folders were chosen
+  // anew while it went is dropped. Folders found unlike those of the recalled answer drop it.
   async index() {
+    const asked = statusFolders().folders;
+    const moved = () => this.closed || !sameFolders(statusFolders().folders, asked);
     if (!this.accounts) {
-      const read = await readAccounts(this.port, this.home, statusFolders().folders);
-      if (this.closed) return;
+      const read = await readAccounts(this.port, this.home, asked);
+      if (moved()) return;
+      this.folders = asked;
       if (!read.ok) { this.usage = { at: this.port.now(), usage: this.usage?.usage ?? null, fail: read.msg, why: "failed" }; return; }
+      if (this.recalled && !sameAccounts(this.recalled.accounts, read.accounts)) this.recalled = null;
       this.accounts = read.accounts;
     }
-    const next = await readUsage(this.port, usageIndexFile(), this.accounts, this.usage);
-    if (this.closed) return;
+    const accounts = this.accounts;
+    const next = await readUsage(this.port, usageIndexFile(), accounts, this.usage);
+    if (moved() || this.accounts !== accounts) return;
     this.usage = next;
     this.nodeKnown = true;
     if (next.why === "noNode") { this.noNode = next.fail; return; }
+    rememberUsage({ folders: asked, accounts, usage: next, limits: this.limits });
     if (this.tab === "accounts") await this.readLimits();
   }
 
   async readLimits() {
-    const limits = await accountLimits(this.port, this.home, this.accounts, this.limits, this.port.now());
-    if (!this.closed) this.limits = limits;
+    const accounts = this.accounts, folders = this.folders;
+    const limits = await accountLimits(this.port, this.home, accounts, this.limits, this.port.now());
+    if (this.closed || this.accounts !== accounts) return;
+    this.limits = limits;
+    rememberUsage({ folders, accounts, usage: this.usage, limits });
   }
 
   pick(id, cx) {
@@ -162,13 +195,15 @@ export default class AgentPopup {
     this.usage = null;
     this.accounts = null;
     this.limits = null;
+    this.recalled = null;
   }
 
   render() {
     const t = this.t;
+    const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, this.port.now());
     const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept }, t)
-      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: this.usage }, t)
-        : accountsModel({ noNode: this.noNode, usage: this.usage, limits: this.limits, home: this.home }, t, this.port.now());
+      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage }, t)
+        : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
     const model = { head: popupHead(this.head, this.kept?.summary ?? null, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body };
     return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx))
       .track_focus(this.handle)
@@ -201,13 +236,17 @@ function headElement(t, head, icon, font) {
     .when(Boolean(head.total), (el) => el.child(div().id("agent-popup-total").flex_none().font_family(font ?? "JetBrains Mono").child(head.total)));
 }
 
+// The tab shown on the selected background, as Herdr's menus mark their row; the others in muted
+// text, lit under the pointer. The line under the row stays: with no line under the tab shown, it
+// is what parts the tabs from the body.
 function tabsElement(t, tabs, pick) {
-  return h_flex().id("agent-popup-tabs").h(TABS_H).flex_none().px(PAD - 6).gap(2).items_end().border_b(1).border_color(t.border)
-    .children(tabs.map((tab) => h_flex().id("agent-tab-" + tab.id).h(TABS_H).px(8).items_center().flex_none()
+  return h_flex().id("agent-popup-tabs").role("tab_list").h(TABS_H).flex_none().px(PAD - TAB_PX).gap(2).items_center().border_b(1).border_color(t.border)
+    .children(tabs.map((tab) => h_flex().id("agent-tab-" + tab.id).role("tab").aria_selected(tab.on).h(TAB_H).px(TAB_PX).rounded(TAB_RADIUS).items_center().flex_none()
       .text_color(tab.on ? t.foreground : t.muted)
-      .when(tab.on, (el) => el.border_b(2).border_color(t.accent))
+      .when(tab.on, (el) => el.bg(t.selected))
       .when(tab.off, (el) => el.opacity(0.5))
-      .when(!tab.off && !tab.on, (el) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); pick(tab.id, cx); }))
+      .when(!tab.off && !tab.on, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); pick(tab.id, cx); }))
       .child(tab.label)));
 }
 

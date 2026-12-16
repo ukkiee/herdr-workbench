@@ -60,6 +60,9 @@ const iso = (ms) => new Date(ms).toISOString();
 const win = { platform: "macos", visible: true, active: true };
 let ws = { focused: null, agents: [], spaces: [], terminals: [] };
 let files = {};
+// What listing the account folders prints: the folders found, one a line.
+const FOUND = "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someone/.claude/sessions\t/home/someone/.claude/projects\n";
+let found = FOUND;
 let overlays = [], execs = [];
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
@@ -78,12 +81,12 @@ const RECORD_PATH = "/home/someone/.claude/projects/-work-app/1111-2222.jsonl";
 async function answer(command, args, options) {
   const script = args[1];
   if (script.startsWith("command -v node")) return new Promise((done) => runs.push({ args, on: options?.on, done }));
-  if (script.startsWith("home=")) return { code: 0, stdout: "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someone/.claude/sessions\t/home/someone/.claude/projects\n", stderr: "" };
+  if (script.startsWith("home=")) return { code: 0, stdout: found, stderr: "" };
   if (script.startsWith("set -f")) return { code: 0, stdout: "@@record 77 " + record.length + " 0\n" + record, stderr: "" };
   if (script.startsWith("f=$1")) return { code: 0, stdout: "@@usage\n", stderr: "" };
   return { code: 0, stdout: BUNDLE, stderr: "" };
 }
-const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", ansi1: "#f00", ansi2: "#0f0", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi6: "#0ff" };
+const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", selected: "#2a2a2a", hover: "#262626", ansi1: "#f00", ansi2: "#0f0", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi6: "#0ff" };
 let closedOverlays = [];
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
@@ -110,7 +113,8 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar } = await import("../panels/view-status-bar.js");
+const { default: StatusBar, loadChoices } = await import("../panels/view-status-bar.js");
+const { usageIndexFile } = await import("../../out/app-files.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
 const { accountsModel, agentTabs, popupHead, forgetPopupMemory } = await import("../logic/agent-popup-model.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -258,6 +262,18 @@ let spec;
   const tabs = find(drawn, "agent-tab-");
   assert.deepEqual(tabs.map((n) => [n.calls.id[0], textOf(n)]), [["agent-tab-session", "This session"], ["agent-tab-today", "Today"], ["agent-tab-accounts", "Accounts"]]);
   assert.equal(tabs[0].calls.on_mouse_down, undefined, "the tab shown has no press");
+  // Every tab is the same box whichever is shown, so no label moves: the same height, padding and
+  // corners, no line under any. The shown one alone has the selected background; the others light
+  // up under the pointer.
+  const box = (n) => [n.calls.h, n.calls.px, n.calls.py, n.calls.rounded, n.calls.border_b, n.calls.border_1, n.calls.pb];
+  assert.deepEqual(tabs.map(box), tabs.map(() => box(tabs[0])));
+  assert.ok(tabs.every((n) => n.calls.border_b === undefined && n.calls.pb === undefined), "no line under a tab");
+  assert.deepEqual(tabs.map((n) => n.calls.bg?.[0]), [COLORS.selected, undefined, undefined]);
+  assert.deepEqual(tabs.map((n) => n.calls.text_color?.[0]), [COLORS.foreground, COLORS.muted, COLORS.muted]);
+  assert.deepEqual(tabs.map((n) => n.calls.aria_selected?.[0]), [true, false, false]);
+  const hovered = (n) => { const s = element("div"); n.calls.hover?.[0](s); return view(s).calls; };
+  assert.deepEqual([hovered(tabs[1]).bg, hovered(tabs[1]).text_color], [[COLORS.hover], [COLORS.foreground]]);
+  assert.equal(tabs[0].calls.hover, undefined, "the tab shown doesn't light up");
   const at = new Date(T0).toTimeString().slice(0, 5), end = new Date(T0 + 20000).toTimeString().slice(0, 5);
   assert.equal(textOf(one(drawn, "agent-summary")), "90 requests · $0.07 a request on average · 2 compactions · 2 sub-agents $0.50");
   const bars = find(drawn, "agent-bar-");
@@ -359,8 +375,8 @@ let spec;
 
 // Opened again on the same session: its first draw shows the summary the last popup read, before
 // any run; its first run passes no stamp, so the records are read whole again, and the next run
-// passes the stamp that run answered. Today keeps nothing of the popup before: its places, faint,
-// until its own run answers.
+// passes the stamp that run answered. Today draws the sums the popup before read, at once and
+// not faint, and the new ones when its own run answers.
 {
   execs = []; runs = [];
   const { popup, h } = openPopup(spec);
@@ -382,13 +398,14 @@ let spec;
   await h.settle();
   press(find(popup.render(h.cx), "agent-tab-today")[0], h);
   const todayFirst = popup.render(h.cx);
-  assert.equal(find(todayFirst, "agent-today-total").length, 0, "no sums of the popup before");
-  assert.ok(one(todayFirst, "agent-popup-skeleton"));
+  assert.equal(textOf(one(todayFirst, "agent-today-total")), "Today 1.2M · $4.50", "the sums of the popup before");
+  assert.equal(find(todayFirst, "agent-popup-skeleton").length, 0);
+  assert.equal(one(todayFirst, "agent-today").calls.opacity, undefined, "not faint");
   await new Promise((done) => setTimeout(done, 0));
-  assert.equal(indexRuns().length, 1);
-  indexRuns()[0].done(sayJson(USAGE));
+  assert.equal(indexRuns().length, 1, "read again all the same");
+  indexRuns()[0].done(sayJson({ ...USAGE, total: [2400000, 9, 0] }));
   await h.settle();
-  assert.equal(textOf(one(popup.render(h.cx), "agent-today-total")), "Today 1.2M · $4.50");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-today-total")), "Today 2.4M · $9.00");
   popup.close();
 }
 
@@ -521,6 +538,139 @@ let spec;
   assert.ok(one(tab, "agent-accounts-head"));
   const bars = find(tab, "").filter((node) => node.kind === "scrollbar");
   assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
+}
+
+
+// What a popup leaves the next one of Today and Accounts: the last good index answer, for the
+// account folders chosen when it was read, drawn by the next popup at once while the folders
+// chosen, the account folders found and the local day are still the same.
+{
+  // The run the last popup left past its time ends, so the helper takes the next.
+  for (const one of runs) one.done(sayJson(SUMMARY));
+  await new Promise((done) => setTimeout(done, 0));
+  forgetPopupMemory();
+  const dayOf = (ms) => new Date(ms).toLocaleDateString("sv-SE");
+  const sums = (tokens) => ({ ...USAGE, today: dayOf(clock), total: [tokens, 4.5, 0] });
+  const settingsFile = dirname(usageIndexFile()) + "/settings.json";
+  const choose = async (folders) => {
+    if (folders) files[settingsFile] = JSON.stringify({ accountFolders: folders });
+    else delete files[settingsFile];
+    await loadChoices();
+  };
+  const total = (el) => (one(el, "agent-today-total") ? textOf(one(el, "agent-today-total")) : null);
+  const later = () => new Promise((done) => setTimeout(done, 0));
+  // A popup on Today, its session summary answered; first: its first draw after the press.
+  const openToday = async () => {
+    runs = [];
+    const { popup, h } = openPopup(spec);
+    await h.after0();
+    helperRuns()[0].done(sayJson(SUMMARY));
+    await h.settle();
+    press(find(popup.render(h.cx), "agent-tab-today")[0], h);
+    return { popup, h, first: popup.render(h.cx) };
+  };
+  const seed = async (tokens) => {
+    const { popup, h } = await openToday();
+    await later();
+    indexRuns()[0].done(sayJson(sums(tokens)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), "Today " + (tokens / 1e6).toFixed(1) + "M · $4.50");
+    popup.close();
+  };
+
+  // Nothing kept: the faint blocks.
+  {
+    const { popup, first } = await openToday();
+    assert.equal(total(first), null);
+    assert.ok(one(first, "agent-popup-skeleton"));
+    popup.close();
+    await later();
+  }
+
+  // A failed run keeps the sums the popup before read, with the reason; the failure isn't kept.
+  await seed(1200000);
+  {
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "Today 1.2M · $4.50");
+    await later();
+    indexRuns()[0].done({ code: 1, stdout: "", stderr: "boom" });
+    await h.settle();
+    const drawn = popup.render(h.cx);
+    assert.equal(total(drawn), "Today 1.2M · $4.50");
+    assert.match(textOf(one(drawn, "agent-usage-note")), /^Showing the last index\. /);
+    popup.close();
+    const next = await openToday();
+    assert.equal(total(next.first), "Today 1.2M · $4.50");
+    assert.equal(find(next.first, "agent-usage-note").length, 0, "the failure stays with the popup that met it");
+    next.popup.close();
+    await later();
+  }
+
+  // Other folders chosen: nothing of the others drawn, at opening or while a run goes; a run
+  // asked before the change is dropped and the next tick reads again for the new folders.
+  {
+    await choose({ add: ["/home/someone/.claude-work"] });
+    const other = await openToday();
+    assert.equal(total(other.first), null, "kept for other folders");
+    assert.ok(one(other.first, "agent-popup-skeleton"));
+    other.popup.close();
+    await later();
+    await choose(null);
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "Today 1.2M · $4.50", "the same folders again");
+    await later();
+    assert.equal(indexRuns().length, 1);
+    await choose({ add: ["/home/someone/.claude-work"] });
+    assert.equal(total(popup.render(h.cx)), null, "dropped as soon as the folders change");
+    indexRuns()[0].done(sayJson(sums(3400000)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), null, "an answer for the folders before is dropped");
+    await h.tick();
+    assert.equal(indexRuns().length, 2, "read again at once for the folders now");
+    indexRuns()[1].done(sayJson(sums(5600000)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), "Today 5.6M · $4.50");
+    popup.close();
+    await later();
+    await choose(null);
+    const back = await openToday();
+    assert.equal(total(back.first), null, "what was kept last is for the other folders");
+    back.popup.close();
+    await later();
+  }
+
+  // The account folders found differ from those the kept sums are for: dropped once the list is
+  // read, faint blocks until the new answer.
+  await seed(1200000);
+  {
+    found = FOUND + "found\t/home/someone/.claude-2\t/home/someone/.claude-2\t/home/someone/.claude-2/sessions\t/home/someone/.claude-2/projects\n";
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), "Today 1.2M · $4.50");
+    await later();
+    const listed = popup.render(h.cx);
+    assert.equal(total(listed), null, "another list of account folders");
+    assert.ok(one(listed, "agent-popup-skeleton"));
+    indexRuns()[0].done(sayJson(sums(2400000)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), "Today 2.4M · $4.50");
+    popup.close();
+    found = FOUND;
+    await later();
+  }
+
+  // Another local day: not drawn, and read at once.
+  await seed(1200000);
+  {
+    clock += 86400000;
+    const { popup, h, first } = await openToday();
+    assert.equal(total(first), null, "yesterday's sums");
+    assert.ok(one(first, "agent-popup-skeleton"));
+    await later();
+    indexRuns()[0].done(sayJson(sums(800000)));
+    await h.settle();
+    assert.equal(total(popup.render(h.cx)), "Today 800K · $4.50");
+    popup.close();
+  }
 }
 
 console.log("ok");

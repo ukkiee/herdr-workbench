@@ -403,7 +403,7 @@ mods/workbench/
   정해진 몇 장면만 본다: `log-wait.test.mjs`는 Log panel이 그린 요소와 옮김의 다시 그리기, 뒤에 있을 때의 읽기, peek 밑에서 포커스를 따르는 네 화면의 읽기, Branches…가 연 팝업의 진행 중 항목, 쓰기가 가는 저장소를,
   `vcs-widget-start.test.mjs`는 앱을 켤 때 VCS widget이 다시 그리기를 청하는지와 위젯의 읽기가 태그를 묻지 않는지를, `console-view.test.mjs`는
   Git console의 모두 지우기와 `console-end`를 받는 콘솔을, `push-shown.test.mjs`는 Push dialog가 계획의 URL
-  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 시간으로 바뀌는 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지(풀 리퀘스트 읽기도), 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, System·Agent·Git 항목과 설정 단추, 우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지와 PR 항목도 막대 높이를 채우는지(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), Active session의 Agent 항목을 이 컴퓨터의 Claude Code 기록, Codex rollout, 다른 기계의 Claude Code 답에서 그리는지, Git Section이 임시 저장소를 진짜 git으로 타이머에서 창이 보일 때만 읽고 Git 항목을 누르면 VCS widget의 팝업을 그 위에 여는지, 풀 리퀘스트 항목이 대역 gh로 타이머에서, 다른 브랜치로 가면 곧바로 읽고 누르면 풀 리퀘스트를 열며 풀 리퀘스트가 없으면 숨고 Settings popup의 그 줄에 이유를 보이는지, 끈 항목은 읽지 않는지(풀 리퀘스트 항목을 끄면 gh, Git 항목 넷을 끄면 git), 고른 것을 읽기 전에는 git·gh를 돌리지 않고 두 읽기가 다 답하지 않으면 `LAST_LOOK`에 읽는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지와 계정 폴더를 빼고 되돌리고 더하는지, 계정 폴더가 여섯이어도 모든 폴더 줄이 스크롤 막대를 겹친 하나의 스크롤 영역 안에 있는지, 팝업이 곧바로 닫혀도 연 막대가 항목과 계정 폴더를 저장하는지, 폴더 고르기 창을 팝업이 아니라 연 막대가 여는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, 계정 폴더 저장도 `STUCK_MS`를 넘겨 늦게 답하면 새 저장을 덮지 않는지, 팝업이 그리기 전에 닫혀도 폴더 저장 실패를 다음 팝업이 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`·`accountFolders`에 쓰지 않는지, macOS가 아니면 System 줄을 세지 않는지를, `agent-popup-scene.test.mjs`는 Agent 항목이 Agent popup을 그 위에 열고, 세션 도우미를 타이머에서 This session 탭이 보일 때만 돌려 요약을 그리며(압축 표시와 그 범례, 요청 번호 없는 목록 줄), Today·Accounts 탭이 계정 폴더로 색인 도우미를 돌려 합계와 남은 양을 그리고, 계정이 탭보다 많아도 머리 줄 밖의 스크롤 영역에 모든 계정 줄과 발 줄이 있는지, node가 없으면 모든 탭이 이유와 함께 꺼지며, 닫힌 뒤의 답을 버리는지, 같은 세션으로 다시 연 팝업이 첫 그림에 앞 팝업의 요약을 보이고 첫 읽기는 stamp 없이, 다음 읽기는 받은 stamp로 돌리며 Today는 앞 팝업의 합계 없이 흐린 블록에서 시작하는지, 다른 세션에는 기억 대신 흐린 블록을 그리는지를).
+  자격 증명을 가려 그리는지와 실패한 Push의 답·이벤트·띠가 가린 글을 한 번씩만 읽어 만드는지를, `remotes-shown.test.mjs`는 Git Remotes가 원격의 URL 자격 증명을 가려 그리는지를, `closed-dialogs.test.mjs`는 VCS popup·Merge Revisions·Create Patch·Apply Patch가 닫힌 뒤와 닫힌 뒤 답한 읽기에서 읽은 큰 값을 쥐지 않고 그리는지를, `status-bar-scene.test.mjs`는 Status bar가 기록한 명령 출력의 읽기 한 번으로 System Section을 그리는지, 창이 보이는 macOS에서만 읽는지, 타이머를 하나 두는지, 실패한 읽기를 이유와 함께 흐리게 그리는지, 시간으로 바뀌는 값이 없으면 다시 그리지 않는지, 읽기 작업이 거절되면 다음 틱에 읽는지(풀 리퀘스트 읽기도), 켠 칸이 없는 압력 경고를 값의 색으로 보이는지, System·Agent·Git 항목과 설정 단추, 우클릭으로 연 팝업의 아래 끝이 zoom 1과 0.9에서 막대 2px 위인지와 PR 항목도 막대 높이를 채우는지(막대를 GPUI처럼 배치해 누른 요소의 상자를 건넨다), Active session의 Agent 항목을 이 컴퓨터의 Claude Code 기록, Codex rollout, 다른 기계의 Claude Code 답에서 그리는지, Git Section이 임시 저장소를 진짜 git으로 타이머에서 창이 보일 때만 읽고 Git 항목을 누르면 VCS widget의 팝업을 그 위에 여는지, 풀 리퀘스트 항목이 대역 gh로 타이머에서, 다른 브랜치로 가면 곧바로 읽고 누르면 풀 리퀘스트를 열며 풀 리퀘스트가 없으면 숨고 Settings popup의 그 줄에 이유를 보이는지, 끈 항목은 읽지 않는지(풀 리퀘스트 항목을 끄면 gh, Git 항목 넷을 끄면 git), 고른 것을 읽기 전에는 git·gh를 돌리지 않고 두 읽기가 다 답하지 않으면 `LAST_LOOK`에 읽는지를, `system-popup-scene.test.mjs`는 System 항목만 System popup을 그 위에 열고 열린 채 누르면 닫기만 하는지, 팝업이 Status bar의 다음 읽기를 따르는지, 보이는 것이 바뀔 때만 다시 그리고 창이 숨으면 그리지 않는지를, `status-settings-scene.test.mjs`는 설정 단추와 우클릭이 Settings popup을 열고 끈 항목이 곧바로 빠지며 앱 전체로 저장되어 다른 레이아웃의 사본과 System popup이 따르는지, 설정 파일의 없음·깨짐·읽기 실패를 가르는지, Settings popup이 그리는 Section의 줄만 보이고 다른 Section의 저장된 고름을 지키는지와 계정 폴더를 빼고 되돌리고 더하는지, 계정 폴더가 여섯이어도 모든 폴더 줄이 스크롤 막대를 겹친 하나의 스크롤 영역 안에 있는지, 팝업이 곧바로 닫혀도 연 막대가 항목과 계정 폴더를 저장하는지, 폴더 고르기 창을 팝업이 아니라 연 막대가 여는지, 잇단 누름의 마지막이 이기는지, 저장과 다시 읽기가 모두 실패하면 마지막 확인값으로 돌아가는지, 모두 꺼 둔 System 항목을 첫 읽기가 돌리지 않는지, 설정 읽기가 두 번 다 답하지 않으면 `LAST_LOOK`에 가진 선택으로 한 번 읽고 늦은 답을 받는지, 다시 한 읽기가 답하지 않아도 첫 읽기의 답을 받는지, `STUCK_MS`를 넘겨 늦게 답한 저장이 새 저장을 덮지 않는지, 팝업을 닫은 뒤 실패한 저장을 다음 팝업이 한 번 알리는지, 계정 폴더 저장도 `STUCK_MS`를 넘겨 늦게 답하면 새 저장을 덮지 않는지, 팝업이 그리기 전에 닫혀도 폴더 저장 실패를 다음 팝업이 알리는지, Memory를 꺼도 System popup 머리줄이 메모리 크기를 보이는지, 객체가 아닌 `statusItems`·`accountFolders`에 쓰지 않는지, macOS가 아니면 System 줄을 세지 않는지를, `agent-popup-scene.test.mjs`는 Agent 항목이 Agent popup을 그 위에 열고, 세션 도우미를 타이머에서 This session 탭이 보일 때만 돌려 요약을 그리며(압축 표시와 그 범례, 요청 번호 없는 목록 줄), Today·Accounts 탭이 계정 폴더로 색인 도우미를 돌려 합계와 남은 양을 그리고, 계정이 탭보다 많아도 머리 줄 밖의 스크롤 영역에 모든 계정 줄과 발 줄이 있는지, node가 없으면 모든 탭이 이유와 함께 꺼지며, 닫힌 뒤의 답을 버리는지, 같은 세션으로 다시 연 팝업이 첫 그림에 앞 팝업의 요약을 보이고 첫 읽기는 stamp 없이, 다음 읽기는 받은 stamp로 돌리며 Today는 앞 팝업의 합계를 곧바로 진하게 그리고 새 답으로 바꾸는지, 다른 세션에는 기억 대신 흐린 블록을 그리는지, 모든 탭이 같은 상자이고 밑줄 없이 고른 탭만 선택 바탕인지, Today의 기억이 실패한 읽기 뒤에도 이유와 함께 남고 고른 폴더가 다르거나(연 때와 실행 중 모두) 찾은 계정 폴더 목록이 다르거나 날짜가 바뀌면 그려지지 않는지를).
 
 ### 사본과 상태
 
@@ -2022,8 +2022,11 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   지점·정가는 모델 id로 `claude-models.js`가 정한다(기록에 창 크기가 없다).
 - **구독 한도는 Claude Code의 캐시에서 `awk`로 두 키만 꺼낸다**(`claude-limits.js`, [ADR 0014](adr/0014-agent-values-come-from-records-and-caches.md)). 계정의 `.claude.json`(기본 계정
   `~/.claude`는 옆의 `~/.claude.json`)은 1 MiB를 넘게 자라므로, `cachedUsageUtilization`과 `oauthAccount` 두 최상위 키의
-  줄만 출력한다. 문서 없는 내부 캐시라 키가 없거나 모양이 다르면 짐작하지 않고 failed다. 60초(`LIMITS_MS`)마다 읽고,
-  Claude Code가 받은 지 30분(`LIMITS_STALE_MS`, 5시간 창의 10분의 1)이 넘은 값은 흐리게 그린다. Claude Code가 이 값을 고치는
+  줄만 출력한다. 문서 없는 내부 캐시라 키가 없거나 모양이 다르면 짐작하지 않고 failed다. 60초(`LIMITS_MS`)마다 읽는다.
+  받은 지 30분(`LIMITS_STALE_MS`, 5시간 창의 10분의 1)이 넘으면 상태는 stale이지만, 값이 있는 한 막대는 오래된 값도 실패한
+  읽기 뒤의 마지막 값도 흐리게 그리지 않는다(`status-face.js` `limits`의 `bright`). Claude Code가 이 값을 몇 시간에 한 번만
+  받기도 해서, 흐림이 거의 늘 켜져 아무것도 알리지 못한다. 나이와 실패 이유는 툴팁이 말하고, 읽은 시계로 초기화 시각이 지난 창은
+  `reset {time}`·`{time}에 초기화됨`으로 지난 일임을 적는다. Claude Code가 이 값을 고치는
   때가 일정하지 않아 그 주기로 기준을 정할 수 없다. 막대의 글과 미터는 7일 창이고(없으면 가장 긴 창), 다른 창은 경고 기준
   (75%) 이상일 때만 글 뒤에 붙는다(`status-face.js` `limits`). 5시간 창은 캐시에 있을 때도 없을 때도 있어, 그 창을 앞에 두면
   같은 계정의 글이 읽을 때마다 바뀐다. 색은 가장 많이 쓴 창을 따르므로, 그 창이 글에 보여야 색의 이유가 보인다. 초기화
@@ -2085,14 +2088,21 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   그리고 This session 탭이 보이자마자 한 번 다시 돈다(`nextRun`의 `recheck`). 이 첫 읽기는 기억한 stamp를 넘기지 않고 기록 전체를
   다시 읽는다. stamp는 sub-agent 기록을 개수·전체 크기·가장 늦은 시각으로만 보므로, 같은 크기로 바뀐 기록을 놓칠 수 있다. 같은 팝업의
   다음 읽기는 그 팝업이 받은 stamp를 넘겨, 기록이 그대로면 짧게 답한다. 요약이 없는 답(시간 초과, 기록 없음)은 남기지 않고 그 대상의 기억을 지워, 다음 팝업은 스켈레톤에서 시작한다.
-  요약 뒤에 온 실패도 남기지 않고 그 실패를 받은 팝업에서만 보인다. 색인 답과 한도는 팝업마다 새로 읽는다.
+  요약 뒤에 온 실패도 남기지 않고 그 실패를 받은 팝업에서만 보인다. Today·Accounts의 마지막 좋은 답도 남는다(`rememberUsage`,
+  하나): 색인 답, 실패를 뺀 Claude 계정 한도, 그 둘을 읽은 고른 폴더(`statusFolders().folders`)와 찾은 계정 폴더 목록. 다음
+  팝업은 이것을 곧바로 진하게 그리고, 없을 때와 똑같이 색인을 돌려 새 답으로 바꾼다. 그리는 쪽(`usageShown`)은 그릴 때마다
+  고른 폴더와 현지 날짜를 대조한다: 세션 요약이 도는 동안 색인이 미뤄지면 실행 쪽 대조가 돌지 않으므로, 실행 때만 대조하면
+  옛 폴더의 합계가 보인다. 찾은 계정 폴더 목록이 기억과 다르면 팝업의 목록 읽기가 끝나는 대로 기억을 버린다: 고른 폴더가
+  같아도 폴더가 사라질 수 있다. 고른 폴더가 바뀌기 전에 떠난 실행의 답은 버리고 다음 틱에 다시 나열해 읽는다. 앞 현지 날짜의
+  합계는 자정 뒤 첫 틱에 다시 읽는다(실행 시각이 오늘 시작 전일 때만: node의 시간대가 달라 날짜가 계속 어긋나도 틱마다 돌지
+  않는다). 실패한 답과 node 없음은 기억하지 않는다.
 - **지킨 힙 규칙.** 모든 mod가 힙 하나(256 MB)를 함께 쓰고 순환 쓰레기와 다시 불러오기의 비용은 앱을 다시 시작할
   때까지 남으므로([플랫폼](herdr-mod-platform.md), 5절), 늘 도는 Status bar는 쥐는 것을 고정된 크기로 둔다. 사본이
   지니는 것은 항목마다 마지막 값과 실패, 차트마다 숫자 24개뿐이다(`keepReading`). Agent 읽기의 상태는 세션 하나의
   값과 기록을 이어 읽을 위치, 최근 응답 id 64개와 요청 16개(`claude-session.js`), 열린 rollout마다 첫 줄에서 얻은 값
   (`codex-session.js`), 원격이면 마지막 답 하나(`{ last }`)뿐이다. 기록의 바이트와 큰 첫 줄은 해석한 결과만 남기고 놓는다.
   Agent popup은 도우미의 요약(`OUTPUT_MAX` 안)만 쥐고 기록을 읽지 않는다. 닫힌 뒤 남기는 것도 그 답들뿐이다: 요약
-  `KEPT_SESSIONS`개, 모두 평범한 데이터이고 팝업·`cx`·함수를 쥐지 않는다. 읽기는 사본마다 하나이고 버린 읽기의
+  `KEPT_SESSIONS`개와 색인 답·한도 한 벌, 모두 평범한 데이터이고 팝업·`cx`·함수를 쥐지 않는다. 읽기는 사본마다 하나이고 버린 읽기의
   늦은 답은 쓰지 않는다. 타이머는 사본마다 늘 도는 `FAST_MS` 하나와 시작 때 한 번 도는 셋(0 ms, `FIRST_LOOK`, `LAST_LOOK`), System
   popup과 Agent popup은 열린 동안 1초 하나, Settings popup은 시작 때 한 번 도는 하나다. System popup은 `exec`를 돌리지 않고
   Status bar의 읽기를 가리키며 닫힐 때 그 참조를 놓는다. Settings popup은 열 때와 바꿀 때 계정 폴더를 `exec` 한 번으로 다시
