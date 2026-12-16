@@ -133,7 +133,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar } = await import("../panels/view-status-bar.js");
+const { default: StatusBar, forgetStatusMemory } = await import("../panels/view-status-bar.js");
 const { default: StatusSettings } = await import("./view-status-settings.js");
 const { default: SystemPopup } = await import("./view-system-popup.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -162,6 +162,7 @@ function host() {
 }
 // A copy of the bar as a layout's block starts it: init, then its first timer.
 async function openBar(lang = "en") {
+  forgetStatusMemory();
   const h = host();
   const bar = new StatusBar();
   Object.assign(bar, { t: translator(lang), lang, bus });
@@ -724,6 +725,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   heldReads.splice(0);
   holdReads = true;
   execs = 0;
+  forgetStatusMemory();
   const h = host();
   const bar = new StatusBar();
   Object.assign(bar, { t: translator("en"), lang: "en", bus });
@@ -772,6 +774,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   heldReads.splice(0);
   holdReads = true;
   execs = 0;
+  forgetStatusMemory();
   const h = host();
   const bar = new StatusBar();
   Object.assign(bar, { t: translator("en"), lang: "en", bus });

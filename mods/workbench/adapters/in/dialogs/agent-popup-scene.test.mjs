@@ -110,7 +110,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar } = await import("../panels/view-status-bar.js");
+const { default: StatusBar, forgetStatusMemory } = await import("../panels/view-status-bar.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
 const { accountsModel, agentTabs, popupHead, forgetPopupMemory } = await import("../logic/agent-popup-model.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -139,6 +139,7 @@ function host() {
   return h;
 }
 function openBar(lang = "en") {
+  forgetStatusMemory();
   const h = host();
   const bar = new StatusBar();
   Object.assign(bar, { t: translator(lang), lang, bus });

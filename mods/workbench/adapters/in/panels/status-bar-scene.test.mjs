@@ -123,7 +123,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar, CHOICES_EVENT, loadChoices, statusBarElement } = await import("./view-status-bar.js");
+const { default: StatusBar, CHOICES_EVENT, loadChoices, statusBarElement, forgetStatusMemory } = await import("./view-status-bar.js");
 const { FAST_MS } = await import("../../../core/app/status-read.js");
 const { default: StatusSettings } = await import("../dialogs/view-status-settings.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -148,7 +148,9 @@ function host() {
   h.settle = async () => { while (h.tasks.length) { const now = h.tasks; h.tasks = []; await Promise.all(now); } };
   return h;
 }
-function open(lang = "en") {
+// keep: the copy starts with what the copies before kept (module state); else as the first one does.
+function open(lang = "en", { keep = false } = {}) {
+  if (!keep) forgetStatusMemory();
   const h = host();
   const bar = new StatusBar();
   bar.t = translator(lang);
@@ -408,6 +410,8 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
     return { code: 0, stdout: BUNDLE, stderr: "" };
   };
   const { bar, h } = open();
+  // No folder: this scene is the Agent Section's (a folder would add the Git Section's place).
+  bar.where = () => ({ folder: null, on: null, space: "s1" });
   ring(h, "after", 0);
   await h.settle();
   assert.deepEqual(scripts, ["home=$1; shi", "f=$1", "set -f", "printf '@@io"], "one read at a time: the account folders, the limits, the record, then the System Section");
@@ -873,6 +877,8 @@ const ghAnswer = async (cmd, args) => {
     return options?.on === "far" ? { code: 0, stdout: printed, stderr: "" } : { code: 0, stdout: BUNDLE, stderr: "" };
   };
   const { bar, h } = open();
+  // No folder: this scene is the Agent Section's (a folder would add the Git Section's place).
+  bar.where = () => ({ folder: null, on: null, space: null });
   ring(h, "after", 0);
   await h.settle();
   assert.deepEqual(asked, [{ on: "far", pid: "35780" }, { on: null, pid: null }], "one exec on the machine, then the System Section here");
@@ -886,6 +892,7 @@ const ghAnswer = async (cmd, args) => {
     return { code: 0, stdout: BUNDLE, stderr: "" };
   };
   const second = open();
+  second.bar.where = () => ({ folder: null, on: null, space: null });
   // What the first copy read, a period ago: due again.
   second.bar.kept = { ...second.bar.kept, agent: { ...bar.kept.agent, at: Date.now() - 6000 } };
   ring(second.h, "after", 0);
@@ -933,6 +940,8 @@ const ghAnswer = async (cmd, args) => {
     return { code: 0, stdout: BUNDLE, stderr: "" };
   };
   const { bar, h } = open();
+  // No folder: this scene is the Agent Section's (a folder would add the Git Section's place).
+  bar.where = () => ({ folder: null, on: null, space: null });
   ring(h, "after", 0);
   await h.settle();
   assert.deepEqual(scripts, ["home=$1; s", "command -v", "for f; do", "set -f", "printf '@@"], "one read at a time: the account folders, lsof, the first lines, the rollout, then the System Section");
@@ -1019,6 +1028,240 @@ const ghAnswer = async (cmd, args) => {
   const left = zoneOf("status-left");
   assert.ok(!("flex_none" in left.calls) && left.calls.min_w?.[0] === 0 && "overflow_hidden" in left.calls, "the left zone may shrink");
   assert.ok("flex_none" in zoneOf("status-right").calls && "flex_none" in zoneOf("status-settings").calls, "the System Section and the button keep their width");
+}
+
+// ---- Moving the focus. On an agent or a folder the focus moves to, the bar draws at once what it
+// drew there last, at full strength and inert (no press, no tooltip), or a dash where each item
+// goes; this visit's read answering brings back the read faces and the presses.
+const AGENT_IDS = ["model", "context", "cache", "tokens", "limits", "version"];
+const GIT_IDS = ["branch", "sync", "operation", "pr"];
+const look = (n) => ({ id: idOf(n).slice("status-item-".length), text: textOf(n), press: Boolean(n.calls.on_mouse_down), tip: Boolean(n.calls.tooltip), dim: "opacity" in n.calls });
+const sectionOf = (drawn, ids) => find(drawn, "status-item-").filter((n) => ids.includes(idOf(n).slice("status-item-".length))).map(look);
+const flushAll = async () => { for (let i = 0; i < 20; i++) await new Promise((go) => setTimeout(go, 0)); };
+const PRESS_AT = { position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } };
+
+// Two Claude Code agents, A in space s1 and B in s2, each with its own session and record (B's
+// effort differs, so its model item reads otherwise); s3 has none.
+const T0 = Date.now() - 30000;
+const isoAt = (ms) => new Date(ms).toISOString();
+const recordOf = (effort) => {
+  const usage = { input_tokens: 2, cache_creation_input_tokens: 1000, cache_read_input_tokens: 120000, output_tokens: 300,
+    cache_creation: { ephemeral_1h_input_tokens: 1000, ephemeral_5m_input_tokens: 0 }, speed: "standard", inference_geo: "global" };
+  return [
+    JSON.stringify({ type: "api-request", id: "r1", timestamp: isoAt(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }),
+    JSON.stringify({ type: "assistant", isSidechain: false, message: { model: "claude-opus-5-5", id: "m1", usage }, requestId: "q1", requestRef: "r1",
+      requestedModel: "claude-opus-5-5", timestamp: isoAt(T0 + 5000), effort, version: "2.1.300" }),
+    "",
+  ].join("\n");
+};
+const RECORDS = { "1111-2222": recordOf("high"), "3333-4444": recordOf("low"), "5555-6666": recordOf("max") };
+const sessionFile = (pid, id) => JSON.stringify({ pid, sessionId: id, cwd: "/work/app", version: "2.1.300" });
+const twoAgents = () => {
+  files = { "/home/someone/.claude/sessions/4242.json": sessionFile(4242, "1111-2222"), "/home/someone/.claude/sessions/4343.json": sessionFile(4343, "3333-4444") };
+  answer = async (_command, args) => {
+    const script = args[1];
+    if (script.startsWith("home=")) return { code: 0, stdout: "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someone/.claude/sessions\t/home/someone/.claude/projects\n", stderr: "" };
+    if (script.startsWith("set -f")) {
+      const record = RECORDS[Object.keys(RECORDS).find((id) => String(args[3]).includes(id))];
+      return record ? { code: 0, stdout: `@@record 77 ${record.length} 0\n${record}`, stderr: "" } : { code: 0, stdout: "@@missing\n", stderr: "" };
+    }
+    if (script.startsWith("f=$1")) return { code: 0, stdout: `@@usage\n${LIMITS}\n`, stderr: "" };
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+};
+// What awk prints of the account's .claude.json, as in the Agent Section's scene above.
+const LIMITS = JSON.stringify({
+  oauthAccount: { planDisplayName: "Max" },
+  cachedUsageUtilization: { fetchedAtMs: T0 - 210000, utilization: { five_hour: { utilization: 34, resets_at: isoAt(T0 + 3600000) }, seven_day: { utilization: 61, resets_at: isoAt(T0 + 3 * 86400000) } } },
+}, null, 2).split("\n").slice(1, -1).join("\n");
+const program = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+const AGENTS = {
+  agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program, status: "idle" }, { address: "t2", pane: "p2", space: "s2", app: "claude-code", program, status: "idle" }],
+  spaces: [{ id: "s1", machine: null }, { id: "s2", machine: null }, { id: "s3", machine: null }],
+  terminals: [{ address: "t1", foreground: { pid: 4242 } }, { address: "t2", foreground: { pid: 4343 } }],
+};
+const focusOn = (space, pane, terminal) => { ws = { ...AGENTS, focused: { space, tab: `${space}-t`, pane, terminal, shown: null, agent: null, cwd: "/work/app" } }; };
+const onA = () => focusOn("s1", "p1", "t1"), onB = () => focusOn("s2", "p2", "t2"), onShell = () => focusOn("s3", "p9", "t9");
+// The copy's clock (its port's now), moved on by hand: a read of the same agent is due again only
+// after FAST_MS.
+const clocked = (bar) => { const clock = { shift: 0 }; bar.port.now = () => Date.now() + clock.shift; return clock; };
+const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
+
+// The Agent Section: (a) an agent never read draws a dash for each item, (b) one read before draws
+// its faces inert until this visit's read answers, (e) a space with no Active session has none.
+{
+  twoAgents();
+  onA();
+  const { bar, h } = open();
+  clocked(bar);
+  ring(h, "after", 0);
+  await h.settle();
+  const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
+  const liveA = agentNow();
+  assert.equal(liveA[0].text, "Opus 5.5 · high");
+  assert.deepEqual(liveA.map((one) => [one.id, one.press, one.tip, one.dim]), AGENT_IDS.map((id) => [id, true, true, false]));
+
+  onB();
+  assert.deepEqual(agentNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), AGENT_IDS.map((id) => [id, "—", false, false, false]), "a place for each item, never read");
+  await readNow(bar, h);
+  const liveB = agentNow();
+  assert.equal(liveB[0].text, "Opus 5.5 · low");
+  assert.ok(liveB.every((one) => one.press && !one.dim));
+
+  onA();
+  assert.deepEqual(agentNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), liveA.map((one) => [one.id, one.text, false, false, false]), "A as drawn last, inert");
+  await readNow(bar, h);
+  assert.ok(agentNow().every((one) => one.press), "pressable once this visit's read answered");
+
+  // A space with no Active session: no Agent Section. Back on A before any read: inert again, the
+  // read the visit before had doesn't count.
+  onShell();
+  assert.deepEqual(agentNow(), []);
+  onA();
+  assert.deepEqual(agentNow().map((one) => [one.text, one.press]), liveA.map((one) => [one.text, false]));
+  await readNow(bar, h);
+  assert.ok(agentNow().every((one) => one.press));
+
+  // A read that started on the visit before answers on this one: it doesn't count.
+  onB();
+  agentNow();
+  holdReads = true;
+  heldReads.splice(0);
+  bar.tick(h.cx);
+  await flushAll();
+  assert.ok(heldReads.length > 0, "B's read waits on its session file");
+  onA();
+  agentNow();
+  onB();
+  agentNow();
+  holdReads = false;
+  for (const go of heldReads.splice(0)) go();
+  await h.settle();
+  assert.deepEqual(agentNow().map((one) => [one.text, one.press]), liveB.map((one) => [one.text, false]), "the read of the visit before confirms nothing");
+  await readNow(bar, h);
+  assert.ok(agentNow().every((one) => one.press));
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// (d) A press checks the session drawn against the one the bar follows now: the terminal runs
+// another session since the frame (/clear), or the focus moved on, and the press opens nothing.
+{
+  twoAgents();
+  onB();
+  const { bar, h } = open();
+  const clock = clocked(bar);
+  ring(h, "after", 0);
+  await h.settle();
+  bar.bus = { id: "bar", wait: () => new Promise(() => {}) };
+  overlays = [];
+  const modelPress = () => find(bar.render(h.cx), "status-item-model")[0].calls.on_mouse_down[1];
+  const stale = modelPress();
+  files["/home/someone/.claude/sessions/4343.json"] = sessionFile(4343, "5555-6666");
+  clock.shift += FAST_MS;
+  await readNow(bar, h);
+  stale(PRESS_AT, h.cx);
+  assert.equal(overlays.length, 0, "drawn on the session before: opens nothing");
+  bar.presses = popupPress();
+  modelPress()(PRESS_AT, h.cx);
+  assert.equal(overlays.length, 1);
+  assert.ok(overlays[0].props.target.path.endsWith("5555-6666.jsonl"), "the session read now");
+
+  bar.presses = popupPress();
+  const before = modelPress();
+  onA();
+  before(PRESS_AT, h.cx);
+  assert.equal(overlays.length, 1, "the focus moved on: opens nothing");
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// (g) The copies share what they keep: one copy draws what another read, and neither drops the
+// other's targets. (h) A copy that starts draws the last System read from its first frame.
+{
+  twoAgents();
+  onA();
+  const one = open();
+  clocked(one.bar);
+  ring(one.h, "after", 0);
+  await one.h.settle();
+  const liveA = sectionOf(one.bar.render(one.h.cx), AGENT_IDS);
+  onB();
+  const two = open("en", { keep: true });
+  assert.deepEqual(sectionOf(two.bar.render(two.h.cx), ["cpu", "memory", "pressure", "disk"]).map((s) => [s.id, s.text]), [["cpu", "29%"], ["memory", "41.4G"], ["pressure", "14.8G"], ["disk", "76%"]], "the System read before, on the first frame");
+  clocked(two.bar);
+  ring(two.h, "after", 0);
+  await two.h.settle();
+  const liveB = sectionOf(two.bar.render(two.h.cx), AGENT_IDS);
+  // The first copy redraws on A, then moves to B: B's faces, which the other copy read.
+  onA();
+  one.bar.render(one.h.cx);
+  onB();
+  assert.deepEqual(sectionOf(one.bar.render(one.h.cx), AGENT_IDS).map((s) => [s.text, s.press]), liveB.map((s) => [s.text, false]));
+  onA();
+  assert.deepEqual(sectionOf(two.bar.render(two.h.cx), AGENT_IDS).map((s) => [s.text, s.press]), liveA.map((s) => [s.text, false]));
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// (c) The Git Section by the focused folder and its machine: a place for the branch in a folder
+// never read, what showed before in one read, inert until this visit's read answers, a quick round
+// trip included; none in a folder found to hold no repository. (d) A press after the focus moved
+// opens nothing.
+{
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  const other = join(tmp, "repo-b");
+  raw(tmp, ["clone", "-q", origin, other]);
+  raw(other, ["checkout", "-q", "-b", "next"]);
+  const plain = realpathSync(tempDir("status-bar-plain-"));
+  let at = repo;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  // A folder moved to is read at once (the widget's wait is later.js's, tested there).
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const gitNow = () => sectionOf(bar.render(h.cx), GIT_IDS);
+  const branch = () => gitNow().filter((one) => one.id === "branch").map((one) => [one.text, one.press, one.tip, one.dim]);
+  const readGit = () => ringGit(h, (one) => one.after === 0);
+  await readGit();
+  assert.deepEqual(branch(), [["main", true, true, false]]);
+
+  at = other;
+  assert.deepEqual(gitNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), [["branch", "—", false, false, false]], "a place for the branch alone");
+  await readGit();
+  assert.deepEqual(branch(), [["next", true, true, false]]);
+
+  at = repo;
+  assert.deepEqual(branch(), [["main", false, false, false]], "what showed before, inert");
+  await readGit();
+  assert.deepEqual(branch(), [["main", true, true, false]]);
+
+  // Away and back before any timer rings: the widget never left, yet nothing is pressable before
+  // a read of this visit answers.
+  at = other;
+  gitNow();
+  at = repo;
+  assert.deepEqual(branch(), [["main", false, false, false]]);
+  await readGit();
+  assert.deepEqual(branch(), [["main", true, true, false]]);
+
+  at = plain;
+  gitNow();
+  await readGit();
+  assert.deepEqual(gitNow(), []);
+  at = repo;
+  gitNow();
+  await readGit();
+  at = plain;
+  assert.deepEqual(gitNow(), [], "no place in a folder known to hold no repository");
+  await readGit();
+
+  at = repo;
+  gitNow();
+  await readGit();
+  const press = find(bar.render(h.cx), "status-item-branch")[0].calls.on_mouse_down[1];
+  at = other;
+  bar.bus = { id: "bar", wait: () => new Promise(() => {}) };
+  overlays = [];
+  press(PRESS_AT, h.cx);
+  await Promise.resolve();
+  assert.equal(overlays.length, 0, "the focus moved since the frame: opens nothing");
 }
 
 console.log("ok");

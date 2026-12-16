@@ -4,7 +4,7 @@
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
 // times, the Status bar with its items for a Claude Code session, a Codex session and a Claude
-// Code session on another machine, the System popup with its cells and the Settings popup with
+// Code session on another machine and with the faces it keeps drawn after a move of the focus, the System popup with its cells and the Settings popup with
 // its rows, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
@@ -263,6 +263,50 @@ export default class Budget extends View {
 }
 `;
 
+// The Status bar the frame after the focus moved: the Agent Section's six faces kept for the agent
+// (status-held.js) drawn in place of its read, the Git Section's four read and kept as a draw keeps
+// them, each kind holding as many targets as it keeps, and the System Section's four.
+const statusHeldHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { statusBarElement } from "./adapters/in/panels/view-status-bar.js";
+import { faceOf } from "./adapters/in/logic/status-face.js";
+import { keepFaces, heldFaces, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const GiB = 2 ** 30;
+const AGENT = [${AGENT_ITEMS.claude}
+];
+const GIT = [${GIT_ITEMS}
+];
+const SYSTEM = [
+  { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
+  { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
+  { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
+  { id: "disk", section: "system", state: "stale", value: { used: 0.76, free: 222 * GiB, total: 926 * GiB }, age: 70000 },
+];
+const ON = { agent: AGENT.map((item) => item.id), git: GIT.map((item) => item.id) };
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const face = (item) => faceOf(item, tr);
+    const agentKept = AGENT.map(face).filter(Boolean);
+    for (let i = 0; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, agentKept); keepFaces("git", "folder-" + i, []); }
+    const start = Date.now();
+    const git = GIT.map(face).filter(Boolean);
+    keepFaces("git", "folder-0", git);
+    const faces = [
+      ...heldFaces("agent", "agent-0", ON.agent).map((one) => ({ section: "agent", face: one })),
+      ...git.map((one) => ({ section: "git", face: one })),
+      ...SYSTEM.map((item) => ({ section: "system", face: face(item) })),
+    ];
+    statusBarElement(t, faces, "JetBrains Mono", { system: () => {}, agent: () => {}, git: () => {}, pr: () => {} });
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${faces.length} items\`);
+  }
+}
+`;
+
 // The System popup with every cell it can show, the CPU and memory cells charting a full history,
 // one in its warning color and one stale.
 const systemPopupHarness = () => `import { View } from "gpui-kit";
@@ -432,6 +476,7 @@ const HARNESSES = {
   "status-bar": () => statusHarness("claude"),
   "status-bar-codex": () => statusHarness("codex"),
   "status-bar-remote": () => statusHarness("remote"),
+  "status-bar-held": statusHeldHarness,
   "system-popup": systemPopupHarness,
   "agent-popup": agentPopupHarness,
   "agent-popup-today": usagePopupHarness("today"),
@@ -477,7 +522,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

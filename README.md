@@ -1127,6 +1127,12 @@ seconds while it is behind other windows, and not while it is hidden or minimize
 Section reads on its own times, below. A Section with every item off isn't read, and neither is
 the pull request while its item is off.
 
+When the focus moves to another agent or folder (another space or pane), the bar keeps its
+place. An agent or folder it showed before shows what it showed then, at full strength; one it
+hasn't shows `—` for each item (in a folder, for the branch alone). The new read's values take
+their place once it answers. Until then those items can't be pressed and have no tooltip. The bar
+keeps what it showed for the last 8 agents and the last 8 folders.
+
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
   the Status bar settings: every item the bar can show on this computer, by Section, each with a
   checkbox, and under the Agent Section the account folders. A change shows at once and is saved

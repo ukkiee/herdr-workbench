@@ -82,6 +82,11 @@ export class VcsWidget {
     this.prefs = null; // the favorite branches read with it, for the popup's order
     this.op = null; // readOperation's result, null when not read
     this.read = false; // a read has answered once (a repository or not), or there is no folder
+    // How many reads were started, and the number of the newest one whose answer was taken: a
+    // host tells a read started after a point from one before (view-status-bar.js).
+    this.asked = 0;
+    this.answer = 0;
+    this.since = 0; // this.asked when the widget last moved to another folder
     this.pending = false; // no folder, while Herdr is still reading the layout one would come from
     this.context = null;
     this.reads = readTurns();
@@ -95,7 +100,8 @@ export class VcsWidget {
     this.presses = popupPress(); // whether a press on the widget opens its popup or closes it
   }
 
-  contextKey() { const { folder, on } = this.host.where(); return JSON.stringify([folder, on]); }
+  // at: the host's where(), when the caller already asked for it.
+  contextKey(at = this.host.where()) { return JSON.stringify([at.folder, at.on]); }
 
   // ---- reading
 
@@ -112,6 +118,7 @@ export class VcsWidget {
     if (context !== this.context) {
       const left = this.context, kept = this.remember();
       this.context = context; this.repo = null; this.heads = null; this.prefs = null; this.op = null; this.reads.drop(); this.again = false;
+      this.since = this.asked;
       this.unwatch();
       if (left !== null) this.stay.moved();
       // A folder seen before shows what it showed at once. Another one shows the block's
@@ -139,7 +146,7 @@ export class VcsWidget {
     // A write running there would be seen half done: read once it ends (catchUp).
     if (this.repo && readBlocked(this.host, this.repo)) { this.waiting = true; return; }
     this.waiting = false;
-    const turn = this.reads.start();
+    const turn = this.reads.start(), asked = ++this.asked;
     cx.spawn(async (cx) => {
       try {
         // A recalled folder is asked for its repository again: it may hold another one now.
@@ -148,7 +155,7 @@ export class VcsWidget {
           const git = makeGit(exec, on, { wait: this.host.wait });
           const top = await repoRoot(git, folder);
           if (context !== this.context) return;
-          if (!top.ok) { if (this.reads.use(turn)) { this.repo = null; this.heads = null; this.op = null; this.read = true; this.recalled = false; } return; }
+          if (!top.ok) { if (this.reads.use(turn)) { this.repo = null; this.heads = null; this.op = null; this.read = true; this.recalled = false; this.answer = asked; } return; }
           repo = this.repo?.root === top.root ? this.repo : { git, root: top.root, on };
         }
         // No tags: the widget shows none (widgetFace), and the popup reads its own.
@@ -159,6 +166,7 @@ export class VcsWidget {
         this.prefs = prefs.ok ? { favorite: prefs.favorite, unfavorite: prefs.unfavorite } : null;
         this.read = true;
         this.recalled = false;
+        this.answer = asked;
         this.op = op.ok ? op : null;
         this.watch(repo, cx);
       } finally {
