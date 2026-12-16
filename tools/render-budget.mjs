@@ -400,7 +400,7 @@ export default class Budget extends View {
     const tr = translator("en");
     const start = Date.now();
     const view = { noNode: null, usage: { at: NOW, usage: USAGE, fail: null, why: null }, limits: LIMITS, home: "/home/someone", bar: 12 };
-    const body = "${tab}" === "today" ? todayModel(view, tr) : accountsModel(view, tr, NOW);
+    const body = "${tab}" === "today" ? todayModel(view, tr, NOW) : accountsModel(view, tr, NOW);
     if (body.kind !== "${tab}") throw new Error("the ${tab} tab drew " + body.kind + ", not its sums");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs("${tab}", null, tr), body }, "JetBrains Mono", () => {});
     const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.rows.length;
@@ -425,7 +425,7 @@ export default class Budget extends View {
     const tr = translator("en");
     const start = Date.now();
     const tab = "${tab}";
-    const body = tab === "session" ? sessionModel({ noNode: null, none: null, kept: null }, tr, 0) : tab === "today" ? todayModel({ noNode: null, usage: null }, tr) : accountsModel({ noNode: null, usage: null }, tr, 0);
+    const body = tab === "session" ? sessionModel({ noNode: null, none: null, kept: null }, tr, 0) : tab === "today" ? todayModel({ noNode: null, usage: null }, tr, 0) : accountsModel({ noNode: null, usage: null }, tr, 0);
     // Another body would measure another scene: no budget line, so the check fails.
     if (body.kind !== "skeleton" || body.shape !== tab) throw new Error("the " + tab + " tab drew " + body.kind + " " + (body.shape ?? "") + ", not its skeleton");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs(tab, null, tr), body }, "JetBrains Mono", () => {});
