@@ -1,9 +1,9 @@
 // New Branch dialog, and the question asked before a branch is deleted (the same small
 // dialog with other words): about the commits only that branch has, or about the worktree
-// that has it checked out, which goes first (git-worktree-remove.js). Either is one question:
-// what it shows was read before it opened, and the owner reads it again when it is answered.
-// A worktree is only removed when nothing in it would be lost; otherwise the panel's strip
-// says why and no question opens.
+// that has it checked out, which is detached first and keeps its files (git-worktree-detach.js).
+// Either is one question: what it shows was read before it opened, and the owner reads it
+// again when it is answered. A worktree that can't be detached safely is refused before the
+// question: the panel's strip says why and no question opens.
 //
 // Neither runs git that writes: they ask the Log panel copy that opened them
 // (props.owner) to create or delete the branch under the repository's write lock
@@ -23,40 +23,26 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, theme, terminals, panes, spaces } from "herdr";
 import { makeGit } from "../../out/git.js";
 import { checkBranchName, createBranch, deleteBranch } from "../../../core/app/git-branch.js";
-import { readWorktreeDelete, removeWorktreeAndDelete, spacesInside } from "../../../core/app/git-worktree-remove.js";
+import { readDetachDelete, detachAndDelete, spacesInside } from "../../../core/app/git-worktree-detach.js";
 import { keepAsked, takeAsked } from "../logic/asked-deletes.js";
 import { openDialog, dialogFrame, button, checkbox, close, scriptedRepo, askOwner, serveRequest, writeBlock, workName, scrollText, sentence, failureOf, notify } from "../shared/ui.js";
 
 const NAME_COMMAND = "branch-new-name:";
 
 // spacesUsing(path, on) → { spaces, terminals }: the terminals in the worktree at `path` on
-// machine `on` (git-worktree-remove.js spacesInside), read from Herdr now.
+// machine `on` (git-worktree-detach.js spacesInside), read from Herdr now.
 export function spacesUsing(path, on = null) {
   return spacesInside({ terminals: terminals(), panes: panes(), spaces: spaces() }, path, on);
 }
 
-// How long one look at a worktree may take: status and the index of a big one run on its
-// machine (git-worktree-remove.js INSPECT).
-const LOOK_TIMEOUT = 120000;
-
-// worktreePorts(on) → git-worktree-remove.js's ports for the repository on machine `on`.
-function worktreePorts(on) {
-  const sh = async (script, args) => {
-    try {
-      const r = await exec("sh", ["-c", script, "sh", ...args], { on, timeout: LOOK_TIMEOUT });
-      return { ok: r.code === 0, code: r.code, out: r.stdout ?? "", err: (r.stderr ?? "").trim() || (r.code === 0 ? "" : `sh exited with ${r.code}`) };
-    } catch (error) {
-      return { ok: false, code: -1, out: "", err: String(error?.message ?? error) };
-    }
-  };
-  return { sh, spacesAt: (path) => spacesUsing(path, on) };
-}
+// detachPorts(on) → git-worktree-detach.js's ports for the repository on machine `on`.
+const detachPorts = (on) => ({ spacesAt: (path) => spacesUsing(path, on) });
 
 // askDelete(repo, name, r, { keeper, chosen, lang }) → what a panel's Delete returns
 //   After deleteBranch(repo.git, repo.root, name) answered r without the question: commits
 //   only the branch has open the Delete Branch dialog on them; a worktree that has the branch
-//   checked out is read (readWorktreeDelete) and, unless that is refused, the dialog asks
-//   whether to remove it and delete the branch. Either comes back quiet. A refusal comes back
+//   checked out is read (readDetachDelete) and, unless that is refused, the dialog asks
+//   whether to detach it and delete the branch. Either comes back quiet. A refusal comes back
 //   for the panel's error strip, anything else as it is.
 //   keeper: the screen whose copy serves the dialog (serveBranch); the worktree read stays
 //   with it (asked-deletes.js) and its bus id is the dialog's owner.
@@ -68,7 +54,7 @@ export async function askDelete(repo, name, r, { keeper, chosen = false, lang } 
     return { ok: false, quiet: true };
   }
   if (r.msg?.key !== "branches.checkedOutElsewhere" || !keeper) return r;
-  const read = await readWorktreeDelete(repo.git, repo.root, name, worktreePorts(repo.on));
+  const read = await readDetachDelete(repo.git, repo.root, name, detachPorts(repo.on));
   if (!read.ok) return read;
   if (!read.target) return r;
   const ask = keepAsked(keeper, repo, read.target);
@@ -81,7 +67,7 @@ export async function askDelete(repo, name, r, { keeper, chosen = false, lang } 
 //   (the confirmed delete of a branch with unmerged commits) and "branch-delete-worktree"
 //   { name, ask } (the worktree delete askDelete asked about, by its number) in
 //   e.args.root, under the write lock (ui.js serveRequest). The worktree delete also holds the
-//   lock of the worktree it removes, so no write of a screen on that worktree runs meanwhile.
+//   lock of the worktree it detaches, so no write of a screen on that worktree runs meanwhile.
 //   panel: the Log panel (view-log.js) or a VCS widget's host; a delete tells it
 //   panel.noteDeleted when it has one (the Log panel's Restore notice).
 export function serveBranch(panel, e, cx) {
@@ -95,9 +81,8 @@ export function serveBranch(panel, e, cx) {
     const work = { key: "log.deleting" };
     serveRequest(panel, e, work, async (repo) => {
       const git = makeGit(exec, repo.on, { wait: panel.wait });
-      const r = e.action === "branch-delete"
-        ? await deleteBranch(git, repo.root, name, { confirmed: true })
-        : await runAskedDelete(panel, git, repo, { ...a, name });
+      if (e.action === "branch-delete-worktree") return runAskedDelete(panel, git, repo, { ...a, name });
+      const r = await deleteBranch(git, repo.root, name, { confirmed: true });
       if (r.ok) panel.noteDeleted?.(repo, r.deleted);
       return r;
     }, cx);
@@ -105,7 +90,7 @@ export function serveBranch(panel, e, cx) {
   return true;
 }
 
-// runAskedDelete(panel, git, repo, args) → removeWorktreeAndDelete's answer
+// runAskedDelete(panel, git, repo, args) → detachAndDelete's answer
 //   The worktree delete request args { name, ask } names (asked-deletes.js), run by the screen
 //   that asked, under the lock of that worktree too: a screen on it may be checking out or
 //   fetching there. The caller holds the lock of `repo` (serveRequest). A screen without the
@@ -121,8 +106,8 @@ export async function runAskedDelete(panel, git, repo, args, work = { key: "log.
     return { ok: false, code: -1, out: "", err: `Nothing was deleted: another git operation is running in the worktree at ${target.path}: ${label}`, msg: { key: "branches.worktreeBusy", args: { path: target.path, label } } };
   }
   try {
-    const r = await removeWorktreeAndDelete(git, repo.root, target, worktreePorts(repo.on));
-    if (r.ok && typeof panel.noteDeleted !== "function") notify({ title: panel.t("branches.worktreeRemoved", { path: target.path, name: target.name }), level: "info" }, panel.t);
+    const r = await detachAndDelete(git, repo.root, target, detachPorts(repo.on));
+    if (r.ok) { if (typeof panel.noteDeleted === "function") panel.noteDeleted(repo, r.deleted); else notify({ title: panel.t("branches.worktreeDetached", { path: target.path, name: target.name }), level: "info" }, panel.t); }
     return r;
   } finally {
     panel.locks.release(there);
@@ -150,10 +135,9 @@ export function openBranchNew({ root, on = null, from = null, label = "HEAD", na
 // openBranchDelete({ root, on, name, unmerged, worktree, ask, chosen, owner, lang })
 //   Asks before deleting local branch `name`, which has `unmerged` commits nothing else
 //   has (git-branch.js `deleteBranch` refused it and said how many), or, given `worktree`
-//   (readWorktreeDelete's target, for its words only) and `ask` (keepAsked's number), is
-//   checked out in that worktree. Delete (or Remove Worktree and Delete) has the owner do
-//   it, the screens are told
-//   "changed" the same way, and it closes; Cancel changes nothing. A failure stays in the
+//   (readDetachDelete's target, for its words only) and `ask` (keepAsked's number), is
+//   checked out in that worktree. Delete (or Detach and Delete) has the owner do it, the
+//   screens are told "changed" the same way, and it closes; Cancel changes nothing. A failure stays in the
 //   dialog and goes to the owner's own strip or notification too. lang: as for openBranchNew.
 export function openBranchDelete({ root, on = null, name, unmerged = 0, worktree = null, ask = null, chosen = false, owner = null, lang } = {}) {
   return openDialog("branch-new", { mode: "delete", root, on, name, unmerged, worktree, ask, chosen, owner, lang }, { width: 420, height: worktree ? 280 : 190 });
@@ -177,7 +161,7 @@ export default class BranchNewView {
     if (this.deleting) {
       this.name = String(p.name ?? "");
       this.unmerged = Number(p.unmerged) || 0;
-      // The worktree question's words; what is removed is what the owner kept (ask).
+      // The worktree question's words; what is detached is what the owner kept (ask).
       const w = p.worktree && typeof p.worktree === "object" ? p.worktree : null;
       this.target = w ? { path: String(w.path ?? ""), unmerged: Number(w.unmerged) || 0 } : null;
       this.ask = Number.isInteger(p.ask) ? p.ask : null;
@@ -278,7 +262,7 @@ export default class BranchNewView {
         ...(w.unmerged > 0 ? [this.t("branches.worktreeUnmerged", { n: w.unmerged, name: this.name })] : [])]
       : [this.t("dialogs.branch.unmergedLost", { n, name: this.name })];
     const note = w ? "" : this.t("dialogs.branch.noOtherHas", { n });
-    const ok = w ? "branches.removeAndDelete" : "dialogs.branch.delete";
+    const ok = w ? "branches.detachAndDelete" : "dialogs.branch.delete";
     const body = v_flex().size_full().min_h(0).px(14).py(12).gap(8)
       .children(lines.map((line) => div().w_full().child(line)))
       .when(Boolean(note), (el) => el.child(div().w_full().text_size(12).text_color(t.muted).child(note)))

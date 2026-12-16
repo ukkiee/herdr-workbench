@@ -1,4 +1,4 @@
-// The worktree deletes a screen has asked about and not run yet (git-worktree-remove.js).
+// The worktree deletes a screen has asked about and not run yet (git-worktree-detach.js).
 // The Delete Branch dialog sends back only the number keepAsked gave; the screen runs the
 // target it read when it asked. A path never travels back in the request: a dialog's request
 // and answer are shared text, which may be cut.
@@ -8,7 +8,7 @@
 export const KEPT = 8;
 
 // keepAsked(screen, repo, target) → the number the dialog sends back.
-//   repo: { root, on } the question was read in; target: readWorktreeDelete's.
+//   repo: { root, on } the question was read in; target: readDetachDelete's.
 export function keepAsked(screen, repo, target) {
   const id = (screen.askedSeq = (Number(screen.askedSeq) || 0) + 1);
   const list = Array.isArray(screen.asked) ? screen.asked : [];
