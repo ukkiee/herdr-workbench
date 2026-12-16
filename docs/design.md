@@ -1471,7 +1471,9 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
 - **New branch를 끄고 원격 브랜치를 고르면 같은 이름의 로컬 브랜치를 체크아웃한다**(분리된 HEAD가
   아니다). 로컬 이름은 원격 이름 뒤의 부분이다(`git-branch.js` `localNameOf`: 이름에 `/`가 든 원격도
-  가장 긴 원격으로 자른다). 그 로컬 브랜치가 있는지는 `for-each-ref`가 적는 ref 이름과 대소문자까지
+  가장 긴 원격으로 자른다). 어느 원격 이름으로도 시작하지 않는 원격 브랜치(fetch refspec이 원격 `up`의
+  브랜치를 `refs/remotes/mirror/*`로 받는 경우)는 로컬 이름이 없어, git이 로컬 브랜치가 아닌 ref에 하듯 그
+  커밋의 분리된 HEAD로 만든다. 드문 설정이라 이름을 짐작하지 않는다. 그 로컬 브랜치가 있는지는 `for-each-ref`가 적는 ref 이름과 대소문자까지
   같은지로 본다: 대소문자를 가리지 않는 디스크에서는 `rev-parse refs/heads/topic`이 `Topic`의 파일을
   찾아, 다른 worktree가 쥔 `Topic`을 `topic`으로 한 번 더 체크아웃하고 두 worktree가 한 브랜치를 옮긴다.
   그래서 대소문자만 다른 로컬 브랜치가 있으면 거절한다(`worktree.caseClash`). 같은 이름이 없으면

@@ -475,7 +475,9 @@ their license.
   kept as they are and anything else a dash. A location that is taken is refused with
   git's words, as when Herdr makes a worktree. A remote branch without New branch becomes
   the local branch of its name, tracking it; when that local branch is there already, it
-  is checked out as it is and keeps its own upstream, which may be another remote. A local
+  is checked out as it is and keeps its own upstream, which may be another remote. A remote
+  branch fetched under a name no remote has (a fetch refspec that files it elsewhere) is
+  checked out as a detached HEAD. A local
   branch whose name differs from it only in case (`Topic` for `origin/topic`) is refused:
   on a disk that ignores case git would take one for the other. A new branch made from a
   remote branch tracks nothing. When git makes a branch for the worktree and then can't

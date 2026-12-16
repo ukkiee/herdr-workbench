@@ -145,6 +145,22 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(existsSync(`${base}/remote-existing-again`), false);
 }
 
+// A remote whose fetch refspec puts its branches under another name (+refs/heads/*:
+// refs/remotes/mirror/* for the remote "up"): no remote's name starts the branch, so it has no
+// local name. It is checked out as git checks out any ref that isn't a local branch: a
+// detached HEAD at its commit, and no local branch is made.
+{
+  const { repo, remote } = setup("remote-mirror");
+  sh(repo, `git remote remove origin && git remote add up ${remote} && git config remote.up.fetch '+refs/heads/*:refs/remotes/mirror/*' && git fetch -q up && git branch -q -D feature`);
+  const path = `${base}/remote-mirror-wt`;
+  const r = await createWorktree(git, repo, { source: { name: "mirror/feature", scope: "remote" }, path });
+  assert.equal(r.ok, true, r.err);
+  assert.equal(r.branch, null);
+  assert.equal(branchAt(path), "", "a detached HEAD");
+  assert.equal(rev(path, "HEAD"), rev(repo, "refs/remotes/mirror/feature"));
+  assert.equal(sh(repo, "git for-each-ref --format='%(refname)' refs/heads/").trim(), "refs/heads/main", "no local branch is made");
+}
+
 // The remote branch's local name and whether it is there come from git: when either read
 // fails, nothing is written (a guess could check out or make an unrelated branch).
 {
