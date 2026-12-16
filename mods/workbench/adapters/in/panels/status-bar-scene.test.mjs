@@ -15,7 +15,7 @@ import "../../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -123,7 +123,7 @@ Bun.plugin({
   },
 });
 
-const { default: StatusBar, CHOICES_EVENT, loadChoices, statusBarElement, forgetStatusMemory } = await import("./view-status-bar.js");
+const { default: StatusBar, CHOICES_EVENT, loadChoices, statusBarElement, forgetStatusMemory, latestKept } = await import("./view-status-bar.js");
 const { FAST_MS } = await import("../../../core/app/status-read.js");
 const { default: StatusSettings } = await import("../dialogs/view-status-settings.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
@@ -1473,6 +1473,121 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   await ringGit(one.h, (t) => t.after === 0);
   assert.deepEqual(prOf(left()), [["#12", true]]);
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// The agent's read shows as soon as it answers: a System read after it that hasn't answered holds
+// nothing back. No folder here, so no git read is waited for either.
+{
+  twoAgents();
+  const agentAnswer = answer;
+  let holdSystem = false;
+  const systemHeld = [];
+  answer = async (cmd, args) => {
+    const r = await agentAnswer(cmd, args);
+    if (holdSystem && r.stdout === BUNDLE) await new Promise((go) => systemHeld.push(go));
+    return r;
+  };
+  onA();
+  const { bar, h } = open();
+  const clock = clocked(bar);
+  await ringGit(h, (t) => t.after === 0);
+  const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
+  assert.equal(agentNow()[0]?.text, "Opus 5.5 · high");
+  onB();
+  agentNow();
+  clock.shift += FAST_MS;
+  holdSystem = true;
+  bar.tick(h.cx);
+  await flushAll();
+  assert.equal(systemHeld.length, 1, "the System read waits");
+  const now = agentNow();
+  assert.deepEqual([now[0]?.text, now.every((one) => one.press)], ["Opus 5.5 · low", true], "B's read shows, the System read still out");
+  holdSystem = false;
+  for (const go of systemHeld.splice(0)) go();
+  await h.settle();
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// (h) A copy that starts takes the newest System read of any copy: a copy whose own System read is
+// older reads its agent alone and leaves the newer one as it is.
+{
+  twoAgents();
+  onA();
+  const one = open();
+  clocked(one.bar);
+  await ringGit(one.h, (t) => t.after === 0);
+  const older = latestKept().asked;
+  const two = open("en", { keep: true });
+  clocked(two.bar).shift += FAST_MS;
+  await ringGit(two.h, (t) => t.after === 0);
+  const newest = latestKept().asked;
+  assert.ok(newest >= older + FAST_MS, "the second copy read the System Section later");
+  onB();
+  one.bar.render(one.h.cx);
+  await readNow(one.bar, one.h);
+  assert.equal(sectionOf(one.bar.render(one.h.cx), AGENT_IDS)[0]?.text, "Opus 5.5 · low", "the first copy read B");
+  assert.equal(latestKept().asked, newest, "its older System read isn't shared again");
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// No folder, or a folder found to hold no repository any more: once the swap is due the Git Section
+// is empty. Neither the repository before nor the pull request kept for the folder shows.
+{
+  answer = (cmd, args) => (Array.isArray(args) && args.includes("--include") ? ghAnswer(cmd, args) : Promise.resolve({ code: 0, stdout: BUNDLE, stderr: "" }));
+  const gone = join(tmp, "gh-gone");
+  raw(tmp, ["clone", "-q", origin, gone]);
+  raw(gone, ["remote", "set-url", "origin", "https://github.com/octo-home/demo.git"]);
+  let at = gone;
+  const { bar, h } = open();
+  clocked(bar);
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const gitNow = () => sectionOf(bar.render(h.cx), GIT_IDS);
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
+  await readGit();
+  assert.deepEqual(gitNow().filter((f) => f.id === "pr").map((f) => [f.text, f.press]), [["#12", true]]);
+  at = null;
+  assert.deepEqual(gitNow(), [], "no folder: nothing of the repository the widget still holds");
+  await readGit();
+  assert.deepEqual(gitNow(), []);
+  renameSync(join(gone, ".git"), join(gone, "was-git"));
+  at = gone;
+  gitNow();
+  await readGit();
+  assert.deepEqual(gitNow(), [], "no repository there now: no pull request kept for the folder");
+  at = null;
+  gitNow();
+  at = gone;
+  assert.deepEqual(gitNow(), [], "and none kept for the next visit");
+}
+
+// Back on a folder before the widget took the move up: the visit's read finds the folder's
+// repository again, so one made inside the repository before in the meantime is the one shown and
+// written to.
+{
+  answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+  const outer = join(tmp, "outer");
+  raw(tmp, ["clone", "-q", origin, outer]);
+  const inner = join(outer, "inner");
+  mkdirSync(inner);
+  let at = inner;
+  const { bar, h } = open();
+  bar.where = () => ({ folder: at, on: "m2", space: "s1" });
+  bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const branch = () => sectionOf(bar.render(h.cx), GIT_IDS).filter((f) => f.id === "branch").map((f) => [f.text, f.press]);
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
+  await readGit();
+  assert.deepEqual([branch(), bar.widget.writeRepo()?.root], [[["main", true]], outer]);
+  at = repo;
+  branch();
+  at = inner;
+  raw(inner, ["init", "-q", "-b", "inside"]);
+  writeFileSync(join(inner, "b.txt"), "b\n");
+  raw(inner, ["add", "-A"]);
+  raw(inner, ["commit", "-q", "-m", "b"]);
+  branch();
+  await readGit();
+  assert.deepEqual([branch(), bar.widget.writeRepo()?.root], [[["inside", true]], inner]);
 }
 
 console.log("ok");

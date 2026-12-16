@@ -1310,21 +1310,26 @@ is then the bar's top. An item only as tall as its text would put the popup that
   `{command} failed (exit {code}): {detail}`, `Couldn't read what {command} printed`,
   `{command} gave no answer` or `Couldn't run the system commands: {detail}`.
 - An item turned off, or not read yet, takes no room; before the first answer the System
-  Section is empty, unless another copy of the bar read it: a copy that starts draws the last
-  System read from its first frame.
+  Section is empty, unless another copy of the bar read it: a copy that starts draws the newest
+  System read of any copy from its first frame. A copy's read of its agent alone, or of a System
+  sample older than one another copy shared, shares nothing.
 - **Held items**: when the bar sees the focus move to another agent (its machine and terminal)
   or folder (with its machine), a visit starts and the Section draws what it drew last there, at
   full strength, without a press, a pointer cursor or a tooltip: the words would name an age or a
   reason no longer true. On an agent or folder it never drew, the Section keeps the items it drew
   the frame before the move, held the same way; a copy that just started draws nothing there.
-  Never a `—` placeholder. A folder last found to hold no repository draws nothing. A read
+  Never a `—` placeholder. A folder last found to hold no repository draws nothing. Once the
+  swap is due, a visit to no folder, or to a folder this visit's read found to hold no repository,
+  draws an empty Git Section: nothing of the repository the widget held before, and no pull
+  request kept for the folder. A read
   started before the visit doesn't count, also when the focus came back to the same agent or
   folder. The last drawn of the latest 8 agents and 8 folders are kept, the one drawn longest ago
   dropped first, plain values only (text, icon, cells, color names), for every copy.
 - **Swapping at once**: the visit's reads are the agent's, git's and then the pull request's,
   each only when it will be made (an agent there, an item of its Section on, the window showing;
   the pull request once git found a branch, read also for a repository not on GitHub, which
-  answers without gh). A failed read counts as an answer. Once every one answered, the Agent
+  answers without gh). A failed read counts as an answer. The agent's read answers when it ends,
+  not when the System read made after it does: the System read is none of them. Once every one answered, the Agent
   items, the Git items and the pull request change to this visit's values in the same frame and
   can be pressed. A read still unanswered 2 s (`SWAP_MS`) after its visit began is no longer
   waited for: from then on each part changes as its own read answers, the others staying held.
@@ -1340,7 +1345,9 @@ is then the bar's top. An item only as tall as its text would put the popup that
   notification says why when that fails). A press checks what it was drawn on against what the
   bar follows at the press, and opens nothing when they differ: the Agent items the session
   (terminal, record or rollout, machine) a read of this visit found without failing, the Git items
-  the repository the widget found for the focused folder, the pull request its address.
+  the repository the widget found for the focused folder, the pull request its address. Back on a
+  folder before the widget took the move up, the visit's read finds the folder's repository
+  again, so one made inside the repository before in the meantime is the one shown and pressed.
 
 ### System popup
 
@@ -8410,6 +8417,8 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     Agent and Git items and the pull request in the same frame, within about 2 seconds. With
     the network cut off (so gh answers late), move from a repository showing a pull request to one
     the bar never showed: after about 2 seconds its branch shows with no pull request beside it.
+    From that repository, focus a pane with no folder, then a folder that holds no repository:
+    each time the Git Section empties, with no pull request left in it.
 14. In a space on this computer, start Codex and send it a prompt: the model and effort, the
     context, the cache as `<n>m ago`, the tokens without dollars, the limits Codex sent and
     `codex --version`'s version. Step 3's loop with `pgrep -f 'lsof -p'` prints a new pid about
@@ -8474,5 +8483,8 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     within 5 seconds that session's values. Switch back: the first session's values show at
     once, full strength, and a press on the model item opens nothing until they are read again
     (within 5 seconds); then it opens the Agent popup. Focus a terminal in a folder that holds no
-    repository and back: the branch goes and comes back without a `—` in between.
+    repository and back: the branch goes and comes back without a `—` in between. Focus a
+    terminal in a folder inside a repository, run `git init` there from another space's terminal
+    and focus the first terminal again: the branch shown then, and the popup a press on it opens,
+    are the new repository's.
 26. `herdr-app status` reports no mod error after steps 1–25.

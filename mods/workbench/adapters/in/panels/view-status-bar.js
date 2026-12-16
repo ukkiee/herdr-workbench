@@ -15,7 +15,7 @@
 // target: an agent (its machine and terminal) for the Agent Section, a folder (and its machine)
 // for the Git Section. Until the reads the move asks for answer (the agent's, git's and then the
 // pull request's; a read that won't be made, as with no agent there or every item of it off, is
-// not waited for), each Section draws what it drew last on its target (status-held.js, shared by
+// not waited for; the agent's answers when it ends, not when the System read after it does), each Section draws what it drew last on its target (status-held.js, shared by
 // every copy), or else what it drew the frame before the move, or nothing on a copy just started;
 // those faces have no press and no tooltip. Once all answered, every Section changes in the same
 // frame. Past SWAP_MS each changes as its read answers, and one timer redraws the bar then. A
@@ -459,7 +459,7 @@ export default class StatusBar extends WidgetHost {
     this.gitSoon.after(cx, 0, (cx) => {
       if (visit !== this.gitVisit || visit.asked) return;
       visit.asked = true;
-      if (unread()) widget.refresh(cx);
+      if (unread()) widget.refreshRoot(cx);
     });
   }
 
@@ -541,10 +541,8 @@ export default class StatusBar extends WidgetHost {
     const ask = ++this.asks;
     this.busySince = this.port.now();
     this.noteAgentVisit();
-    const visit = this.agentVisit.id, before = this.kept.agent;
-    spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
-      const kept = await readStatus(this.port, this.kept);
-      if (ask !== this.asks) return;
+    const visit = this.agentVisit.id, before = this.kept.agent, sampled = this.kept.asked;
+    const take = (kept) => {
       // The focus noted by draws during the read is newer than the one the read started from.
       let next = { ...kept, memory: this.kept.memory };
       // readAgent answers a new state each time it reads: the same one means no agent read now. One
@@ -555,7 +553,15 @@ export default class StatusBar extends WidgetHost {
         this.session = sessionOf(kept.agent);
       }
       this.kept = next;
-      latest = systemKept(next);
+    };
+    spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
+      // The agent's read shows as soon as it answers: the System read after it doesn't hold it back.
+      const kept = await readStatus(this.port, this.kept, (read) => { if (ask === this.asks) { take(read); cx.notify(); } });
+      if (ask !== this.asks) return;
+      take(kept);
+      // Shared only when this read sampled the System Section (keepReading stamps asked) and no copy
+      // shared a newer sample since.
+      if (kept.asked !== sampled && (latest?.asked ?? -Infinity) <= kept.asked) latest = systemKept(kept);
       this.busySince = null;
       this.answered = true;
       cx.notify();
@@ -660,7 +666,8 @@ export default class StatusBar extends WidgetHost {
   // they show (live, from shownParts: whether each read answered and shows), kept for the visits to
   // come, else what its visit holds, inert. The pull request may show after the Git items: until
   // it does, the one kept for the folder shows, and none when the visit holds the frame before's,
-  // which is another folder's. The System Section's are always the read's.
+  // which is another folder's, or when this visit's read found no repository. The System Section's
+  // are always the read's.
   drawnFaces(read, live) {
     const of = (section) => read.filter((one) => one.section === section).map((one) => one.face);
     const saved = this.port.settings(), sections = sectionsOn(this.port.snapshot());
@@ -671,8 +678,11 @@ export default class StatusBar extends WidgetHost {
     if (!(live.agent || (this.agentVisit.shown && agentKey === null))) agent = held(this.agentVisit, "agent");
     else if (agentKey !== null) keepFaces("agent", agentKey, agent);
     if (!(live.git || (this.gitVisit.shown && gitKey === null))) git = held(this.gitVisit, "git");
-    else if (gitKey !== null) {
-      const keptPr = this.gitVisit.own ? held(this.gitVisit, "git").filter((face) => face.id === "pr") : [];
+    // No folder: nothing, though the widget may still hold the folder before until its timer.
+    else if (gitKey === null) git = [];
+    else {
+      // The pull request kept for the folder sits only beside a repository this visit's read found.
+      const keptPr = this.gitVisit.own && this.widget.repo ? held(this.gitVisit, "git").filter((face) => face.id === "pr") : [];
       if (!live.pr) git = [...git.filter((face) => face.id !== "pr"), ...keptPr];
       keepFaces("git", gitKey, git);
     }

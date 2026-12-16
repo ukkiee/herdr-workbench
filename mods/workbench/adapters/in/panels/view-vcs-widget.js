@@ -87,6 +87,7 @@ export class VcsWidget {
     this.asked = 0;
     this.answer = 0;
     this.since = 0; // this.asked when the widget last moved to another folder
+    this.findRoot = false; // the next read asks git for the folder's repository again (refreshRoot)
     this.pending = false; // no folder, while Herdr is still reading the layout one would come from
     this.context = null;
     this.reads = readTurns();
@@ -104,6 +105,14 @@ export class VcsWidget {
   contextKey(at = this.host.where()) { return JSON.stringify([at.folder, at.on]); }
 
   // ---- reading
+
+  // refresh, the repository found again from the folder: a host back on a folder the widget never
+  // left (view-status-bar.js) can't tell what was made there meanwhile, a repository inside the one
+  // it read included. Taken by the next read that starts, however late.
+  refreshRoot(cx) {
+    this.findRoot = true;
+    this.refresh(cx);
+  }
 
   refresh(cx) {
     const { folder, on, loading } = this.host.where(), context = this.contextKey();
@@ -146,11 +155,12 @@ export class VcsWidget {
     // A write running there would be seen half done: read once it ends (catchUp).
     if (this.repo && readBlocked(this.host, this.repo)) { this.waiting = true; return; }
     this.waiting = false;
-    const turn = this.reads.start(), asked = ++this.asked;
+    const turn = this.reads.start(), asked = ++this.asked, findRoot = this.findRoot;
+    this.findRoot = false;
     cx.spawn(async (cx) => {
       try {
         // A recalled folder is asked for its repository again: it may hold another one now.
-        let repo = this.recalled ? null : this.repo;
+        let repo = this.recalled || findRoot ? null : this.repo;
         if (!repo) {
           const git = makeGit(exec, on, { wait: this.host.wait });
           const top = await repoRoot(git, folder);
