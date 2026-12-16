@@ -4369,7 +4369,8 @@ repositories):
 | `git-smart.js` | `forceCheckout`, `SMART_RUNS` (the requests Smart runs itself, by type), `smartRun` (`smartRunWith` with the request run by its type), the other exports of `git-blocked.js` and `git-smart-stash.js` again (one place for screens to take Smart from) |
 | `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `rebase-plan.js`, `git-changes.js` | stash; reset and the record before a hard one; history edits through one rebase plan (`editCheck`, `readEditFacts`); file-level revert and cherry-pick |
 | `git-remote.js`, `git-refs.js`, `git-heads.js` | pull, update, Update Project (git's failure as it came, not `remote.trackedGone` or `remote.diverged`, when git can't say where a branch is or whether it is behind), the Update Info range (a failure when the changed files can't be counted), `pullRemoteBranch(git, root, { name, options })` (a remote branch's Pull into; git's failure as it came when the remotes can't be read); tags, branch names, remotes, Push Tag; what the VCS widget shows and keeps of a folder it left (`faceOf`), the popup's rows (`popupRows`), where ↑ ↓ go among them (`popupStep`) and the branch a row's menu is about (`popupTarget`) |
-| `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees and Checkout Tag or Revision |
+| `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees (the location Herdr's own New worktree uses: `worktreesRoot` from Herdr's settings.json, `worktreePlace`, `worktreePath` with `pathSlug`; a remote branch with New branch off checked out as the local branch of its name, tracking it; a new branch from a remote branch made with `--no-track`) and Checkout Tag or Revision |
+| `worktree-setup.js` | the worktree setup step after New Worktree: which Herdr plugins' `worktree.created` commands run (`setupHooks`, from Herdr's `plugins.json`, in its order), with the variables Herdr gives an event command, and one run of each (`runSetupHook`, at most `SETUP_TIMEOUT`, 5 minutes) |
 | `git-patch.js` | `readPatchFiles(text)` (pure: a patch's files, statuses and names as `git apply -p1` takes them), `applyPatch(git, root, { file, paths })` (checked files only, always named with `--include`, in parts when there are many; a 3-way retry; conflicts from `ls-files -u`), `READ_LIMIT`, `readMayBeCut(text)` (the 1 MiB read limit in UTF-8 bytes), `homePath(typed, home)` (a leading `~` or `~/` as that machine's home), `changesCommit(git, root, { paths, message })` (a commit of the checked local changes on HEAD, no ref) |
 | `git-console.js`, `log-menus.js`, `log-select.js`, `log-options.js`, `branch-order.js`, `vcs-ops.js`, `ui-icons.js` | console records, with a URL's credentials hidden (`hideCredentials`, found from each "://", its @ looked for in its user part only and its scheme read back once; in its query, the value of a parameter whose name holds token, secret, passw, pwd, key, signature, credential or auth, or is sig, pass or pw, its %XX decoded to tell; a ? or ; that starts no parameter is the secret's; a query in a query's URL goes on; `hideUrl` for a URL given whole, a quote in it the URL's own), and a text cut to its two ends (`cutMiddle`, `keepEnds`, and `hideEnds`, which cuts first and hides what it keeps, what a cut leaves of a URL's user part or of a secret in its query too, and counts the gap in git's characters); the Log panel's menus; picking commits; graph and view options; branch order and favorites (the widget popup's favorites first), the Branch tree's rows (`treeRows`, a tag's row made when asked for) and which remote a remote branch is of (`remoteOf`: the longest remote that fits, as a remote's own name may hold slashes); the VCS Operations popup's items and the widget its Branches… opens with (the Log panel's own only on the same repository and machine); UI icons |
 | `ui-size.js`, `focus-repo.js` | `textWidth`, `menuWidth`, `menuChecks`, `menuStates`, `MENU_TEXT`, `HINT_TEXT`, `MENU_GAP`, `MENU_CHECK`, `CHIP`, `chipWidth(label, value, narrow)` (a Log filter button's estimated px, its `x` included), `foldFilters(room, { keep, least, chips, gap, more, tail, box })` → `{ shown, least, toggles, tail }` (how many filter buttons stay in the row, the search box's least width there, and whether its toggles and Clear all filters stay in the row), `WIDGET`, `widgetWidth({ name, behind, ahead, progress })` (the VCS widget's estimated px), `TAB_BAND` (the tab bar row's bottom 35px, where the Git button and the VCS widget sit as the tab bar's own buttons do), `GIT_BUTTON` (the Git button's sizes and the row's right padding), `gitButtonWidth()` (the px those take: `layout.mjs` `BUTTON_WIDTH` holds it), `belowSpot`, `pressSpot`, `pressAbove(e, { width, height, edge, zoom })` (the Status bar popups' top left in window px: the popup's right edge on the pressed element's, its left edge on it for `edge` `"left"`, or its right edge at the press for `edge` `"press"`, 2 px above it, the size taken off times `zoom`), `zoomOf(settings)` (Herdr's zoom, 1 when unset or not above 0), `sideOf`, `dialogFills`, `dialogRoom`, `ERROR_BOX`, `ERROR_ROOM`, `widgetBlockWidth`; `whereFocused`, `peekOpen({ focused, layout })` (whether the keyboard is in a terminal over the layout, Herdr's peek: `focused()` with no pane names a terminal no block of the layout holds, hidden ones and stack children included since `layout()` leaves the layout's options out, floating blocks not; `layout` is a function, called only then), `layoutLoading({ space, machines })` (whether a missing folder is only Herdr still reading a layout: the active space's machine `loading`, or with no active space any machine `loading` or none listed), `newPanes`, `rememberTab`, `noteOpened(record, { before, after, props })` → `{ added, record }` (the new panes' ids, and the record with the pane noted under `props.claim` when they hold exactly one), `isTabScreen`, `registerTab` (→ `{ pane, record }`, `record` null when nothing changes), `paneRename(added, name)` → `{ pane, name }` for `pane.rename` when the new panes' ids hold exactly one and the name isn't empty, else null, `ownPaneRename(props, pane, panes, tabs)` → the same for a screen naming the pane it found, only while `panes()` lists that pane with no name: a Diff kept beside (`props.beside`) after its file, any other after its tab when the tab is named, else null, `panesNamed(panes, tabs, name)` (the panes of this mod in tabs called `name`, which `newTab` keeps out of its screen's guess) |
@@ -4491,7 +4492,8 @@ filter or read run everywhere.
 `layout.select`, `layout.show`, `tab.new`, `pane.split`, `pane.rename`), `props`, `nextCommand`, `theme`, `settings`,
 `layout`, `spaces`, `panes`, `focused`, `watchFolder`, `readTextFile` (the File tab's file, the Conflicts dialog's working-tree file, the Status bar's Claude Code `sessions/<pid>.json`,
 Apply Patch's patch file, the viewer's shown file, the mod's `extensions.json`,
-the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview, and the app
+the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview,
+New Worktree's Herdr `settings.json` and `plugins.json`, and the app
 home's `console.jsonl` and `settings.json`),
 `writeTextFile` (the editor pane's save and drafts, and the copy a save on another machine hands `hc`),
 `appHome`,
@@ -5517,8 +5519,9 @@ plain strings (`VIEWER_TABLES`).
   Besides its own files in the app home (`console.jsonl` and `settings.json`), the mod
   reads a file directly only for the File tab's file, the Status bar's Claude Code `sessions/<pid>.json`, the
   Conflicts dialog's working-tree file, Apply Patch's patch file, the viewer's shown file,
-  the mod's `extensions.json`, the opener's `request.json` and `answer-<id>` and
-  the viewer's `request.json`, handoff file and svg preview
+  the mod's `extensions.json`, the opener's `request.json` and `answer-<id>`,
+  the viewer's `request.json`, handoff file and svg preview and
+  New Worktree's Herdr `settings.json` and `plugins.json`
   (`readTextFile`, the git screens' up to 1 MiB), and writes one only for the editor pane's
   save (with `writeTextFile` on this computer, through `hc` on another
   machine) and the viewer's own files below; `watchFolder` watches the repository root and
@@ -6665,7 +6668,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (200 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (201 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -7462,7 +7465,18 @@ commit `main` lacks)
      Worktree and Open; a branch checked out elsewhere shows `The selected branch is
      already checked out in another worktree`, which goes as soon as New branch is on (the
      source is then only where the new branch starts); Create opens a new space on that
-     folder.
+     folder. Location starts at `<worktrees.directory>/<repository>/<branch slug>` as a full
+     path (`~/.herdr/worktrees` when Herdr's settings.json has no `worktrees.directory`;
+     `Feature/Login` → `feature-login`), `-2` when that folder is there, and follows the
+     branch until edited. With `"worktrees": { "directory": "rel" }` in Herdr's settings.json
+     the field stays empty and the line under it says the value must be a full path or start
+     with `~/`; a typed path still works. Source `origin/<b>` with New branch off makes a
+     local `<b>` that tracks `origin/<b>` (`git status` in the new folder names it); with
+     New branch on, `git rev-parse @{upstream}` there fails (nothing tracked). With a Herdr
+     plugin listening for `worktree.created` enabled in `~/.config/herdr/plugins.json`, the
+     button reads `Running setup: <plugin>…` before the space opens and the plugin's work
+     is in the new folder; one that exits non-zero gives a `Worktree setup failed: <plugin>`
+     warning, and the worktree and its space are still there.
 234. Press `cmd-shift-v` with the Commit panel showing: a `VCS Operations` popup with
      group Git and numbered items; press a number to run one, Esc closes it. With only the
      Files panel showing, nothing opens; with `Console` in front of the Git panel and the

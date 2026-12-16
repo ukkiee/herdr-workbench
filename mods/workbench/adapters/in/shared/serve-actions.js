@@ -1,7 +1,9 @@
 // The writes a dialog may ask its panel to run (ui.js askOwner → the panel's serve →
 // serveAction), by action name. Each line: the work's message key (the lock shows it,
 // the asking button spins on it) and run(git, root, args, panel) → { ok, err, msg?,
-// changed?, … } (ui.js serveRequest). A new dialog write is one line here and the
+// changed?, … } (ui.js serveRequest), and optionally after(repo, r, args, panel): what follows
+// a write that worked, once the lock is given back and before the dialog's answer (New
+// Worktree's setup step and new space). A new dialog write is one line here and the
 // import of its git module; the Commit panel and the Log panel both serve every action
 // in the table.
 //   "stash-create": { work: "stash.stashing", run: (git, root, args) => createStash(git, root, args) },
@@ -29,7 +31,7 @@ import { runRemote } from "../dialogs/view-update-project.js";
 import { serveExtract, serveDropChanges } from "../dialogs/view-extract.js";
 import { serveOperation } from "../dialogs/view-merge.js";
 import { serveInteractive } from "../dialogs/view-interactive-rebase.js";
-import { runWorktreeCreate } from "../dialogs/view-worktree.js";
+import { runWorktreeCreate, afterWorktreeCreate } from "../dialogs/view-worktree.js";
 import { runPatchLocal } from "../dialogs/view-create-patch.js";
 import { runPatchApply } from "../dialogs/view-apply-patch.js";
 
@@ -75,7 +77,7 @@ export const SERVE_ACTIONS = {
   "merge-start": { work: "merge.merging", run: (git, root, args, panel) => serveOperation(git, root, args, panel) },
   "rebase-start": { work: "merge.rebasing", run: (git, root, args, panel) => serveOperation(git, root, args, panel) },
   "rebase-interactive": { work: "interactive.rebasing", run: (git, root, args, panel) => serveInteractive(git, root, args, panel) },
-  "worktree-create": { work: "worktree.creating", run: (git, root, args) => runWorktreeCreate(git, root, args) },
+  "worktree-create": { work: "worktree.creating", run: (git, root, args) => runWorktreeCreate(git, root, args), after: (_repo, r, args, panel) => afterWorktreeCreate(panel, args, r) },
   "patch-local": { work: "patch.preparing", run: (git, root, args, panel) => runPatchLocal(git, root, args, panel) },
   "patch-apply": { work: "patch.applying", run: (git, root, args, panel) => runPatchApply(git, root, args, panel) },
 };
@@ -87,6 +89,7 @@ export function serveAction(panel, e, cx) {
   const entry = Object.prototype.hasOwnProperty.call(SERVE_ACTIONS, e.action) ? SERVE_ACTIONS[e.action] : null;
   if (!entry) return false;
   const args = e.args ?? {};
-  serveRequest(panel, e, { key: entry.work }, (repo) => entry.run(makeGit(exec, repo.on, { wait: panel.wait }), repo.root, args, panel), cx);
+  const after = entry.after ? (repo, r) => entry.after(repo, r, args, panel) : undefined;
+  serveRequest(panel, e, { key: entry.work }, (repo) => entry.run(makeGit(exec, repo.on, { wait: panel.wait }), repo.root, args, panel), cx, undefined, after);
   return true;
 }
