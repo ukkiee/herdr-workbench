@@ -432,12 +432,14 @@ function axisElement(t, id, axis, inset) {
     .child(div().id(id + "-to").flex_none().child(axis.to));
 }
 
-// One row of the Accounts tab: the name, then a cell a span, numbers right-aligned.
-function spanRow(t, id, label, cells, font, muted) {
+// One row of the Accounts tab: the name, then a cell a span, numbers right-aligned; tips: a
+// tooltip a cell or null (the header row's).
+function spanRow(t, id, label, cells, font, muted, tips = []) {
+  const cell = (i) => (tips[i] ? tip(div(), tips[i], id + "-" + i) : div());
   return h_flex().id(id).h(ROW_H).flex_none().gap(SUM_GAP).items_center().min_w(0)
     .when(muted, (el) => el.text_color(t.muted))
     .child(div().flex_1().min_w(0).truncate().child(label))
-    .children(cells.map((cell) => div().w(SPAN_W).flex_none().truncate().text_right().font_family(font ?? "JetBrains Mono").child(cell)));
+    .children(cells.map((one, i) => cell(i).w(SPAN_W).flex_none().truncate().text_right().font_family(font ?? "JetBrains Mono").child(one)));
 }
 
 // The note stays at the top; the limits, the header row, the rows and the notes under them scroll
@@ -453,7 +455,7 @@ function accountsElement(t, body, font) {
       .child(v_flex().id(ACCOUNTS_ID).size_full().px(PAD).gap(BLOCK_GAP).overflow_y_scroll()
         .when(Boolean(body.limits), (el) => el.child(limitsElement(t, body.limits, font)))
         .child(v_flex().id("agent-accounts-table").flex_none().gap(SUM_GAP)
-          .child(spanRow(t, "agent-accounts-head", body.heads[0], body.heads.slice(1), null, true))
+          .child(spanRow(t, "agent-accounts-head", body.heads[0], body.heads.slice(1), null, true, body.headTips.slice(1)))
           .children(body.rows.map((row, i) => spanRow(t, "agent-account-sums-" + i, row.label, row.cells, font, false))))
         .when(body.foot.length > 0, (el) => el.child(v_flex().id("agent-accounts-foot").flex_none().gap(ROW_GAP)
           .children(body.foot.map((line, i) => noteElement(t, "agent-accounts-foot-" + i, line))))))
@@ -461,8 +463,8 @@ function accountsElement(t, body, font) {
 }
 
 // The accounts' limits: per account its name, with the plan and how old the values are on the
-// right (the whole line in the tooltip, as a long name is cut), then a row a window, or the
-// reason there are none.
+// right (the whole line in the tooltip, as a long name is cut), then a row a window, then why the
+// last read failed (alone when there are no values).
 function limitsElement(t, limits, font) {
   return v_flex().id("agent-limits").flex_none().gap(TITLE_GAP)
     .child(sectionTitle(t, limits.title, null).id("agent-limits~title"))
@@ -470,8 +472,8 @@ function limitsElement(t, limits, font) {
       .child(tip(h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0), account.tip, "agent-limit-head-" + i)
         .child(div().flex_1().min_w(0).truncate().child(account.label))
         .when(Boolean(account.age), (el) => el.child(div().flex_none().text_size(SMALL).text_color(t.muted).child(account.age))))
-      .when(Boolean(account.fail), (el) => el.child(noteElement(t, "agent-limit-fail-" + i, account.fail)))
-      .children(account.windows.map((one, j) => limitRow(t, one, i + "-" + j, font))))));
+      .children(account.windows.map((one, j) => limitRow(t, one, i + "-" + j, font)))
+      .when(Boolean(account.fail), (el) => el.child(noteElement(t, "agent-limit-fail-" + i, account.fail))))));
 }
 
 // A window's row: its id, the bar and the share in the Status bar's warning colors, the time left

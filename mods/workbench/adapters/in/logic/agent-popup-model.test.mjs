@@ -373,6 +373,10 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
     "/home/someone/.claude-old": { at: NOW, limits: { windows: [{ id: "5h", used: 0.5, resetsAt: null }], plan: null, fetchedAt: NOW }, fail: null } };
   const m = accountsModel({ usage: kept(), limits, home: "/home/someone" }, t, NOW);
   assert.deepEqual(m.heads, ["Account", "Today", "7 days", "30 days", "All"]);
+  // A money column says its dollars are at API list prices, as the header's money does (a Codex
+  // session's header has none): the column's dollars, a column without any none.
+  assert.deepEqual(m.headTips, [null, "$4.50 at API list prices", "$30.00 at API list prices", "$78.00 at API list prices", "$109.00 at API list prices"]);
+  assert.deepEqual(accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [USAGE.accounts[2]] } }), limits: null, home: "/home/someone" }, t, NOW).headTips, [null, null, null, null, null]);
   assert.deepEqual(m.rows, [
     { label: "Claude · ~/.claude", cells: ["$4.50", "$30.00", "$70.00", "$99.00"] },
     { label: "Claude · /elsewhere/.claude-x", cells: ["–", "–", "–", "–"] },
@@ -390,6 +394,10 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
     ["Codex · ~/.codex", "prolite plan · as of 2m ago", null, 1],
   ]);
   assert.equal(m.limits.accounts[0].tip, "Claude · ~/.claude · Max plan · as of 3h ago");
+  // Limits read before and a read in this popup that failed: the values stay, with the reason.
+  const failed = { ...limits["/home/someone/.claude"], fail: { key: "status.limitsFailed", args: { detail: "boom" } } };
+  const both = accountsModel({ usage: kept(), limits: { ...limits, "/home/someone/.claude": failed }, home: "/home/someone" }, t, NOW).limits.accounts[0];
+  assert.deepEqual([both.windows.length, both.age, both.fail], [1, "Max plan · as of 3h ago", "Couldn't read the account's usage: boom"]);
   // A window without a reset time: its share and color, no time left and no pace.
   assert.deepEqual(m.limits.accounts[0].windows[0], { id: "7d", share: 0.744, percent: "74%", left: null, tip: "7d limit 74% used", pace: null, tone: null });
   assert.deepEqual(accountsModel({ usage: kept(), limits, home: "/home/someone" }, translator("ko"), NOW).rows.slice(3, 6).map((row) => row.label),
@@ -533,7 +541,7 @@ for (const lang of ["en", "ko"]) {
   const days = [sum(1000, 0.5), sum(3.4e6, 0, 3.4e6), sum(3.6e6, 1.2, 3.4e6), sum(5e5, 0, 5e5)];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, days } }) }, t, NOW);
   assert.equal(m.line, "today no list price · yesterday $1.20+ · 3-day average $0.57+", "(0.5 + 0 + 1.2) / 3");
-  assert.equal(m.tip, t("status.usage.unpriced"));
+  assert.equal(m.tip, t("status.usage.unpriced"), "today has no dollars to say are at list prices");
   assert.deepEqual(m.chart.bars.map((bar) => bar.share), [0.5 / 1.2, 0, 1, 0], "one scale: dollars");
   const read = (bar, tr = t) => todayModel({ usage: kept({ usage: { ...USAGE, days } }), bar }, tr, NOW).chart.axis.text;
   assert.deepEqual([read(0), read(1), read(2), read(3)], ["3 days ago $0.50", "2 days ago 3.4M tokens without a list price", "yesterday $1.20 + 3.4M tokens without a list price", "today 500K tokens without a list price"]);
@@ -541,7 +549,10 @@ for (const lang of ["en", "ko"]) {
   assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days } }) }, ko, NOW).line, "오늘 정가 없음 · 어제 $1.20+ · 3일 평균 $0.57+");
   assert.equal(read(2, ko), "어제 $1.20 + 정가 없는 토큰 3.4M");
   assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(5, 0, 5), sum(1000, 1)] } }) }, t, NOW).line, "today $1.00 · yesterday no list price · 1-day average no list price");
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 2)] } }) }, t, NOW).tip, null, "every day priced: no tooltip");
+  // Today's dollars are at API list prices, as the header's money is (a Codex session's header has none).
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 2)] } }) }, t, NOW).tip, "$2.00 at API list prices", "every day priced");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(3000, 2, 2000)] } }) }, t, NOW).tip, "$2.00 at API list prices\n" + t("status.usage.unpriced"));
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(500, 0, 500), sum(47000, 0, 47000)] } }) }, t, NOW).tip, null, "tokens alone");
 }
 
 // A session of today that began yesterday says its day, as every past time of the popup does.

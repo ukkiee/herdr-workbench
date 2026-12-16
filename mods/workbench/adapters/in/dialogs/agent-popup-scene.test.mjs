@@ -395,6 +395,9 @@ let spec;
   assert.deepEqual(execs.map((one) => one[1][3]), ["/home/someone/.claude.json"]);
   drawn2 = popup.render(h.cx);
   assert.deepEqual(textOf(one(drawn2, "agent-accounts-head")), "AccountToday7 days30 daysAll");
+  // The money columns' headings say the dollars are at API list prices, in a tooltip.
+  assert.deepEqual(find(drawn2, "agent-accounts-head-").map((n) => [textOf(n), n.calls.tooltip?.[0]]),
+    [["Today", "$4.50 at API list prices"], ["7 days", "$4.50 at API list prices"], ["30 days", "$4.50 at API list prices"], ["All", "$4.50 at API list prices"]]);
   assert.equal(textOf(one(drawn2, "agent-account-sums-0")), "Claude · ~/.claude$4.50$4.50$4.50$4.50");
   assert.equal(textOf(one(drawn2, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
   assert.equal(textOf(one(drawn2, "agent-account-sums-1")), "Codex · Unassigned––9M tok9M tok");
@@ -769,7 +772,9 @@ let spec;
     await h.settle();
     const drawn = popup.render(h.cx);
     assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits kept, though this popup's read of them failed");
-    assert.ok(popup.limits["/home/someone/.claude"].fail, "this popup's read failed");
+    const account = one(drawn, "agent-limit-account-0");
+    assert.deepEqual(account.children.slice(-2).map((n) => view(n).calls.id?.[0]), ["agent-limit-0-0", "agent-limit-fail-0"], "the reason under the values");
+    assert.equal(textOf(one(drawn, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
     assert.deepEqual(recallUsage().limits, { "/home/someone/.claude": good });
     popup.close();
     await later();

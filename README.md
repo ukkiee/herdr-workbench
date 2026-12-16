@@ -1188,7 +1188,8 @@ nothing.
     that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
     30 seconds while the tab shows. A Codex session has no summary. Every amount is at API list
-    prices, as the tooltip of the header's amount says.
+    prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
+    say (the header has no amount for a Codex session).
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
@@ -1198,7 +1199,8 @@ nothing.
     used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has
     passed, the exact time in the tooltip) and the pace, the share used against the share of the
     window gone (`Fast pace`, `On pace`, `Easy pace`; none in the window's first 10%). The bar
-    and the share turn yellow from 75% and red from 90%, as on the Status bar. Under them, per
+    and the share turn yellow from 75% and red from 90%, as on the Status bar. When a read of an
+    account's limits fails, the reason shows under the values read before. Under the limits, per
     account, today, 7 days, 30 days and all, large token counts in short units (`9.2B`). A Codex account no folder is signed in to shows as
     `Codex · another account`, a Claude Code account folder the list no longer has
     (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted

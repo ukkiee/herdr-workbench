@@ -355,7 +355,8 @@ function usageLine(view, shape, t) {
 // todayModel(view, t) → what the Today tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "today" }
 //   { kind: "today", note, line, tip, chart: { bars, axis }, sessions: { title, note, rows }, projects: { title, note, rows } }
-// tip: what "+" in the line leaves out, null when the line has no tokens without a list price.
+// tip: that today's dollars are at API list prices, as the header's money is (a Codex session's
+// header has none), then what "+" in the line leaves out; null when the line says neither.
 // view: { noNode, usage, bar }: usage readUsage's kept; bar the index of the day's bar under the
 // pointer, or null.
 // The line: today, yesterday and the average of the days before today, up to 7 (a day with
@@ -387,6 +388,7 @@ export function todayModel(view, t, now) {
     parts.push(t("status.usage.average", { n: before.length, amount: short(mean) }));
   }
   const unpriced = priced && [days[last], ...before].some((sum) => sum[2] > 0);
+  const listed = priced && days[last][0] > days[last][2] ? t("status.listPriced", { cost: money(days[last][1]) }) : null;
   const most = Math.max(0, ...days.map(value));
   const on = Number.isInteger(view.bar) && view.bar >= 0 && view.bar <= last ? view.bar : null;
   const more = (n) => (n ? t("status.usage.more", { n }) : null);
@@ -394,7 +396,7 @@ export function todayModel(view, t, now) {
     kind: "today",
     note: usageNote(usage, fail, t),
     line: parts.join(" · "),
-    tip: unpriced ? t("status.usage.unpriced") : null,
+    tip: [listed, unpriced ? t("status.usage.unpriced") : null].filter(Boolean).join("\n") || null,
     chart: {
       bars: days.map((sum, i) => ({ share: share(value(sum), most), today: i === last, on: i === on })),
       axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayWords(on, long) },
@@ -472,16 +474,21 @@ function windowRow(one, fetchedAt, now, t) {
   };
 }
 // An account's limits: { label, age, tip, fail, windows }, age the plan and how old the values
-// are, fail the reason there are none; null for an account without limits or a reason.
+// are, fail why the last read failed: alone when there are no values, else under the values read
+// before, so they don't pass for a new read; null for an account without limits or a reason.
 function limitsOf(label, limits, fail, now, t) {
-  if (!limits) return fail ? { label, age: null, tip: label + " · " + t(fail.key, fail.args), fail: t(fail.key, fail.args), windows: [] } : null;
+  const why = fail ? t(fail.key, fail.args) : null;
+  if (!limits) return why ? { label, age: null, tip: label + " · " + why, fail: why, windows: [] } : null;
   const age = [...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago(now - limits.fetchedAt) })].join(" · ");
-  return { label, age, tip: label + " · " + age, fail: null, windows: limits.windows.map((one) => windowRow(one, limits.fetchedAt, now, t)) };
+  return { label, age, tip: label + " · " + age, fail: why, windows: limits.windows.map((one) => windowRow(one, limits.fetchedAt, now, t)) };
 }
 
 // accountsModel(view, t, now) → what the Accounts tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
-//   { kind: "accounts", note, limits: { title, accounts: [limitsOf's] } or null, heads, rows: [{ label, cells }], foot: [line] }
+//   { kind: "accounts", note, limits: { title, accounts: [limitsOf's] } or null, heads, headTips, rows: [{ label, cells }], foot: [line] }
+// headTips: a tooltip a heading, a money column's saying its dollars, the sum of its cells, are at
+// API list prices, as the header's money is (a Codex session's header has none); null for the
+// name's and for a column without dollars.
 // view: { noNode, usage, limits, home }: usage readUsage's kept; limits usage-index.js
 // accountLimits' for the Claude account folders; home the home folder.
 export function accountsModel(view, t, now) {
@@ -502,7 +509,9 @@ export function accountsModel(view, t, now) {
   if (usage.accounts.some((one) => USAGE_SPANS.some((span) => partlyPriced(one[span])))) foot.push(t("status.usage.unpriced"));
   if (usage.skipped) foot.push(t("status.usage.skipped", { n: usage.skipped }));
   if (usage.unreadable) foot.push(t("status.usage.unreadable", { n: usage.unreadable }));
-  return { kind: "accounts", note: usageNote(usage, fail, t), limits: limited.length ? { title: t("status.item.limits"), accounts: limited } : null, heads: [t("status.usage.account"), ...USAGE_SPANS.map((span) => t(SPAN_WORDS[span]))], rows, foot };
+  const priced = (span) => usage.accounts.some((one) => one[span][0] > one[span][2]);
+  const headTips = [null, ...USAGE_SPANS.map((span) => (priced(span) ? t("status.listPriced", { cost: money(usage.accounts.reduce((sum, one) => sum + one[span][1], 0)) }) : null))];
+  return { kind: "accounts", note: usageNote(usage, fail, t), limits: limited.length ? { title: t("status.item.limits"), accounts: limited } : null, heads: [t("status.usage.account"), ...USAGE_SPANS.map((span) => t(SPAN_WORDS[span]))], headTips, rows, foot };
 }
 
 // ---- What a popup keeps for the next one: the session summaries and the Today and Accounts
