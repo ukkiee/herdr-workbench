@@ -1321,7 +1321,8 @@ is then the bar's top. An item only as tall as its text would put the popup that
   Never a `—` placeholder. A folder last found to hold no repository draws nothing. Once the
   swap is due, a visit to no folder, or to a folder this visit's read found to hold no repository,
   draws an empty Git Section: nothing of the repository the widget held before, and no pull
-  request kept for the folder. A read
+  request kept for the folder. A failed git read shows the branch read before only when it was
+  read in the same repository found from the same folder on the same machine. A read
   started before the visit doesn't count, also when the focus came back to the same agent or
   folder. The last drawn of the latest 8 agents and 8 folders are kept, the one drawn longest ago
   dropped first, plain values only (text, icon, cells, color names), for every copy.
@@ -1333,9 +1334,10 @@ is then the bar's top. An item only as tall as its text would put the popup that
   items, the Git items and the pull request change to this visit's values in the same frame and
   can be pressed. A read still unanswered 2 s (`SWAP_MS`) after its visit began is no longer
   waited for: from then on each part changes as its own read answers, the others staying held.
-  Once git's read shows, the pull request place holds only the face kept for this folder: on a
-  folder never drawn it stays empty until the pull request read answers, as the one held from the
-  frame before is another folder's and would sit beside this branch. One one-shot timer redraws the bar at `SWAP_MS`; no animation.
+  Once git's read shows, the pull request place holds only the face kept for this folder, and only
+  when it was kept for the repository and branch git's read found: on a folder never drawn, or one
+  whose branch changed meanwhile, it stays empty until the pull request read answers, as the one
+  held is another folder's or branch's and would sit beside this branch. One one-shot timer redraws the bar at `SWAP_MS`; no animation.
 - **The settings button** at the right end: `sliders-horizontal.svg` at 12px in `muted`, tooltip
   `Status bar settings`. A press on it, or a right press anywhere on the bar, opens the
   Settings popup; a press on a System item opens the System popup right above it with its right
@@ -1345,9 +1347,11 @@ is then the bar's top. An item only as tall as its text would put the popup that
   notification says why when that fails). A press checks what it was drawn on against what the
   bar follows at the press, and opens nothing when they differ: the Agent items the session
   (terminal, record or rollout, machine) a read of this visit found without failing, the Git items
-  the repository the widget found for the focused folder, the pull request its address. Back on a
-  folder before the widget took the move up, the visit's read finds the folder's repository
-  again, so one made inside the repository before in the meantime is the one shown and pressed.
+  the repository the widget found for the focused folder, the pull request its address. A visit's
+  first read finds the folder's repository again, whichever asks for it (the visit's timer, the
+  widget's poll or a `changed`), and the Git items stay held until such a read answers: back on a
+  folder before the widget took the move up, a repository made inside the one before in the
+  meantime is the one shown and pressed.
 
 ### System popup
 
@@ -2365,9 +2369,12 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   model, context and cache come from it and the tokens count from it; with none there, the
   answer read before on the same file stays, unless the file was cut short in place, and the
   tokens hide; when that `exec` fails, the answer read before shows dim and the next read looks
-  again with it to fall back on). `grep` keeps the last 16 lines of at most 64 KiB that may be an
-  answer, and the last one `JSON.parse` takes for a main-thread response is it: a line that holds
-  one inside it (a sub-agent's progress) or the end of one cut by where the bytes start is none.
+  again with it to fall back on). `awk` lists the lines that may be an answer, newest first, and
+  hands them over 16 at a time (at most 1 MiB, each line at most 1 MiB) with their request lines;
+  the newest one `JSON.parse` takes for a main-thread response is it: a line that holds one inside
+  it (a sub-agent's progress) or the end of one cut by where the bytes start is none. Past 3 `exec`s,
+  or at a newer line over 1 MiB, the answer is unknown and the model, context and cache stay empty:
+  the answer before it is never shown as the last one.
   Every 60 s for the same account, one `exec` of `awk` for the usage keys of its
   `.claude.json`. For Codex: one `exec` of `lsof`, one of the first lines of rollouts not met
   before, one of the rollout's new bytes. For Claude Code on another machine: one `exec` with
@@ -4287,7 +4294,7 @@ repositories):
 | `active-session.js` | `followAgent(memory, { focused, agents, spaces })` → `{ memory, agent }` (the Active session: the focused pane's agent, a layout terminal block's by its terminal, else the agent focused last in the same space, which `memory` keeps per space; none once its pane closes or it moves to another space; a space no longer listed is forgotten; the same `memory` object when nothing changed), `agentKind(agent)` → "claude", "codex" or null (by the agent's report or its program) |
 | `agent-accounts.js` | `ACCOUNTS_SCRIPT` (one `sh -c` that lists the home's `.claude*` and `.codex*` folders and the added ones with their real paths and those of their `sessions/` and `projects/`, and the removed ones' real paths), `readAccounts(port, home, saved)` → `{ ok: true, accounts }` or `{ ok: false, msg }` (`status.accountsFailed`; one exec, 10 s timeout; `saved`: `{ add, remove }` of absolute paths), `accountsFrom(stdout, saved)` → `[{ kind, path, real, sessions, projects }]` (the account folders: a Claude one holds `sessions/` or `projects/`, a Codex one `sessions/`; a found folder's kind by its name, an added one's by what it holds; removed by path or real path; one per real path, the first in name order), `listFolders(port, home, saved)` → `{ ok: true, rows }` or the same failure (the Settings popup's list from the same exec), `folderRows(stdout, saved)` → `[{ path, real, kind, how, on, removedBy }]` (each folder with records once by its real path, `found` or `added`, off when removed; then an added folder gone or without records and a removed one gone; `removedBy` the removed paths that name it), `checkFolder(port, home, saved, picked)` → `{ ok: true, outcome }` (`added`, `noRecords` without `sessions/` or `projects/`, or `same` with the folder of the list that has its real path) or the same failure, `isFolderPath(path)` (absolute, no tab or line break) |
 | `claude-remote.js` | `readRemoteAgent(port, state, agent, machine)` → the state `readAgent` gives, with its machine set, no limits and a record of the last answer alone (one exec of `REMOTE_SCRIPT` on the machine, `on` and a `REMOTE_MS` timeout, also by the copy's clock `port.wait`; the session file named by the terminal's foreground pid in the machine's `~/.claude*` folders, one per real path, the one updated last; its record found by session id under `projects/`; of the record's last `RECORD_MAX` bytes only the main thread's last answer and its request; `status.remoteFailed` with Herdr's reason in one line, `status.remoteSlow` past `REMOTE_MS`, its late answer dropped, `status.remoteBusy` while an exec is still out; a failure keeps what was read before), `REMOTE_SCRIPT`, `REMOTE_MS` (5 s) |
-| `claude-session.js` | `pidOf(terminals, address)` (the foreground pid Herdr's `terminals()` gives for the terminal, else null), `projectFolder(cwd)` (every character but letters and digits a dash), `findSession(port, accounts, pid)` → `{ ok: true, session }` (`{ account, sessionId, cwd, version, path }` from the Claude account folder whose `sessions/<pid>.json` names the pid, else null) or `{ ok: false, msg }` (`status.recordFailed`), `readRecord(port, path, record, { max })` → `{ ok: true, chunk }` (`{ inode, size, from, text }`, the bytes added since `record` read, its last `max` at most, or null without a file) or `{ ok: false, msg }` (one exec of tail in sh), `takeRecord(record, chunk)` (tokens and list-price dollars of the responses counted once by message and request id, synthetic and sidechain lines out, null dollars once one has no price; `since`, when the count starts if not at the record's start; the last response's model, effort, version, context and its request's start and cache TTL), `lookBack(port, path, record, before, { back })` → `{ ok: true, record }` or `{ ok: false, msg, record }` (for a record read past its start with no response, once: the last response of the `back` bytes before where its first read started, one cut by that start included, the counts starting at it, `looked` set; none found: `before`'s last response on the same file unless it was cut short below where `before` ended, nothing counted; failed: that response as `fallback`, which the Agent items draw dim and the next look falls back on), `ANSWER_FILTER` (the grep that keeps the lines that may be a main-thread response), `ANSWER_SH` (the sh, here and in `claude-remote.js`, that prints the last 16 of those lines of at most 64 KiB and the request lines they name), `answerLines(lines)` (of what it printed, the request lines and the last line `JSON.parse` takes for a main-thread response), `RECORD_MAX` (512 KiB), `LOOK_BACK` (16 MiB), `utf8Length(text)` (the bytes a text takes in UTF-8, what a record's offset counts in) |
+| `claude-session.js` | `pidOf(terminals, address)` (the foreground pid Herdr's `terminals()` gives for the terminal, else null), `projectFolder(cwd)` (every character but letters and digits a dash), `findSession(port, accounts, pid)` → `{ ok: true, session }` (`{ account, sessionId, cwd, version, path }` from the Claude account folder whose `sessions/<pid>.json` names the pid, else null) or `{ ok: false, msg }` (`status.recordFailed`), `readRecord(port, path, record, { max })` → `{ ok: true, chunk }` (`{ inode, size, from, text }`, the bytes added since `record` read, its last `max` at most, or null without a file) or `{ ok: false, msg }` (one exec of tail in sh), `takeRecord(record, chunk)` (tokens and list-price dollars of the responses counted once by message and request id, synthetic and sidechain lines out, null dollars once one has no price; `since`, when the count starts if not at the record's start; the last response's model, effort, version, context and its request's start and cache TTL), `lookBack(port, path, record, before, { back })` → `{ ok: true, record }` or `{ ok: false, msg, record }` (for a record read past its start with no response, once: the last response of the `back` bytes before where its first read started, one cut by that start included, the counts starting at it, `looked` set; none found: `before`'s last response on the same file unless it was cut short below where `before` ended, nothing counted; failed: that response as `fallback`, which the Agent items draw dim and the next look falls back on), `ANSWER_SH` (the sh, here and in `claude-remote.js`, that lists the lines that may be a main-thread response newest first and prints them a batch at a time with their request lines), `BATCH_SCRIPT` (one more batch of a window, from a given offset down), `ANSWER_BATCH` (16 lines a batch), `ANSWER_BYTES` (1 MiB a batch), `ANSWER_LINE` (1 MiB, the longest line handed over), `ANSWER_EXECS` (3 batches a look), `answerOf(lines)` (of a batch, the newest line `JSON.parse` takes for a main-thread response with its request line, else where the next batch starts, else done), `nextBatch(said, execs)` (that start, or null past `ANSWER_EXECS` or a line over `ANSWER_LINE`: unknown), `RECORD_MAX` (512 KiB), `LOOK_BACK` (16 MiB), `utf8Length(text)` (the bytes a text takes in UTF-8, what a record's offset counts in) |
 | `codex-session.js` | `openRollouts(port, pid)` → `{ ok: true, paths }` or `{ ok: false, msg }` (`status.recordFailed`; one exec of lsof in sh, the `rollout-*.jsonl` files the process holds open, none once it is gone; a failure without lsof), `accountOf(accounts, path)` (the first Codex account folder whose `sessions/` real path holds the rollout, so a folder linked to another's counts once), `readHeads(port, paths)` (one exec: each rollout's first line and last `turn_context` line), `headOf(first, turnLine)` → `{ cli, id, version, turn }` or null before a `session_meta` is written, `findRollout(port, accounts, pid, heads)` → `{ ok: true, session, heads }` (`{ account, path, id, version, turn }` for the one rollout with `source` "cli" held open under a Codex account folder, else null; first lines read once per rollout) or a failure, `readRollout(port, path, record)` (`readRecord`'s), `takeRollout(record, chunk)` (the last `turn_context`'s model and effort, the last response's model, the last `token_count`'s session total, context, window and time, and its `rate_limits`), `limitsOf(limits)` → `{ windows: [{ id, used, resetsAt }], plan, fetchedAt }` (shortest window first, named by length, `5h`, `7d`) or null |
 | `claude-limits.js` | `usageFile(home, account)` (the account folder's `.claude.json`: `~/.claude.json` for `~/.claude`, inside any other), `readLimits(port, file)` → `{ ok: true, limits }` or `{ ok: false, msg }` (one exec of awk in sh printing only the top-level `cachedUsageUtilization` and `oauthAccount`, 10 s timeout; `status.limitsNoFile` without the file, `status.limitsFailed` when it can't be read, else `limitsOf`'s), `limitsOf(found, file)` → `{ windows: [{ id, used, resetsAt }], plan, fetchedAt }` (the 5-hour and 7-day shares used, a window Claude Code gives none for left out; the plan's display name or null) or a failure (`status.limitsNoKey` without the cache, `status.limitsShape` without a fetch time or any window), `LIMITS_MS` (1 min: how often the limits are read again), `LIMITS_STALE_MS` |
 | `status-agent.js` | `noteFocus(kept, port)` (the Active session's memory brought up to date on each draw, the same `kept` when unchanged), `activeAgent(kept, port)` → the Active session's agent when it is Claude Code in a space Herdr lists or Codex in a space of this computer, else null, `machineOf(port, agent)` (the machine of the agent's space, null for this computer), `readAgent(port, state, agent)` → `{ address, kind, accounts, pid, session, record, limits, at, fail }` (the account folders every `ACCOUNTS_MS` or when the choices change; the foreground pid from `terminals()`, no session without one; the session file; the session's account limits every `LIMITS_MS` or at once for another account, their failure kept apart in `limits.fail` with the limits read before; the record's new bytes; a failure keeps what was read before; for a Codex agent lsof, the first lines of rollouts not met before, then the rollout's new bytes; a Claude Code agent of another machine is read by `claude-remote.js` instead), `limitsFailure(state)` (the failed limits read of the session's account, a Codex session's failed rollout read, else null), `agentValues(state, agent, now)` → `{ model, context, cache, tokens, limits, version }` or null without a session (the model's name, effort and Herdr's icon for the program; the context against the model's window; the cache's TTL, end and time left; tokens and list-price dollars with `since` and the prices' date; the account's limits with their age and the plan; the CLI version; a Codex session's cache as how long ago its last response came, its context with no compact point, its tokens with no price and the limits its rollout carried; no tokens or limits for a Claude Code agent of another machine), `ACCOUNTS_MS` (10 min) |
@@ -5288,13 +5295,13 @@ plain strings (`VIEWER_TABLES`).
 - **For the Agent Section**, on any OS, each `exec` a `/bin/sh -c` script with a 10 s timeout:
   `ACCOUNTS_SCRIPT` (`cd`, `pwd -P`, `printf` over the home's `.claude*` and `.codex*` and the
   added folders), the record's new bytes (`ls -i`, `wc -c`, `tail -c`, `head -c`), the last answer
-  before them when they hold none (`ls -i`, `tail -c`, `head -c`, `grep`, `awk`, `sed`), the account's
+  before them when they hold none (`ls -i`, `tail -c`, `head -c`, `awk`, up to 3 runs), the account's
   usage keys (`awk` over `.claude.json`), and for Codex `lsof -p <pid> -Fn` (a failure without
   `lsof`) and the rollouts' first lines (`head -n 1`, `grep -F` for the last `turn_context`,
   `tail -n 1`). For Claude Code on another machine, `REMOTE_SCRIPT` there with `on` and a 5 s
-  timeout: `sed`, `grep`, `awk`, `tail -c`, `head`, `tr`, some KB back (the last answer lines and
-  their requests, at most about 1 MiB); the last answer is looked for in the record's last 512 KiB,
-  else its last 16 MiB, with a second run when the 512 KiB hold only lines that aren't an answer.
+  timeout: `sed`, `awk`, `ls -i`, `wc -c`, `tail -c`, `head`, `tr`, some KB back (the newest answer lines
+  and their requests, at most about 1 MiB a run); the last answer is looked for in the record's
+  last 512 KiB, else its last 16 MiB, with a further run for each further batch, 3 runs at most.
   When it reads: "Status bar"
   under How it behaves.
 - **For the Status bar's Pull request item**, always on this computer (no `on`): each call one
@@ -8427,7 +8434,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     the network cut off (so gh answers late), move from a repository showing a pull request to one
     the bar never showed: after about 2 seconds its branch shows with no pull request beside it.
     From that repository, focus a pane with no folder, then a folder that holds no repository:
-    each time the Git Section empties, with no pull request left in it.
+    each time the Git Section empties, with no pull request left in it. Focus another space, run
+    `git switch -c other` in a repository that showed a pull request, and focus it again with the
+    network still cut off: `other` shows with no pull request beside it.
 14. In a space on this computer, start Codex and send it a prompt: the model and effort, the
     context, the cache as `<n>m ago`, the tokens without dollars, the limits Codex sent and
     `codex --version`'s version. Step 3's loop with `pgrep -f 'lsof -p'` prints a new pid about

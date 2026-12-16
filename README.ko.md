@@ -1186,8 +1186,8 @@ ssh가 준 이유는 받은 그대로 보입니다. 편집기 pane이 바꾸지 
       계정 폴더를 바꿀 때입니다.
     - Claude Code 에이전트는 계정 폴더의 `sessions/<pid>.json`(`<pid>`는 Herdr가 알려 주는 에이전트의
       전경 프로세스)을 읽고, `sh` 하나와 `tail`로 세션 기록이 늘어난 바이트를 많아야 마지막 512 KiB까지
-      읽습니다. 그 바이트에 답이 없으면 한 번, 그 앞 16 MiB에서 마지막 답을 찾습니다(`tail`, `head`, `grep`,
-      `awk`, `sed`). 60초마다 `awk`로 그 계정 `.claude.json`(`~/.claude`는 `~/.claude.json`)의
+      읽습니다. 그 바이트에 답이 없으면 한 번, 그 앞 16 MiB에서 마지막 답을 찾습니다(`ls`, `tail`, `head`,
+      `awk`). 60초마다 `awk`로 그 계정 `.claude.json`(`~/.claude`는 `~/.claude.json`)의
       `cachedUsageUtilization`·`oauthAccount` 키만 꺼냅니다.
     - Codex 에이전트는 `lsof -p <pid>`로 에이전트가 열어 둔 rollout을 찾고, 새 rollout의 첫 줄과 마지막
       `turn_context` 줄을 `head`·`grep`으로 한 번 읽은 뒤, 늘어난 바이트를 `tail`로 읽습니다.
@@ -1216,10 +1216,10 @@ ssh가 준 이유는 받은 그대로 보입니다. 편집기 pane이 바꾸지 
       하나가 보이는 동안 60초마다 돌립니다. 계정 탭은 위와 같이 Claude Code 계정마다 한도도 60초마다 읽습니다.
 - **다른 기계에서 실행하는 프로그램**: 원격 공간의 편집기 pane은 Herdr를 거쳐 그 기계에서 `sh`(`stat`,
   `head`, `od`, `uname`, `printf`와 함께)와 `cksum`을 실행하고, 그곳의 파일을 읽습니다.
-  - **그곳의 Claude Code 에이전트는** Status bar가 `sh` 하나(`sed`, `grep`, `awk`, `tail`, `head`, `tr`와 함께)로
+  - **그곳의 Claude Code 에이전트는** Status bar가 `sh` 하나(`sed`, `awk`, `ls`, `wc`, `tail`, `head`, `tr`와 함께)로
     그 기계의 `~/.claude*` 폴더에서 세션을 찾아 마지막 답 줄 몇 개와 그 요청 줄(몇 KB, 많아야 약 1 MiB)만 받습니다.
-    그 답은 기록의 마지막 512 KiB에서, 없으면 마지막 16 MiB에서 찾습니다(512 KiB에 답이 아닌 줄뿐이면 `sh`를 한 번
-    더 실행합니다). 한 번에 많아야 5초 기다리고,
+    그 답은 기록의 마지막 512 KiB에서, 없으면 마지막 16 MiB에서 찾습니다(줄 묶음마다 `sh`를 하나씩 더, 많아야 3번
+    실행하고, 그 뒤에는 모델을 비웁니다). 한 번에 많아야 5초 기다리고,
     그 답이 오기 전에는 다른 기계의 읽기를 시작하지 않습니다. Agent popup의 이 세션 탭은 그곳에서
     `node -e`를 실행합니다.
   - **그곳에 저장하거나 그림의 바이트를 가져올 때는** 이 컴퓨터에서 Herdr의 `hc` 명령줄
