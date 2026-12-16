@@ -39,7 +39,7 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   assert.equal(rows.cpu.on, false);
   assert.equal(rows.pr.on, false);
   assert.equal(rows.disk.on, true);
-  assert.equal(model.head.detail, "14개 중 12개 보임");
+  assert.equal(model.head.detail, "12/14개 표시");
   assert.equal(rows.pressure.title, "메모리 압력");
 }
 
@@ -57,7 +57,7 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
     [{ key: PR_REASONS.noGh, args: {} }, "Install gh, the GitHub CLI, to see the pull request", "풀 리퀘스트를 보려면 gh(GitHub CLI)를 설치하세요"],
     [{ key: PR_REASONS.signedOut, args: {} }, "Sign in to gh (gh auth login) to see the pull request", "풀 리퀘스트를 보려면 gh에 로그인하세요(gh auth login)"],
     [{ key: PR_REASONS.noAccess, args: { repo: "octo-home/demo" } }, "No signed-in gh account can read octo-home/demo", "octo-home/demo 저장소를 읽을 수 있는 gh 계정이 없습니다"],
-    [{ key: PR_REASONS.notGithub, args: {} }, "The branch's remote isn't on GitHub", "브랜치의 원격이 GitHub에 있지 않습니다"],
+    [{ key: PR_REASONS.notGithub, args: {} }, "The branch's remote isn't on GitHub", "브랜치의 원격이 GitHub이 아닙니다"],
     [{ key: PR_REASONS.noPr, args: { branch: "feat/bar" } }, "No pull request from feat/bar", "feat/bar 브랜치의 풀 리퀘스트가 없습니다"],
     [{ key: PR_REASONS.noBranch, args: {} }, "HEAD is detached: no branch to find a pull request from", "분리된 HEAD라 풀 리퀘스트를 찾을 브랜치가 없습니다"],
   ];
@@ -81,13 +81,13 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   const model = foldersModel(list, HOME, ko);
   assert.equal(model.title, "계정 폴더");
   assert.equal(model.local, "이 컴퓨터에만 적용됩니다. 다른 기계의 space는 그 기계에서 폴더를 찾습니다.");
-  assert.equal(model.add, "폴더 더하기…");
+  assert.equal(model.add, "폴더 추가…");
   assert.equal(model.empty, null);
   assert.deepEqual(model.rows.map((r) => [r.shown, r.tag, r.on, r.forget]), [
     ["~/.claude", "Claude Code · 찾음", true, false],
     ["~/.codex", "Codex · 뺌", false, false],
-    ["/Volumes/work/agent", "Claude Code · 더함", true, true],
-    ["~/old", "기록 없음 · 더함", true, true],
+    ["/Volumes/work/agent", "Claude Code · 추가됨", true, true],
+    ["~/old", "기록 없음 · 추가됨", true, true],
     ["~/.claude-gone", "뺌", false, false],
   ]);
   assert.deepEqual(model.rows.map((r) => r.row), list.rows, "each row carries the folder it stands for");

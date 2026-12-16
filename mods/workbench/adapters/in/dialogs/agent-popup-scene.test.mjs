@@ -112,7 +112,7 @@ Bun.plugin({
 
 const { default: StatusBar } = await import("../panels/view-status-bar.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
-const { accountsModel, agentTabs, popupHead } = await import("../logic/agent-popup-model.js");
+const { accountsModel, agentTabs, popupHead, forgetPopupMemory } = await import("../logic/agent-popup-model.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
 const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
@@ -174,7 +174,7 @@ const SUMMARY = {
 
 // What the index helper printed: one Claude session today, and Codex records of no account.
 const USAGE = {
-  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: "2026-12-01", total: [1200000, 4.5, 0],
+  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), total: [1200000, 4.5, 0],
   progress: { files: 9, bytes: 1e10, left: 0, read: 0 }, skipped: 0, unreadable: 0, size: 5e6, requests: 900, ms: 120,
   sessions: [{ kind: "claude", project: "/work/app", start: T0, account: "/home/someone/.claude", tokens: 1200000, cost: 4.5, unpriced: 0 }], moreSessions: 0,
   projects: [{ project: "/work/app", sessions: 1, tokens: 1200000, cost: 4.5, unpriced: 0 }], moreProjects: 0,
@@ -244,7 +244,11 @@ let spec;
   assert.equal(helperRuns().length, 1);
   const args = helperRuns()[0].args;
   assert.deepEqual([args[3], args[5]], [RECORD_PATH, ""]);
-  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "Reading the session record…");
+  const waiting = popup.render(h.cx);
+  assert.ok(one(waiting, "agent-popup-skeleton"), "the summary's places, faint, before the first summary");
+  assert.equal(textOf(one(waiting, "agent-popup-skeleton")), "", "the skeleton has no words");
+  assert.ok(one(waiting, "agent-skeleton-chart"), "the chart's place, faint, before the first summary");
+  assert.equal(find(waiting, "agent-popup-line").length, 0);
   helperRuns()[0].done(sayJson(SUMMARY));
   await h.settle();
   const drawn = popup.render(h.cx);
@@ -288,7 +292,9 @@ let spec;
   assert.match(file, /^\/app\/[^/]+\/usage-index\.json$/);
   assert.deepEqual(JSON.parse(folders), [{ kind: "claude", path: "/home/someone/.claude", sessions: "/home/someone/.claude/sessions", projects: "/home/someone/.claude/projects" }]);
   assert.equal(indexRuns()[0].on, undefined, "on this computer");
-  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "Reading the usage index…");
+  const todayWait = one(popup.render(h.cx), "agent-popup-skeleton");
+  assert.ok(todayWait, "the day's places, faint, before the first sums");
+  assert.equal(textOf(todayWait), "", "the skeleton has no words");
   indexRuns()[0].done(sayJson({ ...USAGE, done: false, progress: { files: 9, bytes: 1e10, left: 5e9, read: 5e9 } }));
   await h.settle();
   assert.equal(textOf(one(popup.render(h.cx), "agent-usage-note")), "Indexing the agents' records: 50% · 5.0 GB left");
@@ -339,8 +345,58 @@ let spec;
   assert.ok(bus.answered.includes(spec.props.key));
 }
 
+// Opened again on the same session: its first draw shows the summary the last popup read, before
+// any run; its first run passes no stamp, so the records are read whole again, and the next run
+// passes the stamp that run answered. Today keeps nothing of the popup before: its places, faint,
+// until its own run answers.
+{
+  execs = []; runs = [];
+  const { popup, h } = openPopup(spec);
+  const first = popup.render(h.cx);
+  assert.equal(execs.length, 0, "drawn before anything runs");
+  assert.equal(one(first, "agent-bars").children.length, 45);
+  assert.equal(find(first, "agent-popup-skeleton").length, 0);
+  await h.after0();
+  assert.equal(helperRuns().length, 1, "checked once at opening, though REREAD_MS hasn't passed");
+  assert.equal(helperRuns()[0].args[5], "", "the first run of a popup reads the records whole");
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await h.settle();
+  assert.equal(one(popup.render(h.cx), "agent-bars").children.length, 45);
+  clock += REREAD_MS;
+  await h.tick();
+  assert.equal(helperRuns().length, 2);
+  assert.equal(helperRuns()[1].args[5], SUMMARY.stamp, "the next run passes the stamp this popup got");
+  helperRuns()[1].done(sayJson({ ok: true, same: true, stamp: SUMMARY.stamp }));
+  await h.settle();
+  press(find(popup.render(h.cx), "agent-tab-today")[0], h);
+  const todayFirst = popup.render(h.cx);
+  assert.equal(find(todayFirst, "agent-today-total").length, 0, "no sums of the popup before");
+  assert.ok(one(todayFirst, "agent-popup-skeleton"));
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(indexRuns().length, 1);
+  indexRuns()[0].done(sayJson(USAGE));
+  await h.settle();
+  assert.equal(textOf(one(popup.render(h.cx), "agent-today-total")), "Today 1.2M · $4.50");
+  popup.close();
+}
+
+// Another session: nothing of the last one shows; its places are drawn faint until it is read.
+{
+  runs = [];
+  const { popup, h } = openPopup({ props: { ...spec.props, target: { ...spec.props.target, path: RECORD_PATH.replace("1111", "3333") } } });
+  const first = popup.render(h.cx);
+  assert.ok(one(first, "agent-popup-skeleton"));
+  assert.equal(find(first, "agent-bars").length, 0);
+  await h.after0();
+  assert.equal(helperRuns()[0].args[5], "", "no stamp of another record");
+  helperRuns()[0].done({ code: 0, stdout: "@@missing\n", stderr: "" });
+  await h.settle();
+  popup.close();
+}
+
 // No node on this computer: every tab off, with the reason, in the copy's language.
 {
+  forgetPopupMemory();
   runs = [];
   const { popup, h } = openPopup(spec, "ko");
   await h.after0();
@@ -397,6 +453,41 @@ let spec;
   await h.settle();
   assert.equal(h.notified, notified, "the late answer draws nothing");
   assert.equal(popup.kept, null);
+}
+
+// Opened again on a session whose remembered summary fills the tab (five rows in each list, the
+// cold cache and three repeated results), and the first run goes past its time: the reason shows
+// first in the tab, above the summary, so the body's fixed height can't cut it off.
+{
+  forgetPopupMemory();
+  runs = [];
+  const rows = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  const FULL = {
+    ...SUMMARY,
+    top: rows(5, (i) => ({ ...SUMMARY.top[0], n: 21 + i })),
+    tools: rows(5, (i) => ({ ...SUMMARY.tools[0], name: "Tool" + i })),
+    hints: { ...SUMMARY.hints, repeated: rows(3, (i) => ({ name: "Read" + i, chars: 45000, count: 3 })) },
+  };
+  const before = openPopup(spec);
+  await before.h.after0();
+  helperRuns()[0].done(sayJson(FULL));
+  await before.h.settle();
+  before.popup.close();
+
+  runs = [];
+  let ring = null;
+  const wait = (_ms, fn) => { ring = fn; return () => {}; };
+  const { popup, h } = openPopup(spec, "en", wait);
+  await h.after0();
+  ring();
+  await h.settle();
+  const drawn = popup.render(h.cx);
+  const body = one(drawn, "agent-popup-body");
+  assert.equal(find(body, "agent-hint-").length, 4, "the summary is the full one remembered");
+  const note = one(body, "agent-note");
+  assert.equal(textOf(note), "Showing the last summary. The session summary took over 20 s");
+  assert.equal(body.children.map(view)[0], note, "the reason comes first in the tab");
+  popup.close();
 }
 
 // More accounts than the tab is tall: nine Claude folders, each with a limits line. The rows and

@@ -1205,7 +1205,7 @@ for (const [days, kept] of [[29, true], [31, false]]) {
   assert.deepEqual(r.msg, { key: "branches.notAllUpstream", args: { n: 2, untracked: "u: error: could not lock config file" } });
   assert.equal(translator("en")(r.msg.key, r.msg.args), r.err);
   assert.doesNotMatch(translator("ko")(r.msg.key, r.msg.args), /Restored/);
-  assert.equal(translator("ko")("branches.notAllRestoredUpstream", { n: 1, list: "x: y", untracked: "u: z" }), "브랜치 1개를 복원했습니다. 복원하지 않은 브랜치:\nx: y\n추적 브랜치는 되돌리지 못한 브랜치:\nu: z");
+  assert.equal(translator("ko")("branches.notAllRestoredUpstream", { n: 1, list: "x: y", untracked: "u: z" }), "브랜치 1개를 복원했습니다. 복원하지 않은 브랜치:\nx: y\n추적 브랜치 없이 복원한 브랜치:\nu: z");
 }
 
 // ---- favorites and Show My Branches. From here the functions under test read no user

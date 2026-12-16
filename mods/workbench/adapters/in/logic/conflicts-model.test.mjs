@@ -30,11 +30,11 @@ const picked = { hash: "0acda529c3f0e1d2b3a4958677a8b9c0d1e2f3a4", subject: "fea
 
   const pick = op({ kind: "cherry-pick", current: picked, conflicts: [conflict("a")] });
   assert.deepEqual(say(en, heading(pick, { branch: "main" })), ["Conflicts during cherry-picking commit 0acda529 made by practice", "feature: alpha line two"]);
-  assert.deepEqual(say(ko, heading(pick, { branch: "main" })), ["practice 님이 작성한 커밋 0acda529을(를) cherry-pick하는 동안 충돌이 발생했습니다", "feature: alpha line two"]);
+  assert.deepEqual(say(ko, heading(pick, { branch: "main" })), ["practice 님이 작성한 0acda529 커밋을 체리픽하는 동안 충돌이 발생했습니다", "feature: alpha line two"]);
 
   const revert = op({ kind: "revert", current: picked, conflicts: [conflict("a")] });
   assert.deepEqual(say(en, heading(revert, { branch: "main" })), ["Conflicts during reverting commit 0acda529 made by practice", "feature: alpha line two"]);
-  assert.deepEqual(say(ko, heading(revert, { branch: "main" })), ["practice 님이 작성한 커밋 0acda529을(를) 되돌리는 동안 충돌이 발생했습니다", "feature: alpha line two"]);
+  assert.deepEqual(say(ko, heading(revert, { branch: "main" })), ["practice 님이 작성한 0acda529 커밋을 되돌리는 동안 충돌이 발생했습니다", "feature: alpha line two"]);
 
   const rebase = op({ kind: "rebase", target: "main", rebasing: "feature", current: picked, step: { n: 1, total: 2 }, conflicts: [conflict("a")] });
   assert.deepEqual(say(en, heading(rebase, { branch: null })), ["Rebasing branch feature onto branch main", "Current commit 0acda529 made by practice:", "feature: alpha line two"]);
@@ -45,7 +45,7 @@ const picked = { hash: "0acda529c3f0e1d2b3a4958677a8b9c0d1e2f3a4", subject: "fea
   // A stash that came back with conflicts leaves no operation: the opener names the stash.
   const unstash = op({ conflicts: [conflict("a")] });
   assert.deepEqual(say(en, heading(unstash, { branch: "main", stash: "stash@{0}" })), ["Conflicts during unstashing stash@{0}"]);
-  assert.deepEqual(say(ko, heading(unstash, { branch: "main", stash: "stash@{0}" })), ["stash@{0}을(를) 스태시 취소하는 동안 충돌이 발생했습니다"]);
+  assert.deepEqual(say(ko, heading(unstash, { branch: "main", stash: "stash@{0}" })), ["stash@{0} 스태시 취소 중에 충돌이 발생했습니다"]);
   // Nothing known about where the conflicts came from.
   assert.deepEqual(say(en, heading(unstash, { branch: "main" })), ["The following files have conflicts:"]);
   assert.deepEqual(say(ko, heading(unstash, { branch: "main" })), ["다음 파일에 충돌이 있습니다:"]);

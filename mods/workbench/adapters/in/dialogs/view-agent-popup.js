@@ -11,19 +11,24 @@
 // again at once while the index is behind, then every USAGE_MS; Accounts also reads each Claude
 // account's limits. When node can't run on this computer every tab is off and says why; the bar
 // goes on without it.
+//
+// The session summary outlives the popup (agent-popup-model.js rememberSession), a failure does
+// not: one opened again on the same session draws the summary from its first render and runs the summary once
+// as soon as the tab shows, without the kept stamp, so its first run reads the records whole. The Today and Accounts tabs start empty in each popup. A tab with
+// nothing yet draws its parts' places as faint blocks until its first answer.
 // props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { exec, home, theme, window, settings, closeOverlay } from "herdr";
 import { statusPort } from "../../../core/ports/status-port.js";
-import { readSummary } from "../../../core/app/session-helper.js";
+import { readSummary, TOP } from "../../../core/app/session-helper.js";
 import { checkNode } from "../../../core/app/node-helper.js";
 import { readAccounts } from "../../../core/app/agent-accounts.js";
-import { readUsage, accountLimits } from "../../../core/app/usage-index.js";
+import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun } from "../logic/agent-popup-model.js";
+import { AGENT_POPUP, USAGE_SPANS, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS } from "../logic/status-face.js";
 import { answerMenu } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -36,6 +41,9 @@ const HEAD_H = 36, TABS_H = 30, CHART_H = 52, MIX_H = 8, ROW_H = 16;
 const SPAN_W = 78;
 // The Accounts tab's scrolling area's id, which its scrollbar shares.
 const ACCOUNTS_ID = "agent-accounts-rows";
+// The Accounts tab's columns of sums (agent-popup-model.js USAGE_SPANS) and how many account rows
+// its skeleton draws: a person's few account folders.
+const USAGE_COLUMNS = USAGE_SPANS.length, SKELETON_ACCOUNTS = 3;
 const BODY_H = AGENT_POPUP.height - HEAD_H - TABS_H;
 const PAD = 14;
 // The colors of the token mix (agent-popup-model.js MIX), and of a bar after a compaction.
@@ -49,7 +57,13 @@ export default class AgentPopup {
     this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
     this.head = p.head ?? null;
     this.tab = "session";
-    this.kept = null;
+    // What an earlier popup kept for this session, drawn at once and read again by the first run
+    // (agent-popup-model.js nextRun). Its stamp is left behind: the stamp sees sub-agent records
+    // only by count, total size and newest time, so a popup's first run reads the records whole,
+    // and its later runs pass the stamp that run answered.
+    const recalled = this.target.path ? recallSession(this.target) : null;
+    this.kept = recalled ? { ...recalled, stamp: null } : null;
+    this.recheck = { summary: Boolean(this.kept) };
     // The Today and Accounts tabs': the index's last answer, the account folders it was run on and
     // the Claude accounts' limits.
     this.usage = null;
@@ -96,9 +110,11 @@ export default class AgentPopup {
   }
 
   async summarize() {
+    this.recheck.summary = false;
     const next = await readSummary(this.port, this.target, this.kept);
     if (this.closed) return;
     this.kept = next;
+    rememberSession(next);
     if (!this.target.on) {
       this.nodeKnown = true;
       if (next.why === "noNode") this.noNode = next.fail;
@@ -196,9 +212,13 @@ function bodyElement(t, body, font) {
       .when(body.dim, (el) => el.opacity(0.8))
       .child(div().text_center().child(body.text));
   }
+  if (body.kind === "skeleton") return skeletonElement(t, body);
   if (body.kind === "today") return todayElement(t, body, font);
   if (body.kind === "accounts") return accountsElement(t, body, font);
+  // The note (a failed rerun) comes first: a summary with full lists and hints is taller than the
+  // body, which cuts its bottom.
   return v_flex().id("agent-popup-body").h(BODY_H).flex_none().px(PAD).py(10).gap(10).overflow_hidden()
+    .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-note", body.note)))
     .child(chartElement(t, body.chart))
     .child(mixElement(t, body.mix))
     .child(h_flex().id("agent-popup-lists").flex_none().gap(16).items_start()
@@ -209,8 +229,62 @@ function bodyElement(t, body, font) {
       .child(div().id("agent-compactions").h(ROW_H).truncate().child(body.compactions)))
     .child(v_flex().id("agent-hints").flex_none().gap(2)
       .child(div().h(ROW_H).text_color(t.muted).child(body.hints.title))
-      .children(body.hints.lines.map((line, i) => div().id("agent-hint-" + i).h(ROW_H).truncate().text_color(body.hints.none ? t.muted : t.foreground).child(line))))
-    .when(Boolean(body.note), (el) => el.child(div().id("agent-note").h(ROW_H).truncate().text_color(t.muted).child(body.note)));
+      .children(body.hints.lines.map((line, i) => div().id("agent-hint-" + i).h(ROW_H).truncate().text_color(body.hints.none ? t.muted : t.foreground).child(line))));
+}
+
+// ---- Before a tab's first answer: its parts' places at the sizes the parts take, as faint
+// blocks that don't move (no pulse: a timer and a draw per frame for a wait of a second or so).
+// No words, the first row included: the blocks alone say that something is on its way.
+
+// A text row's faint bar: 8 px tall in a row of ROW_H.
+function faintRow(t, width) {
+  return h_flex().h(ROW_H).flex_none().items_center()
+    .child(div().h(8).w(width).flex_none().rounded(4).bg(t.border));
+}
+// A row of two faint bars, the left one stretching, as a list's row.
+function faintPair(t, i) {
+  return h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0)
+    .child(div().flex_1().min_w(0).child(div().h(8).w(NAME_BARS[i % NAME_BARS.length]).max_w_full().rounded(4).bg(t.border)))
+    .child(div().h(8).w(44).flex_none().rounded(4).bg(t.border));
+}
+const NAME_BARS = [150, 110, 170, 96, 130, 120];
+function faintList(t, rows) {
+  return v_flex().flex_1().min_w(0).gap(2)
+    .child(faintRow(t, 96))
+    .children(Array.from({ length: rows }, (_, i) => faintPair(t, i)));
+}
+
+function skeletonElement(t, body) {
+  const frame = v_flex().id("agent-popup-skeleton").h(BODY_H).flex_none().py(10).overflow_hidden();
+  if (body.shape === "today") {
+    return frame.px(PAD).gap(10)
+      .child(faintRow(t, 160))
+      .child(faintList(t, TODAY_ROWS))
+      .child(faintList(t, TODAY_ROWS));
+  }
+  if (body.shape === "accounts") {
+    const cells = () => Array.from({ length: USAGE_COLUMNS }, () => div().w(SPAN_W).flex_none().flex().justify_end().child(div().h(8).w(44).rounded(4).bg(t.border)));
+    return frame.px(PAD).gap(8)
+      .child(faintRow(t, 160))
+      .children(Array.from({ length: SKELETON_ACCOUNTS }, (_, i) => v_flex().flex_none().gap(2)
+        .child(h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0)
+          .child(div().flex_1().min_w(0).child(div().h(8).w(NAME_BARS[i]).max_w_full().rounded(4).bg(t.border)))
+          .children(cells()))
+        .child(faintRow(t, 220))));
+  }
+  return frame.px(PAD).gap(10)
+    .child(v_flex().flex_none().gap(4)
+      .child(faintRow(t, 160))
+      .child(div().id("agent-skeleton-chart").h(CHART_H).flex_none().rounded(2).bg(t.border)))
+    .child(v_flex().flex_none().gap(4)
+      .child(faintRow(t, 80))
+      .child(div().h(MIX_H).flex_none().rounded(2).bg(t.border))
+      .child(faintRow(t, 300)))
+    .child(h_flex().flex_none().gap(16).items_start()
+      .child(faintList(t, TOP))
+      .child(faintList(t, TOP)))
+    .child(v_flex().flex_none().gap(2).child(faintRow(t, 260)).child(faintRow(t, 320)))
+    .child(v_flex().flex_none().gap(2).child(faintRow(t, 96)).child(faintRow(t, 340)));
 }
 
 function noteElement(t, id, note) {

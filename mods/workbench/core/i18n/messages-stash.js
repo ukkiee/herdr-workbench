@@ -48,7 +48,7 @@ export const en = {
 
 export const ko = {
   "stash.title": "스태시",
-  "stash.root": "루트:",
+  "stash.root": "Git 루트:",
   "stash.currentBranch": "현재 브랜치:",
   "stash.detached": "분리된 HEAD",
   "stash.message": "메시지:",

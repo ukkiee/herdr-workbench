@@ -160,6 +160,10 @@ const DAY = {
   en: (d) => `${d.getMonth() + 1}/${d.getDate()}/${pad2(d.getFullYear() % 100)}`,
   ko: (d) => `${pad2(d.getFullYear() % 100)}. ${d.getMonth() + 1}. ${d.getDate()}.`,
 };
+const MONTH_DAY = {
+  en: (d) => `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]} ${d.getDate()}`,
+  ko: (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`,
+};
 const WORDS = {
   en: { moments: "Moments ago", minutes: (n) => `${n} ${n === 1 ? "minute" : "minutes"} ago`, today: "Today", yesterday: "Yesterday", sep: ", " },
   ko: { moments: "방금 전", minutes: (n) => `${n}분 전`, today: "오늘", yesterday: "어제", sep: " " },
@@ -171,6 +175,11 @@ const known = (lang) => (LANGS.includes(lang) ? lang : "en");
 export function formatDateTime(seconds, lang) {
   const l = known(lang), d = new Date(seconds * 1000);
   return `${DAY[l](d)}${WORDS[l].sep}${CLOCK[l](d)}`;
+}
+
+// formatMonthDay(ms, lang) → the local month and day without the year: "Dec 19" | "12월 19일".
+export function formatMonthDay(ms, lang) {
+  return MONTH_DAY[known(lang)](new Date(ms));
 }
 
 // formatDay(seconds, lang, now?) → the local day: "Today" | "오늘", "Yesterday" | "어제",

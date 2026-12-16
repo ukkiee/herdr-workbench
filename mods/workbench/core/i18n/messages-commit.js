@@ -74,7 +74,7 @@ export const ko = {
   "commit.selectFiles": "커밋할 파일을 선택하세요",
   "commit.specifyMessage": "커밋 메시지를 입력하세요",
   "commit.noCommitsToAmend": "아직 수정할 커밋이 없습니다",
-  "commit.amendWarning": "마지막 커밋이 이미 푸시되었습니다. 수정한 뒤의 다음 푸시에는 푸시 강제 실행이 필요합니다.",
+  "commit.amendWarning": "마지막 커밋이 이미 푸시되었습니다. 수정하면 다음 푸시에 푸시 강제 실행이 필요합니다.",
   "commit.detachedWarning": "HEAD가 분리되어 있습니다. 여기서 만든 커밋은 어느 브랜치에도 없습니다. 보존하려면 브랜치를 만드세요.",
   "commit.commitFailed": "git commit이 실패했습니다.",
   "commit.noMessage": "커밋 메시지를 입력하세요.",

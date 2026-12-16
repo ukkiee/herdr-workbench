@@ -196,20 +196,25 @@ export default class Budget extends View {
 // the cache, its window with no compact point, tokens with no price, its rollout's limits), and
 // for a Claude Code session on another machine (no tokens or limits, two items failed with the
 // remote read's reasons, one stale).
+// The limits are read at READ_AT; their resets fall later that local day and on the next one, so
+// they take the paths a limits item takes on the bar (status-face.js resetWords).
+const READ_AT = new Date(2026, 11, 16, 11, 26).getTime();
+const RESET_TODAY = new Date(2026, 11, 16, 14, 0).getTime();
+const RESET_TOMORROW = new Date(2026, 11, 17, 6, 59).getTime();
 const AGENT_ITEMS = {
   claude: `
   { id: "model", section: "agent", state: "shown", value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false } },
   { id: "context", section: "agent", state: "shown", value: { used: 372000, window: 1000000, compactAt: 400000 } },
   { id: "cache", section: "agent", state: "shown", value: { ttl: "1h", until: 0, left: 600000 } },
   { id: "tokens", section: "agent", state: "stale", value: { tokens: 81234567, cost: 1234.5678, since: 0, asOf: "2026-12-11" }, age: 70000 },
-  { id: "limits", section: "agent", state: "shown", value: { windows: [{ id: "5h", used: 0.82, resetsAt: Date.now() + 3600000 }, { id: "7d", used: 0.41, resetsAt: Date.now() + 4 * 86400000 }], plan: "Max", fetchedAt: Date.now() - 300000, age: 300000, agent: "Claude Code" } },
+  { id: "limits", section: "agent", state: "shown", value: { windows: [{ id: "5h", used: 0.82, resetsAt: ${RESET_TODAY} }, { id: "7d", used: 0.41, resetsAt: ${RESET_TOMORROW} }], plan: "Max", fetchedAt: ${READ_AT - 300000}, age: 300000, readAt: ${READ_AT}, agent: "Claude Code" } },
   { id: "version", section: "agent", state: "failed", msg: { key: "status.recordFailed", args: { detail: "denied" } }, last: { version: "2.1.300", agent: "Claude Code" } },`,
   codex: `
   { id: "model", section: "agent", state: "shown", value: { name: "gpt-test-1", model: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: "icons/codex.svg", tint: true } },
   { id: "context", section: "agent", state: "shown", value: { used: 234829, window: 258400, compactAt: null } },
   { id: "cache", section: "agent", state: "shown", value: { idle: 754000, at: 0, agent: "Codex" } },
   { id: "tokens", section: "agent", state: "shown", value: { tokens: 9742363, cost: null, since: null, asOf: "2026-12-11" } },
-  { id: "limits", section: "agent", state: "stale", value: { windows: [{ id: "5h", used: 0.93, resetsAt: Date.now() + 3600000 }, { id: "7d", used: 0.17, resetsAt: Date.now() + 4 * 86400000 }], plan: "pro", fetchedAt: Date.now() - 2400000, age: 2400000, agent: "Codex" }, age: 2400000 },
+  { id: "limits", section: "agent", state: "stale", value: { windows: [{ id: "5h", used: 0.93, resetsAt: ${RESET_TODAY} }, { id: "7d", used: 0.17, resetsAt: ${RESET_TOMORROW} }], plan: "pro", fetchedAt: ${READ_AT - 2400000}, age: 2400000, readAt: ${READ_AT}, agent: "Codex" }, age: 2400000 },
   { id: "version", section: "agent", state: "shown", value: { version: "0.180.0", agent: "Codex" } },`,
   remote: `
   { id: "model", section: "agent", state: "shown", value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false } },
@@ -368,9 +373,12 @@ import { TODAY_ROWS } from "./core/app/usage-index.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const NOW = 1765000000000;
+// The index answers in local days, and the tabs draw only an answer of NOW's day.
+const AT = new Date(NOW);
+const TODAY = AT.getFullYear() + "-" + String(AT.getMonth() + 1).padStart(2, "0") + "-" + String(AT.getDate()).padStart(2, "0");
 const sum = (k) => [1234567 * k, 3.21 * k, k % 3 ? 0 : 1000];
 const USAGE = {
-  done: false, started: NOW - 40 * 86400000, since: "2026-05-04", today: "2026-12-01", total: sum(9),
+  done: false, started: NOW - 40 * 86400000, since: "2026-05-04", today: TODAY, total: sum(9),
   progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
   sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
@@ -387,9 +395,35 @@ export default class Budget extends View {
     const start = Date.now();
     const view = { noNode: null, usage: { at: NOW, usage: USAGE, fail: null, why: null }, limits: LIMITS, home: "/home/someone" };
     const body = "${tab}" === "today" ? todayModel(view, tr) : accountsModel(view, tr, NOW);
+    if (body.kind !== "${tab}") throw new Error("the ${tab} tab drew " + body.kind + ", not its sums");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs("${tab}", null, tr), body }, "JetBrains Mono", () => {});
     const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.rows.length;
     throw new Error(\`[budget] \${Date.now() - start} ms, \${items} items\`);
+  }
+}
+`;
+
+// The Agent popup before its first answers: one tab's faint places, as a render() draws only the
+// tab that shows.
+const skeletonPopupHarness = (tab) => () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
+import { sessionModel, todayModel, accountsModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("en");
+    const start = Date.now();
+    const tab = "${tab}";
+    const body = tab === "session" ? sessionModel({ noNode: null, none: null, kept: null }, tr) : tab === "today" ? todayModel({ noNode: null, usage: null }, tr) : accountsModel({ noNode: null, usage: null }, tr, 0);
+    // Another body would measure another scene: no budget line, so the check fails.
+    if (body.kind !== "skeleton" || body.shape !== tab) throw new Error("the " + tab + " tab drew " + body.kind + " " + (body.shape ?? "") + ", not its skeleton");
+    agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs(tab, null, tr), body }, "JetBrains Mono", () => {});
+    throw new Error(\`[budget] \${Date.now() - start} ms, 1 items\`);
   }
 }
 `;
@@ -402,6 +436,9 @@ const HARNESSES = {
   "agent-popup": agentPopupHarness,
   "agent-popup-today": usagePopupHarness("today"),
   "agent-popup-accounts": usagePopupHarness("accounts"),
+  "agent-popup-skeleton-session": skeletonPopupHarness("session"),
+  "agent-popup-skeleton-today": skeletonPopupHarness("today"),
+  "agent-popup-skeleton-accounts": skeletonPopupHarness("accounts"),
   "status-settings": statusSettingsHarness,
   tabs: tabsHarness, rows: rowsHarness, "long-row": () => rowsHarness("long-row"), "long-row-right": () => rowsHarness("long-row-right"),
   "tab-rows": () => rowsHarness("tab-rows"), "change-rows": () => rowsHarness("change-rows"),
@@ -440,7 +477,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

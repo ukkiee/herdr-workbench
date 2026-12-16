@@ -1155,10 +1155,14 @@ the agent's.
   price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
   session's record, from when the bar first follows it, and the tooltip then says from when it
   counts.
-- **Usage limits**: the share used of the subscription's 5-hour and 7-day limits
-  (`5h 12% · 7d 40%`), as the agent last fetched them, with the plan and how long ago in the
-  tooltip. The meter is the shorter window's. It turns yellow from 75% and red from 90% of the
-  most used one. They are dim once fetched more than 30 minutes ago.
+- **Usage limits**: the share used of the subscription's 7-day limit (`7d 40%`), as the agent
+  last fetched it, and the meter shows it. Without a 7-day value, the 5-hour one shows instead.
+  The 5-hour share joins the text once it reaches 75% (`7d 40% · 5h 82%`). It turns yellow from
+  75% and red from 90% of the most used one. The tooltip lists every limit, the one on the bar
+  first, with when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
+  plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
+  days: `16 hours`). They are dim once fetched more than 30 minutes ago. When a read fails, the
+  tooltip gives the reason first, then the limits read before and how long ago they were fetched.
 - **Version**: the agent's version.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
@@ -1185,6 +1189,12 @@ nothing.
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;
   the tab shows how much is left meanwhile.
+
+  The popup remembers the last summary of each session (for the last 8 sessions). Opened again
+  on the same session, it shows that summary at once and checks it right away. A run that found
+  no summary (it took too long, or there is no record) isn't remembered: the next popup starts
+  from faint blocks. Today and Accounts read again each time the popup opens. Until a tab has
+  read anything, its parts show as faint blocks, with no words.
 
 ### Git Section
 

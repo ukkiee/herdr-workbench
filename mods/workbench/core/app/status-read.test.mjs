@@ -174,7 +174,7 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
   const kept = noteFocus(keepAgent(null, agentState(T0)), agentPort(T0));
   const limitsAt = (state, now) => byId(statusItems(keepAgent(null, state), agentPort(now))).limits;
   assert.deepEqual(byId(statusItems(kept, agentPort(T0 + 60000))).limits,
-    { id: "limits", section: "agent", state: "shown", value: { ...LIMITS, age: 60000, agent: "Claude Code" } });
+    { id: "limits", section: "agent", state: "shown", value: { ...LIMITS, age: 60000, readAt: T0 + 60000, agent: "Claude Code" } });
   const old = limitsAt(agentState(T0 + LIMITS_STALE_MS), T0 + LIMITS_STALE_MS + 1);
   assert.deepEqual([old.state, old.age, old.value.age], ["stale", LIMITS_STALE_MS + 1, LIMITS_STALE_MS + 1]);
   const msg = { key: "status.limitsNoFile", args: { file: "/home/x/.claude.json" } };

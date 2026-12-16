@@ -28,7 +28,7 @@ export const en = {
 };
 
 export const ko = {
-  "ui.notRepository": "{folder}은(는) git 저장소 안에 있지 않습니다.",
+  "ui.notRepository": "{folder} 폴더는 git 저장소 안에 있지 않습니다.",
   "ui.folderGone": "{folder} 폴더가 더 이상 없습니다.",
   "ui.thisFolder": "이 폴더",
   "ui.loading": "로드 중…",
@@ -37,8 +37,8 @@ export const ko = {
   "ui.anotherRepository": "{label} (다른 저장소)",
   "ui.commitPanel": "커밋 패널",
   "ui.logPanel": "로그 패널",
-  "ui.notTaken": "아무것도 시작하지 않았습니다. 이 창을 연 {who}이(가) 응답하지 않았습니다. 다시 시도하세요.",
-  "ui.lostWhileRunning": "결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who}이(가) 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.",
+  "ui.notTaken": "아무것도 시작하지 않았습니다. 이 창을 연 {who}에서 응답이 없었습니다. 다시 시도하세요.",
+  "ui.lostWhileRunning": "결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who} 쪽이 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.",
   "ui.lostShownThere": "결과가 이 창에 도착하지 않았습니다. 어떻게 끝났는지는 {who}에 표시됩니다.",
   "ui.noRepository": "작업할 저장소가 없습니다.",
   "ui.gitFailed": "git이 실패했습니다.",

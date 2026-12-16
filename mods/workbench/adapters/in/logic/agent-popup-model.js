@@ -1,10 +1,10 @@
 // What the Agent popup draws (view-agent-popup.js): its tabs, the This session tab's parts from
 // the session summary (session-helper.js readSummary), and the Today and Accounts tabs' from the
-// usage index (usage-index.js readUsage), in the copy's language. Pure: no `herdr`, tested by
-// agent-popup-model.test.mjs.
+// usage index (usage-index.js readUsage), in the copy's language, and what a popup keeps for the
+// next one (the memory at the end). No `herdr`, tested by agent-popup-model.test.mjs.
 
-import { compact, grouped, dollars, clock, percent as percentOf } from "./status-face.js";
-import { summaryDue } from "../../../core/app/session-helper.js";
+import { compact, grouped, dollars, clock, ago, percent as percentOf } from "./status-face.js";
+import { summaryDue, sameTarget } from "../../../core/app/session-helper.js";
 import { usageDue } from "../../../core/app/usage-index.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
 
@@ -51,9 +51,12 @@ export function agentHead(items) {
 // Claude accounts' limits weren't read yet (the tab was opened after Today's run); "node" to learn whether node runs on this
 // computer, when the tab's own run won't tell (no record to read here); "summary" when the This
 // session tab shows and its record is due (session-helper.js summaryDue).
-//   view: { tab, target, kept, usage, accounts, limits, noNode, nodeKnown, running }
+// A popup opened with the summary an earlier one kept (recallSession) runs it once as soon as its
+// tab shows, due or not (recheck: { summary }).
+//   view: { tab, target, kept, usage, accounts, limits, recheck, noNode, nodeKnown, running }
 export function nextRun(view, now) {
   if (view.running) return null;
+  const recheck = view.recheck ?? {};
   if (view.tab === "today" || view.tab === "accounts") {
     if (view.noNode) return null;
     if (usageDue(view.usage, now)) return "usage";
@@ -61,7 +64,7 @@ export function nextRun(view, now) {
   }
   if (!view.nodeKnown && (!view.target?.path || view.target.on)) return "node";
   if (view.noNode || view.tab !== "session" || !view.target?.path) return null;
-  return summaryDue(view.kept, view.target, now) ? "summary" : null;
+  return recheck.summary || summaryDue(view.kept, view.target, now) ? "summary" : null;
 }
 
 // popupHead(head, summary, t) → { title, detail, total }: the model and effort the bar shows, the
@@ -77,7 +80,8 @@ export function popupHead(head, summary, t) {
 }
 
 // sessionModel(view, t) → what the This session tab shows:
-//   { kind: "line", text, dim }  a line alone: why there is nothing (dim) or that it is reading
+//   { kind: "line", text, dim }  a line alone: why there is nothing
+//   { kind: "skeleton", shape: "session" }  nothing read yet: the summary's places, faint
 //   { kind: "summary", chart, mix, top, tools, sub, compactions, hints, note }
 // view: { noNode, none, kept, running }: noNode the msg when node can't run here; none the msg
 // when there is no record to read (session-helper.js summaryTarget); kept readSummary's.
@@ -89,7 +93,7 @@ export function sessionModel(view, t) {
   if (!summary) {
     if (kept?.fail) return { kind: "line", text: t(kept.fail.key, kept.fail.args), dim: true };
     if (kept?.missing) return { kind: "line", text: t("status.agent.missing"), dim: true };
-    return { kind: "line", text: t("status.agent.reading"), dim: false };
+    return { kind: "skeleton", shape: "session" };
   }
   return {
     kind: "summary",
@@ -201,21 +205,21 @@ function usageNote(usage, fail, t) {
   return t("status.usage.indexing", { percent: bytes ? Math.min(99, Math.floor(100 * (1 - left / bytes))) : 0, left: bytesWords(left) });
 }
 
-// The line alone a usage tab shows while it has no sums: node missing, the reason the index
-// couldn't be read, or that it is being read; null once there are sums.
-function usageLine(view, t) {
+// What a usage tab shows while it has no sums: a line alone for node missing or the reason the
+// index couldn't be read, else its places, faint (shape: the tab); null once there are sums.
+function usageLine(view, shape, t) {
   if (view.noNode) return { kind: "line", text: t(view.noNode.key, view.noNode.args), dim: true };
   if (view.usage?.usage) return null;
   if (view.usage?.fail && view.usage.why !== "busy") return { kind: "line", text: t(view.usage.fail.key, view.usage.fail.args), dim: true };
-  return { kind: "line", text: t("status.usage.reading"), dim: false };
+  return { kind: "skeleton", shape };
 }
 
 // todayModel(view, t) → what the Today tab shows:
-//   { kind: "line", text, dim }
+//   { kind: "line", text, dim } or { kind: "skeleton", shape: "today" }
 //   { kind: "today", note, total, sessions: { title, note, rows }, projects: { title, note, rows } }
 // view: { noNode, usage }: usage readUsage's kept.
 export function todayModel(view, t) {
-  const line = usageLine(view, t);
+  const line = usageLine(view, "today", t);
   if (line) return line;
   const { usage, fail } = view.usage;
   const [tokens, cost, unpriced] = usage.total;
@@ -258,18 +262,16 @@ function accountWords(one, home, t) {
 function limitsWords(limits, fail, now, t) {
   if (!limits) return fail ? t(fail.key, fail.args) : null;
   const windows = limits.windows.map((one) => t("status.usage.window", { window: one.id, percent: percentOf(one.used) }));
-  const age = Math.max(0, now - limits.fetchedAt);
-  const ago = age >= 3600000 ? Math.floor(age / 3600000) + "h" : age >= 60000 ? Math.floor(age / 60000) + "m" : Math.floor(age / 1000) + "s";
-  return [...windows, ...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago })].join(" · ");
+  return [...windows, ...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago(now - limits.fetchedAt) })].join(" · ");
 }
 
 // accountsModel(view, t, now) → what the Accounts tab shows:
-//   { kind: "line", text, dim }
+//   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
 //   { kind: "accounts", note, heads, rows: [{ label, cells, limits }], foot: [line] }
 // view: { noNode, usage, limits, home }: usage readUsage's kept; limits usage-index.js
 // accountLimits' for the Claude account folders; home the home folder.
 export function accountsModel(view, t, now) {
-  const line = usageLine(view, t);
+  const line = usageLine(view, "accounts", t);
   if (line) return line;
   const { usage, fail } = view.usage;
   const rows = usage.accounts.map((one) => {
@@ -283,4 +285,41 @@ export function accountsModel(view, t, now) {
   if (usage.skipped) foot.push(t("status.usage.skipped", { n: usage.skipped }));
   if (usage.unreadable) foot.push(t("status.usage.unreadable", { n: usage.unreadable }));
   return { kind: "accounts", note: usageNote(usage, fail, t), heads: [t("status.usage.account"), ...USAGE_SPANS.map((span) => t(SPAN_WORDS[span]))], rows, foot };
+}
+
+// ---- What a popup keeps for the next one: the session summaries. Each opening is a new popup,
+// so they live in the module: a popup opened again on a session draws its summary at once and its
+// first run reads the records whole again (view-agent-popup.js init). Plain data
+// only, the helper's answers and the targets they were for: never a popup, a cx or a function,
+// since the shared heap keeps a cycle until Herdr restarts (docs/design.md 5).
+
+// How many sessions' summaries are kept, the least recently used dropped first. Each is one
+// helper answer, at most OUTPUT_MAX of JSON (node-helper.js), so the worst case stays well under
+// a megabyte; a person moves among a few agents' sessions, more than this is rarely reopened.
+export const KEPT_SESSIONS = 8;
+// [readSummary's kept], least recently used first.
+let sessions = [];
+
+// rememberSession(kept) keeps readSummary's answer for its target, as the most recently used: its
+// summary, without a failure that came after it, which only the popup that met it shows. An answer
+// with no summary (a run past its time, no record) forgets the target, so the next popup on it
+// starts from the skeleton.
+export function rememberSession(kept) {
+  if (!kept?.target) return;
+  sessions = sessions.filter((one) => !sameTarget(one.target, kept.target));
+  if (!kept.summary) return;
+  sessions.push(kept.fail || kept.why ? { ...kept, fail: null, why: null } : kept);
+  if (sessions.length > KEPT_SESSIONS) sessions = sessions.slice(sessions.length - KEPT_SESSIONS);
+}
+
+// recallSession(target) → the answer kept for that target (now the most recently used), or null.
+export function recallSession(target) {
+  const found = sessions.find((one) => sameTarget(one.target, target)) ?? null;
+  if (found) sessions = [...sessions.filter((one) => one !== found), found];
+  return found;
+}
+
+// forgetPopupMemory() drops all of it: for tests, which share the module.
+export function forgetPopupMemory() {
+  sessions = [];
 }

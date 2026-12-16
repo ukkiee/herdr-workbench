@@ -1232,18 +1232,22 @@ is then the bar's top. An item only as tall as its text would put the popup that
     `{time} ago` since its last response (`3m ago`).
   - Tokens (`coins.svg`): `1.2M · $3.40`, or the tokens alone without a list price (always for
     Codex).
-  - Usage limits (`gauge.svg`): `5h 42% · 7d 13%` (the windows there are); the meter is the
-    first window's; `ansi3` from 75% and `ansi1` from 90% of the most used one.
+  - Usage limits (`gauge.svg`): `7d 13%`, the 7-day window (the 5-hour one when there is no
+    7-day value), and another window after it once it reaches 75% (`7d 40% · 5h 82%`); the meter
+    is the shown window's; `ansi3` from 75% and `ansi1` from 90% of the most used one.
   - Version (`tag.svg`): `2.1.345`.
 - **Agent tooltips**: `{agent} · {name} ({model}) · effort {effort}`;
   `Context {used} of {window} tokens · compacts near {compact}` (or without the compaction, or
   `Context {used} tokens · window unknown`); `Prompt cache ({ttl}) stays warm about {n} more
   minutes` or `Prompt cache ({ttl}) has gone cold`, and for Codex `Last response from {agent}
-  {n} minutes ago · {agent} records no cache lifetime`; `{tokens} tokens · {cost} at API list
+  {age} ago · {agent} records no cache lifetime`; `{tokens} tokens · {cost} at API list
   prices ({date})` or `{tokens} tokens · no list price for this model`, then
   ` · counted from {time}` when the count doesn't start at the record's start; each window's
-  `{window} limit {percent}% used, resets {time}`, the plan, `Fetched by {agent} {n} minutes
-  ago`; `{agent} {version}`.
+  `{window} limit {percent}% used, resets {time}` from the one on the bar, `{time}` `06:59` today,
+  `tomorrow 06:59`, else `Dec 19 06:59` (ko `{agent}에서 {age} 전에 받은 값`, `내일 06:59에 초기화`,
+  `12월 19일 06:59에 초기화`), the plan, `Fetched by {agent} {age} ago`; `{agent} {version}`. Every
+  `{age}` and stale `Read {age} ago`: seconds under a minute, minutes under an hour, hours under a
+  day, else days (`16 hours`, not `1017 minutes`).
 - **Agent dim and hidden**: a read failure before any value shows on the model item alone
   (`Couldn't list the agent account folders: …`, `Couldn't read the session record: …`,
   `Couldn't read the session record on {machine}: …`, `{machine} gave no answer in {seconds} s`,
@@ -1251,7 +1255,8 @@ is then the bar's top. An item only as tall as its text would put the popup that
   turns dim with that reason. The usage limits go dim when fetched more than 30 minutes ago, or
   with their own failure (`No usage file for this account: {file}`, `Couldn't read the
   account's usage: …`, `Claude Code left no usage in {file}`, `Claude Code's usage in {file}
-  has a shape this doesn't know`). No Active session, no record yet, or every Agent item off:
+  has a shape this doesn't know`), the reason first in the tooltip, then the windows, plan and
+  `Fetched by {agent} {age} ago` read before. No Active session, no record yet, or every Agent item off:
   the Agent Section is empty. In a space on another machine: no tokens and no usage limits; a
   Codex agent there: nothing.
 
@@ -1416,8 +1421,12 @@ background, text 12.8px.
 - **A line alone** in the middle, in `muted`, while a tab has nothing to draw: why
   (`No Claude Code session record for this agent`, `This tab reads Claude Code records: a
   Codex record has no cache writes per request and no list prices here`,
-  `The session has no record yet`, a failure) or that it reads
-  (`Reading the session record…`, `Reading the usage index…`).
+  `The session has no record yet`, a failure).
+- **Before a tab's first answer**, when no earlier popup left a summary for the same session
+  (Today and Accounts start empty in each popup): the tab's parts at their sizes as still blocks
+  in `border` (8px bars in the text rows, the chart, the mix bar, 5 rows a list on This
+  session; the total row and 6 rows a list on Today; 3 account rows with a limits row each on
+  Accounts), no pulse, and no words: the tab's first row is an 8px bar too.
 - **This session**, 14px side padding, 10px between parts: `Cost per request` (`Tokens per
   request` when a request had no list price) with `{n} requests` or `{n} requests a bar` at
   11.5px, then the chart, 52px tall, a bar per run of requests (at most 60), 1px apart, as tall as
@@ -1429,8 +1438,9 @@ background, text 12.8px.
   (`Sub-agents: {files} · {requests} requests · {share}% of tokens` or `No sub-agents`) and the
   compactions' (`Compactions: {n}, the last before request #{at} ({pre} → {post})` or
   `No compactions`) in `muted`; then `Where to save` and a line per hint (the cache gone cold,
-  a result that came back the same), or `Nothing in the record points to a saving`; last, after
-  a failed rerun, `Showing the last summary. {reason}`.
+  a result that came back the same), or `Nothing in the record points to a saving`. After a
+  failed rerun, `Showing the last summary. {reason}` comes first, above the chart, so a summary
+  taller than the tab can't cut it off.
 - **Today**: a note while the index is behind (`Indexing the agents' records: {percent}% ·
   {left} left`) or failed (`Showing the last index. {reason}`); `Today {amount}` semibold, or
   `No agent used tokens today`; then `Sessions today` and `Projects today`, 6 rows each
@@ -2333,7 +2343,13 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   once whole, 2 s after one that found another run out); each Claude account's limits when
   Accounts shows (every 60 s). With nothing of its own to run it checks once that node runs on
   this computer. A run that answers after the popup closed is dropped. Closing it answers the
-  bar.
+  bar. The last summary of each of the last 8 sessions outlives the popup (module state in
+  `agent-popup-model.js`): a popup opened again on that session draws it at once and runs the
+  summary once, without the kept stamp so the records are read whole, as soon as This session
+  shows; its later runs pass the stamp that run answered. A run with no summary (past its
+  limit, no record) is not kept and forgets the session's: the next popup starts from the
+  skeleton; a failure after a summary shows only in the popup that met it. Today's and Accounts' sums and
+  limits are read anew in each popup.
 - **The account folders' choices** are `accountFolders` in `workbench/settings.json`,
   `{ "add": [paths], "remove": [paths] }` of absolute paths; other values are left out with a
   note, and the key goes once both lists are empty. They go through the same four reads as
@@ -4113,7 +4129,7 @@ repositories):
 | `head-file.js` | `readHeadFile(git, root, path, { limit? })` → `{ state, text?, head?, err? }` (`state`: `text`, `none` (no file at `path` in HEAD: a new file, a git mv's new name, a folder, a link or submodule), `converted` (the path has the `ident`, `filter` or `working-tree-encoding` attribute, read with `check-attr`: checkout writes other than the blob), `binary`, `notUtf8` (U+FFFD in the blob's text: bytes that aren't UTF-8, or the mark itself), `large` (past `limit` UTF-16 units), `nocommit`, `outside` (told with `ASK_IN_C`), `failed` with git's `err`; the blob as stored, LF under `core.autocrlf`), `readHead(git, root)` → `{ ok, hash }` or `{ ok: false, outside, err }`, `headMoved(known, read)` (a read that worked and names another commit), `checkoutConverts(git, root, path)` → `{ ok, converts }` or `{ ok: false, err }` (the `ident`, `filter` or `working-tree-encoding` attribute as the attributes are now; `readHeadFile`'s `converted` and Rollback Lines both ask it) |
 | `git-log-filter.js` | `DATE_PRESETS` (`{ label, key, since }`: `label` is the saved English name, `key` the words), `datePreset(label)`, `dateText(t, { dateLabel, since, until })`, `isDate`, `filterArgs` (`users: [{ name } \| { text }]` besides `user`), `isHash`, `readMe`, `userOf`, `readAuthors(git, root)` → `{ ok, err, authors: [{ name, emails }] }`, `matchAuthors(authors, query)`, `readBranchNames`, `repoPath(root, path)` → `{ ok: true, path }` (an absolute path as the Path filter takes it, from the root: `""` for the root itself) or `{ ok: false, reason }` (`invalid`: not an absolute path, or a . or .. part in it; `outside`: not the root or below it) |
 | `under-root.js` | `underRoot(root, path)` (the part of an absolute path below a repository root, `""` for the root itself, null outside it: the one rule `inRepo` and `repoPath` follow; paths compared as given, so a link's other name lies elsewhere), `windowsPair(root, path)` (either starts with a drive letter or a share: the pair is compared with `/` for `\` and in one case), `isWindowsPath(path)` |
-| `i18n.js` | `LANGS` (`["en", "ko"]`), `pickLang(tags)`, `readAppleLanguages(stdout)`, `readLocaleEnv(stdout)`, `systemLang(platform, read)` (→ `"ko" \| "en"`, or null when it isn't known; `platform` `"macos"`, `"linux"` or `"windows"`, where an empty answer is not known), `GIT_TABLES` (the git screens' areas), `VIEWER_TABLES` (the viewer's, the path picker's and the link handler's: `header`, `body`, `alerts`, `picker`, `find`), `TABLES` (both), `askAgainAfter(attempt)` (ms before asking for the language again: 1, 3 and 10 s, then every 15 s), `wordsOf(tr)` (a viewer module's translator; throws without one), `translator(lang, tables?)` → `t(key, args)` (`t.lang`), `sentence(t, msg, text)`, `formatTime(seconds, lang, now?)`, `formatDateTime(seconds, lang)`, `formatDay(seconds, lang, now?)` (`Today`, `Yesterday` or the date) |
+| `i18n.js` | `LANGS` (`["en", "ko"]`), `pickLang(tags)`, `readAppleLanguages(stdout)`, `readLocaleEnv(stdout)`, `systemLang(platform, read)` (→ `"ko" \| "en"`, or null when it isn't known; `platform` `"macos"`, `"linux"` or `"windows"`, where an empty answer is not known), `GIT_TABLES` (the git screens' areas), `VIEWER_TABLES` (the viewer's, the path picker's and the link handler's: `header`, `body`, `alerts`, `picker`, `find`), `TABLES` (both), `askAgainAfter(attempt)` (ms before asking for the language again: 1, 3 and 10 s, then every 15 s), `wordsOf(tr)` (a viewer module's translator; throws without one), `translator(lang, tables?)` → `t(key, args)` (`t.lang`), `sentence(t, msg, text)`, `formatTime(seconds, lang, now?)`, `formatDateTime(seconds, lang)`, `formatDay(seconds, lang, now?)` (`Today`, `Yesterday` or the date), `formatMonthDay(ms, lang)` (the local month and day: `Dec 19`, `12월 19일`) |
 | `entry-screen.js` | `OPEN_COMMIT_PANEL` (`"open-commit-panel"`: the `props.view` of the copy that shows the Commit panel and closes itself; the launcher's mark), `isViewer(props)` (whether `main.js` starts the viewer's copy: props with no `view`, none at all included; a `view` it doesn't know is no viewer and draws the "no screen" fallback) |
 | `system-open.js` | `systemOpen(kind, target, platform)` → `{ argv }`, `{ url }` or null (`kind` `app`: macOS `open`, Linux `xdg-open`; `reveal`: macOS `open -R`; `address`: macOS `open`, Linux `xdg-open`, Windows `cx.open_url` for http and https; another kind throws), `canOpen(kind, platform)` (whether the platform has a way for it: buttons and menu items without one are left out), `linkOpening(step, platform)` (a `system` or `reveal` link step's way, or `{ unshown }`), `runOpening(way, { exec, openUrl })` → `{ ok: true }` or `{ ok: false, reason, program?, code?, detail }` (`unstarted`: exec refused to start the command; `exit`: a nonzero code, `detail` its stderr's first line; `refused`: `cx.open_url` threw; never rejects, and calls `openUrl` before it waits), `openFailureText`, `openFailedNotice(kind, failure, tr)` (the viewer's notification of a failed opening: the command's words first, else what went wrong) |
 | `views.js` | `IMAGE_LIMIT` (20 MiB), `TEXT_LIMIT` (1 MiB), `viewOf` (extension → view and language), `extensionOf`, `groupsOf` (`extensions.json`'s groups), `textViewOf` (UTF-8 with no NUL in the first 4096 bytes: the code view without colors), `blockerOf`, `settledProbe`, `sameProbe` (what a file's probe stops or changes), `imageState`, `blankSvg`, `sourceOnlySvg`, `rendersEmpty`, `switchable`, `editable`, `editorOf` (the editor options), `editedContentOf`, `editedViewOf` (an edited file's view when the disk no longer has one), `opensInTab`, `refreshOf`, `showsLoading`, `waitsForRead`, `PREVIEW_BYTES` (15 KB), `COLOR_BYTES` (100 KB), `bodyOf` (an editor pane tab's body: the editor, code rows for preview code past `PREVIEW_BYTES`, an editor without colors for pinned code past `COLOR_BYTES`), `lookOf`, `reusable` (whether the preview tab's editor takes the next file's text), `viewPlan` (which tabs' views a pane makes and drops: the active tab's only) |
@@ -4223,7 +4239,7 @@ repositories):
 | `status-system.js` | `SYSTEM_SCRIPT` (iostat, vm_stat, sysctl and df in one `sh -c`, each part after a line naming it and before one with its exit code), `readSystem(port)` → `{ at, cpu, memory, pressure, disk }` (one exec, 10 s timeout; an exec that can't start fails all four with `status.cantRun`), `systemOf(stdout)` → the four readings, each `{ ok: true, value }` or `{ ok: false, msg }` (`status.failed`, `status.unreadable` or `status.noAnswer`, naming the command; memory needs vm_stat and sysctl) |
 | `status-read.js` | `DRAWN_SECTIONS` (the Sections with a reader: `agent`, `git`, `system`), `sectionsOn(snapshot)` (those of them the bar draws and the Settings popup lists on the platform of Herdr's `window()`: `system` on macOS only; none with no window), `statusItems(kept, port, git?)` → every item of the table with its state (the Git Section's as `git` gives them, on any platform, the pr item's with `why` when hidden for a reason; `none`, also for an item outside `sectionsOn`, `shown` with its value, `failed` with its reason and the value read before, `stale` with its value and age; an Agent item only for the Active session read, a failure before any value on the model item alone; the limits item by its own read, `failed` when that failed and `stale` once the agent fetched the limits longer ago than `LIMITS_STALE_MS`), `keepReading(kept, reading)` (the last value and failure per System item, when the last read asked, and `series`: the CPU share and memory share of the last `SERIES` good reads, oldest first), `systemKept(kept)` (the System part alone, `{ asked, last, fail, series }`, which the System popup is handed), `keepAgent(kept, state)` (the agent read's state kept), `readStatus(port, kept)` (what is due read: the Active session's agent, then the System Section in one exec), `dueRead(kept, port, busySince)` (only while the window shows and no read younger than `STUCK_MS` goes: the agent at once when the Active session changed, the System Section on macOS with one of its items on, each every `FAST_MS` in front, `SLOW_MS` behind), `FAST_MS` (5 s), `SLOW_MS` (30 s), `STALE_MS` (65 s), `STUCK_MS` (30 s), `SERIES` (24: two minutes of reads every `FAST_MS`), `ages(items)` (whether the items can draw otherwise as time goes with nothing read: a System or Agent value shown or stale, an Agent value dim after a failed read; never a Git state), `activeState(kept, port)` (the agent read's state when it is the Active session's, else null: the record the Agent popup sums up) |
 | `status-settings.js` | `STATUS_KEY` (`statusItems`: the key of the app-wide `settings.json` the choices of which items show are saved under), `NO_CHOICES`, `choicesOf(value)` (the table's ids given true or false, or null when value isn't an object), `takeSettings(read, before)` → `{ choices, reason }` (a read of the settings file `missing`: every item at its default; `ok`: its choices; `broken`: the defaults and `status.settings.broken` naming the file; a key that isn't an object: the defaults and `status.settings.keyBroken` naming the file and the key; `error`: what was taken before; any other state throws), `choose(choices, id, on)` (one item on or off, the rest kept; an id not in the table throws), `savedWith(saved, presses)` (the presses over the choices the file holds, or null when what it holds isn't an object of choices), `withPending(choices, presses)` (what the bar shows: the presses not saved yet over the choices), `unsent(presses, sent)` (the presses a save of `sent` leaves to save: those pressed again to another choice), `shownOf(choices, ids)` (whether each of those items shows by the choices, at its default with none), `FOLDERS_KEY` (`accountFolders`: the key the account folders added and removed are saved under, `{ add, remove }`), `NO_FOLDERS`, `foldersOf(value)` → `{ folders, dropped }` (the folder paths under `add` and `remove`, each once, and how many values weren't one; null when value isn't an object), `takeFolders(read, before)` → `{ folders, reason }` (the same four outcomes: `missing` and `broken` no folders chosen, `error` what was taken before; `status.folders.notObject` for a key that isn't an object, `status.folders.dropped` when values were left out), `withoutFolder(folders, row)`, `withFolder(folders, row)` (back, also when removed by a path linked to it), `addedFolder(folders, path)`, `forgotFolder(folders, path)` (one change each; undefined once nothing is added or removed, so the key leaves the file) |
-| `status-face.js` | `faceOf(item, t)` → `{ id, icon, image?, iconColor?, parts?, badge?, text, cells, tone, dim, tip }` or null for a hidden item (the Git items without a meter: the branch, the commits to push and to pull as `parts` each after its arrow, an operation in progress named by `operationName` with its icon in `ansi3`, a pull request as `#number` with its icon in its state's color (open `done`, draft `dim`, merged `ansi5` with the merge icon, closed `ansi1`) and its checks as a `badge` (passed `done`, failed `ansi1`, running `blocked`, none `dim`; none when they couldn't be read); the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk, at warning pressure, from 90% of the auto-compact point and in a cache's last fifth, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason (after the tooltip of a branch or an operation read before, whose text may be cut); the model item draws Herdr's icon for the agent's program, `image` when in its own colors; tokens with list-price dollars and the prices' date; the limits as `5h 42% · 7d 13%`, the meter the first window's, `warn` from 75% and `bad` from 90% of the most used one, the tooltip each reset, the plan and how long ago the agent fetched them, said once when stale; a Codex session's cache as how long ago its last response came, `3m ago`), `STATUS_ICONS` (each item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `BEHIND_ICON` (the arrow before the commits to pull), `MERGED_ICON` (a merged pull request's), `CI_ICONS` (the checks' badge: `pass`, `fail`, `pending`, `none`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ageWords(ms, t)` (how long ago a value was read: seconds under two minutes, else minutes), `compact(n)` (tokens in a few characters: `950`, `121K`, `1.2M`), `grouped(n)` (digits in groups of three), `dollars(n)` (`$1,234.50`), `clock(ms)` (`HH:MM`) |
+| `status-face.js` | `faceOf(item, t)` → `{ id, icon, image?, iconColor?, parts?, badge?, text, cells, tone, dim, tip }` or null for a hidden item (the Git items without a meter: the branch, the commits to push and to pull as `parts` each after its arrow, an operation in progress named by `operationName` with its icon in `ansi3`, a pull request as `#number` with its icon in its state's color (open `done`, draft `dim`, merged `ansi5` with the merge icon, closed `ansi1`) and its checks as a `badge` (passed `done`, failed `ansi1`, running `blocked`, none `dim`; none when they couldn't be read); the value as text, the meter's lit cells, `warn` from 85% CPU, over 90% disk, at warning pressure, from 90% of the auto-compact point and in a cache's last fifth, `bad` at critical pressure, dim when failed or stale, the tooltip or the failure's reason (after the tooltip of a branch or an operation read before, whose text may be cut); the model item draws Herdr's icon for the agent's program, `image` when in its own colors; tokens with list-price dollars and the prices' date; the limits as `7d 13%` (the 7-day window, else the longest there is) with another window after it from 75% used (`7d 40% · 5h 82%`), the meter the shown window's, `warn` from 75% and `bad` from 90% of the most used one, the tooltip every window from the shown one with its reset by local day against the clock the values were read by (`readAt`, not the fetch time, which may be ahead) (`06:59`, `tomorrow 06:59`, `Dec 19 06:59`), the plan and how long ago the agent fetched them, said once when stale; a Codex session's cache as how long ago its last response came, `3m ago`), `STATUS_ICONS` (each item's Phosphor file), `SETTINGS_ICON` (the settings button's Phosphor file, `sliders-horizontal`), `BEHIND_ICON` (the arrow before the commits to pull), `MERGED_ICON` (a merged pull request's), `CI_ICONS` (the checks' badge: `pass`, `fail`, `pending`, `none`), `CELLS` (6), `TONE_COLORS` (`warn` `ansi3`, `bad` `ansi1`), `gb(bytes)` (GiB with one decimal, none when whole), `percent(share)`, `ago(ms)` (how long ago in a few characters: `45s`, `3m`, `16h`, `2d`), `ageSpan(ms, t)` (the same written out: `16 hours`, `16시간`), `ageWords(ms, t)` (how long ago a value was read); every age goes by one rule: whole seconds under a minute, minutes under an hour, hours under a day, else days, `compact(n)` (tokens in a few characters: `950`, `121K`, `1.2M`), `grouped(n)` (digits in groups of three), `dollars(n)` (`$1,234.50`), `clock(ms)` (`HH:MM`) |
 | `status-git.js` | `gitStates(heads, op, last)` → `{ states: { branch, sync, operation }, last }` (the Git Section's states from what the Status bar's VCS widget read, decided by `widgetFace`: the branch or a detached HEAD's short commit, the commits to push and to pull when either is not 0, an operation in progress in place of both; a failed read dim with git's first line as `status.gitFailed` and `last`, the values read before in that repository; no repository: all none) |
 | `status-pr.js` | `readPr({ exec, git, root }, accounts)` → `{ kind: "shown", pr: { number, state, ci, url }, owner, login }`, `{ kind: "none", reason, args }` or `{ kind: "failed", detail }` (the branch's pull request on GitHub under its name on the remote it tracks, else `origin`: an open one before the newest; gh on this computer through `sh -c` with the repository named, `gh api --hostname github.com --include` GETs only; the reason by the shell's 127 (`noGh`), gh's exit 4 (`signedOut`), GitHub's 401, 403 but the rate limit, and 404 for every account gh lists on github.com (`noAccess`), an address not on github.com or no such remote (`notGithub`), an empty list (`noPr`), a detached HEAD (`noBranch`); another account's token read by the shell from `gh auth token` into `GH_TOKEN`, never an argument; the account that answered first for the owner next time), `githubRepo(url)` → `{ owner, name }` or null (git's URL and scp-like forms, github.com only), `ciOf(runs, status)` (`fail`, `pending`, `pass` or `none` from the check runs and the commit statuses; null when fewer runs were read than GitHub counts and none of them failed), `prKey(widget)`, `keepPr(kept, key, result, now)`, `prDue(kept, key, now, busySince)` (at once for a new folder, repository or branch, then every `PR_MS`, never while a read younger than `PR_STUCK_MS` goes), `prState(kept, key)` (the pr item's state; none with `why` `{ key, args }`), `prReason(kept, key)` (that reason alone, for the Settings popup), `PR_REASONS`, `PR_MS` (60 s), `PR_STUCK_MS` (2 min) |
 | `claude-models.js` | `modelName(model)` (`claude-opus-5-5` → `Opus 5.5`, an id it doesn't know as it is), `windowOf(model, requested)` → `{ window, compactAt }` or null (Claude Code's model rules: Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later 1M compacting near 400K, Opus 4.6 and Sonnet 4.6 1M only as `[1m]`, other Claude models 200K, Mythos none), `PRICES_AS_OF` (the day of the list prices), `tokensOf(usage)` → `{ input, write5m, write1h, read, output }` (a write not split by lifetime counts as 5-minute), `costOf(model, usage)` → dollars at list prices, US-only inference 1.1 times, Haiku 5.5's dearer prices over a 100K prompt, or null for a model without a price or a fast-mode request, `priceRules()` → `{ pattern, prices, long, longPrompt, usOnly }` (the prices and rules `costOf` goes by, as plain data, for the session helper that prices requests in node) |
@@ -4236,9 +4252,9 @@ repositories):
 | `status-agent.js` | `noteFocus(kept, port)` (the Active session's memory brought up to date on each draw, the same `kept` when unchanged), `activeAgent(kept, port)` → the Active session's agent when it is Claude Code in a space Herdr lists or Codex in a space of this computer, else null, `machineOf(port, agent)` (the machine of the agent's space, null for this computer), `readAgent(port, state, agent)` → `{ address, kind, accounts, pid, session, record, limits, at, fail }` (the account folders every `ACCOUNTS_MS` or when the choices change; the foreground pid from `terminals()`, no session without one; the session file; the session's account limits every `LIMITS_MS` or at once for another account, their failure kept apart in `limits.fail` with the limits read before; the record's new bytes; a failure keeps what was read before; for a Codex agent lsof, the first lines of rollouts not met before, then the rollout's new bytes; a Claude Code agent of another machine is read by `claude-remote.js` instead), `limitsFailure(state)` (the failed limits read of the session's account, a Codex session's failed rollout read, else null), `agentValues(state, agent, now)` → `{ model, context, cache, tokens, limits, version }` or null without a session (the model's name, effort and Herdr's icon for the program; the context against the model's window; the cache's TTL, end and time left; tokens and list-price dollars with `since` and the prices' date; the account's limits with their age and the plan; the CLI version; a Codex session's cache as how long ago its last response came, its context with no compact point, its tokens with no price and the limits its rollout carried; no tokens or limits for a Claude Code agent of another machine), `ACCOUNTS_MS` (10 min) |
 | `system-cells.js` | `systemCells(items, series, t, total)` → `{ head: { title, detail }, cells }` (the System popup: the Mac and its memory once read, `total` being `memoryTotal`'s, shown with the Memory item off too; a cell per System item the Status bar would draw, `{ id, title, big, detail, lit, tone, chart, dim, note }`: the value large, its detail line, the meter's lit cells of `POPUP_CELLS`, the CPU and memory history as shares, dim with the failed read's reason or a stale value's age; tone and dim from `faceOf`), `memoryTotal(kept)` (the memory the last good System read found, or null), `POPUP_CELLS` (20), `SYSTEM_POPUP` (620 × 330 px) |
 | `node-helper.js` | `runHelper(port, script, args, { on, ms })` → `{ ok: true, value }` or `{ ok: false, why, msg }` (one exec of `sh -c` that looks for node and runs the script with `node -e`, here or on the machine `on`; `value` the JSON object of the last line printed; `why` `noNode` when sh finds no node, `busy` while a run is still out on that machine, `slow` past `ms` by the copy's clock `port.wait` with Herdr's timeout 2 s later and its late answer dropped, `failed` for a rejected exec, a non-zero exit, no JSON object or more than `OUTPUT_MAX` characters), `checkNode(port, on)` → `{ ok: true }` or the same failure (whether node runs there, 5 s), `helperBusy(on)`, `HELPER_MS` (20 s), `OUTPUT_MAX` (64 KiB), `NO_NODE` |
-| `session-helper.js` | `SESSION_SCRIPT` (the node script: a Claude Code record and its `subagents/*.jsonl` read whole, line by line; each response once by message and request id across them, synthetic lines out; one JSON line back, `missing` without a record, `same` when the records' inode, sizes and times match the stamp given), `SUMMARY_RULES` (`priceRules()` and the lists' sizes, the script's second argument), `summaryTarget(state)` → `{ path, on, address }` or `{ none: msg }` (no session, a record not found, a Codex session), `summaryDue(kept, target, now)` (never run, another record, `REREAD_MS` since the last run, `BUSY_MS` after a busy one), `readSummary(port, target, kept)` → `{ target, at, stamp, summary, missing, fail, why }` (one `runHelper` within `SUMMARY_MS`; a failure or unchanged records keep the summary before), `takeSummary(value)` → the summary or null for another shape (`requests`, `priced`, `unit` `cost` or `tokens`, `per` requests a bar and at most `BARS` `bars`, `totals` by kind, `main` and `sub`, the `TOP` costliest requests and largest tool results, the last compactions and how many, `hints`: the cache gone cold, a request after its predecessor's lifetime writing more than it reads, with its tokens and the writes' price, and tool results of `BIG_RESULT` characters or more that came back the same), `REREAD_MS` (30 s), `BUSY_MS` (2 s), `SUMMARY_MS` (20 s), `BARS` (60), `TOP` (5), `BIG_RESULT` (10,000) |
+| `session-helper.js` | `SESSION_SCRIPT` (the node script: a Claude Code record and its `subagents/*.jsonl` read whole, line by line; each response once by message and request id across them, synthetic lines out; one JSON line back, `missing` without a record, `same` when the records' inode, sizes and times match the stamp given), `SUMMARY_RULES` (`priceRules()` and the lists' sizes, the script's second argument), `summaryTarget(state)` → `{ path, on, address }` or `{ none: msg }` (no session, a record not found, a Codex session), `sameTarget(a, b)` (the same record path on the same machine), `summaryDue(kept, target, now)` (never run, another record, `REREAD_MS` since the last run, `BUSY_MS` after a busy one), `readSummary(port, target, kept)` → `{ target, at, stamp, summary, missing, fail, why }` (one `runHelper` within `SUMMARY_MS`; a failure or unchanged records keep the summary before), `takeSummary(value)` → the summary or null for another shape (`requests`, `priced`, `unit` `cost` or `tokens`, `per` requests a bar and at most `BARS` `bars`, `totals` by kind, `main` and `sub`, the `TOP` costliest requests and largest tool results, the last compactions and how many, `hints`: the cache gone cold, a request after its predecessor's lifetime writing more than it reads, with its tokens and the writes' price, and tool results of `BIG_RESULT` characters or more that came back the same), `REREAD_MS` (30 s), `BUSY_MS` (2 s), `SUMMARY_MS` (20 s), `BARS` (60), `TOP` (5), `BIG_RESULT` (10,000) |
 | `usage-index.js` | `INDEX_SCRIPT` (the node script: every Claude Code record under the account folders' `projects/` and every Codex rollout under their `sessions/` and `archived_sessions/`, `.jsonl.zst` too when node has zstd; each file read from where the last run stopped while it keeps its inode and doesn't shrink, a renamed one (same inode, same session in its name) from the old place; a Claude response once across every record by a 53-bit hash of message and request id, a Codex rollout by what its running totals grew past the highest counted for its session id; a Claude session's account the one folder holding `session-env/<id>`, kept once found, a Codex one's by `creator_account_id` matched to a folder's `auth.json`; sums by session and local day kept when the records go; at most `INDEX_BUDGET_MS` of reading a run, at least one chunk; the index written whole under a temporary name and renamed; one JSON line back, `broken` for a file it didn't write, which it leaves), `INDEX_RULES` (`priceRules()` and `TODAY_ROWS`), `readUsage(port, file, accounts, kept)` → `{ at, usage, fail, why }` (one `runHelper` on this computer within `INDEX_MS`; a failure keeps the sums before; `why` `broken` too), `usageDue(kept, now)` (never run, `BEHIND_MS` while the index is behind, `BUSY_MS` after a busy run, else `USAGE_MS`), `takeUsage(value)` → the sums or null for another shape (`done`, `started`, `since`, `today`, `total`, `progress`, `skipped`, `unreadable`, `size`, today's sessions and projects with how many more, the account rows: folders, then accounts not in the list, a Claude folder no longer in it with its path and Codex accounts no folder holds, then Unassigned), `accountLimits(port, home, accounts, kept, now)` (each Claude account's limits by `claude-limits.js`, again after `LIMITS_MS`, a failure keeping the last), `INDEX_FILE`, `INDEX_BUDGET_MS` (10 s), `INDEX_MS` (20 s), `USAGE_MS` (60 s), `BEHIND_MS` (0.5 s), `BUSY_MS` (2 s), `TODAY_ROWS` (6) |
-| `agent-popup-model.js` | `agentHead(items)` → `{ name, effort, agent, icon, tint, version, tokens, cost }` or null (what the popup's header shows of the bar's Agent items, a failed item's last value too), `popupHead(head, summary, t)` → `{ title, detail, total }` (the summary's tokens and money once there is one), `agentTabs(tab, noNode, t)` (all off without node), `nextRun(view, now)` → "usage", "limits", "node", "summary" or null (the usage index while Today or Accounts shows and it is due, the Claude accounts' limits when Accounts opens after Today's run, a node check when no record of this computer tells, the summary only while This session shows and it is due), `sessionModel(view, t)` → a line (node missing, no record, a failure, no record yet, reading) or the summary's parts (the chart's bars as shares with the one after a compaction marked, the token mix, the costliest requests and largest tool results, the sub-agents, the compactions, the hints, a failure after the summary), `todayModel(view, t)` → a line (node missing, the index unreadable, reading) or the day's sum, sessions and projects (dollars with the tokens when any had a list price) with how far the index is behind, `accountsModel(view, t, now)` → a line or a row an account (`USAGE_SPANS`: today, 7 days, 30 days, all; dollars when any tokens had a price, else tokens, a dash for none; a Claude folder off the list named unlisted, without limits), each account's limits with how old they are, and notes (the count's start, sums leaving out models without a price, compressed records skipped, files unreadable), `bytesWords(n)`, `money(n)` (`<$0.01` under a cent), `AGENT_POPUP` (560 × 470 px), `AGENT_TABS`, `MIX` |
+| `agent-popup-model.js` | `agentHead(items)` → `{ name, effort, agent, icon, tint, version, tokens, cost }` or null (what the popup's header shows of the bar's Agent items, a failed item's last value too), `popupHead(head, summary, t)` → `{ title, detail, total }` (the summary's tokens and money once there is one), `agentTabs(tab, noNode, t)` (all off without node), `nextRun(view, now)` → "usage", "limits", "node", "summary" or null (the usage index while Today or Accounts shows and it is due, the Claude accounts' limits when Accounts opens after Today's run, a node check when no record of this computer tells, the summary only while This session shows and it is due; the summary once, due or not, when `view.recheck.summary`: the popup recalled it at opening), `sessionModel(view, t)` → a line (node missing, no record, a failure, no record yet), `{ kind: "skeleton", shape: "session" }` before anything is read, or the summary's parts (the chart's bars as shares with the one after a compaction marked, the token mix, the costliest requests and largest tool results, the sub-agents, the compactions, the hints, a failure after the summary), `todayModel(view, t)` → a line (node missing, the index unreadable), a skeleton (`shape` `"today"`, `"accounts"` for `accountsModel`) before any sums, or the day's sum, sessions and projects (dollars with the tokens when any had a list price) with how far the index is behind, `accountsModel(view, t, now)` → a line or a row an account (`USAGE_SPANS`: today, 7 days, 30 days, all; dollars when any tokens had a price, else tokens, a dash for none; a Claude folder off the list named unlisted, without limits), each account's limits with how old they are, and notes (the count's start, sums leaving out models without a price, compressed records skipped, files unreadable), `bytesWords(n)`, `money(n)` (`<$0.01` under a cent), `AGENT_POPUP` (560 × 470 px), `AGENT_TABS`, `MIX`; the memory a popup leaves the next one (module state, plain data only): `rememberSession(kept)` and `recallSession(target)` (readSummary's answer per target, the least recently used past `KEPT_SESSIONS` (8) dropped; only an answer with a summary, kept without a failure after it; one with none forgets its target), `forgetPopupMemory()` (for tests) |
 | `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of the listed items shown; per column its Sections among `drawn` (`DRAWN_SECTIONS` by default), a column with none left out, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px), `foldersModel(list, home, t)` → `{ title, local, add, empty, rows }` (the account folders' block: a row `{ id, row, shown, tag, on, forget }` per folder, its path from the home as `~`, what it is and whether found, added or removed, `forget` for an added one; `empty` the line while looking, for none or for a failure; `local`, this computer's only), `FOLDERS_COLUMN` (the left one, below the Agent Section) |
 
 Each of these files' header says what it exports and why.
@@ -4683,7 +4699,7 @@ plain strings (`VIEWER_TABLES`).
 
 | key | English | Korean |
 |---|---|---|
-| `ui.notRepository` | `{folder} is not in a git repository.` | `{folder}은(는) git 저장소 안에 있지 않습니다.` |
+| `ui.notRepository` | `{folder} is not in a git repository.` | `{folder} 폴더는 git 저장소 안에 있지 않습니다.` |
 | `ui.folderGone` | `{folder} no longer exists.` | `{folder} 폴더가 더 이상 없습니다.` |
 | `ui.thisFolder` | `This folder` | `이 폴더` |
 | `ui.loading` | `Loading…` | `로드 중…` |
@@ -4692,8 +4708,8 @@ plain strings (`VIEWER_TABLES`).
 | `ui.anotherRepository` | `{label} (another repository)` | `{label} (다른 저장소)` |
 | `ui.commitPanel` | `Commit panel` | `커밋 패널` |
 | `ui.logPanel` | `Log panel` | `로그 패널` |
-| `ui.notTaken` | `Nothing was started: the {who} that opened this dialog didn't respond. Try again.` | `아무것도 시작하지 않았습니다. 이 창을 연 {who}이(가) 응답하지 않았습니다. 다시 시도하세요.` |
-| `ui.lostWhileRunning` | `The result didn't reach this dialog. The {who} closed while git was running; check the repository before trying again.` | `결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who}이(가) 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.` |
+| `ui.notTaken` | `Nothing was started: the {who} that opened this dialog didn't respond. Try again.` | `아무것도 시작하지 않았습니다. 이 창을 연 {who}에서 응답이 없었습니다. 다시 시도하세요.` |
+| `ui.lostWhileRunning` | `The result didn't reach this dialog. The {who} closed while git was running; check the repository before trying again.` | `결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who} 쪽이 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.` |
 | `ui.lostShownThere` | `The result didn't reach this dialog. The {who} shows how it ended.` | `결과가 이 창에 도착하지 않았습니다. 어떻게 끝났는지는 {who}에 표시됩니다.` |
 | `ui.noRepository` | `No repository to work in.` | `작업할 저장소가 없습니다.` |
 | `ui.gitFailed` | `git failed.` | `git이 실패했습니다.` |
@@ -4740,7 +4756,7 @@ plain strings (`VIEWER_TABLES`).
 | `commit.selectFiles` | `Select files to commit` | `커밋할 파일을 선택하세요` |
 | `commit.specifyMessage` | `Specify a commit message` | `커밋 메시지를 입력하세요` |
 | `commit.noCommitsToAmend` | `No commits to amend yet` | `아직 수정할 커밋이 없습니다` |
-| `commit.amendWarning` | `The last commit is already pushed: after amending it, the next push needs Force Push.` | `마지막 커밋이 이미 푸시되었습니다. 수정한 뒤의 다음 푸시에는 푸시 강제 실행이 필요합니다.` |
+| `commit.amendWarning` | `The last commit is already pushed: after amending it, the next push needs Force Push.` | `마지막 커밋이 이미 푸시되었습니다. 수정하면 다음 푸시에 푸시 강제 실행이 필요합니다.` |
 | `commit.detachedWarning` | `HEAD is detached: a commit made here is on no branch. Create a branch to keep it.` | `HEAD가 분리되어 있습니다. 여기서 만든 커밋은 어느 브랜치에도 없습니다. 보존하려면 브랜치를 만드세요.` |
 | `commit.commitFailed` | `git commit failed.` | `git commit이 실패했습니다.` |
 | `commit.noMessage` | `Specify a commit message.` | `커밋 메시지를 입력하세요.` |
@@ -4755,21 +4771,21 @@ plain strings (`VIEWER_TABLES`).
 
 | key | English | Korean |
 |---|---|---|
-| `log.noCommit` | `No commit {text}` | `커밋 {text}이(가) 없습니다` |
+| `log.noCommit` | `No commit {text}` | `{text} 커밋이 없습니다` |
 | `log.noUser` | `git has no user.name or user.email set.` | `git에 user.name 또는 user.email이 설정되어 있지 않습니다.` |
-| `log.notRemoteBranch` | `'{name}' is not a remote branch.` | `'{name}'은(는) 원격 브랜치가 아닙니다.` |
-| `log.notLocalBranch` | `'{name}' is not a local branch.` | `'{name}'은(는) 로컬 브랜치가 아닙니다.` |
+| `log.notRemoteBranch` | `'{name}' is not a remote branch.` | `원격 브랜치가 아닙니다: '{name}'.` |
+| `log.notLocalBranch` | `'{name}' is not a local branch.` | `로컬 브랜치가 아닙니다: '{name}'.` |
 | `log.enterBranchName` | `Enter a branch name.` | `브랜치 이름을 입력하세요.` |
-| `log.invalidBranchName` | `'{name}' is not a valid branch name.` | `'{name}'은(는) 올바른 브랜치 이름이 아닙니다.` |
-| `log.branchExists` | `Branch '{name}' already exists.` | `브랜치 '{name}'이(가) 이미 있습니다.` |
-| `log.branchUnder` | `'{name}' is taken: branch '{existing}' exists under it.` | `'{name}'은(는) 사용할 수 없습니다: 그 아래에 브랜치 '{existing}'이(가) 있습니다.` |
-| `log.branchAbove` | `Branch '{existing}' exists, so nothing can be named '{existing}/…'.` | `브랜치 '{existing}'이(가) 있으므로 '{existing}/…' 이름은 쓸 수 없습니다.` |
-| `log.notBranchOrCommit` | `'{from}' is not a branch or a commit.` | `'{from}'은(는) 브랜치나 커밋이 아닙니다.` |
-| `log.notFullRef` | `'{from}' is not a full ref name or commit hash.` | `'{from}'은(는) 전체 ref 이름이나 커밋 해시가 아닙니다.` |
-| `log.onlyLocalDelete` | `'{name}' is not a local branch. Only local branches can be deleted.` | `'{name}'은(는) 로컬 브랜치가 아닙니다. 로컬 브랜치만 삭제할 수 있습니다.` |
-| `log.deleteCurrent` | `Cannot delete the current branch '{name}'.` | `현재 브랜치 '{name}'은(는) 삭제할 수 없습니다.` |
+| `log.invalidBranchName` | `'{name}' is not a valid branch name.` | `올바른 브랜치 이름이 아닙니다: '{name}'.` |
+| `log.branchExists` | `Branch '{name}' already exists.` | `'{name}' 브랜치가 이미 있습니다.` |
+| `log.branchUnder` | `'{name}' is taken: branch '{existing}' exists under it.` | `'{name}' 이름은 사용할 수 없습니다: 그 아래에 '{existing}' 브랜치가 있습니다.` |
+| `log.branchAbove` | `Branch '{existing}' exists, so nothing can be named '{existing}/…'.` | `'{existing}' 브랜치가 있으므로 '{existing}/…' 이름은 쓸 수 없습니다.` |
+| `log.notBranchOrCommit` | `'{from}' is not a branch or a commit.` | `브랜치나 커밋이 아닙니다: '{from}'.` |
+| `log.notFullRef` | `'{from}' is not a full ref name or commit hash.` | `전체 ref 이름이나 커밋 해시가 아닙니다: '{from}'.` |
+| `log.onlyLocalDelete` | `'{name}' is not a local branch. Only local branches can be deleted.` | `로컬 브랜치가 아닙니다: '{name}'. 로컬 브랜치만 삭제할 수 있습니다.` |
+| `log.deleteCurrent` | `Cannot delete the current branch '{name}'.` | `'{name}' 브랜치는 현재 브랜치라서 삭제할 수 없습니다.` |
 | `log.unmerged` | `Branch '{name}' has {n} unmerged commit that would be lost. / Branch '{name}' has {n} unmerged commits that would be lost.` | `브랜치 '{name}'에 병합되지 않은 커밋 {n}개가 있어 삭제하면 잃게 됩니다.` |
-| `log.configFailed` | `git config {key} failed.` | `git config {key}이(가) 실패했습니다.` |
+| `log.configFailed` | `git config {key} failed.` | `git config {key} 명령이 실패했습니다.` |
 | `log.last24Hours` | `Last 24 hours` | `지난 24시간` |
 | `log.last7Days` | `Last 7 days` | `지난 7일` |
 | `log.dateFrom` | `From {since}` | `{since}부터` |
@@ -4807,9 +4823,9 @@ plain strings (`VIEWER_TABLES`).
 | `log.clearFilter` | `Clear the {label} filter` | `{label} 필터 지우기` |
 | `log.clearAllFilters` | `Clear all filters` | `모든 필터 지우기` |
 | `log.moreFilters` | `More filters` | `필터 더 보기` |
-| `log.commitNotFound` | `Commit {text} not found.` | `커밋 {text}을(를) 찾을 수 없습니다.` |
-| `log.commitFiltered` | `Commit {text} doesn't match the filters in use.` | `커밋 {text}이(가) 사용 중인 필터와 일치하지 않습니다.` |
-| `log.commitNowhere` | `Commit {text} is not on any branch or tag.` | `커밋 {text}이(가) 어느 브랜치나 태그에도 없습니다.` |
+| `log.commitNotFound` | `Commit {text} not found.` | `{text} 커밋을 찾을 수 없습니다.` |
+| `log.commitFiltered` | `Commit {text} doesn't match the filters in use.` | `{text} 커밋이 사용 중인 필터와 일치하지 않습니다.` |
+| `log.commitNowhere` | `Commit {text} is not on any branch or tag.` | `{text} 커밋이 어느 브랜치나 태그에도 없습니다.` |
 | `log.searchBranches` | `Search branches` | `브랜치 검색` |
 | `log.detached` | `detached` | `분리됨` |
 | `log.noMatchingBranches` | `No matching branches` | `일치하는 브랜치 없음` |
@@ -4858,14 +4874,14 @@ plain strings (`VIEWER_TABLES`).
 |---|---|---|
 | `branches.deleted` | `Deleted branch '{name}' ({hash}).` | `삭제된 브랜치: '{name}' ({hash})` |
 | `branches.restore` | `Restore` | `복원` |
-| `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `브랜치 '{name}'을(를) 복원할 수 없습니다: 커밋을 알 수 없습니다.` |
-| `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `브랜치 '{name}'을(를) 삭제하지 않았습니다: 나중에 복원할 수 있게 기록하지 못했습니다. {err}` |
-| `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `브랜치 '{name}'을(를) 삭제할 수 없습니다: {path}의 worktree에서 체크아웃되어 있습니다.` |
+| `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `'{name}' 브랜치를 복원할 수 없습니다: 커밋을 알 수 없습니다.` |
+| `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `'{name}' 브랜치를 삭제하지 않았습니다: 나중에 복원할 수 있게 기록하지 못했습니다. {err}` |
+| `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path}의 worktree에서 체크아웃되어 있습니다.` |
 | `branches.nameTaken` | `a branch of this name exists now at another commit` | `같은 이름의 브랜치가 지금 다른 커밋에 있습니다` |
 | `branches.skipExists` | `a branch of this name exists now` | `같은 이름의 브랜치가 지금 있습니다` |
 | `branches.notAllRestored` | `Restored 1 branch. Not restored:⏎{list} / Restored {n} branches. Not restored:⏎{list}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}` |
-| `branches.notAllUpstream` | `Restored 1 branch. Restored without their upstream:⏎{untracked} / Restored {n} branches. Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 추적 브랜치는 되돌리지 못한 브랜치:⏎{untracked}` |
-| `branches.notAllRestoredUpstream` | `Restored 1 branch. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked} / Restored {n} branches. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}⏎추적 브랜치는 되돌리지 못한 브랜치:⏎{untracked}` |
+| `branches.notAllUpstream` | `Restored 1 branch. Restored without their upstream:⏎{untracked} / Restored {n} branches. Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 추적 브랜치 없이 복원한 브랜치:⏎{untracked}` |
+| `branches.notAllRestoredUpstream` | `Restored 1 branch. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked} / Restored {n} branches. Not restored:⏎{list}⏎Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}⏎추적 브랜치 없이 복원한 브랜치:⏎{untracked}` |
 | `branches.openDeleted` | `Deleted Branches…` | `삭제된 브랜치…` |
 | `branches.dialogTitle` | `Deleted Branches` | `삭제된 브랜치` |
 | `branches.keptNote` | `Deleted branches are kept for about 30 days.` | `삭제된 브랜치는 약 30일 동안 보관됩니다.` |
@@ -4879,7 +4895,7 @@ plain strings (`VIEWER_TABLES`).
 
 | key | English | Korean |
 |---|---|---|
-| `dialogs.gitCommandFailed` | `{command} failed` | `{command}이(가) 실패했습니다` |
+| `dialogs.gitCommandFailed` | `{command} failed` | `{command} 명령이 실패했습니다` |
 | `dialogs.cancel` | `Cancel` | `취소` |
 | `dialogs.files` | `1 file / {n} files` | `{n}개 파일` |
 | `dialogs.push.title` | `Push Commits` | `커밋 푸시` |
@@ -4894,7 +4910,7 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.push.pushTo` | `Push {branch} to {remote}/{target}` | `{branch}을(를) {remote}/{target}(으)로 푸시` |
 | `dialogs.push.pushingTo` | `Pushing to {remote}…` | `{remote}(으)로 푸시 중…` |
 | `dialogs.push.pushingToRemote` | `Pushing to the remote…` | `원격으로 푸시 중…` |
-| `dialogs.push.willTrack` | `{branch} will track {remote}/{target}` | `{branch}이(가) {remote}/{target}을(를) 추적합니다` |
+| `dialogs.push.willTrack` | `{branch} will track {remote}/{target}` | `{branch} 브랜치가 {remote}/{target} 브랜치를 추적합니다` |
 | `dialogs.push.new` | `New` | `신규` |
 | `dialogs.push.commits` | `1 commit / {n} commits` | `{n}개 커밋` |
 | `dialogs.push.manyCommits` | `{n}+ commits` | `{n}+개 커밋` |
@@ -4908,13 +4924,13 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.push.movedSomething` | `there is something to push now` | `이제 푸시할 것이 있습니다` |
 | `dialogs.push.movedBranch` | `the current branch is {branch} now` | `현재 브랜치가 이제 {branch}입니다` |
 | `dialogs.push.movedDetached` | `the current branch is a detached HEAD now` | `현재 브랜치가 이제 분리된 HEAD입니다` |
-| `dialogs.push.movedTarget` | `it goes to {remote}/{target} now` | `이제 {remote}/{target}(으)로 푸시됩니다` |
+| `dialogs.push.movedTarget` | `it goes to {remote}/{target} now` | `이제 {remote}/{target} 브랜치로 푸시됩니다` |
 | `dialogs.push.movedTop` | `the newest commit to push is a different one now` | `푸시할 최신 커밋이 이제 다른 커밋입니다` |
 | `dialogs.push.detached` | `HEAD is detached: check out a branch to push.` | `HEAD가 분리되어 있습니다. 푸시하려면 브랜치를 체크아웃하세요.` |
 | `dialogs.push.noHead` | `git could not read HEAD.` | `git이 HEAD를 읽지 못했습니다.` |
 | `dialogs.push.noRemoteList` | `git could not list the remotes.` | `git이 원격 목록을 읽지 못했습니다.` |
 | `dialogs.push.noRemote` | `This repository has no remote. Add one first: git remote add origin <url>` | `이 저장소에는 원격이 없습니다. 먼저 원격을 추가하세요: git remote add origin <url>` |
-| `dialogs.push.upstreamUndefined` | `The upstream remote "{remote}" of {branch} is not defined.` | `{branch}의 업스트림 원격 "{remote}"이(가) 정의되어 있지 않습니다.` |
+| `dialogs.push.upstreamUndefined` | `The upstream remote "{remote}" of {branch} is not defined.` | `{branch}의 업스트림 원격이 정의되어 있지 않습니다: "{remote}".` |
 | `dialogs.push.noOrigin` | `{branch} has no upstream branch and there is no remote named "origin".` | `{branch}에 업스트림 브랜치가 없고 "origin"이라는 원격도 없습니다.` |
 | `dialogs.push.protected` | `Force Push is not allowed on the protected branch "{name}".` | `보호된 브랜치 "{name}"에는 푸시 강제 실행을 할 수 없습니다.` |
 | `dialogs.branch.newTitle` | `Create Branch from {label}` | `{label}에서 브랜치 생성` |
@@ -5050,10 +5066,10 @@ plain strings (`VIEWER_TABLES`).
 | `files.name.field` | `Name` | `이름` |
 | `files.name.confirm` | `OK` | `확인` |
 | `files.trash.title` | `Move to Trash` | `휴지통으로 이동` |
-| `files.trash.body` | `Move '{name}' to the Trash?` | `'{name}'을(를) 휴지통으로 이동하시겠습니까?` |
+| `files.trash.body` | `Move '{name}' to the Trash?` | `'{name}' 항목을 휴지통으로 이동하시겠습니까?` |
 | `files.trash.folder` | `The directory and everything in it go to the Trash.` | `디렉터리와 그 안의 모든 항목이 함께 휴지통으로 이동합니다.` |
 | `files.trash.confirm` | `Move to Trash` | `휴지통으로 이동` |
-| `files.fail.exists` | `'{name}' already exists.` | `'{name}'이(가) 이미 있습니다.` |
+| `files.fail.exists` | `'{name}' already exists.` | `'{name}' 항목이 이미 있습니다.` |
 | `files.fail.invalid` | `This name can't be used.` | `이 이름은 쓸 수 없습니다.` |
 | `files.fail.missing` | `The file is no longer there.` | `파일이 더 이상 없습니다.` |
 | `files.fail.denied` | `No permission.` | `권한이 없습니다.` |
@@ -5067,10 +5083,10 @@ plain strings (`VIEWER_TABLES`).
 | `files.fail.pasteInside` | `A directory can't be pasted into itself.` | `디렉터리를 자기 안에 붙여넣을 수 없습니다.` |
 | `files.reveal.outside` | `The file is outside the folder the Files panel shows.` | `파일 패널이 보는 폴더 밖의 파일입니다.` |
 | `files.fail.noTrash` | `This Mac can't move files to the Trash (macOS 15 or later is needed).` | `이 Mac에서는 휴지통으로 이동할 수 없습니다(macOS 15 이상 필요).` |
-| `files.revealFailed` | `Finder could not show this file.` | `Finder에서 이 파일을 보이지 못했습니다.` |
+| `files.revealFailed` | `Finder could not show this file.` | `Finder에서 이 파일을 보여 주지 못했습니다.` |
 | `files.openBeside` | `Open in Right Split` | `오른쪽 분할에서 열기` |
 | `files.openInNewTab` | `Open in New Tab` | `새 탭으로 열기` |
-| `files.besideNone` | `No pane has the focus to open the file beside. Open in New Tab still works.` | `파일을 옆에 열 pane에 포커스가 없습니다. 새 탭으로는 열 수 있습니다.` |
+| `files.besideNone` | `No pane has the focus to open the file beside. Open in New Tab still works.` | `포커스가 있는 pane이 없어 파일을 옆에 열 수 없습니다. 새 탭으로는 열 수 있습니다.` |
 | `files.popup.readOnly` | `Read only` | `읽기 전용` |
 | `files.popup.besideFailed` | `Can't keep the file beside` | `파일을 옆에 둘 수 없습니다` |
 | `files.popup.anchorGone` | `The pane that had the focus when the file opened is closed. Open in New Tab still works.` | `파일을 열 때 포커스가 있던 pane이 닫혔습니다. 새 탭으로는 열 수 있습니다.` |
@@ -5134,7 +5150,9 @@ plain strings (`VIEWER_TABLES`).
   Claude Code session, for a Codex session and for a Claude Code session on another machine (no
   tokens or limits, two items failed), its Git items and its System items, `system-popup`, the System popup
   with its four cells, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
-  popup's three tabs at their fullest, Accounts with more account rows than the tab is tall, and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
+  popup's three tabs at their fullest, Accounts with more account rows than the tab is tall,
+  `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
+  `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
   alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
@@ -6814,7 +6832,7 @@ two emails, and one author reached only by a tag)
 98. With the side panel at 280px in Korean: the toolbar, the Amend line, `커밋` and
     `커밋 및 푸시…`, and the Rollback notice with `복원…` and `x` don't overlap.
 99. In a folder outside a repository, a Commit panel tab says
-    `<folder>은(는) git 저장소 안에 있지 않습니다.`; the app home's `shared.json` has
+    `<folder> 폴더는 git 저장소 안에 있지 않습니다.`; the app home's `shared.json` has
     `"workbench.lang": "ko"`.
 
 **Diff tab follows the file**
@@ -8348,7 +8366,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    pick a folder with session records anyway, and it is added (`accountFolders` `add`); take it
    off the list again.
 11. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
-   Settings popup `Status bar`, `14개 중 14개 보임`, `에이전트`, `계정 폴더` and `시스템`, the Agent
+   Settings popup `Status bar`, `14/14개 표시`, `에이전트`, `계정 폴더` and `시스템`, the Agent
    popup's tabs `이 세션`, `오늘` and `계정`.
 12. In a space on this computer, start Claude Code and send it a prompt: within 5 seconds of the
     answer the bar's left side shows the model and effort, the context with a meter, the cache
@@ -8360,8 +8378,10 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     context, the cache as `<n>m ago`, the tokens without dollars, the limits Codex sent and
     `codex --version`'s version. Step 3's loop with `pgrep -f 'lsof -p'` prints a new pid about
     every 5 seconds while Codex is the Active session.
-15. Point at the usage limits: the tooltip ends `Fetched by <agent> <n> minutes ago`; past 30
-    minutes the item is dim.
+15. Point at the usage limits: the bar shows `7d <n>%` (the 5-hour share after it only from 75%),
+    the tooltip starts with the 7-day limit and its reset (`tomorrow 06:59` or a date when not
+    today) and ends `Fetched by <agent> <age> ago`, in hours from an hour; past 30 minutes the
+    item is dim.
 16. Press the model item: the Agent popup opens right above it, 560×470, the model, effort,
     agent, version and the session's tokens in its header. This session fills within 20
     seconds: the chart, the token mix, the two lists, the sub-agents, the compactions and the
@@ -8371,6 +8391,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     with four sums, limits under the Claude Code ones, the notes at the bottom. With more
     accounts than the tab is tall, the scrollbar shows at the popup's right edge and the wheel
     brings the last account and the notes into view under the header row. Esc closes it.
+    Before This session's first summary, faint blocks stand where its parts go. Press the model
+    item again: This session shows the summary at once, with no blocks, and `Today` starts
+    from faint blocks until its run answers.
 17. Press the model item for a Codex session: This session says why it is empty; Today and
     Accounts work as in step 16.
 18. In the Settings popup, `Account folders` lists `~/.claude` as `Claude Code · found` and

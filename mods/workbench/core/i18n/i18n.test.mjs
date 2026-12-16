@@ -293,7 +293,7 @@ const forms = (value) => (typeof value === "string" ? [value] : value && typeof 
 {
   const ko = translator("ko"), en = translator("en");
   assert.equal(en("ui.notRepository", { folder: "/Users/me/notes" }), "/Users/me/notes is not in a git repository.");
-  assert.equal(ko("ui.notRepository", { folder: "/Users/me/notes" }), "/Users/me/notes은(는) git 저장소 안에 있지 않습니다.");
+  assert.equal(ko("ui.notRepository", { folder: "/Users/me/notes" }), "/Users/me/notes 폴더는 git 저장소 안에 있지 않습니다.");
   assert.equal(en("ui.running", { label: "Committing…" }), "Another git operation is running: Committing…");
   assert.equal(ko("ui.running", { label: "Committing…" }), "다른 git 작업이 실행 중입니다: Committing…");
   assert.equal(en("ui.loading"), "Loading…");

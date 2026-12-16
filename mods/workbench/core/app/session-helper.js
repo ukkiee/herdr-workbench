@@ -215,7 +215,8 @@ export function summaryTarget(state) {
   return { path: at, on: state.machine ?? null, address: state.address };
 }
 
-const sameTarget = (a, b) => Boolean(a && b) && a.path === b.path && (a.on ?? null) === (b.on ?? null);
+// sameTarget(a, b) → whether two targets name the same record on the same machine.
+export const sameTarget = (a, b) => Boolean(a && b) && a.path === b.path && (a.on ?? null) === (b.on ?? null);
 
 // summaryDue(kept, target, now) → whether to sum the target up now: never summed up, another
 // target, or REREAD_MS since the last run ended (BUSY_MS when it found another run out).

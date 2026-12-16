@@ -46,7 +46,7 @@ const all = (name, ctx = {}, t = ko) => look(menuItems(name, everything, ctx), t
     "선택한 변경 내용 되돌리기", "선택한 변경 내용 체리픽", "선택된 변경 사항을 별도의 커밋으로 추출…", "선택된 변경 사항 삭제",
     "패치 생성…", "리비전에서 가져오기", "여기까지의 기록", "상위 항목에 대한 변경 내용 표시",
   ]);
-  assert.deepEqual(all("detailsTools"), ["Diff 표시", "선택한 변경 내용 되돌리기", "여기까지의 기록", "옵션 표시", "모두 펼치기", "모두 접기"]);
+  assert.deepEqual(all("detailsTools"), ["Diff 표시", "선택한 변경 내용 되돌리기", "여기까지의 기록", "보기 옵션", "모두 펼치기", "모두 접기"]);
 }
 
 // The Branch tree: a menu per kind of row, the vertical toolbar, a remote's folder.
@@ -114,7 +114,7 @@ const all = (name, ctx = {}, t = ko) => look(menuItems(name, everything, ctx), t
 
 // The Log toolbar right of the filter row; Regex and Match Case sit in the search box.
 {
-  assert.deepEqual(all("logTools"), ["그래프 옵션", "새로고침", "페치", "Cherry-Pick", "옵션 표시", "해시/브랜치/태그로 이동", "숨기기"]);
+  assert.deepEqual(all("logTools"), ["그래프 옵션", "새로고침", "페치", "Cherry-Pick", "보기 옵션", "해시/브랜치/태그로 이동", "숨기기"]);
   assert.deepEqual(all("logSearch"), ["정규식", "대/소문자 구분"]);
   // A Log tab on a chosen folder has nothing to hide.
   assert.ok(!all("logTools", { fixed: true }).includes("숨기기"));
