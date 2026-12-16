@@ -197,3 +197,10 @@ for (const lang of ["en", "ko"]) {
   assert.equal(label.includes(tr("status.folders.removed")), false, lang + ": " + label);
   assert.equal(label, tr("status.usage.unlistedClaude", { folder: "~/.claude-old" }));
 }
+
+// An account's limits say how old they are by the Status bar's rule: days from 24 hours.
+{
+  const aged = (ms) => accountsModel({ usage: kept(), limits: { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.5, resetsAt: null }], plan: null, fetchedAt: NOW - ms }, fail: null } }, home: "/home/someone" }, t, NOW).rows[0].limits;
+  assert.deepEqual([aged(59000), aged(1017 * 60000), aged(24 * 3600000), aged(2 * 86400000 + 5 * 3600000)],
+    ["7d 50% · as of 59s ago", "7d 50% · as of 16h ago", "7d 50% · as of 1d ago", "7d 50% · as of 2d ago"]);
+}

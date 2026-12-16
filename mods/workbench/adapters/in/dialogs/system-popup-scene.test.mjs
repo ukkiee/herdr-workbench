@@ -251,7 +251,11 @@ const cells = (popup, h) => find(popup.render(h.cx), "system-cell-");
   win = { ...win, visible: true };
   await look();
   assert.equal(ph.notified, 2, "turned stale");
+  // The age shows in whole minutes from a minute: a second more says the same.
   clock += 1000;
+  await look();
+  assert.equal(ph.notified, 2, "the same age");
+  clock += 60000;
   await look();
   assert.equal(ph.notified, 3, "its age");
   popup.close();

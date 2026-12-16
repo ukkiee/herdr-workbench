@@ -6,6 +6,7 @@
 // NOTICE.md). svg() paints them in the text color.
 
 import { ASSETS } from "../../../core/ports/mod-name.js";
+import { formatMonthDay } from "../../../core/i18n/i18n.js";
 
 const PHOSPHOR = `${ASSETS}icons/phosphor/regular/`;
 
@@ -79,20 +80,47 @@ export const clock = (ms) => {
 };
 const TTL_MS = { "5m": 5 * 60000, "1h": 60 * 60000 };
 
-// A limit's reset: the time within a day, else the date and time (12-05 09:00).
-const DAY_MS = 24 * 60 * 60000;
-const resetWords = (at, now) => {
-  if (at - now < DAY_MS) return clock(at);
-  const day = new Date(at);
-  return `${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")} ${clock(at)}`;
+// A limit's reset by the local day it falls on: today the time (06:59), tomorrow "tomorrow" and
+// the time, any other day the date and time (Dec 19 06:59). Days are counted from local
+// midnights, as clock() reads local hours.
+const dayStart = (ms, plus = 0) => {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus).getTime();
+};
+const resetWords = (at, now, t) => {
+  if (dayStart(at) === dayStart(now)) return clock(at);
+  if (dayStart(at) === dayStart(now, 1)) return t("status.resetTomorrow", { time: clock(at) });
+  return t("status.resetOn", { date: formatMonthDay(at, t.lang), time: clock(at) });
 };
 // Limits used this much warn, and this much more show in the bad color.
 const LIMIT_WARN = 0.75, LIMIT_BAD = 0.9;
 
 // The cache item's time left: whole minutes, seconds in the last one.
 const left = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m` : ms > 0 ? `${Math.ceil(ms / 1000)}s` : "0m");
-// How long ago, in a few characters: whole hours, else whole minutes, else seconds.
-const ago = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}h` : ms >= 60000 ? `${Math.floor(ms / 60000)}m` : `${Math.floor(ms / 1000)}s`);
+// How long ago, by one rule wherever an age shows: whole seconds under a minute, whole minutes
+// under an hour, whole hours under a day, else whole days. Each unit: its milliseconds, its
+// letter on the bar, and the message that writes it out.
+const AGE_UNITS = [
+  [24 * 3600000, "d", "status.ageDays"],
+  [3600000, "h", "status.ageHours"],
+  [60000, "m", "status.ageMinutes"],
+  [1000, "s", "status.ageSeconds"],
+];
+const elapsed = (ms) => {
+  const age = Math.max(0, ms);
+  const [size, letter, key] = AGE_UNITS.find(([unit]) => age >= unit) ?? AGE_UNITS[AGE_UNITS.length - 1];
+  return { n: Math.floor(age / size), letter, key };
+};
+// In a few characters: 45s, 3m, 16h, 2d.
+export const ago = (ms) => {
+  const { n, letter } = elapsed(ms);
+  return `${n}${letter}`;
+};
+// Written out in the copy's language: "16 hours" | "16시간".
+export const ageSpan = (ms, t) => {
+  const { n, key } = elapsed(ms);
+  return t(key, { n });
+};
 
 // Per item: the text, the share its meter shows (null: no meter), its warning color, and the
 // tooltip; aged: the tooltip already says how old the value is. A Git item may name its icon's
@@ -127,7 +155,7 @@ const FACES = {
   // records no cache lifetime.
   cache: (v, t) => (v.idle !== undefined ? {
     text: t("status.idleText", { time: ago(v.idle) }), share: null, tone: null,
-    tip: t(v.idle < 120000 ? "status.idleSeconds" : "status.idleMinutes", { agent: v.agent, n: Math.floor(v.idle / (v.idle < 120000 ? 1000 : 60000)) }),
+    tip: t("status.idle", { agent: v.agent, age: ageSpan(v.idle, t) }),
   } : {
     text: left(v.left), share: null, tone: v.left <= 0.2 * (TTL_MS[v.ttl] ?? TTL_MS["5m"]) ? "warn" : null,
     tip: v.left > 0 ? t("status.cache", { ttl: v.ttl, n: Math.max(1, Math.floor(v.left / 60000)) }) : t("status.cacheCold", { ttl: v.ttl }),
@@ -139,17 +167,23 @@ const FACES = {
       tip: v.since === null ? words : `${words} · ${t("status.since", { time: clock(v.since) })}`,
     };
   },
-  // The meter and the text's first window are the shorter limit's; the color the most used one's.
+  // The text and the meter are the 7-day limit's, which every plan has, else the longest there
+  // is (the windows go shortest first). Another window joins the text once it warns, so the
+  // color, the most used window's, has its reason on the bar. The tooltip lists them all, the
+  // one on the bar first.
   limits: (v, t) => {
     const most = Math.max(...v.windows.map((one) => one.used));
     const now = v.fetchedAt + v.age;
-    const windows = v.windows.map((one) => (one.resetsAt === null
+    const main = v.windows.find((one) => one.id === "7d") ?? v.windows[v.windows.length - 1];
+    const rest = v.windows.filter((one) => one !== main);
+    const words = (one) => `${one.id} ${percent(one.used)}%`;
+    const windows = [main, ...rest].map((one) => (one.resetsAt === null
       ? t("status.limitsWindowOnly", { window: one.id, percent: percent(one.used) })
-      : t("status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now) })));
+      : t("status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now, t) })));
     return {
-      text: v.windows.map((one) => `${one.id} ${percent(one.used)}%`).join(" · "), share: v.windows[0].used,
+      text: [main, ...rest.filter((one) => one.used >= LIMIT_WARN)].map(words).join(" · "), share: main.used,
       tone: most >= LIMIT_BAD ? "bad" : most >= LIMIT_WARN ? "warn" : null, aged: true,
-      tip: [...windows, ...(v.plan ? [t("status.limitsPlan", { plan: v.plan })] : []), t(v.age < 120000 ? "status.fetchedSeconds" : "status.fetchedMinutes", { agent: v.agent, n: Math.floor(v.age / (v.age < 120000 ? 1000 : 60000)) })].join(" · "),
+      tip: [...windows, ...(v.plan ? [t("status.limitsPlan", { plan: v.plan })] : []), t("status.fetched", { agent: v.agent, age: ageSpan(v.age, t) })].join(" · "),
     };
   },
   version: (v, t) => ({ text: v.version, share: null, tone: null, tip: t("status.version", { agent: v.agent, version: v.version }) }),
@@ -162,11 +196,8 @@ const FACES = {
   disk: (v, t) => ({ text: `${percent(v.used)}%`, share: v.used, tone: v.used > 0.9 ? "warn" : null, tip: t("status.disk", { percent: percent(v.used), free: Math.round(v.free / GiB) }) }),
 };
 
-// How long ago a stale value was read: seconds under two minutes, else whole minutes.
-export function ageWords(ms, t) {
-  const seconds = Math.floor(ms / 1000);
-  return seconds < 120 ? t("status.seconds", { n: seconds }) : t("status.minutes", { n: Math.floor(seconds / 60) });
-}
+// How long ago a stale value was read, by ageSpan's rule.
+export const ageWords = (ms, t) => t("status.readAgo", { age: ageSpan(ms, t) });
 
 // faceOf(item, t) → { id, icon, image?, iconColor?, parts?, badge?, text, cells, tone, dim, tip }, or null
 // for a hidden item. cells: null when there is no value to measure. tone: null | "warn" | "bad".

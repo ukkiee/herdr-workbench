@@ -1897,7 +1897,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   나오지 않아, 블록과 Status bar는 같은 저장소를 따로 읽는다(7절).
 - **긴 글은 줄이고, 좁으면 왼쪽 구역이 먼저 물러난다**(`view-status-bar.js`의 `TEXT_MAX`, `zone`). 항목의 글은
   240px(막대의 12px 고정폭 글꼴로 약 33자)까지이고 넘으면 끝을 `…`로 줄인다. 흔한 브랜치 이름이 들어가고, 다른 항목의
-  가장 넓은 글(`5h 82% · 7d 41%`)의 약 두 배다. 전체 이름은 툴팁에 남는다. 막대가 모든 항목을 담기에 좁으면 Agent·Git
+  가장 넓은 글(`7d 41% · 5h 82%`)의 약 두 배다. 전체 이름은 툴팁에 남는다. 막대가 모든 항목을 담기에 좁으면 Agent·Git
   구역(`status-left`)이 줄어들며 오른쪽 끝이 잘리고(`min_w(0)`, `overflow_hidden()`), System 구역과 설정 단추는
   `flex_none()`이라 폭을 지킨다. 200자 브랜치가 System Section과 설정 단추를 막대 밖으로 밀지 않게 하기 위해서다.
 - **창이 보일 때만 Git을 읽는다.** `hostWidget`의 `quiet`가 peek 중, 창이 보이지 않을 때(`window().visible` 거짓), Git
@@ -2020,7 +2020,12 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `~/.claude`는 옆의 `~/.claude.json`)은 1 MiB를 넘게 자라므로, `cachedUsageUtilization`과 `oauthAccount` 두 최상위 키의
   줄만 출력한다. 문서 없는 내부 캐시라 키가 없거나 모양이 다르면 짐작하지 않고 failed다. 60초(`LIMITS_MS`)마다 읽고,
   Claude Code가 받은 지 30분(`LIMITS_STALE_MS`, 5시간 창의 10분의 1)이 넘은 값은 흐리게 그린다. Claude Code가 이 값을 고치는
-  때가 일정하지 않아 그 주기로 기준을 정할 수 없다.
+  때가 일정하지 않아 그 주기로 기준을 정할 수 없다. 막대의 글과 미터는 7일 창이고(없으면 가장 긴 창), 다른 창은 경고 기준
+  (75%) 이상일 때만 글 뒤에 붙는다(`status-face.js` `limits`). 5시간 창은 캐시에 있을 때도 없을 때도 있어, 그 창을 앞에 두면
+  같은 계정의 글이 읽을 때마다 바뀐다. 색은 가장 많이 쓴 창을 따르므로, 그 창이 글에 보여야 색의 이유가 보인다. 초기화
+  시각은 현지 날짜로 오늘이면 시각만, 내일이면 `tomorrow`·`내일`을, 그 뒤면 날짜를 붙인다. 받은 지 지난 시간을 비롯한
+  Status bar와 Agent popup의 모든 경과 시간은 한 규칙(`ago`·`ageSpan`)으로 쓴다: 1분 미만은 초, 1시간 미만은 분, 하루 미만은
+  시간, 그 뒤는 일(모두 내림).
 - **Codex는 프로세스가 연 rollout으로 찾는다**(`codex-session.js`). `lsof -p <pid>`가 준 `rollout-*.jsonl` 가운데 Codex 계정
   폴더 `sessions/`의 실제 경로 아래이고 첫 줄 `session_meta`의 `source`가 `"cli"`인 것이 정확히 하나일 때만 그 세션이다.
   프로세스는 하위 에이전트의 rollout도 열어 두고, resume한 세션은 옛 rollout에 이어 써서 이름의 시각으로는 이을 수 없다.

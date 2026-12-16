@@ -57,7 +57,7 @@ const byId = (popup) => Object.fromEntries(popup.cells.map((cell) => [cell.id, c
   const cells = byId(popup);
   assert.equal(cells.cpu, undefined);
   assert.deepEqual(cells.memory, { id: "memory", title: "Memory", big: "—", detail: null, lit: null, tone: null, chart: null, dim: true, note: "vm_stat gave no answer" });
-  assert.deepEqual([cells.pressure.big, cells.pressure.lit, cells.pressure.dim, cells.pressure.note], ["normal", 0, true, "Read 70 seconds ago"]);
+  assert.deepEqual([cells.pressure.big, cells.pressure.lit, cells.pressure.dim, cells.pressure.note], ["normal", 0, true, "Read 1 minute ago"]);
   assert.deepEqual([cells.disk.big, cells.disk.dim, cells.disk.note], ["50%", true, "df failed (exit 1): df: broke"]);
 }
 

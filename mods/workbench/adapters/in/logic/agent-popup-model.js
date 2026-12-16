@@ -3,7 +3,7 @@
 // usage index (usage-index.js readUsage), in the copy's language. Pure: no `herdr`, tested by
 // agent-popup-model.test.mjs.
 
-import { compact, grouped, dollars, clock, percent as percentOf } from "./status-face.js";
+import { compact, grouped, dollars, clock, ago, percent as percentOf } from "./status-face.js";
 import { summaryDue } from "../../../core/app/session-helper.js";
 import { usageDue } from "../../../core/app/usage-index.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
@@ -258,9 +258,7 @@ function accountWords(one, home, t) {
 function limitsWords(limits, fail, now, t) {
   if (!limits) return fail ? t(fail.key, fail.args) : null;
   const windows = limits.windows.map((one) => t("status.usage.window", { window: one.id, percent: percentOf(one.used) }));
-  const age = Math.max(0, now - limits.fetchedAt);
-  const ago = age >= 3600000 ? Math.floor(age / 3600000) + "h" : age >= 60000 ? Math.floor(age / 60000) + "m" : Math.floor(age / 1000) + "s";
-  return [...windows, ...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago })].join(" · ");
+  return [...windows, ...(limits.plan ? [t("status.limitsPlan", { plan: limits.plan })] : []), t("status.usage.limitsAge", { age: ago(now - limits.fetchedAt) })].join(" · ");
 }
 
 // accountsModel(view, t, now) → what the Accounts tab shows:
