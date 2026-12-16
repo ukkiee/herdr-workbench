@@ -143,6 +143,8 @@ function openBar(lang = "en") {
   const h = host();
   const bar = new StatusBar();
   Object.assign(bar, { t: translator(lang), lang, bus });
+  // No folder to follow: the Agent items show without waiting on a Git read (status-bar-scene.test.mjs).
+  bar.where = () => ({ folder: null, on: null });
   bar.init({ view: "status-bar" }, h.cx);
   for (const one of h.timers) if (one.after === 0) one.fn(h.cx);
   return { bar, h };

@@ -297,7 +297,7 @@ export default class Budget extends View {
     const git = GIT.map(face).filter(Boolean);
     keepFaces("git", "folder-0", git);
     const faces = [
-      ...heldFaces("agent", "agent-0", ON.agent).map((one) => ({ section: "agent", face: one })),
+      ...heldFaces("agent", "agent-0").map((one) => ({ section: "agent", face: one })),
       ...git.map((one) => ({ section: "git", face: one })),
       ...SYSTEM.map((item) => ({ section: "system", face: face(item) })),
     ];

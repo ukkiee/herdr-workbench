@@ -1129,9 +1129,11 @@ the pull request while its item is off.
 
 When the focus moves to another agent or folder (another space or pane), the bar keeps its
 place. An agent or folder it showed before shows what it showed then, at full strength; one it
-hasn't shows `—` for each item (in a folder, for the branch alone). The new read's values take
-their place once it answers. Until then those items can't be pressed and have no tooltip. The bar
-keeps what it showed for the last 8 agents and the last 8 folders.
+hasn't keeps showing what the bar showed just before the move. Once the agent, the folder and
+the pull request are all read, their values take over together, in one step. A read still
+unanswered after 2 seconds is no longer waited for: from then on each part changes as its own read
+answers. Until its values show, a part can't be pressed and has no tooltip. The bar keeps what it
+showed for the last 8 agents and the last 8 folders.
 
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
   the Status bar settings: every item the bar can show on this computer, by Section, each with a

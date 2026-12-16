@@ -529,6 +529,9 @@ const ringGit = async (h, which) => {
     await h.settle();
   }
 };
+// git, then the pull request read render asks for once the branch is known: a copy that starts
+// shows the Git Section once both answered.
+const readGitAndPr = async (bar, h) => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
 const gitExecs = () => execs.filter(isGit);
 const idOf = (n) => n.calls.id[0].split("~")[0];
 
@@ -542,6 +545,9 @@ const idOf = (n) => n.calls.id[0].split("~")[0];
   await ringGit(h, (one) => one.after === 0);
   assert.ok(gitExecs().length > 0);
   assert.deepEqual(gitExecs().filter((args) => args[2]?.on !== "m2"), [], "every git call on the space's machine");
+  // The pull request read render asks for once the branch is known: the Section shows with it.
+  items(bar, h);
+  await ringGit(h, (one) => one.after === 0);
   const drawn = Object.fromEntries(items(bar, h).map((n) => [idOf(n), n]));
   assert.deepEqual(Object.keys(drawn).filter((id) => /branch|sync|operation/.test(id)), ["status-item-branch", "status-item-sync"]);
   const branch = drawn["status-item-branch"];
@@ -599,7 +605,7 @@ const idOf = (n) => n.calls.id[0].split("~")[0];
   raw(repo, ["fetch", "-q"]);
   assert.throws(() => raw(repo, ["merge", "-q", "origin/main"]));
   const { bar, h } = openOn("ko");
-  await ringGit(h, (one) => one.after === 0);
+  await readGitAndPr(bar, h);
   const git = items(bar, h).filter((n) => /branch|sync|operation/.test(idOf(n)));
   assert.deepEqual(git.map((n) => idOf(n)), ["status-item-operation"]);
   assert.equal(textOf(git[0]), translator("ko")("ops.merging", { name: "main" }));
@@ -617,6 +623,7 @@ const idOf = (n) => n.calls.id[0].split("~")[0];
   win = { platform: "macos", visible: true, active: true };
   await ringGit(h, (one) => one.every === 1000);
   assert.ok(gitExecs().length > 0, "read once it shows");
+  await readGitAndPr(bar, h);
   assert.equal(textOf(find(bar.render(h.cx), "status-item-branch")[0]), "main");
 }
 
@@ -630,7 +637,7 @@ const idOf = (n) => n.calls.id[0].split("~")[0];
   commit(heard, "h1");
   const { bar, h } = open();
   bar.where = () => ({ folder: heard, on: "m2", space: "s1" });
-  await ringGit(h, (one) => one.after === 0);
+  await readGitAndPr(bar, h);
   const ahead = () => textOf(find(bar.render(h.cx), "status-item-sync")[0]);
   const count = () => raw(heard, ["rev-list", "--count", "@{u}..HEAD"]);
   assert.equal(ahead(), count());
@@ -1031,8 +1038,8 @@ const ghAnswer = async (cmd, args) => {
 }
 
 // ---- Moving the focus. On an agent or a folder the focus moves to, the bar draws at once what it
-// drew there last, at full strength and inert (no press, no tooltip), or a dash where each item
-// goes; this visit's read answering brings back the read faces and the presses.
+// drew there last, at full strength and inert (no press, no tooltip), or else what it drew the frame
+// before the move; this visit's reads all answering bring back the read faces and the presses.
 const AGENT_IDS = ["model", "context", "cache", "tokens", "limits", "version"];
 const GIT_IDS = ["branch", "sync", "operation", "pr"];
 const look = (n) => ({ id: idOf(n).slice("status-item-".length), text: textOf(n), press: Boolean(n.calls.on_mouse_down), tip: Boolean(n.calls.tooltip), dim: "opacity" in n.calls });
@@ -1087,22 +1094,21 @@ const onA = () => focusOn("s1", "p1", "t1"), onB = () => focusOn("s2", "p2", "t2
 const clocked = (bar) => { const clock = { shift: 0 }; bar.port.now = () => Date.now() + clock.shift; return clock; };
 const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
 
-// The Agent Section: (a) an agent never read draws a dash for each item, (b) one read before draws
+// The Agent Section: (a) an agent never read draws the faces of the frame before, (b) one read before draws
 // its faces inert until this visit's read answers, (e) a space with no Active session has none.
 {
   twoAgents();
   onA();
   const { bar, h } = open();
   clocked(bar);
-  ring(h, "after", 0);
-  await h.settle();
+  await ringGit(h, (t) => t.after === 0);
   const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
   const liveA = agentNow();
   assert.equal(liveA[0].text, "Opus 5.5 · high");
   assert.deepEqual(liveA.map((one) => [one.id, one.press, one.tip, one.dim]), AGENT_IDS.map((id) => [id, true, true, false]));
 
   onB();
-  assert.deepEqual(agentNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), AGENT_IDS.map((id) => [id, "—", false, false, false]), "a place for each item, never read");
+  assert.deepEqual(agentNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), liveA.map((one) => [one.id, one.text, false, false, false]), "never read: A's faces of the frame before, inert");
   await readNow(bar, h);
   const liveB = agentNow();
   assert.equal(liveB[0].text, "Opus 5.5 · low");
@@ -1164,8 +1170,7 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   onA();
   const { bar, h } = open();
   clocked(bar);
-  ring(h, "after", 0);
-  await h.settle();
+  await ringGit(h, (t) => t.after === 0);
   const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
   assert.deepEqual(agentNow().map((one) => [one.id, one.press]), AGENT_IDS.map((id) => [id, true]), "every item, read");
   assert.equal(agentNow()[0].text, "Opus 5.5 · high");
@@ -1186,8 +1191,7 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   onB();
   const { bar, h } = open();
   const clock = clocked(bar);
-  ring(h, "after", 0);
-  await h.settle();
+  await ringGit(h, (t) => t.after === 0);
   bar.bus = { id: "bar", wait: () => new Promise(() => {}) };
   overlays = [];
   const modelPress = () => find(bar.render(h.cx), "status-item-model")[0].calls.on_mouse_down[1];
@@ -1217,15 +1221,13 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   onA();
   const one = open();
   clocked(one.bar);
-  ring(one.h, "after", 0);
-  await one.h.settle();
+  await ringGit(one.h, (t) => t.after === 0);
   const liveA = sectionOf(one.bar.render(one.h.cx), AGENT_IDS);
   onB();
   const two = open("en", { keep: true });
   assert.deepEqual(sectionOf(two.bar.render(two.h.cx), ["cpu", "memory", "pressure", "disk"]).map((s) => [s.id, s.text]), [["cpu", "29%"], ["memory", "41.4G"], ["pressure", "14.8G"], ["disk", "76%"]], "the System read before, on the first frame");
   clocked(two.bar);
-  ring(two.h, "after", 0);
-  await two.h.settle();
+  await ringGit(two.h, (t) => t.after === 0);
   const liveB = sectionOf(two.bar.render(two.h.cx), AGENT_IDS);
   // The first copy redraws on A, then moves to B: B's faces, which the other copy read.
   onA();
@@ -1237,8 +1239,8 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
-// (c) The Git Section by the focused folder and its machine: a place for the branch in a folder
-// never read, what showed before in one read, inert until this visit's read answers, a quick round
+// (c) The Git Section by the focused folder and its machine: the faces of the frame before in a
+// folder never read, what showed before in one read, inert until this visit's read answers, a quick round
 // trip included; none in a folder found to hold no repository. (d) A press after the focus moved
 // opens nothing.
 {
@@ -1254,12 +1256,14 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
   const gitNow = () => sectionOf(bar.render(h.cx), GIT_IDS);
   const branch = () => gitNow().filter((one) => one.id === "branch").map((one) => [one.text, one.press, one.tip, one.dim]);
-  const readGit = () => ringGit(h, (one) => one.after === 0);
+  // git, then the pull request read render asks for once the branch is known.
+  const readGit = async () => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
   await readGit();
   assert.deepEqual(branch(), [["main", true, true, false]]);
+  const liveMain = gitNow();
 
   at = other;
-  assert.deepEqual(gitNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), [["branch", "—", false, false, false]], "a place for the branch alone");
+  assert.deepEqual(gitNow().map((one) => [one.id, one.text, one.press, one.tip, one.dim]), liveMain.map((one) => [one.id, one.text, false, false, false]), "never read: the faces of the frame before, inert");
   await readGit();
   assert.deepEqual(branch(), [["next", true, true, false]]);
 
@@ -1298,6 +1302,130 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   press(PRESS_AT, h.cx);
   await Promise.resolve();
   assert.equal(overlays.length, 0, "the focus moved since the frame: opens nothing");
+}
+
+
+// ---- Swapping at once. On a move, each Section holds what it drew until every read this visit
+// makes (the agent, git, then the pull request) answered, and then all of them change in the same
+// frame; never a dash. Past SWAP_MS each changes as its read answers. A read not made (no agent
+// there) is not waited for.
+{
+  twoAgents();
+  const agentAnswer = answer;
+  answer = (cmd, args) => (Array.isArray(args) && args.includes("--include") ? ghAnswer(cmd, args) : agentAnswer(cmd, args));
+  const plainRepo = join(tmp, "repo-c");
+  raw(tmp, ["clone", "-q", origin, plainRepo]);
+  // s1: A in repo (no pull request read on GitHub), s2: B in the GitHub clone, s3: no agent.
+  const FOLDERS = { s1: repo, s2: ghRepo, s3: plainRepo };
+  const LEFT = [...AGENT_IDS, ...GIT_IDS];
+  const shape = (faces) => faces.map((one) => [one.id, one.text, one.press, one.tip, one.dim]);
+  const inert = (faces) => faces.map((one) => [one.id, one.text, false, false, false]);
+  const after0 = (one) => one.after === 0;
+  const start = () => {
+    const { bar, h } = open();
+    const clock = clocked(bar);
+    bar.where = () => ({ folder: FOLDERS[ws.focused?.space] ?? null, on: "m2", space: ws.focused?.space ?? null });
+    bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+    const left = () => sectionOf(bar.render(h.cx), LEFT);
+    // Every read on the focus now: the choices, the agent and git, then the pull request render asks for.
+    const settleAll = async () => { await ringGit(h, after0); bar.render(h.cx); await ringGit(h, after0); };
+    return { bar, h, clock, left, settleAll };
+  };
+
+  // A copy that starts: nothing on the left, no dash, until every read answered; then all at once.
+  onA();
+  const { bar, h, left, settleAll } = start();
+  assert.deepEqual(left(), [], "the first frame draws nothing on the left");
+  ring(h, "after", 0);
+  await h.settle();
+  assert.ok(bar.agentLive() && !bar.gitLive(), "the agent answered, git not yet");
+  assert.deepEqual(left(), [], "the agent alone shows nothing");
+  await ringGit(h, after0);
+  assert.ok(bar.gitLive());
+  assert.deepEqual(left(), [], "the pull request still to answer");
+  await ringGit(h, after0);
+  const liveA = left();
+  assert.ok(["model", "branch"].every((id) => liveA.some((one) => one.id === id)) && liveA.every((one) => one.press && !one.dim), "every read in the same frame");
+
+  // B never read: A's faces, inert, until B's agent, git and pull request all answered.
+  onB();
+  assert.deepEqual(shape(left()), inert(liveA), "A's faces of the frame before, inert");
+  await readNow(bar, h);
+  assert.ok(bar.agentLive());
+  assert.deepEqual(shape(left()), inert(liveA), "B's agent alone changes nothing");
+  await ringGit(h, after0);
+  assert.ok(bar.gitLive());
+  assert.deepEqual(shape(left()), inert(liveA), "B's pull request still to answer");
+  await ringGit(h, after0);
+  const liveB = left();
+  assert.equal(liveB.find((one) => one.id === "model")?.text, "Opus 5.5 · low");
+  assert.equal(liveB.find((one) => one.id === "pr")?.text, "#12");
+  assert.ok(liveB.every((one) => one.press && !one.dim), "B's three in the same frame");
+
+  // Back on A, kept: its faces from the first frame, inert until every read answered.
+  onA();
+  assert.deepEqual(shape(left()), inert(liveA), "A as kept");
+  await readNow(bar, h);
+  assert.deepEqual(shape(left()), inert(liveA), "A's agent alone changes nothing");
+  await settleAll();
+  assert.deepEqual(shape(left()), shape(liveA));
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+{
+  // Git still unanswered at SWAP_MS: one timer redraws then, the agent shows its read and the Git
+  // Section A's faces, inert, until git answers.
+  const { SWAP_MS } = await import("./view-status-bar.js");
+  onA();
+  const { bar, h, clock, left, settleAll } = (() => {
+    const one = open();
+    const clock = clocked(one.bar);
+    one.bar.where = () => ({ folder: { s1: repo, s2: ghRepo }[ws.focused?.space] ?? null, on: "m2", space: ws.focused?.space ?? null });
+    one.bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+    return { ...one, clock, left: () => sectionOf(one.bar.render(one.h.cx), [...AGENT_IDS, ...GIT_IDS]),
+      settleAll: async () => { await ringGit(one.h, (t) => t.after === 0); one.bar.render(one.h.cx); await ringGit(one.h, (t) => t.after === 0); } };
+  })();
+  await settleAll();
+  const liveA = left();
+  const gitA = liveA.filter((one) => GIT_IDS.includes(one.id));
+  const repeating = h.timers.filter((one) => one.every).length;
+  onB();
+  left();
+  await readNow(bar, h);
+  assert.ok(left().every((one) => !one.press), "before SWAP_MS, all held");
+  const swaps = h.timers.filter((one) => one.after > 0 && one.after <= SWAP_MS);
+  assert.ok(swaps.length >= 1, "a one-shot timer for SWAP_MS");
+  clock.shift += SWAP_MS;
+  for (const one of swaps) one.fn(h.cx);
+  const capped = left();
+  const agentB = capped.filter((one) => AGENT_IDS.includes(one.id));
+  assert.equal(agentB[0]?.text, "Opus 5.5 · low");
+  assert.ok(agentB.every((one) => one.press), "the agent's read shows");
+  assert.deepEqual(capped.filter((one) => GIT_IDS.includes(one.id)).map((one) => [one.id, one.text, one.press]), gitA.map((one) => [one.id, one.text, false]), "git: A's faces, inert");
+  assert.equal(h.timers.filter((one) => one.every).length, repeating, "no repeating timer added");
+  await settleAll();
+  const all = left();
+  assert.equal(all.find((one) => one.id === "pr")?.text, "#12");
+  assert.ok(all.every((one) => one.press));
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+{
+  // No agent where the focus goes: only git (and its pull request read) is waited for.
+  onA();
+  const one = open();
+  clocked(one.bar);
+  one.bar.where = () => ({ folder: { s1: repo, s3: join(tmp, "repo-c") }[ws.focused?.space] ?? null, on: "m2", space: ws.focused?.space ?? null });
+  one.bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const left = () => sectionOf(one.bar.render(one.h.cx), [...AGENT_IDS, ...GIT_IDS]);
+  const settleAll = async () => { await ringGit(one.h, (t) => t.after === 0); one.bar.render(one.h.cx); await ringGit(one.h, (t) => t.after === 0); };
+  await settleAll();
+  const liveA = left();
+  onShell();
+  assert.deepEqual(left().map((f) => [f.id, f.text, f.press]), liveA.map((f) => [f.id, f.text, false]), "A's faces, inert");
+  await settleAll();
+  const shell = left();
+  assert.deepEqual(shell.filter((f) => AGENT_IDS.includes(f.id)), [], "no Agent Section");
+  assert.ok(shell.some((f) => f.id === "branch") && shell.every((f) => f.press), "git's read, without an agent read");
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
 console.log("ok");
