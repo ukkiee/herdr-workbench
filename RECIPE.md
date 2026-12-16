@@ -1328,7 +1328,9 @@ is then the bar's top. An item only as tall as its text would put the popup that
   items, the Git items and the pull request change to this visit's values in the same frame and
   can be pressed. A read still unanswered 2 s (`SWAP_MS`) after its visit began is no longer
   waited for: from then on each part changes as its own read answers, the others staying held.
-  One one-shot timer redraws the bar at `SWAP_MS`; no animation.
+  Once git's read shows, the pull request place holds only the face kept for this folder: on a
+  folder never drawn it stays empty until the pull request read answers, as the one held from the
+  frame before is another folder's and would sit beside this branch. One one-shot timer redraws the bar at `SWAP_MS`; no animation.
 - **The settings button** at the right end: `sliders-horizontal.svg` at 12px in `muted`, tooltip
   `Status bar settings`. A press on it, or a right press anywhere on the bar, opens the
   Settings popup; a press on a System item opens the System popup right above it with its right
@@ -8405,7 +8407,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     Agent Section empties within 5 seconds. A space where no agent was focused has none.
     Reinstall, then move between two spaces, each with an agent in a repository: the left side
     never shows `—`; it keeps the space before's items, not pressable, and then changes the
-    Agent and Git items and the pull request in the same frame, within about 2 seconds.
+    Agent and Git items and the pull request in the same frame, within about 2 seconds. With
+    the network cut off (so gh answers late), move from a repository showing a pull request to one
+    the bar never showed: after about 2 seconds its branch shows with no pull request beside it.
 14. In a space on this computer, start Codex and send it a prompt: the model and effort, the
     context, the cache as `<n>m ago`, the tokens without dollars, the limits Codex sent and
     `codex --version`'s version. Step 3's loop with `pgrep -f 'lsof -p'` prints a new pid about

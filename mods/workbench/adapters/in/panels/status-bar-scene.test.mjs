@@ -1428,4 +1428,51 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
+{
+  // Past SWAP_MS with git answered and the pull request not yet: the Git Section shows its read,
+  // and the pull request place holds only what is kept for this folder. One borrowed from the
+  // folder before (the frame before) would sit beside another branch.
+  const { SWAP_MS } = await import("./view-status-bar.js");
+  onB();
+  const one = open();
+  const clock = clocked(one.bar);
+  one.bar.where = () => ({ folder: { s1: repo, s2: ghRepo }[ws.focused?.space] ?? null, on: "m2", space: ws.focused?.space ?? null });
+  one.bar.widget.stay = { moved() {}, hold: () => false, late: () => false };
+  const left = () => sectionOf(one.bar.render(one.h.cx), [...AGENT_IDS, ...GIT_IDS]);
+  const settleAll = async () => { await ringGit(one.h, (t) => t.after === 0); one.bar.render(one.h.cx); await ringGit(one.h, (t) => t.after === 0); };
+  const pastSwap = () => { clock.shift += SWAP_MS; for (const t of one.h.timers.filter((t) => t.after > 0 && t.after <= SWAP_MS)) t.fn(one.h.cx); };
+  const prOf = (faces) => faces.filter((f) => f.id === "pr").map((f) => [f.text, f.press]);
+  await settleAll();
+  assert.deepEqual(prOf(left()), [["#12", true]]);
+  const branchB = left().find((f) => f.id === "branch")?.text;
+
+  // A never read: git answers, then SWAP_MS passes before its pull request read does.
+  onA();
+  left();
+  await readNow(one.bar, one.h);
+  await ringGit(one.h, (t) => t.after === 0);
+  assert.ok(one.bar.gitLive() && one.bar.prSeen !== one.bar.gitVisit.id, "git answered, the pull request not yet");
+  pastSwap();
+  const capped = left();
+  assert.ok(capped.some((f) => f.id === "branch" && f.press), "A's branch, read on this visit");
+  assert.deepEqual(prOf(capped), [], "no pull request of the folder before beside A's branch");
+  await ringGit(one.h, (t) => t.after === 0);
+  assert.equal(one.bar.prSeen, one.bar.gitVisit.id);
+  assert.deepEqual(prOf(left()), [], "A's own pull request read: none on a folder not on GitHub");
+
+  // Back on B, kept: its own pull request, inert, until its read answers.
+  onB();
+  left();
+  await readNow(one.bar, one.h);
+  await ringGit(one.h, (t) => t.after === 0);
+  assert.ok(one.bar.gitLive() && one.bar.prSeen !== one.bar.gitVisit.id);
+  pastSwap();
+  const kept = left();
+  assert.equal(kept.find((f) => f.id === "branch")?.text, branchB);
+  assert.deepEqual(prOf(kept), [["#12", false]], "B's kept pull request, inert");
+  await ringGit(one.h, (t) => t.after === 0);
+  assert.deepEqual(prOf(left()), [["#12", true]]);
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
 console.log("ok");

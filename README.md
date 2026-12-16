@@ -1132,7 +1132,8 @@ place. An agent or folder it showed before shows what it showed then, at full st
 hasn't keeps showing what the bar showed just before the move. Once the agent, the folder and
 the pull request are all read, their values take over together, in one step. A read still
 unanswered after 2 seconds is no longer waited for: from then on each part changes as its own read
-answers. Until its values show, a part can't be pressed and has no tooltip. The bar keeps what it
+answers. Beside the branch of a folder the bar never showed, the pull request place stays empty
+until its own read answers. Until its values show, a part can't be pressed and has no tooltip. The bar keeps what it
 showed for the last 8 agents and the last 8 folders.
 
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
