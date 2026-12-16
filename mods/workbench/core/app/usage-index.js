@@ -31,6 +31,7 @@
 
 import { runHelper } from "./node-helper.js";
 import { priceRules } from "../domain/claude-models.js";
+import { AGENT_READERS, readerByKey } from "../domain/agent-readers.js";
 import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 
 // The index file's name in the app's Workbench folder.
@@ -49,8 +50,9 @@ export const TODAY_ROWS = 6;
 // How many days, today the last, the summary sums a day each for the Today tab's chart.
 export const USAGE_DAYS = 30;
 
-// What the helper prices with and how long its lists are: one JSON argument.
-export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS };
+// What the helper prices with, how long its lists are, and the order of the agent reader table's
+// keys, in which the accounts of no folder are listed: one JSON argument.
+export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS, kinds: AGENT_READERS.map((one) => one.key) };
 
 // Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
 // account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
@@ -419,7 +421,7 @@ function summary(state) {
   sessions.sort(order);
   const listed = [...projects.values()].sort(order);
   const accounts = [...rows.values()].filter((row) => row.path || row.all[0] > 0);
-  const kindOrder = (one) => (one.path ? 0 : one.kind === "claude" ? 0 : 1);
+  const kindOrder = (one) => (one.path ? 0 : Math.max(0, R.kinds.indexOf(one.kind)));
   accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
     ok: true, done: state.done, started: index.started, since, today, ends, total: day,
@@ -467,7 +469,7 @@ export function usageDue(kept, now) {
 const num = (v) => Number.isFinite(v) && v >= 0;
 const numOrNull = (v) => v === null || num(v);
 const textOrNull = (v) => v === null || typeof v === "string";
-const KINDS = new Set(["claude", "codex"]);
+const KINDS = new Set(AGENT_READERS.map((one) => one.key));
 // A sum: [tokens, dollars of the priced ones, tokens without a list price].
 const isSum = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
 const list = (v, max, each) => Array.isArray(v) && v.length <= max && v.every(each);
@@ -521,13 +523,14 @@ export function takeUsage(value) {
 }
 
 // accountLimits(port, home, accounts, kept, now) → { [path]: { at, limits, fail } } for every
-// Claude account folder: claude-limits.js's, read again LIMITS_MS after the last read; a read that
-// failed keeps the limits before it, with fail its msg. Each is read in the folder found (its
-// real path), the account the limits are kept for (agent-popup-model.js rememberUsage).
+// account folder of an agent whose limits are beside it (agent-readers.js limits "account"):
+// claude-limits.js's, read again LIMITS_MS after the last read; a read that failed keeps the
+// limits before it, with fail its msg. Each is read in the folder found (its real path), the
+// account the limits are kept for (agent-popup-model.js rememberUsage).
 export async function accountLimits(port, home, accounts, kept, now) {
   const out = {};
   for (const account of accounts) {
-    if (account.kind !== "claude") continue;
+    if (readerByKey(account.kind)?.limits !== "account") continue;
     const before = kept?.[account.path] ?? null;
     if (before && now - before.at < LIMITS_MS) { out[account.path] = before; continue; }
     const read = await readLimits(port, usageFile(home, account.path, account.real ?? account.path));

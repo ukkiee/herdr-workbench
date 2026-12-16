@@ -140,6 +140,15 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   const glyph = faceOf(agent("model", "shown", { value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: null, agent: "Claude Code", icon: "icons/claude.svg", tint: true } }), ko);
   assert.deepEqual([glyph.icon, glyph.image, glyph.text, glyph.tip], ["icons/claude.svg", undefined, "Opus 5.5", "Claude Code · Opus 5.5 (claude-opus-5-5)"]);
   assert.equal(faceOf(agent("model", "shown", { value: { name: "X", model: "x", effort: null, agent: "Claude Code", icon: null, tint: true } }), en).icon, STATUS_ICONS.model, "no icon from Herdr: the item's own");
+  // An agent whose records aren't read (no model): Herdr's name and icon for the program, never
+  // dim, the tooltip its name alone, stale or not.
+  const unread = { name: "Pi", model: null, effort: null, agent: "Pi", icon: "icons/pi.svg", tint: true };
+  const named = { id: "model", icon: "icons/pi.svg", text: "Pi", cells: null, tone: null, dim: false, tip: "Pi" };
+  assert.deepEqual(faceOf(agent("model", "shown", { value: unread }), en), named);
+  assert.deepEqual(faceOf(agent("model", "stale", { value: unread, age: 120000 }), ko), named);
+  // The This session line for such an agent, and for Codex, in both languages.
+  assert.equal(en("status.agent.unread", { name: "Pi" }), "This tab doesn't read Pi records");
+  assert.equal(ko("status.agent.unread", { name: "Codex" }), "이 탭은 Codex 기록을 읽지 않습니다");
 
   // The context against the window: 121K of 1M lights one cell of six; near the auto-compact
   // point it warns; a model without a window rule shows the count alone.

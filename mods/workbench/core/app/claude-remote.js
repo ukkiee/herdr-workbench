@@ -1,7 +1,8 @@
 // An Active session in a space of another machine: its Claude Code session found and its last
 // answer read there, with one exec on that machine (Herdr's exec with `on`). The rule is
 // claude-session.js's, run in sh on the machine: the foreground pid of the agent's terminal
-// names <account folder>/sessions/<pid>.json in one of that machine's ~/.claude* folders, the
+// names <account folder>/sessions/<pid>.json in one of that machine's account folders (named as the
+// agent reader table's Claude Code entry says, ~/.claude*), the
 // session id there names projects/*/<id>.jsonl, and of that record's last RECORD_MAX bytes (its
 // last LOOK_BACK when those hold no more than ANSWER_LINES candidates) the newest ANSWER_LINES
 // candidate responses come back newest first, with their requests, for JSON.parse to pick the
@@ -22,6 +23,7 @@
 //   fails at once (status.remoteBusy) until it answers, and that late answer is dropped.
 
 import { pidOf, takeRecord, answerOf, RECORD_MAX, LOOK_BACK, ANSWER_SH } from "./claude-session.js";
+import { readerByKey } from "../domain/agent-readers.js";
 
 // The longest a remote read is waited for, by Herdr's timeout and by the copy's clock.
 export const REMOTE_MS = 5000;
@@ -38,7 +40,7 @@ export const REMOTE_SCRIPT = [
   "pid=$1; max=$2; back=$3; nl='",
   "'; seen=$nl; spent=0; when=-1; pick_d=; pick_j=; LC_ALL=C; export LC_ALL",
   ...ANSWER_SH,
-  "for d in \"$HOME\"/.claude*; do",
+  `for d in "$HOME"/${readerByKey("claude").folder}*; do`,
   "  f=$d/sessions/$pid.json",
   "  [ -f \"$f\" ] || continue",
   "  real=$(cd \"$d\" 2>/dev/null && pwd -P) || continue",

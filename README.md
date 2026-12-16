@@ -513,8 +513,20 @@ their license.
   deleted in this repository, newest first; check several and press Restore. git keeps
   them for about 30 days.
 - **A branch of that name made meanwhile** is left alone.
-- **A branch checked out in another worktree** isn't deleted, and the error names that
-  worktree.
+- **A branch checked out in another worktree** asks once: **Detach and Delete** switches
+  that worktree to a detached HEAD at the commit it is on, then deletes the branch. Nothing in
+  the worktree is removed: changed, staged and untracked files stay as they are, and removing
+  the worktree folder is left to Herdr's worktree removal. The question also says how many
+  commits only that branch has; they stay at that worktree's HEAD. If the branch leaves that
+  worktree or that count changes before you press the button, or a commit lands on the branch
+  as the button runs, nothing changes and the error says what changed. A commit that lands
+  just after the worktree is detached keeps the branch: the error says the worktree is detached
+  and how to put it back. Refused, with the reason in the error: a branch checked out in more than
+  one worktree, a worktree whose folder is gone or can't be entered, and one a Herdr terminal
+  is in (close the space it's in, or end that terminal), since an agent there would go on
+  committing on no branch. A merge, cherry-pick or revert in progress there is refused too, so
+  its Continue still commits to that branch. Detaching needs git 2.46 or later; an older git
+  is refused and nothing changes.
 
 ### Force push
 
@@ -1129,8 +1141,8 @@ are UTF-8 with no NUL byte.
 ## Status bar
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
-whole width, under the sidebar too. Its left side shows the agent you work with, Claude Code or
-Codex (the Agent Section), then the focused pane's branch and its pull request (the Git
+whole width, under the sidebar too. Its left side shows the agent you work with (the Agent
+Section: what Claude Code and Codex record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
 Section); on macOS its right side shows this Mac (the System Section).
 
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
@@ -1194,8 +1206,14 @@ the agent's.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
 cache and version show; tokens and usage limits don't, since the one line read there can't
-tell a whole session's tokens or which account's limits apply. A Codex agent there shows
-nothing.
+tell a whole session's tokens or which account's limits apply. A Codex agent there shows its
+name and icon alone.
+
+An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code and Codex)
+shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
+read for it. Pressing it opens the Agent popup, its header the name once; This session says
+`This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
+Claude Code agent after it, the tokens count on from where they were.
 
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A
@@ -1214,7 +1232,8 @@ nothing.
     result that came back the same; the 3 costliest requests with their time and why they cost
     that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
-    30 seconds while the tab shows. A Codex session has no summary. Every amount is at API list
+    30 seconds while the tab shows. A Codex session has no summary: the tab says
+    `This tab doesn't read Codex records`. Every amount is at API list
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
     say (the header has no amount for a Codex session).
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
@@ -1791,13 +1810,13 @@ no file is open.
 - **The Agent popup needs Node.js** on the `PATH` Herdr's `exec` gets. Without it every tab is
   off and says why; the bar works without it. This session for an agent on another machine
   needs `node` there.
-- **On another machine, no tokens, amount or usage limits**, and a Codex agent there shows
-  nothing. That machine needs `sh`, `sed`, `grep`, `tail`, `head` and `tr`. Today and
+- **On another machine, no tokens, amount or usage limits**, and a Codex agent there shows its
+  name and icon alone. That machine needs `sh`, `sed`, `grep`, `tail`, `head` and `tr`. Today and
   Accounts count this computer's records only.
 - **The account folder choices are this computer's only.** In a space on another machine the
   bar looks in that machine's `~/.claude*` folders, with no way to add or remove one.
 - **Codex has no amounts and no This session.** There is no list price for Codex models here,
-  and a rollout keeps running totals with no cache writes per request. When the codex process
+  and This session doesn't sum rollouts up. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB

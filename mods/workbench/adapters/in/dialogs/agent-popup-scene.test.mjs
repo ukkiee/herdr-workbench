@@ -503,16 +503,16 @@ let spec;
 }
 
 // A Codex session: no record to sum up; one run only learns whether node runs here, and the tab
-// says why it is empty.
+// says it doesn't read Codex records.
 {
   runs = [];
-  const { popup, h } = openPopup({ props: { ...spec.props, target: { none: { key: "status.agent.codexSession", args: {} } } } });
+  const { popup, h } = openPopup({ props: { ...spec.props, target: { none: { key: "status.agent.unread", args: { name: "Codex" } } } } });
   await h.after0();
   assert.equal(runs.length, 1);
   assert.notEqual(runs[0].args[2], SESSION_SCRIPT);
   runs[0].done(sayJson({}));
   await h.settle();
-  assert.match(textOf(one(popup.render(h.cx), "agent-popup-line")), /^This tab reads Claude Code records/);
+  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "This tab doesn't read Codex records");
   clock += 2 * REREAD_MS;
   await h.tick();
   assert.equal(runs.length, 1);

@@ -237,7 +237,7 @@ mods/workbench/
 | 루트 | `link.js` | 링크 핸들러 `handleLink`: Herdr에 묻고(`panes`, 파일 접근, 확장자 목록) 판단은 `link-target.js`, 열기는 `open-beside.js`에 맡긴다 |
 | 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`, `icons/phosphor/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
-| `core/domain` | `status-items.js`, `active-session.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
+| `core/domain` | `status-items.js`, `active-session.js`, `agent-readers.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. 기록을 읽는 에이전트마다 규칙을 두는 기록 읽기 표. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/domain` | `line-changes.js` | 줄 변경: HEAD 글과 지금 글의 바뀐 줄 범위와 그 종류, 다음·이전 변경, 줄 롤백의 편집, 줄 diff(`sameRuns`) |
@@ -245,7 +245,7 @@ mods/workbench/
 | `core/ports` | `status-port.js` | Status bar 읽기의 포트: 창 상태(`window()`), `exec`, 파일 읽기, 시계, 고른 설정과 계정 폴더, Herdr의 포커스·에이전트·터미널(`workspace`), 홈 폴더, 사본의 시계(`wait`) |
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
-| `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치, 커밋 보기 |
+| `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
 | `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
@@ -260,7 +260,7 @@ mods/workbench/
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js` |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js`, `asked-deletes.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈), Delete Branch 대화상자가 물은 worktree 삭제를 물은 사본에 두고 번호로 꺼내기 |
 | `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
@@ -1074,7 +1074,75 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   저장소 안에 있으므로 다른 worktree와 그 저장소를 연 다른 Herdr에서도 같은 목록이 보인다.
 - **다른 worktree가 체크아웃한 브랜치는 기록하기 전에 거부한다**(`for-each-ref`의
   `%(worktreepath)`, git 2.23 이상). git이 `branch -D`를 거부할 브랜치를 기록해 두면, 그 브랜치가
-  움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 오류는 그 worktree의 경로를 말한다.
+  움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 화면은 이 거부를 띠 대신 Delete Branch
+  대화상자의 worktree 질문으로 바꾼다.
+- **그 worktree는 지우지 않고 분리된 HEAD로 바꾼 뒤 브랜치만 지운다**(`git-worktree-detach.js`).
+  그 worktree의 HEAD만 지금 커밋으로 떼어(`update-ref`), 바뀐 파일·staged 변경·추적 안 한 파일과
+  준비된 커밋 메시지(`merge --squash` 뒤의 `SQUASH_MSG`)가 그대로 남는다. worktree 폴더를 치우는 일은 Herdr의 worktree 제거가 맡는다. 폴더를 지우면
+  status에 안 보이는 것(색인 표시, 무시 폴더 안의 다른 저장소, 진행 중 작업의 autostash)까지 되돌릴 수
+  없게 사라지는데, 그것을 다 찾아 거부하는 검사는 끝이 없기 때문이다.
+- **묻기 전에 쓰기 없이 다 읽고, 질문은 하나다.** `worktree list --porcelain -z`로
+  `refs/heads/<name>`을 가진 worktree(줄바꿈 든 경로도 그대로), 그 폴더에서 `git -C <path> rev-parse
+  --path-format=absolute --git-common-dir --symbolic-full-name HEAD`(공통 git 폴더가 요청한 저장소와
+  같고 HEAD가 그 브랜치인지: 링크 연결이 끊긴 폴더에서 바깥 저장소를 분리하지 않게), 병합 안 된 커밋 수.
+  질문은 본문과, 병합 안 된 커밋이 있으면 그 한 줄(복원 기록이 남는다), 버튼은 Detach and Delete 하나다.
+- **거부는 띠로만, 이유와 함께**: 같은 브랜치를 둔 worktree가 둘 이상(하나를 떼어도 브랜치를 못
+  지운다), 폴더가 없음(`branches.worktreeMissing`)과 들어갈 수 없음(`branches.worktreeUnreachable`,
+  git의 말 그대로)을 갈라서(`ASK_IN_C`로 읽은 git의 `cannot change to` 문구, `missingFolder`), 그
+  폴더의 git이 그 worktree의 그 브랜치가 아님(`branches.worktreeNotThere`), 그 기계의 Herdr 터미널(자기
+  폴더나 포그라운드 프로세스의 폴더)이 들어가 있는 worktree. 터미널은 space에 있으면 그 space 이름을,
+  아니면 터미널을 끝내거나 나가라고 말한다. 분리한 뒤 그 안의 에이전트가 커밋하면 어느 브랜치에도 없는
+  커밋이 쌓이기 때문이다. 터미널 위치는 git 읽기가 다 끝난 뒤에 읽고, 버튼을 누른 뒤에는 쓰기 바로 앞에
+  한 번 더 읽는다(마지막 git 읽기 동안 들어간 터미널도 보게). space는 mod가 대신 닫지 않는다.
+  주 worktree와 잠긴 worktree는 거부하지 않는다. 분리는 폴더를 옮기거나 지우지 않아서다.
+- **읽은 대상은 물은 사본이 갖고, 대화상자는 그 번호만 돌려보낸다**(`asked-deletes.js`). 요청과
+  답은 공유 값이라 잘릴 수 있어(`shareAnswer`) 경로를 실어 보내면 다른 곳을 바꿀 수 있다. 번호가
+  없거나 모르는 요청은 다른 삭제로 떨어지지 않고 거절한다. 버튼을 누르면 그 사본이 저장소와 그
+  worktree(기계·경로 키) 두 쓰기 잠금을 잡고 다 다시 읽는다. 브랜치가 옮겨 갔거나, 병합 안 된 커밋
+  수가 보인 것과 다르거나, 거부 조건이 생겼으면 아무것도 바꾸지 않고 띠로 이유를 알린다. 그다음
+  분리, 그다음 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니 다시 묻지 않는다.
+- **분리는 HEAD가 아직 `refs/heads/<name>`을 가리킬 때만 쓴다.** 마지막 읽기와 쓰기 사이에 다른 git
+  클라이언트가 그 worktree를 다른 브랜치로 바꾸면, 조건 없는 `switch --detach`는 그 브랜치를 떼고
+  물은 브랜치를 지운다. git은 symbolic ref를 확인하면서 같은 트랜잭션에서 바꾸지 못하므로(같은 ref를 두
+  번 쓰는 트랜잭션은 거절) `update-ref --stdin` 한 번에 트랜잭션 셋을 둔다: HEAD를 그 브랜치에서
+  mod의 ref(`refs/git-tools/detaching/<name>`, 그 커밋)로 옮기며 옛 대상을 확인하고, HEAD를 그 커밋에
+  떼고, 그 ref를 지운다. 두 번째 트랜잭션은 브랜치 끝이 아직 마지막으로 읽은 커밋인지도 확인한다
+  (`verify`, 첫 트랜잭션에 두면 git이 HEAD의 대상을 두 번 쓴다고 거절한다). 그 사이에 다른 클라이언트가
+  그 브랜치에 커밋했으면 HEAD를 브랜치로 되돌리고 아무것도 지우지 않고 `branches.worktreeNewCommits`로
+  멈춘다: 옛 커밋에서 떼고 새 끝을 가진 브랜치를 지우지 않게. 확인하는 커밋은 브랜치 끝을 병합 안 된 커밋을
+  세기 전에 한 번 읽은 것이고(`inspect`의 `oid`), 그 커밋으로 세고 같은 커밋으로 떼고 지운다. 따로
+  읽으면 세기와 분리 사이의 커밋이 확인할 끝이 되어, 물은 수보다 많은 커밋을 가진 브랜치를 지운다.
+  `symref-delete`로 HEAD를 지웠다 만드는 길은 HEAD의 reflog까지 지워서 쓰지
+  않는다. exec에 stdin이 없어 트랜잭션은 변수에 담아 셸 별칭(`alias.gittools-detach`)으로 넘긴다.
+  `symref-update`는 git 2.46부터라 더 낮은 git은 그 줄에서 멈추고 아무것도 바꾸지 않는다
+  (`branches.detachNeedsGit`). 답이 어떻든 HEAD를 다시 읽는다: 분리돼 있으면 그대로 가고, mod의 ref에
+  있으면 브랜치로 되돌리고, 다른 브랜치면 `branches.worktreeMoved`다.
+- **진행 중인 merge·cherry-pick·revert는 분리 전에 거부한다**(`branches.worktreeOperation`,
+  `readOperation`). ref만 쓰는 분리는 git이 거부하지 않아 `MERGE_HEAD` 등이 남고, 그 Continue가 브랜치가
+  아니라 분리된 HEAD에 커밋하기 때문이다. rebase는 이미 HEAD가 분리돼 있어 여기 닿지 않는다.
+  그 worktree의 git 폴더 경로에 줄바꿈이 있으면 진행 중 작업을 확실히 읽지 못해(`readOperation`은 git이
+  준 경로를 줄로 나눈다) 거부한다(`branches.worktreeOperationUnread`).
+- **git이 분리를 거부하면 그 이유를 그대로 띠로 보이고 아무것도 바꾸지 않는다**
+  (`branches.detachFailed`). 분리 뒤 삭제의 실패 답은 결과가 아니다(git은 지웠는데 답만 사라질 수
+  있다). 그 worktree의 HEAD와 브랜치 ref를 다시 읽어, 브랜치가 없으면 성공, 분리됐고 브랜치가 남았으면
+  "changed"와 함께 그 브랜치를 다시 체크아웃하면 되돌린다고 알리고(`branches.detachedNotDeleted`), 어느
+  쪽이든 읽지 못하면 결과를 모른다고 알린다(`branches.detachUnknown`). 되돌리는 법은 명령이 아니라
+  브랜치 이름으로 말한다: `topic/$v` 같은 이름을 셸 명령에 넣으면 셸이 풀어 버린다.
+- **분리 뒤 삭제는 브랜치가 아직 그 커밋일 때만 지운다**(`deleteBranch`의 `at`). `verify`의 잠금은
+  분리 트랜잭션이 끝나면 풀려, 이름으로 지우는 `git branch -D`는 그 뒤에 들어온 새 끝을 지우고 분리된
+  worktree와 Restore 기록은 옛 커밋을 가리키게 된다. 그래서 기록 전에 브랜치가 그 커밋인지 보고(아니면
+  기록하지 않고 거절), `update-ref -d refs/heads/<name> <oid>` 한 트랜잭션으로 지운 뒤
+  `branch.<name>` 설정 절을 지운다(`branch -D`처럼 절이 남아도 경고만). 브랜치가 움직였으면 지우지
+  않고 `branches.detachedNotDeleted`로 알린다. 보통의 Delete는 그대로 `branch -D`다.
+- **바뀐 것은 그 worktree의 HEAD라, 그 잠금을 푼 뒤 그 루트에도 "changed"를 알린다**(분리만 되고 삭제가
+  실패한 경우도). `serveRequest`는 요청한 저장소에만 알려, 그 worktree를 보는 Push 대화상자가 옛
+  브랜치를 보인다. 실패 답을 받은 대화상자는 Close만 남긴다: 주인이 질문을 먼저 꺼내 쓰므로 다시 눌러도
+  `askAgain`뿐이다.
+- **결과는 그 사본이 알린다.** 실패는 띠나 알림으로, 성공은 Log panel이 그 저장소를 보고 있으면
+  Restore 알림으로(`noteDeleted`가 true), 아니면 알림으로 알린다. Restore 알림이 없는 주인(VCS widget
+  블록, Status bar, Commit panel)과, Esc로 대화상자가 먼저 닫힌 뒤 Log panel이 다른 저장소로 옮긴
+  경우에도 결과가 보인다. 이 길의 git 호출은 모두 패널 시계(`wait`)를 받은 git 러너로 가서, 답이 오지
+  않는 exec도 잠금을 쥔 채 멈추지 않는다.
 - **기록이 중간에 실패하면 ref를 세워 둘 커밋으로 되돌린다.** ref가 비켜 선 커밋(부모 없는
   `git-tools: deleted-branches`)에 남으면 `git log --all`에 보이기 때문이다. 그다음 실패를 알리고
   지우지 않는다.
@@ -2086,11 +2154,30 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **Agent Section은 Active session 하나만 읽는다**(`active-session.js`의 `followAgent`, `status-agent.js`). 포커스된 pane의
   에이전트, 에이전트가 아닌 pane에서는 같은 space에서 마지막으로 포커스한 에이전트이고, 그 에이전트의 pane이 닫히거나 다른
   space로 옮겨 가면 없다. Herdr는 포커스 기록을 두지 않고 포커스가 움직이면 Status bar를 다시 그리므로, 그릴 때마다
-  `noteFocus`가 space별 기억을 고치고 다른 에이전트로 옮겨 가면 곧바로 읽는다. 에이전트 종류는 `AgentInfo.app`이나 Herdr가
-  아는 프로그램으로 가른다(`agentKind`). Claude Code는 어느 기계의 space든, Codex는 이 컴퓨터의 space만 따른다. 주기는
+  `noteFocus`가 space별 기억을 고치고 다른 에이전트로 옮겨 가면 곧바로 읽는다. Herdr가 에이전트로 알리는 것은 모두 따르고,
+  읽을지는 아래의 기록 읽기 표로 정한다. 주기는
   System과 같은 `dueRead`이고(앞 5초, 뒤 30초, 숨으면 읽지 않음), Agent 항목을 모두 끄면 읽지 않는다. 에이전트의 pid는
   읽을 때만 Herdr의 `terminals()`에서 그 터미널의 전경 프로세스로 얻는다. 그리기에서 `terminals()`를 읽으면 터미널이 바뀔
   때마다 다시 그려지기 때문이다.
+- **에이전트별 규칙은 기록 읽기 표 하나에서 나온다**(`core/domain/agent-readers.js`의 `AGENT_READERS`). 항목은 Herdr 프로그램
+  표의 키(`Program.key`)로 찾고, 없으면 에이전트가 스스로 알린 이름(`AgentInfo.app`)으로 찾는다(사람이 Herdr 표에 다른 키로
+  더한 Claude Code). 종류 판정(`agentKind`), 계정 폴더 이름과 그 안의 기록 폴더(`agent-accounts.js`), 다른 기계에서 읽는지,
+  한도가 계정 폴더 옆에 있는지 기록에 실려 오는지, This session을 요약하는지(`summaryTarget`), Settings popup·Today·Accounts에
+  보이는 이름과 Usage index의 종류 순서가 모두 이 표에서 나온다. 이유: 종류 분기를 파일마다 두면 하나를 빠뜨린 자리에서 새
+  에이전트가 조용히 Claude Code 경로로 떨어진다(Claude 기록 찾기를 돌리거나 Claude 문구를 보인다). 표는 데이터만 두고, 읽는
+  함수는 `status-agent.js`의 `AGENT_READS`가 키별로 쥔다. `core/domain`은 `core/app`을 가져오지 않기 때문이다. 둘의 키가
+  갈리거나 항목의 `read`·`values`가 함수가 아니면 `status-agent.test.mjs`가, 표의 기록 폴더가 `ACCOUNTS_SCRIPT`가 알리는 폴더 밖이면 `agent-accounts.test.mjs`가
+  실패한다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex)는 `readAgent`가 명령도 파일
+  읽기도 없이 `unread` 상태를 돌려준다. model 항목 자리에 Herdr의 프로그램 이름과 아이콘만 흐리지 않게 보이고, 누르면
+  Agent popup이 열려 This session이 "이 탭은 <이름> 기록을 읽지 않습니다" 한 줄을 보인다. Codex 세션도 같은 줄이고, 이름은
+  둘 다 Herdr가 그 프로그램에 준 이름, 없을 때만 표의 이름이다. 팝업 머리줄은 이름을 한 번만 보인다(`unread` 값의 `agent`는 null).
+  `unread` 상태는 그 앞의 마지막 읽기를 `last`로 지니고, 같은 터미널로 돌아오면 `readAgent`가 그 읽기에서 잇는다. 이유:
+  Claude Code 기록은 꼬리 `RECORD_MAX`부터 읽고 늘어난 만큼 더하므로, 새로 읽으면 그보다 앞에서 센 토큰이 빠져 수가 준다. 이어
+  읽기 전에 종류·pid·세션 경로를 다시 확인하므로(다른 종류는 새로, 다른 pid는 다른 세션, 다른 기록은 처음부터) 남의 세션 값을
+  잇지 않고, `unread` 상태인 동안 `last`의 값·누름·실패는 보이지 않는다. Accounts의 행 이름은 목록 밖 폴더와 폴더 없는 계정까지
+  모두 표의 `short`를 쓰고, 다른 기계의 계정 폴더 찾기(`REMOTE_SCRIPT`)도 표의 Claude Code `folder`에서 만든다.
+  Usage index의 기록 파일 이름 규칙과 줄 해석은 도우미 스크립트 안에 남는다: node로 따로 도는 스크립트라 표의 함수를 부를 수
+  없고, 그 규칙은 표의 칸이 아니라 그 에이전트의 줄 해석과 함께 바뀐다.
 - **포커스를 옮겨도 Status bar는 자리를 지키고, 확인하기 전의 값은 누를 수 없다**(`status-held.js`, `view-status-bar.js`).
   막대가 키가 바뀐 것을 본 순간 새 방문이 시작된다. Agent Section의 키는 기계와 터미널, Git Section의 키는 기계와 포커스된
   폴더다. 방문의 읽기가 답하기 전에는 그 대상에서 마지막으로 그린 얼굴을 진하게, 처음 보는 대상이면 옮기기 직전 프레임에
@@ -2118,7 +2205,13 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   누름은 그린 때의 대상(세션 경로나 rollout과 그것을 읽은 pid, 저장소 루트, 풀 리퀘스트
   주소)과 누른 때의 대상을 견주고, 다르면 아무것도 열지 않는다. pid가 대상에 드는 까닭: 같은 세션을 새 pid로 이어 가면(재개) 세션
   경로는 같고, 그 사이 끝난 읽기는 새 pid를 보아 아래 `readsNow`도 맞으므로, 옛 프로세스 위에 그린 항목의 누름이 열린다. 실패한 Agent 읽기는 앞 세션을 지닐 수 있어 누를 수 없다.
-  Agent 항목은 그 읽기가 본 에이전트 종류와 포그라운드 pid가 누른 때의 터미널 것과 같은지도 본다(`readsNow`). 다르면 열지 않고
+  Agent 항목은 그 읽기가 본 Herdr 프로그램(`programOf`: `program.key`와 `app`을 함께), 에이전트 종류, 포그라운드 pid가 누른 때의
+  터미널 것과 같은지도 본다(`readsNow`). 프로그램은 그리기(`activeState`)와 읽을 때(`agentDue`)도 대조한다(`sameAgent`): 표에
+  없는 두 에이전트는 종류가 둘 다 null이고 Herdr가 pid를 주지 않으면 pid도 같아, 프로그램을 보지 않으면 Pi를 끄고 다른
+  에이전트를 띄운 터미널에 Pi 이름이 새 아이콘과 함께 남고 누르면 Pi의 팝업이 뜬다. 키만으로는 모자라다: Herdr는 자기 표에 없는
+  프로그램에 모두 키 `program`을 주므로(`herdr.d.ts`의 `Program.key`), 그런 두 에이전트는 알린 `app`으로만 갈린다. 누름은 그린
+  세션을 지금 에이전트의 읽기(`activeState`)가 아니라 쥐고 있는 읽기와 견준다: 그 사이 프로그램이 바뀌면 `activeState`는 null이라
+  그것과 견주면 `readsNow`에 닿기 전에 끝나 다시 읽기를 청하지 못한다. 다르면 열지 않고
   곧바로 다시 읽는다: 읽기는 5초마다라, 그 사이 같은 터미널에서 Claude Code를 끄고 Codex를 띄우면 앞 세션의 팝업이 새 에이전트
   위에 뜬다. 누를 때 이미 떠난 읽기(Agent는 답하고 System을 기다리는 읽기 등)가 있으면 그 읽기가 끝나며 남기는 Agent 값도 다시 읽을
   때로 둔다(`staleAsk`): 읽기는 한 번에 하나라 누름이 청한 읽기는 그 읽기 뒤에 돌고, 그 읽기가 끝나며 읽은 시각을 되돌리면 청한
@@ -2132,12 +2225,12 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   그린다. `latestKept`는 System을 실제로 읽었고 그 시각(`asked`)이 공유된 것보다 같거나 새로운 읽기만 바꾼다. Agent만 읽은
   사본이 자기 옛 표본을 다시 내면 다른 사본의 새 표본이 뒤로 간다. space를 옮길 때 사본이 새로 시작되지는 않는다(작성 가이드: 블록이 레이아웃에 있는 동안 사본이 살아 있고,
   다른 레이아웃이 새로 시작한다). 레이아웃을 바꾸면 새로 시작한다.
-- **계정 폴더는 `sh` 하나로 찾고 실제 경로로 하나로 친다**(`agent-accounts.js`). 홈의 `.claude*`·`.codex*`와 사람이 더한
+- **계정 폴더는 `sh` 하나로 찾고 실제 경로로 하나로 친다**(`agent-accounts.js`). 홈의 `.claude*`·`.codex*`(기록 읽기 표의 `folder`)와 사람이 더한
   폴더를 `cd`·`pwd -P`로 실제 경로와 함께 나열하고, 기록(`sessions/`, Claude는 `projects/`도)이 없는 폴더와 뺀 폴더를
   거른다. 계정 폴더는 링크로 서로의 `projects/`·`sessions/`를 함께 쓰기도 해서 그 폴더들의 실제 경로도 실어, 기록을 읽는
   쪽이 같은 폴더를 한 번만 센다. 목록은 10분(`ACCOUNTS_MS`)마다, 그리고 고른 것(`accountFolders`)이 바뀌면 곧바로 다시
   읽는다. 고른 것은 `statusItems`와 같은 설정 파일의 다른 키이고 같은 네 결과(`takeFolders`)를 따른다. 다른 기계의 space는
-  그 기계의 `~/.claude*`만 보고 고른 것을 쓰지 않는다: 고른 것은 이 컴퓨터의 경로다.
+  그 기계의 `~/.claude*`(표의 Claude Code `folder`)만 보고 고른 것을 쓰지 않는다: 고른 것은 이 컴퓨터의 경로다.
 - **Claude Code 기록은 꼬리부터, 그다음 늘어난 부분만 읽는다**(`claude-session.js`). `<계정 폴더>/sessions/<pid>.json`이
   세션 id와 폴더를 알려 주고, 기록은 `projects/<폴더 이름>/<id>.jsonl`이다. 여러 계정 폴더가 같은 pid를 가지면
   `updatedAt`(없으면 `startedAt`)이 가장 새 것을 고른다. 기록은 수백 MB까지 크고 `readTextFile`은 1 MiB에서 멈추므로
@@ -2221,7 +2314,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   나눈 값을 더하고, 총액은 그 합이라 둘이 갈리지 않는다. 정가는 `claude-models.js`의 `priceRules()`를
   인자로 넘기고, 도우미 안의 `costOf`·`tokensOf` 사본은 `session-helper.test.mjs`가 같은 usage로 mod의 것과 대조한다. 탭이
   보이는 동안 30초(`REREAD_MS`)마다 다시 돌리고, 기록과 하위 기록의 크기·시각이 같으면 도우미가 곧바로 `same`으로 답한다.
-  다른 기계의 세션은 그 기계에서 돌린다. Codex rollout은 요청별 캐시 쓰기와 정가가 없어 요약하지 않는다.
+  다른 기계의 세션은 그 기계에서 돌린다. 요약은 기록 읽기 표에서 `summary`인 항목(Claude Code)만 한다. Codex rollout은
+  아직 요약하지 않아 탭이 "이 탭은 Codex 기록을 읽지 않습니다"라고 말한다.
 - **This session 탭은 금액을 기준으로 그린다**(`agent-popup-model.js` `sessionModel`). 캐시 읽기는 토큰당 가장 싸서, 토큰
   비중으로는 돈이 어디로 갔는지 보이지 않는다. 그래서 구성 띠와 범례는 종류별 금액이고, 정가가 없는 요청이 하나라도 있으면
   토큰으로 그리며 제목이 그렇다고 말한다. 압축 직후 막대는 색만 바꾸고, 차트 제목 줄 오른쪽의 범례가 같은 색
@@ -3579,7 +3673,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - Agent Section의 값은 에이전트가 남기는 기록과 내부 캐시에서 읽는다([ADR 0014](adr/0014-agent-values-come-from-records-and-caches.md)). 그래서
   Claude Code나 Codex가 기록의 모양이나 캐시 키를 바꾸면 그 항목이 failed나 none이 된다. 구독 한도는 Claude Code가 캐시를
   고친 때의 값이고, 흐림 기준(30분)보다 드물게 고쳐 자주 흐리게 보인다.
-- 다른 기계의 Active session은 Claude Code만, 모델·컨텍스트·캐시·버전만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
+- 다른 기계의 Active session은 Claude Code만 읽어 모델·컨텍스트·캐시·버전을 보이고, 그 밖의 에이전트는 이름과 아이콘만 보인다.
+  기록 읽기 표에 없는 에이전트도 어느 기계에서든 이름과 아이콘만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
   Usage index는 이 컴퓨터의 기록만 센다.
 - Codex 프로세스가 세션 rollout(`source` "cli") 두 개를 함께 열어 두면 Codex Active session은 빈칸이다. 실제 codex 프로세스가
   `/new` 뒤 옛 rollout을 닫는지는 확인하지 않았다.
@@ -3771,9 +3866,36 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   `push --mirror`는 ref만 옮기고 reflog는 옮기지 않는다.
 - 지운 브랜치의 reflog가 가리키는 커밋 객체가 사라진 저장소(손상)에서는 목록 전체가 git의 오류가
   될 수 있다.
+- 터미널이 worktree 안에 있는지는 Herdr가 알려 주는 폴더 문자열로만 가린다. 링크로 닿은 폴더
+  (`/private/tmp` 대신 `/tmp`)는 안으로 보지 않고, Herdr가 아직 새 폴더를 모르는 셸은 옛 폴더로 본다.
+  두 번째 쓰기 잠금의 키는 git이 적어 둔 worktree 경로라, 같은 폴더를 링크로 연 화면은 다른 잠금을 쓴다.
+- 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트·훅이 같은 worktree를 같은 순간에 바꾸는 경우는
+  막지 않는다. 분리 직전에 그 브랜치에 들어온 커밋은 분리를 멈추지만(`branches.worktreeNewCommits`), 다음은
+  막지 않는다:
+  - 다른 클라이언트가 같은 커밋에서 먼저 HEAD를 떼면, mod의 트랜잭션은 거절되지만 다시 읽은 HEAD가 그
+    커밋이라 분리된 것으로 보고 브랜치를 지운다.
+  - 마지막 확인 뒤 그 폴더가 같은 브랜치·같은 커밋의 다른 clone으로 바뀌면 그 clone의 HEAD를 뗀다.
+  - 첫 트랜잭션 뒤에 멈춘 분리를 되돌리는 쓰기가 실패해도 확인하지 않아, HEAD가
+    `refs/git-tools/detaching/<name>`에 남은 채 보통의 분리 실패로 알린다("changed" 없이).
+  - 분리 뒤 HEAD를 읽지 못하면 분리됐어도 "HEAD가 아직 브랜치에 있다"는 분리 실패로 알린다("changed" 없이).
+  - 브랜치를 지운 답이 사라지면 성공으로 되살리지만 지운 브랜치 정보가 없어 Restore 알림이 이번 삭제를
+    가리키지 않는다.
+  - 첫 트랜잭션 뒤 다른 worktree가 원래 브랜치 이름을 바꾸면, 되돌리기가 HEAD를 없는 브랜치 이름에 다시
+    걸어 그 worktree의 `HEAD`가 커밋을 가리키지 않는데도 아무것도 바뀌지 않았다고 알린다.
+  - 되돌리기가 HEAD를 브랜치로 되돌린 뒤 `refs/git-tools/detaching/<name>` 지우기만 실패하면 그 실패를
+    알리지 않고(`branches.worktreeNewCommits` 또는 분리 실패), 남은 ref 때문에 다음 분리가
+    "reference already exists"로 거절된다.
+  - 브랜치를 기록한 뒤 지우기 전에 그 브랜치에 커밋이 들어오면 브랜치는 남지만(`branches.detachedNotDeleted`)
+    옛 커밋의 삭제 기록도 남아 Deleted Branches에 보인다.
+  - 분리 뒤 지우기 전에 다른 클라이언트가 그 브랜치를 다른 worktree에 체크아웃하면 `update-ref -d`는
+    `branch -D`와 달리 거부하지 않아, 그 worktree는 커밋 없는 브랜치에 남는다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.
+- 분리의 첫 두 트랜잭션 사이(같은 git 프로세스 안, 마이크로초)에 다른 클라이언트가 HEAD를 바꾸면 그
+  브랜치가 떼어진다. git이 그 사이에 멈추면 HEAD가 `refs/git-tools/detaching/<name>`에 남고, mod는 그것을
+  보면 브랜치로 되돌린다. 진행 중인 `am`은 거부하지 않는다(`readOperation`이 보지 않는다): 그 Continue는
+  분리된 HEAD에 커밋한다.
   목록에서는 같은 이름·같은 해시로 빠지지만, 그 브랜치가 움직이면 "같은 이름의 브랜치가 지금 다른
   커밋에 있습니다"로 지운 적 없는 브랜치가 보인다.
 - 기록이 중간에 실패하고 ref를 되돌리기도 실패하면 ref는 비켜 선 커밋에 남아, 다음 Delete가 ref를

@@ -20,6 +20,7 @@ import { placerOn } from "../dialogs/view-merge-revisions.js";
 import { runStashCreate, runStashDrop, runStashClear } from "../dialogs/view-stash.js";
 import { runUnstash } from "../dialogs/view-unstash.js";
 import { createBranch, deleteBranch } from "../../../core/app/git-branch.js";
+import { runAskedDelete } from "../dialogs/view-branch-new.js";
 import { serveReword, serveSquash, serveDrop } from "../panels/log-rewrite.js";
 import { runSmartRequest } from "../dialogs/view-smart.js";
 import { runTagCreate } from "../dialogs/view-tag.js";
@@ -57,6 +58,9 @@ export const SERVE_ACTIONS = {
   // The confirmed delete of a branch with unmerged commits, from the Branches popup the
   // VCS Operations popup opens over the Commit panel; the Log panel's chain takes it first.
   "branch-delete": { work: "log.deleting", run: (git, root, args) => deleteBranch(git, root, text(args.name) ?? "", { confirmed: true }) },
+  // The worktree delete that popup's Delete asked about: the Commit panel asked, so it holds
+  // what was read (view-branch-new.js askDelete).
+  "branch-delete-worktree": { work: "log.deleting", run: (git, root, args, panel) => runAskedDelete(panel, git, { root, on: text(args.on) }, { name: text(args.name) ?? "", ask: args.ask }) },
   "rewrite-reword": { work: "rewrite.rewording", run: (git, root, args, panel) => serveReword(git, root, args, panel) },
   "rewrite-squash": { work: "rewrite.squashing", run: (git, root, args, panel) => serveSquash(git, root, args, panel) },
   "rewrite-drop": { work: "rewrite.dropping", run: (git, root, args, panel) => serveDrop(git, root, args, panel) },

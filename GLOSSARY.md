@@ -256,11 +256,15 @@ Settings popup에서 켜 두었는데 숨은 Status item의 줄 아래에 붙는
 _Avoid_: 경고 줄, 도움말
 
 **Active session**:
-Agent Section이 따르는 에이전트 하나. 포커스된 pane의 에이전트이고, 에이전트가 아닌 pane에 있는 동안은 같은 space에서 마지막으로 포커스한 에이전트다. 그 에이전트의 pane이 닫히거나 다른 space로 옮겨 가면 없다. Herdr는 포커스 기록을 두지 않아 Status bar가 그릴 때마다 space별로 기억한다(`active-session.js`). Claude Code는 어느 기계의 space든, Codex는 이 컴퓨터의 space만 읽는다.
+Agent Section이 따르는 에이전트 하나. 포커스된 pane의 에이전트이고, 에이전트가 아닌 pane에 있는 동안은 같은 space에서 마지막으로 포커스한 에이전트다. 그 에이전트의 pane이 닫히거나 다른 space로 옮겨 가면 없다. Herdr는 포커스 기록을 두지 않아 Status bar가 그릴 때마다 space별로 기억한다(`active-session.js`). Herdr가 알리는 에이전트는 모두 따르고, 읽는지는 Agent reader table이 정한다: Claude Code는 어느 기계의 space든, Codex는 이 컴퓨터의 space만 읽는다.
 _Avoid_: 현재 세션, 포커스된 에이전트(pane이 아니어도 남으므로)
 
+**Agent reader table**(기록 읽기 표):
+기록을 읽는 에이전트마다 한 항목을 두는 표(`agent-readers.js`의 `AGENT_READERS`). Herdr 프로그램 표의 키(`Program.key`)로 찾고, 없으면 에이전트가 알린 이름(`AgentInfo.app`)으로 찾는다. 종류 판정, 계정 폴더, 다른 기계에서 읽는지, 한도의 자리, This session 요약, 화면의 에이전트 이름이 모두 여기서 나온다. 표에 없는 에이전트는 따르되 읽지 않는다: model 항목에 Herdr의 이름과 아이콘만 보인다.
+_Avoid_: 에이전트 목록, 지원 에이전트(Herdr가 아는 에이전트 목록과 헷갈림)
+
 **Account folder**(계정 폴더):
-에이전트가 계정 하나의 기록을 두는 폴더. 홈의 `.claude*`·`.codex*` 가운데 기록(`sessions/`, Claude Code는 `projects/`도)이 든 것을 스스로 찾고, Settings popup에서 빼거나 더한 것을 따른다(앱 홈 `workbench/settings.json`의 `accountFolders`, 이 컴퓨터에만). 링크로 같은 폴더는 실제 경로로 하나로 친다. Active session의 기록 찾기와 Usage index가 같은 목록을 쓴다(`agent-accounts.js`).
+에이전트가 계정 하나의 기록을 두는 폴더. 홈의 `.claude*`·`.codex*`(Agent reader table의 `folder`) 가운데 기록(`sessions/`, Claude Code는 `projects/`도)이 든 것을 스스로 찾고, Settings popup에서 빼거나 더한 것을 따른다(앱 홈 `workbench/settings.json`의 `accountFolders`, 이 컴퓨터에만). 링크로 같은 폴더는 실제 경로로 하나로 친다. Active session의 기록 찾기와 Usage index가 같은 목록을 쓴다(`agent-accounts.js`).
 _Avoid_: 프로필, 설정 폴더, config dir
 
 **Agent popup**:
