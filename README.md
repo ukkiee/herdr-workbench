@@ -1122,6 +1122,7 @@ Section); on macOS its right side shows this Mac (the System Section).
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
 value read more than 65 seconds ago is drawn dim, with its age in the tooltip. When a read
 fails, the item is drawn dim with the last value it read (or `—`), and the tooltip says why.
+The usage limits are the exception: they never dim (below).
 The Agent and System Sections read every 5 seconds while the Herdr window is in front, every 30
 seconds while it is behind other windows, and not while it is hidden or minimized; the Git
 Section reads on its own times, below. A Section with every item off isn't read, and neither is
@@ -1171,8 +1172,10 @@ the agent's.
   75% and red from 90% of the most used one. The tooltip lists every limit, the one on the bar
   first, with when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
   plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
-  days: `16 hours`). They are dim once fetched more than 30 minutes ago. When a read fails, the
-  tooltip gives the reason first, then the limits read before and how long ago they were fetched.
+  days: `16 hours`). The value never dims, however old it is and after a failed read: the
+  tooltip says how old it is, and a limit whose reset has passed says so (`reset 06:59`). When a
+  read fails, the tooltip gives the reason first, then the limits read before and how long ago
+  they were fetched.
 - **Version**: the agent's version.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
@@ -1183,18 +1186,36 @@ nothing.
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it.
   - **This session**, for a Claude Code session: its whole record summed up, on the machine of
-    its space. The cost per request as at most 60 bars, the mix of input, cache write, cache
-    read and output, the 5 costliest requests, the 5 largest tool results, the sub-agents'
-    share, the compactions, and where to save (the cache gone cold, a tool result that came back
-    the same). Again every 30 seconds while the tab shows. A Codex session has no summary.
-  - **Today**: the tokens of this computer's agents today and their list-price amount, by
+    its space. Four numbers first: the total, the money of the last hour, the cache hits, and the
+    context now with the compactions; under them the requests, what one costs on average, the
+    last compaction's size before and after, and the sub-agents. The cost per request as at most
+    60 bars, with the tallest bar's sum and the first and the last request's times, the bars right
+    after a compaction in yellow, named by a legend at the chart's title, with how many requests a
+    bar holds beside the title; the pointer on a bar
+    reads out its times, requests and amount. The money spent on input, cache write, cache read
+    and output, with what the cache gone cold wrote again as a share of the total and a tool
+    result that came back the same; the 3 costliest requests with their time and why they cost
+    that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
+    day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
+    30 seconds while the tab shows. A Codex session has no summary. Every amount is at API list
+    prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
+    say (the header has no amount for a Codex session).
+  - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
+    yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
+    amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
+    use, never `$0.00`; then the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each.
-  - **Accounts**: per account, today, 7 days, 30 days and all, with the account's usage
-    limits under it. A Codex account no folder is signed in to shows as
+  - **Accounts**: first each account's usage limits, a row a window: a small bar of the share
+    used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has
+    passed, the exact time in the tooltip) and the pace, the share used against the share of the
+    window gone (`Fast pace`, `On pace`, `Easy pace`; none in the window's first 10%). The bar
+    and the share turn yellow from 75% and red from 90%, as on the Status bar. When a read of an
+    account's limits fails, the reason shows under the values read before. Under the limits, per
+    account, today, 7 days, 30 days and all, large token counts in short units (`9.2B`). A Codex account no folder is signed in to shows as
     `Codex · another account`, a Claude Code account folder the list no longer has
     (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
     before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
-    the rows scroll under the header.
+    the limits, the rows and the notes scroll.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;
@@ -1203,8 +1224,11 @@ nothing.
   The popup remembers the last summary of each session (for the last 8 sessions). Opened again
   on the same session, it shows that summary at once and checks it right away. A run that found
   no summary (it took too long, or there is no record) isn't remembered: the next popup starts
-  from faint blocks. Today and Accounts read again each time the popup opens. Until a tab has
-  read anything, its parts show as faint blocks, with no words.
+  from faint blocks. Today and Accounts remember their last sums too: opened again, they show
+  them at once and read again, then show the new ones. Remembered sums don't show once the
+  account folders you chose or the folders found differ, or on another day; a failed read keeps
+  them, with its reason above. Until a tab has anything to show, its parts show as faint
+  blocks, with no words.
 
 ### Git Section
 
@@ -1762,9 +1786,9 @@ no file is open.
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds
   no answer, from the last answer in the 16 MiB before it. The tooltip says from when it counts;
   This session counts the whole record.
-- **Usage limits are often dim.** Claude Code fetches its limits at no steady pace, often less
-  than once in 30 minutes, and the item dims a value fetched more than 30 minutes ago.
-  Workbench never fetches them itself. Codex's come with its last response.
+- **Usage limits can be hours old.** Claude Code fetches its limits at no steady pace, often
+  hours apart. The item shows the last value it fetched, as bright as a fresh one, and its
+  tooltip says how long ago. Workbench never fetches them itself. Codex's come with its last response.
 - **The context window goes by the model's name.** A window lowered by an environment
   variable isn't seen, and a model the rules don't know shows its tokens without a meter.
 - **Amounts are API list prices**, not what a subscription is billed. A model with no list

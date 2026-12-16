@@ -34,8 +34,8 @@ const result = (toolId, text, at) => JSON.stringify({ type: "user", timestamp: i
 const write = (path, lines) => { writeFileSync(path, lines.join("\n") + "\n"); return path; };
 const BIG = "a".repeat(30000);
 
-function summarize(file, stamp = "") {
-  const r = spawnSync("node", ["-e", SESSION_SCRIPT, file, JSON.stringify(SUMMARY_RULES), stamp], { encoding: "utf8" });
+function summarize(file, stamp = "", now = "") {
+  const r = spawnSync("node", ["-e", SESSION_SCRIPT, file, JSON.stringify(SUMMARY_RULES), stamp, String(now)], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim());
 }
@@ -77,6 +77,9 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   assert.equal(s.bars.length, 3);
   [0.844, 0.362, 0.4104].forEach((v, i) => near(s.bars[i], v, "bar " + (i + 1)));
   assert.deepEqual(s.top.map((one) => one.n), [1, 3, 2], "costliest first");
+  // Request 3 writes after its predecessor's cache lifetime, as the cold hint counts; request 1
+  // writes as much with no request before it, a first write.
+  assert.deepEqual(s.top.map((one) => one.cold), [false, true, false]);
   near(s.top[0].cost, 0.844, "request 1");
   assert.deepEqual([s.top[0].write, s.top[0].read, s.top[0].output, s.top[0].tokens], [100000, 0, 2000, 103000]);
   near(s.main.cost, 1.6164, "the main thread");
@@ -93,6 +96,28 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   assert.equal(s.hints.cold.largest.n, 3);
   assert.deepEqual(s.hints.repeated, [{ name: "Read", chars: 30000, count: 2 }]);
   assert.equal(s.model, "claude-opus-5-5");
+  // The money by kind, every request's (the sub-agent's Haiku request too): input $0.0074, cache
+  // writes $1.52, cache read $0.02, output $0.075. Each sum and the total are rounded to a
+  // millionth, so they add up to the total within five half-millionths.
+  [["input", 0.0074], ["write", 1.52], ["read", 0.02], ["output", 0.075]].forEach(([kind, v]) => near(s.costs[kind], v, "costs." + kind));
+  assert.ok(Math.abs(s.costs.input + s.costs.write + s.costs.read + s.costs.output - s.totals.cost) <= 5e-6, "the kinds add up to the total");
+  assert.deepEqual([s.first, s.last], [T0, T0 + 2 * 3600000], "the main thread's first and last request");
+  // Each bar's first and last request's time and how many requests it holds; the context the
+  // last main-thread request sent (input, cache writes and cache read).
+  assert.deepEqual(s.spans, [[T0, T0, 1], [T0 + 30000, T0 + 30000, 1], [T0 + 2 * 3600000, T0 + 2 * 3600000, 1]]);
+  assert.equal(s.context, 100 + 50000);
+  // The last hour before the run, a minute a slot, newest first: request 3, ten minutes before.
+  const ran = T0 + 2 * 3600000 + 10 * 60000 + 30000;
+  const late = summarize(record, "", ran);
+  assert.equal(late.recent.at, ran);
+  assert.equal(late.recent.minutes.length, 60);
+  near(late.recent.minutes[10], 0.4104, "request 3 in its minute");
+  near(late.recent.minutes.reduce((a, v) => a + v, 0), 0.4104, "requests 1 and 2, two hours before, left out");
+  // What a costly request's reason needs: its money by kind, its input, and whether a compaction
+  // came right before it (request 3).
+  assert.deepEqual(s.top.map((one) => [one.n, one.after, one.input]), [[1, false, 1000], [3, true, 100], [2, false, 500]]);
+  [["input", 0.004], ["write", 0.8], ["read", 0], ["output", 0.04]].forEach(([kind, v]) => near(s.top[0].parts[kind], v, "request 1 " + kind));
+  [["input", 0.002], ["write", 0.32], ["read", 0.02], ["output", 0.02]].forEach(([kind, v]) => near(s.top[2].parts[kind], v, "request 2 " + kind));
   assert.ok(JSON.stringify(s).length < 4096, "the answer stays small");
   assert.ok(takeSummary(s), "the mod takes the answer");
 
@@ -134,6 +159,8 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.ok(s.bars.length <= BARS);
   for (const bar of s.bars) near(bar, 0.06, "three requests of $0.02");
   assert.equal(s.top.length, 5);
+  assert.deepEqual(s.spans[1], [T0 + 3000, T0 + 5000, 3], "a bar's times are its first and last request's");
+  assert.equal(s.spans.length, s.bars.length);
 }
 
 // A model with no price: tokens only. The bars and the costliest requests go by tokens.
@@ -145,8 +172,12 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(s.priced, false);
   assert.equal(s.unit, "tokens");
   assert.deepEqual(s.bars, [15, 150]);
+  assert.equal(s.context, 100, "the context in tokens without a price too");
   assert.equal(s.totals.cost, null);
+  assert.equal(s.costs, null, "no money by kind when a request has no price");
   assert.equal(s.main.cost, null);
+  assert.deepEqual(s.top.map((one) => one.parts === null), [false, true], "a request without a price has no money by kind");
+  assert.deepEqual([s.first, s.last], [T0, T0 + 1000]);
   assert.deepEqual(s.top.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]]);
 }
 
@@ -259,6 +290,26 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
 {
   assert.equal(takeSummary({ ok: true, requests: 1 }), null);
   assert.equal(takeSummary(null), null);
+}
+
+// A bar is marked when it holds a request that came right after a compaction, from every
+// compaction and not only the last ones the answer lists, as top's after is; a compaction with
+// no request after it marks nothing.
+{
+  const many = join(dir, "marks.jsonl");
+  const lines = [];
+  for (let i = 0; i < 45; i++) {
+    if (i % 2 === 0) lines.push(JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: iso(T0 + i * 1000), compactMetadata: {} }));
+    lines.push(answer({ id: "k" + i, request: "rk" + i, at: T0 + i * 1000 + 500, usage: usage({ input: 10 + i, output: 10 }) }));
+  }
+  lines.push(JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: iso(T0 + 50000), compactMetadata: {} }));
+  write(many, lines);
+  const s = summarize(many);
+  assert.deepEqual([s.per, s.compacted, s.compactions.length], [1, 24, 20], "23 compactions before requests and one at the end; the last 20 listed");
+  assert.deepEqual(s.marks, Array.from({ length: 45 }, (_, i) => i % 2 === 0));
+  for (const one of s.top) assert.equal(s.marks[one.n - 1], one.after, "request " + one.n);
+  assert.deepEqual(takeSummary(s).marks, s.marks);
+  assert.equal(takeSummary({ ...s, marks: s.marks.slice(1) }), null, "a mark a bar");
 }
 
 console.log("ok");

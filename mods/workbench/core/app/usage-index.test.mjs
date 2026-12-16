@@ -115,6 +115,7 @@ let u = run();
 assert.ok(u, "the answer has the tabs' shape");
 assert.equal(u.done, true);
 assert.equal(u.today, "2026-12-01");
+assert.equal(u.ends, Date.parse("2026-12-02T00:00:00.000Z"), "the end of node's local day, not this process's");
 assert.equal(u.started, NOW);
 assert.equal(u.since, zstd ? "2026-05-15" : "2026-10-22");
 assert.deepEqual(u.accounts.map((one) => [one.kind, one.path, one.other, one.unassigned]), [
@@ -142,6 +143,12 @@ assert.deepEqual(u.accounts.map((one) => [one.kind, one.path, one.other, one.una
   const lostCodex = rowOf(u, (one) => one.unassigned && one.kind === "codex");
   assert.deepEqual([lostCodex.today[0], lostCodex.all[0]], [40, zstd ? 110 : 40], "the compressed rollout is read");
   assert.equal(u.total[0], 7000 + 3000 + 4000 + 250 + 40 + 5);
+  // The last 30 days, oldest first, today last: every session but those of a Claude folder off
+  // the list; a day with nothing is zero.
+  assert.equal(u.days.length, 30);
+  assert.deepEqual(u.days[29], u.total);
+  assert.equal(u.days[19][0], 2000, "ten days ago");
+  assert.deepEqual(u.days[18], [0, 0, 0]);
   assert.equal(u.skipped, 0);
 }
 // Today's sessions and projects, costliest first, then by tokens. A response copied into another
@@ -196,6 +203,13 @@ assert.equal(placeOf(fileB), undefined);
     ["claude", claudeB, true, false], ["codex", null, true, false], ["claude", null, false, true], ["codex", null, false, true],
   ]);
   assert.deepEqual(rowOf(left, (one) => one.other && one.kind === "claude").today, [3000, 0, 3000]);
+  assert.equal(left.days[29][0], u.total[0] - 3000, "a Claude folder off the list counts in no day");
+  // Nor in today's sum, sessions or projects: Today draws them with the chart.
+  assert.deepEqual(left.total, left.days[29]);
+  assert.equal(left.sessions.length + left.moreSessions, u.sessions.length + u.moreSessions - 1, "b left out");
+  assert.equal(left.sessions.some((one) => one.account === claudeB), false);
+  const app = (usage) => usage.projects.find((one) => one.project === "/work/app");
+  assert.deepEqual([app(left).tokens, app(left).sessions], [app(u).tokens - 3000, app(u).sessions - 1]);
   u = run();
   assert.equal(rowOf(u, byPath(claudeB)).other, false, "listed again, a folder of the list");
 }
@@ -348,4 +362,17 @@ assert.equal(usageDue({ at: NOW, usage: { done: false }, fail: {}, why: "failed"
 }
 
 assert.ok(!existsSync(indexFile + ".tmp-" + process.pid));
+// The chart's days start at the earlier of the day the index began and the first day it counts,
+// at most USAGE_DAYS back: the days it watched with nothing used are days of zero.
+{
+  const empty = join(base, "empty");
+  mkdirSync(join(empty, ".claude", "projects"), { recursive: true });
+  const list = JSON.stringify([{ kind: "claude", path: join(empty, ".claude"), sessions: null, projects: join(empty, ".claude", "projects") }]);
+  const file = join(empty, "index.json");
+  assert.equal(run({ file, list }).days.length, 1, "made today");
+  const later = run({ file, list, now: NOW + 5 * DAY });
+  assert.deepEqual(later.days, Array.from({ length: 6 }, () => [0, 0, 0]), "five days watched and today");
+  assert.equal(run({ file, list, now: NOW + 40 * DAY }).days.length, 30);
+}
+
 console.log("ok");
