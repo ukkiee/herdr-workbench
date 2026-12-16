@@ -87,7 +87,7 @@ import SystemPopup from "./adapters/in/dialogs/view-system-popup.js";
 import AgentPopup from "./adapters/in/dialogs/view-agent-popup.js";
 import StatusSettings from "./adapters/in/dialogs/view-status-settings.js";
 import VcsPopup from "./adapters/in/dialogs/view-vcs-popup.js";
-import VcsOps, { vcsOpsCommand } from "./adapters/in/dialogs/view-vcs-ops.js";
+import VcsOps, { vcsOpsCommand, VCS_COMMANDS } from "./adapters/in/dialogs/view-vcs-ops.js";
 import Reword from "./adapters/in/dialogs/view-reword.js";
 import Squash from "./adapters/in/dialogs/view-squash.js";
 import DropCommits from "./adapters/in/dialogs/view-drop-commits.js";
@@ -235,8 +235,8 @@ class GitTools {
       for (;;) {
         const name = await nextCommand();
         try {
-          // cmd-shift-v reaches every shown copy; the Log or Commit panel opens the popup.
-          if (name === "vcs-ops") this.say(() => vcsOpsCommand(this.screen, p.view, cx, { folder: p.folder ?? null }));
+          // cmd-shift-v and cmd-shift-n reach every shown copy; the Log or Commit panel takes it.
+          if (Object.prototype.hasOwnProperty.call(VCS_COMMANDS, name)) this.say(() => vcsOpsCommand(this.screen, p.view, cx, { folder: p.folder ?? null, item: VCS_COMMANDS[name] }));
           else this.say(() => this.screen.command?.(name, cx));
         } catch { /* this command is lost; the next one comes */ }
         cx.notify();

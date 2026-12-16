@@ -22,7 +22,7 @@ const REPO_KEYS = JSON.parse(fs.readFileSync(`${REPO}/keys.json`, "utf8"));
 test("the repository's keys: cmd-o opens the path picker everywhere, the rest only in the workbench layout", () => {
   assert.deepEqual(REPO_KEYS, {
     global: { "cmd-o": "mod.open:workbench" },
-    "layout:workbench": { "cmd-k": "mod.open:workbench-commit", "cmd-shift-g": "layout.toggle:git-log", "cmd-shift-v": "workbench.vcs-ops" },
+    "layout:workbench": { "cmd-k": "mod.open:workbench-commit", "cmd-shift-g": "layout.toggle:git-log", "cmd-shift-v": "workbench.vcs-ops", "cmd-shift-n": "workbench.new-worktree" },
   });
 });
 
@@ -30,7 +30,7 @@ test("keys take the names the mods are installed as", () => {
   const frozen = structuredClone(REPO_KEYS);
   assert.deepEqual(keysFor(REPO_KEYS, { workbench: "workbench-2", "workbench-commit": "workbench-commit" }), {
     global: { "cmd-o": "mod.open:workbench-2" },
-    "layout:workbench": { "cmd-k": "mod.open:workbench-commit", "cmd-shift-g": "layout.toggle:git-log", "cmd-shift-v": "workbench-2.vcs-ops" },
+    "layout:workbench": { "cmd-k": "mod.open:workbench-commit", "cmd-shift-g": "layout.toggle:git-log", "cmd-shift-v": "workbench-2.vcs-ops", "cmd-shift-n": "workbench-2.new-worktree" },
   });
   assert.deepEqual(REPO_KEYS, frozen, "the argument is not modified");
   assert.deepEqual(keysFor({ s: { a: "mod.open:workbench-commit", b: "workbench-commit.x", c: "workbenchy.x", d: { command: "workbench.x" }, e: "mod.open:other" } }, { workbench: "w2", "workbench-commit": "c3" }),
@@ -409,6 +409,7 @@ const KEY_LINES = (main = "workbench", launcher = "workbench-commit") => [
   `  cmd-k → "mod.open:${launcher}" (layout:workbench)`,
   '  cmd-shift-g → "layout.toggle:git-log" (layout:workbench)',
   `  cmd-shift-v → "${main}.vcs-ops" (layout:workbench)`,
+  `  cmd-shift-n → "${main}.new-worktree" (layout:workbench)`,
 ];
 
 test("with no older install: checks Herdr and both mods, copies them, builds the layout, adds the keys", () => {
@@ -626,7 +627,7 @@ test("the gallery's copy as workbench-2, the launcher under its own name: both u
     assert.deepEqual(modsIn(readJSON(paths.layout)), ["sheet-tabs", "workbench-2"]);
     const keys = readJSON(`${paths.home}/keys.json`);
     assert.equal(keys.global["cmd-o"], "mod.open:workbench-2");
-    assert.deepEqual(keys["layout:workbench"], { "cmd-k": "mod.open:workbench-commit", "cmd-shift-g": "layout.toggle:git-log", "cmd-shift-v": "workbench-2.vcs-ops" });
+    assert.deepEqual(keys["layout:workbench"], { "cmd-k": "mod.open:workbench-commit", "cmd-shift-g": "layout.toggle:git-log", "cmd-shift-v": "workbench-2.vcs-ops", "cmd-shift-n": "workbench-2.new-worktree" });
   });
 });
 

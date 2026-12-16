@@ -1678,6 +1678,9 @@ layout is told the same as a peek, so the screens hold then too.
   doesn't show: with `Console` in front and no Commit panel, pick `Log` or open the
   Commit panel first. In it 1–9 and 0 run the numbered items, ↑ ↓ and Enter pick, Esc
   closes.
+- **`cmd-shift-n`**: the New Worktree dialog on the repository of the focused space,
+  Source branch the current branch: what `cmd-shift-v` → New Worktree… opens, from the
+  same panel, and nothing when neither panel shows.
 - In the Commit list, Shift-click picks a range, Cmd-click adds or takes off one,
   Cmd-Shift-click adds a range; ← goes to the child commit and → to the parent.
 - In the Files panel, Cmd-click on a file (Ctrl-click on Windows and Linux) opens it as a
@@ -1693,7 +1696,7 @@ layout is told the same as a peek, so the screens hold then too.
   The text comes back only when the closed pane's file is opened in another such pane, as the
   `되살리기` band, never by itself. An editor pane opened with only `file` in its props has
   no key (`editor-start.js` `editorKeyOf`): it neither writes drafts nor offers one.
-- `cmd-k`, `cmd-shift-g` and `cmd-shift-v` work only while the `workbench` layout shows:
+- `cmd-k`, `cmd-shift-g`, `cmd-shift-v` and `cmd-shift-n` work only while the `workbench` layout shows:
   they are installed for that layout (`keys.json` `layout:workbench`). `cmd-s` works in an
   editor pane in any layout. F2 is Herdr's (renaming a tab) and doesn't rename a branch.
 
@@ -3637,8 +3640,10 @@ bun and under node.
 `layout:workbench`: `cmd-k` → `mod.open:workbench-commit` (the launcher, which opens the
 Commit panel), `cmd-shift-g` → `layout.toggle:git-log`, `cmd-shift-v` → `workbench.vcs-ops`
 (a mod command: every shown copy gets it, and `takesVcsOps` in `vcs-ops.js` lets one of
-them open the popup). The install gives `mod.open:` and the mod command the mods' install
-names (`mod.open:workbench-2`, `workbench-2.vcs-ops`, `mod.open:workbench-commit-2`); the
+them open the popup), `cmd-shift-n` → `workbench.new-worktree` (the same way, running the
+popup's New Worktree… at once; `VCS_COMMANDS` in `vcs-ops.js` names both). The install
+gives `mod.open:` and the mod commands the mods' install names (`mod.open:workbench-2`,
+`workbench-2.vcs-ops`, `workbench-2.new-worktree`, `mod.open:workbench-commit-2`); the
 section stays `layout:workbench`, the layout it builds. Added from the gallery under other
 names, the section takes the layout file's name (`layout:workbench-2` for
 `layouts/workbench-2.json`), and `mod.open:` and the mod command take the mods' (the
@@ -4443,7 +4448,7 @@ repositories):
 | `git-smart.js` | `forceCheckout`, `SMART_RUNS` (the requests Smart runs itself, by type), `smartRun` (`smartRunWith` with the request run by its type), the other exports of `git-blocked.js` and `git-smart-stash.js` again (one place for screens to take Smart from) |
 | `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `rebase-plan.js`, `git-changes.js` | stash; reset and the record before a hard one; history edits through one rebase plan (`editCheck`, `readEditFacts`); file-level revert and cherry-pick |
 | `git-remote.js`, `git-refs.js`, `git-heads.js` | pull, update, Update Project (git's failure as it came, not `remote.trackedGone` or `remote.diverged`, when git can't say where a branch is or whether it is behind), the Update Info range (a failure when the changed files can't be counted), `pullRemoteBranch(git, root, { name, options })` (a remote branch's Pull into; git's failure as it came when the remotes can't be read); tags, branch names, remotes, Push Tag; what the VCS widget shows and keeps of a folder it left (`faceOf`), the popup's rows (`popupRows`), where ↑ ↓ go among them (`popupStep`) and the branch a row's menu is about (`popupTarget`) |
-| `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees and Checkout Tag or Revision |
+| `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees (the location Herdr uses for a worktree it makes: `worktreesRoot` from Herdr's settings.json, a drive path only for a Windows machine, the "/" of a home at the top of a disk (`/`, `H:/`) kept; `worktreeFolder`, named after the main repository, `<project>` for `<project>/.bare`; `worktreePath` with `pathSlug`, Herdr's slug (its hash name for `.` and `..` too), worked out at once from the branch, a taken name suggested all the same for git to refuse; a typed location taken from `/`, a drive or a share without asking the machine (`fullPath`); a branch git made before a failed add said to be left, with the upstream git saved for it (`worktree.leftTracking`, `worktree.leftBranch`, `changed`); a worktree git made before it failed (a hook) reported made, with git's words (`worktree.madeWithError`, the `worktree list` before and after compared); a remote branch with New branch off checked out as a detached HEAD at its commit, no local branch made or checked out; a new branch from a remote branch made with `--no-track`) and Checkout Tag or Revision |
 | `git-patch.js` | `readPatchFiles(text)` (pure: a patch's files, statuses and names as `git apply -p1` takes them), `applyPatch(git, root, { file, paths })` (checked files only, always named with `--include`, in parts when there are many; a 3-way retry; conflicts from `ls-files -u`), `READ_LIMIT`, `readMayBeCut(text)` (the 1 MiB read limit in UTF-8 bytes), `homePath(typed, home)` (a leading `~` or `~/` as that machine's home), `changesCommit(git, root, { paths, message })` (a commit of the checked local changes on HEAD, no ref) |
 | `git-console.js`, `log-menus.js`, `log-select.js`, `log-options.js`, `branch-order.js`, `vcs-ops.js`, `ui-icons.js` | console records, with a URL's credentials hidden (`hideCredentials`, found from each "://", its @ looked for in its user part only and its scheme read back once; in its query, the value of a parameter whose name holds token, secret, passw, pwd, key, signature, credential or auth, or is sig, pass or pw, its %XX decoded to tell; a ? or ; that starts no parameter is the secret's; a query in a query's URL goes on; `hideUrl` for a URL given whole, a quote in it the URL's own), and a text cut to its two ends (`cutMiddle`, `keepEnds`, and `hideEnds`, which cuts first and hides what it keeps, what a cut leaves of a URL's user part or of a secret in its query too, and counts the gap in git's characters); the Log panel's menus; picking commits; graph and view options; branch order and favorites (the widget popup's favorites first), the Branch tree's rows (`treeRows`, a tag's row made when asked for) and which remote a remote branch is of (`remoteOf`: the longest remote that fits, as a remote's own name may hold slashes); the VCS Operations popup's items and the widget its Branches… opens with (the Log panel's own only on the same repository and machine); UI icons |
 | `ui-size.js`, `focus-repo.js` | `textWidth`, `menuWidth`, `menuChecks`, `menuStates`, `MENU_TEXT`, `HINT_TEXT`, `MENU_GAP`, `MENU_CHECK`, `CHIP`, `chipWidth(label, value, narrow)` (a Log filter button's estimated px, its `x` included), `foldFilters(room, { keep, least, chips, gap, more, tail, box })` → `{ shown, least, toggles, tail }` (how many filter buttons stay in the row, the search box's least width there, and whether its toggles and Clear all filters stay in the row), `WIDGET`, `widgetWidth({ name, behind, ahead, progress })` (the VCS widget's estimated px), `TAB_BAND` (the tab bar row's bottom 35px, where the Git button and the VCS widget sit as the tab bar's own buttons do), `GIT_BUTTON` (the Git button's sizes and the row's right padding), `gitButtonWidth()` (the px those take: `layout.mjs` `BUTTON_WIDTH` holds it), `belowSpot`, `pressSpot`, `pressAbove(e, { width, height, edge, zoom })` (the Status bar popups' top left in window px: the popup's right edge on the pressed element's, its left edge on it for `edge` `"left"`, or its right edge at the press for `edge` `"press"`, 2 px above it, the size taken off times `zoom`), `zoomOf(settings)` (Herdr's zoom, 1 when unset or not above 0), `sideOf`, `dialogFills`, `dialogRoom`, `ERROR_BOX`, `ERROR_ROOM`, `widgetBlockWidth`; `whereFocused`, `peekOpen({ focused, layout })` (whether the keyboard is in a terminal over the layout, Herdr's peek: `focused()` with no pane names a terminal no block of the layout holds, hidden ones and stack children included since `layout()` leaves the layout's options out, floating blocks not; `layout` is a function, called only then), `layoutLoading({ space, machines })` (whether a missing folder is only Herdr still reading a layout: the active space's machine `loading`, or with no active space any machine `loading` or none listed), `newPanes`, `rememberTab`, `noteOpened(record, { before, after, props })` → `{ added, record }` (the new panes' ids, and the record with the pane noted under `props.claim` when they hold exactly one), `isTabScreen`, `registerTab` (→ `{ pane, record }`, `record` null when nothing changes), `paneRename(added, name)` → `{ pane, name }` for `pane.rename` when the new panes' ids hold exactly one and the name isn't empty, else null, `ownPaneRename(props, pane, panes, tabs)` → the same for a screen naming the pane it found, only while `panes()` lists that pane with no name: a Diff kept beside (`props.beside`) after its file, any other after its tab when the tab is named, else null, `panesNamed(panes, tabs, name)` (the panes of this mod in tabs called `name`, which `newTab` keeps out of its screen's guess) |
@@ -4554,7 +4559,7 @@ filter or read run everywhere.
   `branch-dialog-cancel` anywhere; `branch-new-create`, `branch-new-name:<text>` and
   `branch-delete-confirm` with the guard above.
 - `vcs-ops` (`cmd-shift-v`): opens the VCS Operations popup from the copy `takesVcsOps`
-  picks. `commit-stash`, `commit-unstash`: open the Stash and Unstash dialogs. The git
+  picks. `new-worktree` (`cmd-shift-n`): runs its New Worktree… from that copy. `commit-stash`, `commit-unstash`: open the Stash and Unstash dialogs. The git
   operations have no commands that write; they run from the screens only.
 - Deleted Branches dialog: `refresh`, `deleted-branches-toggle-all`,
   `deleted-branches-cancel` anywhere; `deleted-branches-run` with the guard above.
@@ -4566,7 +4571,8 @@ filter or read run everywhere.
 `layout.select`, `layout.show`, `tab.new`, `pane.split`, `pane.rename`), `props`, `nextCommand`, `theme`, `settings`,
 `layout`, `spaces`, `panes`, `focused`, `watchFolder`, `readTextFile` (the File tab's file, the Conflicts dialog's working-tree file, the Status bar's Claude Code `sessions/<pid>.json`,
 Apply Patch's patch file, the viewer's shown file, the mod's `extensions.json`,
-the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview, and the app
+the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview,
+New Worktree's Herdr `settings.json`, and the app
 home's `console.jsonl` and `settings.json`),
 `writeTextFile` (the editor pane's save and drafts, and the copy a save on another machine hands `hc`),
 `appHome`,
@@ -5621,8 +5627,9 @@ plain strings (`VIEWER_TABLES`).
   Besides its own files in the app home (`console.jsonl` and `settings.json`), the mod
   reads a file directly only for the File tab's file, the Status bar's Claude Code `sessions/<pid>.json`, the
   Conflicts dialog's working-tree file, Apply Patch's patch file, the viewer's shown file,
-  the mod's `extensions.json`, the opener's `request.json` and `answer-<id>` and
-  the viewer's `request.json`, handoff file and svg preview
+  the mod's `extensions.json`, the opener's `request.json` and `answer-<id>`,
+  the viewer's `request.json`, handoff file and svg preview and
+  New Worktree's Herdr `settings.json`
   (`readTextFile`, the git screens' up to 1 MiB), and writes one only for the editor pane's
   save (with `writeTextFile` on this computer, through `hc` on another
   machine) and the viewer's own files below; `watchFolder` watches the repository root and
@@ -6816,7 +6823,7 @@ runs it before both steps.
 3. Run `node install.mjs` with Herdr open: it ends with `Layout workbench is shown.`, the
    window shows the `workbench` layout, `layouts/main.json` is byte for byte as before, the app
    home holds `mods/workbench/` and `mods/workbench-commit/`, and its `keys.json` has
-   `cmd-k`, `cmd-shift-g` and `cmd-shift-v` under `layout:workbench` and `cmd-o` under `global`
+   `cmd-k`, `cmd-shift-g`, `cmd-shift-v` and `cmd-shift-n` under `layout:workbench` and `cmd-o` under `global`
    (or a line saying which key was already taken).
 4. Run `node install.mjs` again: it prints `0 files updated, …` for each mod, and
    `layouts/workbench.json` and `keys.json` are byte for byte as after the first run. The
@@ -7619,7 +7626,27 @@ commit `main` lacks)
      Worktree and Open; a branch checked out elsewhere shows `The selected branch is
      already checked out in another worktree`, which goes as soon as New branch is on (the
      source is then only where the new branch starts); Create opens a new space on that
-     folder.
+     folder, with no name of its own, under the repository in the sidebar. Location starts
+     at `<worktrees.directory>/<repository>/<branch slug>` as a full path
+     (`~/.herdr/worktrees` when Herdr's settings.json has no `worktrees.directory`;
+     `Feature/Login` → `Feature-Login`, `한글/브랜치` → `한글-브랜치`, `!.!` → `branch-` and 8 hex
+     digits), and follows the branch until edited: pick another Source branch and press Enter
+     at once, and the new folder is named after the branch picked. With that folder there and
+     holding a file, Location still shows it and Create shows git's words (`already exists`).
+     With `"worktrees": { "directory": "rel" }` in Herdr's settings.json the field stays
+     empty and the line under it says the value must be a full path or start with `~/`;
+     with `"C:/wt"` it says that is a Windows path. A typed path still works. Source
+     `origin/<b>` with New branch off shows no warning and opens a space on a detached HEAD at
+     `origin/<b>`, even with a local `<b>` checked out in another worktree, and `git branch`
+     lists no new branch; with New branch on, `git rev-parse @{upstream}` there fails
+     (nothing tracked). With New branch on, type a Location that holds a file: the error says
+     the worktree wasn't made and that the new branch git made stays, and the Log panel's
+     Branch tree shows it without a refresh; after `git config branch.autoSetupMerge always`,
+     from a local Source branch, the error also names that branch as its upstream, and the same
+     with `.git/config.lock` created first (`touch`) names no upstream (`git rev-parse
+     <new>@{upstream}` fails). With a `post-checkout` hook that ends in `exit 1`, Create
+     opens the new space all the same and a notification says the worktree was made but git
+     reported an error.
 234. Press `cmd-shift-v` with the Commit panel showing: a `VCS Operations` popup with
      group Git and numbered items; press a number to run one, Esc closes it. With only the
      Files panel showing, nothing opens; with `Console` in front of the Git panel and the
@@ -7675,7 +7702,12 @@ a changed, staged tracked file)
      with '<current>'` and `Show Diff with Working Tree`, each opening its tab.
 244. `cmd-shift-v` → New Worktree… opens the New Worktree dialog from the Commit panel and
      from the Log panel alike. Branches… opens the VCS widget popup from both too; with
-     only the Log panel showing, Push… is there and Rollback… isn't.
+     only the Log panel showing, Push… is there and Rollback… isn't. `cmd-shift-n` opens the
+     same dialog at once, on the focused space's repository with its current branch as Source
+     branch, one dialog whichever panels show; with the Files panel alone it does nothing.
+     Click into a space of another repository and press `cmd-shift-n` at once, with only the
+     Commit panel showing: the dialog is for that repository or doesn't open, never for the
+     one left.
 
 **Patches and remotes** (a practice repository with a remote, local changes to `a.txt`
 and `b.txt` and a new file `c.txt`)

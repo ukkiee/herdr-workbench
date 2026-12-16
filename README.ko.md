@@ -159,14 +159,16 @@ Herdr의 레이아웃 갤러리에서 받으면 이 저장소의 `layouts/workbe
 | `cmd-k` | `layout:workbench` | Commit panel을 열고, 키 입력을 그 목록으로 보냅니다(런처 `workbench-commit`을 거쳐) |
 | `cmd-shift-g` | `layout:workbench` | Git panel을 보이거나 숨깁니다 |
 | `cmd-shift-v` | `layout:workbench` | VCS 작업 팝업을 엽니다(Commit panel이나 Log panel이 보일 때) |
+| `cmd-shift-n` | `layout:workbench` | 포커스한 space 저장소의 새 워크트리 창을 현재 브랜치에서 엽니다(Commit panel이나 Log panel이 보일 때) |
 
-`cmd-o`는 모든 레이아웃에서, 나머지 세 키는 `workbench` 레이아웃에서만 동작합니다. 설치가 이것들을
+`cmd-o`는 모든 레이아웃에서, 나머지 네 키는 `workbench` 레이아웃에서만 동작합니다. 설치가 이것들을
 Herdr의 `keys.json`에 합치고, 한 일을 `Shortcut keys` 아래에 찍습니다.
 
 - **이미 있으면** 그대로 두므로, 다시 실행해도 줄이 늘지 않습니다.
 - **이미 다른 기능에 쓰는 키**는 새 키와 만나는 곳이면 건드리지 않습니다. 어느 절이든 만나지만,
   레이아웃의 키는 다른 레이아웃 절의 키와 만나지 않습니다(한 번에 레이아웃 하나만 보이니까요).
-  설치가 그렇다고 알리니, `keys.json`에서 그 동작을 다른 키에 직접 묶으세요.
+  설치가 그렇다고 알리니, `keys.json`에서 그 동작을 다른 키에 직접 묶으세요. 예를 들어 `global`에서
+  다른 동작에 묶어 둔 `cmd-shift-n`은 그대로 남고, `<이름>.new-worktree`는 들어가지 않습니다.
 - **`keys.json`이 아직 없거나 올바른 JSON이 아니면** 아무것도 바꾸지 않고 손으로 넣을 줄을 보여
   줍니다.
 - **쓰지 못한 `keys.json`**은 그대로 남고, 설치가 넣을 키를 보여 준 뒤 exit 1로 끝납니다.
@@ -246,7 +248,7 @@ Herdr는 설치가 만드는 `workbench` 레이아웃 같은 **개인 레이아�
    지웁니다. 런처는 남은 설치본을 엽니다.
 5. `keys.json`에서는 이 mod가 넣은 키만, 설치가 쓴 값 그대로일 때만 지웁니다. `global`의
    `"cmd-o": "mod.open:<이름>"`, 레이아웃 절(`layout:workbench`)의 `cmd-k`, `cmd-shift-g`,
-   `cmd-shift-v`(`<이름>.vcs-ops`)입니다. 내가 직접 묶은 키는 그 절이든 다른 절이든 남고, 남은
+   `cmd-shift-v`(`<이름>.vcs-ops`), `cmd-shift-n`(`<이름>.new-worktree`)입니다. 내가 직접 묶은 키는 그 절이든 다른 절이든 남고, 남은
    키가 있는 절도 남습니다.
 6. 개인 레이아웃들의 `link_handlers`에서 `"<이름>"`을 뺍니다. 다른 mod와 다른 설치본의 이름은
    남깁니다.
@@ -424,7 +426,16 @@ macOS에서는 옛 Side Viewer의 라우터 앱 `~/Applications/Side Viewer Rout
   커밋의 차이, 파일과 그 커밋의 부모 사이의 차이, 리비전의 저장소, 여기까지의 기록,
   리비전·브랜치에서 가져오기. 이 탭에 포커스가 있는 동안 패널들은 그 탭을 연 저장소를
   보입니다.
-- **새 워크트리**: 브랜치에서 만들어 새 space로 엽니다.
+- **새 워크트리**: 브랜치에서 만들어 새 space로 열고, 그 space는 사이드바에서 저장소 아래에 놓입니다.
+  위치는 Herdr가 워크트리를 만들 때와 같은 자리에서 시작합니다. Herdr settings.json의
+  `<worktrees.directory>/<저장소>/<브랜치>`(설정이 없으면 `~/.herdr/worktrees`)이고, 브랜치의 글자·숫자·
+  `.`·`_`·`-`는 그대로 두고 나머지는 대시로 바뀝니다. 이미 차 있는 위치는 Herdr가 워크트리를 만들
+  때처럼 git의 오류로 거절됩니다. New branch를 끄고 고른 원격 브랜치는 그 커밋의 분리된 HEAD로
+  체크아웃합니다. 원격 브랜치에서 만든 새 브랜치는 아무것도 따라가지 않습니다. git이 워크트리를
+  위해 브랜치를 만든 뒤 워크트리를 만들지 못하면 그 브랜치는 남고, 오류가 그렇다고 알립니다. git이
+  upstream을 저장했으면 그것도 함께 알립니다. git이 워크트리를 만든 뒤에 오류를 내면(실패하는
+  `post-checkout` 훅) space는 그대로 열리고 알림이 git의 말을 보입니다. Herdr가 워크트리를 만들 때처럼
+  그 뒤에 Herdr 플러그인을 실행하지 않습니다.
 - **Git 콘솔**: Workbench가 실행한, 저장소를 바꿀 수 있는 git 명령과 그 출력(긴 출력은 앞과 끝)을
   날마다 날짜 줄 아래에 보이는 Git panel의 콘솔 탭입니다(다른 레이아웃에서는 space 탭). URL 안의
   비밀번호와 토큰은 `***`로 가립니다. 콘솔에 그 실패가 있는 오류 띠에는 콘솔에서 보기가 있습니다.

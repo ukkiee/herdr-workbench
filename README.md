@@ -174,15 +174,17 @@ Running `node install.mjs` later rebuilds the layout from your own `main`.
 | `cmd-k` | `layout:workbench` | opens the Commit panel, with the keys going to its list (through the launcher `workbench-commit`) |
 | `cmd-shift-g` | `layout:workbench` | shows or hides the Git panel |
 | `cmd-shift-v` | `layout:workbench` | opens the VCS Operations popup (while the Commit panel or the Log panel shows) |
+| `cmd-shift-n` | `layout:workbench` | opens the New Worktree dialog on the focused space's repository, from its current branch (while the Commit panel or the Log panel shows) |
 
-`cmd-o` works in every layout, the other three only in the `workbench` layout. The install
+`cmd-o` works in every layout, the other four only in the `workbench` layout. The install
 merges them into Herdr's `keys.json` and prints what it did under `Shortcut keys`:
 
 - **Already there**: left as it is, so running it again adds nothing.
 - **A key you already use for something else** is left alone wherever it meets the new one: in
   any section, except that a layout's key doesn't meet one in another layout's section (only
   one layout shows at a time). The install says so; bind the action to another key in
-  `keys.json` yourself.
+  `keys.json` yourself. A `cmd-shift-n` you bound in `global` to another action, for one,
+  stays, and `<name>.new-worktree` isn't added.
 - **No `keys.json` yet, or a `keys.json` that isn't valid JSON**: nothing is changed and the
   output shows the lines to add by hand.
 - **A `keys.json` it can't write** stays as it was; the install shows the keys to add and
@@ -270,7 +272,8 @@ Herdr's gallery gave it, such as `workbench-2` (the install says it; the layout'
    Workbench is left: it opens whichever copy stays.
 5. In `keys.json`, delete only the keys this mod added, and only where they still say what the
    install wrote: `"cmd-o": "mod.open:<name>"` under `global`, and under the layout's section
-   (`layout:workbench`) `cmd-k`, `cmd-shift-g` and `cmd-shift-v` (`<name>.vcs-ops`). A key
+   (`layout:workbench`) `cmd-k`, `cmd-shift-g`, `cmd-shift-v` (`<name>.vcs-ops`) and
+   `cmd-shift-n` (`<name>.new-worktree`). A key
    you bound yourself, in that section or any other, stays; so does the section with what's
    left in it.
 6. Take `"<name>"` out of the `link_handlers` of your personal layouts. Other mods' entries,
@@ -465,7 +468,18 @@ their license.
   against a branch or a commit, two commits, a file against its commit's parents, the
   repository at a revision, history up to a commit, Get from Revision or Branch. While
   one of these tabs has the focus, the panels show the repository it was opened on.
-- **New Worktree** from a branch, opened as a new space.
+- **New Worktree** from a branch, opened as a new space that sits under the repository in
+  the sidebar. The location starts where Herdr puts a worktree it makes:
+  `<worktrees.directory>/<repository>/<branch>` from Herdr's settings.json
+  (`~/.herdr/worktrees` when it isn't set), the branch's letters, digits, `.`, `_` and `-`
+  kept as they are and anything else a dash. A location that is taken is refused with
+  git's words, as when Herdr makes a worktree. A remote branch without New branch is
+  checked out as a detached HEAD at its commit. A new branch made from a remote branch
+  tracks nothing. When git makes a branch for the worktree and then can't
+  make the worktree, the branch stays, and the error says so, with the upstream git saved
+  for it if any. When git reports an error after it made the worktree (a `post-checkout`
+  hook that fails), the space opens all the same and a notification shows git's words. As
+  when Herdr makes a worktree, no Herdr plugin runs after it.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
   git command Workbench ran that may change the repository and its output (the start and
   the end of a long one), under a row for each day, with passwords and tokens in URLs

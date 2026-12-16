@@ -5,6 +5,7 @@
   "layout:workbench": {
     "cmd-k": "mod.open:workbench-commit",
     "cmd-shift-g": "layout.toggle:git-log",
-    "cmd-shift-v": "workbench.vcs-ops"
+    "cmd-shift-v": "workbench.vcs-ops",
+    "cmd-shift-n": "workbench.new-worktree"
   }
 }

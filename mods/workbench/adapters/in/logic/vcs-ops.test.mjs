@@ -1,6 +1,6 @@
 // node mods/workbench/adapters/in/logic/vcs-ops.test.mjs
 import assert from "node:assert/strict";
-import { VCS_OPS, vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget } from "./vcs-ops.js";
+import { VCS_OPS, VCS_COMMANDS, actingRepo, vcsOpsItems, numberedPick, takesVcsOps, commitPanelShown, branchesWidget } from "./vcs-ops.js";
 import { translator } from "../../../core/i18n/i18n.js";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -82,6 +82,35 @@ const en = translator("en"), ko = translator("ko");
     }
   }
   assert.ok(VCS_OPS.length > 0);
+}
+
+// The mod commands the panels take as the popup does (main.js): cmd-shift-v opens the popup,
+// cmd-shift-n runs New Worktree… at once. Each names an item the popup has, and every
+// `workbench.<command>` key in the repository's keys.json is one of them, so no key reaches
+// a command nothing takes.
+{
+  assert.deepEqual(VCS_COMMANDS, { "vcs-ops": null, "new-worktree": "newWorktree" });
+  const every = vcsOpsItems(all).concat(vcsOpsItems(all, "patch"), vcsOpsItems(all, "uncommitted")).map((it) => it.id);
+  for (const item of Object.values(VCS_COMMANDS)) if (item !== null) assert.ok(every.includes(item), item);
+  const here = dirname(fileURLToPath(import.meta.url));
+  const keys = JSON.parse(readFileSync(join(here, "../../../../../keys.json"), "utf8"));
+  const commands = Object.values(keys).flatMap((binds) => Object.values(binds)).filter((a) => typeof a === "string" && a.startsWith("workbench.")).map((a) => a.slice("workbench.".length));
+  assert.deepEqual(commands.sort(), Object.keys(VCS_COMMANDS).sort());
+}
+
+// The repository an item acts on: the one the popup or key was taken on while the panel still
+// shows it and no write runs there. The Commit panel's only once it shows where the focus is
+// (settled): until then its repository is the one left.
+{
+  const A = { root: "/a", on: null }, B = { root: "/b", on: null };
+  const commit = (repo, settled, blocked = false) => ({ repo, settled: () => settled, writeBlock: () => blocked });
+  assert.equal(actingRepo(commit(A, false), A), null);
+  assert.deepEqual(actingRepo(commit(A, true), A), A);
+  assert.equal(actingRepo(commit(B, true), A), null);
+  assert.equal(actingRepo(commit(A, true, true), A), null);
+  const log = { repo: A, writeRepo: () => B, writeBlock: () => false };
+  assert.deepEqual(actingRepo(log, B), B);
+  assert.equal(actingRepo(log, A), null);
 }
 
 // A digit picks the item with that number; other keys and missing numbers pick nothing.
