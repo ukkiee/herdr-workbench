@@ -303,10 +303,11 @@ const dayStart = (ms) => {
   const at = new Date(ms);
   return new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 };
-// Whether sums of another day than now were read before today began. The run's time, not the
-// sums' date, ends it: a run today whose date still differs (node in another time zone) doesn't
-// start another at every tick.
-const readYesterday = (kept, now) => Boolean(kept?.usage) && kept.usage.today !== dateOf(now) && kept.at < dayStart(now);
+// Whether sums of another day than now were read by a run that began before today did. The run's
+// start, not the sums' date, ends it: a run begun today whose date still differs (node in another
+// time zone) doesn't start another at every tick. Not its end: a run begun before midnight answers
+// the day before even when it ends after.
+const readYesterday = (kept, now) => Boolean(kept?.usage) && kept.usage.today !== dateOf(now) && (kept.began ?? kept.at) < dayStart(now);
 // The sums the index gave for the local day of now: the index dates them by node's clock, which
 // runs on this computer too.
 const ofToday = (kept, now) => kept?.usage?.today === dateOf(now);
@@ -541,6 +542,21 @@ export function rememberUsage({ folders, accounts, usage, limits }) {
 
 // recallUsage() → rememberUsage's entry, or null.
 export const recallUsage = () => usageKept;
+
+// forgetUsage(entry) drops rememberUsage's entry when it is still that one: a popup that found
+// other account folders than the entry was read for, so no later popup draws it again.
+export function forgetUsage(entry) {
+  if (entry && usageKept === entry) usageKept = null;
+}
+
+// keptLimits(recalled, folders) → the Claude accounts' limits recallUsage's entry holds for the
+// account folders chosen now, to stand before a popup's first read of them (usage-index.js
+// accountLimits' kept): a read that fails keeps them. Their read time is left behind, so the
+// first read runs however recent they are.
+export function keptLimits(recalled, folders) {
+  if (!recalled?.limits || !sameFolders(recalled.folders, folders)) return null;
+  return Object.fromEntries(Object.entries(recalled.limits).map(([path, one]) => [path, { ...one, at: 0 }]));
+}
 
 // forgetPopupMemory() drops all of it: for tests, which share the module.
 export function forgetPopupMemory() {

@@ -355,4 +355,13 @@ assert.equal(usageDue({ at: NOW, usage: { done: false }, fail: {}, why: "failed"
 }
 
 assert.ok(!existsSync(indexFile + ".tmp-" + process.pid));
+// A run keeps when it began apart from when it answered: a run begun before midnight answers the
+// day before (agent-popup-model.js nextRun).
+{
+  const start = clock;
+  const kept = await readUsage(fake(async () => { clock += 5000; return { code: 1, stdout: "", stderr: "boom\n" }; }), indexFile, accounts, null);
+  assert.deepEqual([kept.began, kept.at], [start, clock]);
+  assert.ok(kept.at > kept.began);
+}
+
 console.log("ok");

@@ -432,15 +432,17 @@ const said = (msg) => (SAID[msg.key] ? { key: SAID[msg.key], args: msg.args } : 
 
 // readUsage(port, file, accounts, kept) → what the Today and Accounts tabs keep after one run of
 // the index helper on this computer:
-//   { at, usage, fail, why }
+//   { at, began, usage, fail, why }
+//     at     when the run answered; began: when it was asked, whose local day its sums are of
 //     usage  takeUsage's, kept from the run before when this one failed
 //     fail   the msg of a run that failed, else null; why: node-helper.js's, or "broken" when the
 //            file is there but isn't an index this script wrote (it is left as it is)
 //   file: the index file (app-files.js usageIndexFile); accounts: agent-accounts.js's
 export async function readUsage(port, file, accounts, kept) {
   const folders = accounts.map(({ kind, path, sessions, projects }) => ({ kind, path, sessions, projects }));
+  const began = port.now();
   const ran = await runHelper(port, INDEX_SCRIPT, [file, JSON.stringify(INDEX_RULES), JSON.stringify(folders), INDEX_BUDGET_MS], { ms: INDEX_MS });
-  const base = { at: port.now(), usage: kept?.usage ?? null, fail: null, why: null };
+  const base = { at: port.now(), began, usage: kept?.usage ?? null, fail: null, why: null };
   if (!ran.ok) return { ...base, fail: said(ran.msg), why: ran.why };
   if (ran.value.broken === true) return { ...base, fail: { key: "status.usage.broken", args: { file } }, why: "broken" };
   const usage = takeUsage(ran.value);

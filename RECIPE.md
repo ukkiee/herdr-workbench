@@ -2420,11 +2420,13 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   next popup draws it at once, not faint, and runs the index as it would without it, drawing the
   new answer when it comes. It doesn't draw it when the folders chosen now (`statusFolders`)
   differ, checked on every draw, or when its sums aren't of today's local date; once the
-  popup's listing finds other account folders it drops it and shows faint blocks until its own
-  answer. A run asked before the folders chosen changed is dropped. Sums read on an earlier
-  local day are read again at the first tick after midnight; a run that failed then waits as
-  any failure does. A failed run keeps the remembered sums with its reason; a failure and a
-  missing node aren't remembered.
+  popup's listing finds other account folders it drops it, from the memory too, and draws faint
+  blocks at once until its own answer. A run asked before the folders chosen changed is dropped.
+  Sums read on an earlier local day are read again at the first tick after midnight, also when
+  the run began before midnight and answered after it; a run that failed then waits as any
+  failure does. A failed run keeps the remembered sums with its reason; a failure and a missing
+  node aren't remembered. A popup's first read of the limits starts from the remembered ones
+  and still reads: when it fails they stay, in this popup and in the memory.
 - **The account folders' choices** are `accountFolders` in `workbench/settings.json`,
   `{ "add": [paths], "remove": [paths] }` of absolute paths; other values are left out with a
   note, and the key goes once both lists are empty. They go through the same four reads as

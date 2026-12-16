@@ -71,6 +71,10 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.equal(nextRun({ ...base, tab: "accounts", usage: read(night, "2026-12-01"), accounts: [], limits: {} }, morning), "usage");
   assert.equal(nextRun({ ...base, tab: "today", usage: read(night, "2026-12-01"), accounts: [] }, night + 5000), null, "the same day");
   assert.equal(nextRun({ ...base, tab: "today", usage: read(morning, "2026-12-01", { key: "status.usage.failed", args: {} }), accounts: [] }, morning + 1000), null);
+  // A run started before midnight and answered after it: its sums are of the day before, read
+  // again at once; one started after midnight whose date still differs waits as usageDue says.
+  assert.equal(nextRun({ ...base, tab: "today", usage: { ...read(morning, "2026-12-01"), began: night }, accounts: [] }, morning + 1000), "usage");
+  assert.equal(nextRun({ ...base, tab: "today", usage: { ...read(morning, "2026-12-01"), began: morning - 1000 }, accounts: [] }, morning + 1000), null);
 }
 
 // What Today and Accounts draw: this popup's answer, else what the popup before left, each only

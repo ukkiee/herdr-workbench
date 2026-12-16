@@ -116,7 +116,7 @@ Bun.plugin({
 const { default: StatusBar, loadChoices } = await import("../panels/view-status-bar.js");
 const { usageIndexFile } = await import("../../out/app-files.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
-const { accountsModel, agentTabs, popupHead, forgetPopupMemory, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
+const { accountsModel, todayModel, agentTabs, popupHead, forgetPopupMemory, recallUsage, rememberUsage, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
 const { textWidth } = await import("../logic/ui-size.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
@@ -737,7 +737,10 @@ let spec;
     found = FOUND + "found\t/home/someone/.claude-2\t/home/someone/.claude-2\t/home/someone/.claude-2/sessions\t/home/someone/.claude-2/projects\n";
     const { popup, h, first } = await openToday();
     assert.equal(total(first), "today $1.20");
+    const notified = h.notified;
     await later();
+    assert.ok(h.notified > notified, "drawn again once the list is read, before the index answers");
+    assert.equal(recallUsage(), null, "dropped from the memory too, so no later popup draws it");
     const listed = popup.render(h.cx);
     assert.equal(total(listed), null, "another list of account folders");
     assert.ok(one(listed, "agent-popup-skeleton"));
@@ -746,6 +749,25 @@ let spec;
     assert.equal(total(popup.render(h.cx)), "today $2.40");
     popup.close();
     found = FOUND;
+    await later();
+  }
+
+  // A first read of the limits that fails stands on the limits an earlier popup kept: they are
+  // drawn with the reason in this popup, and kept as they were for the next.
+  await seed(1200000);
+  {
+    const good = { at: clock, limits: { windows: [{ id: "5h", used: 0.4, resetsAt: clock + 3600000 }], plan: "Max", fetchedAt: clock - 60000 }, fail: null };
+    rememberUsage({ ...recallUsage(), limits: { "/home/someone/.claude": good } });
+    const { popup, h } = await openToday();
+    press(find(popup.render(h.cx), "agent-tab-accounts")[0], h);
+    await later();
+    indexRuns()[0].done(sayJson(sums(1200000)));
+    await h.settle();
+    const drawn = popup.render(h.cx);
+    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits kept, though this popup's read of them failed");
+    assert.ok(popup.limits["/home/someone/.claude"].fail, "this popup's read failed");
+    assert.deepEqual(recallUsage().limits, { "/home/someone/.claude": good });
+    popup.close();
     await later();
   }
 

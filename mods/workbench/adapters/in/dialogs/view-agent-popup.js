@@ -32,7 +32,7 @@ import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-in
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
 import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
-  usageShown, rememberUsage, recallUsage, sameAccounts, sameFolders } from "../logic/agent-popup-model.js";
+  usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -123,7 +123,7 @@ export default class AgentPopup {
     const run = nextRun(this, this.port.now());
     if (run === "node") this.spawn(cx, () => this.learnNode());
     else if (run === "summary") this.spawn(cx, () => this.summarize());
-    else if (run === "usage") this.spawn(cx, () => this.index());
+    else if (run === "usage") this.spawn(cx, (cx) => this.index(cx));
     else if (run === "limits") this.spawn(cx, () => this.readLimits());
   }
 
@@ -132,7 +132,7 @@ export default class AgentPopup {
     this.running = true;
     try {
       spawnOrUndo(cx, () => { this.running = false; }, async (cx) => {
-        try { await work(); } finally { this.running = false; }
+        try { await work(cx); } finally { this.running = false; }
         if (!this.closed) cx.notify();
       });
     } catch { /* refused: nothing runs, and the next tick asks again */ }
@@ -170,16 +170,21 @@ export default class AgentPopup {
 
   // One run of the index helper, after the account folders when this popup hasn't listed them;
   // then the Claude accounts' limits when the Accounts tab shows. A run whose folders were chosen
-  // anew while it went is dropped. Folders found unlike those of the recalled answer drop it.
-  async index() {
+  // anew while it went is dropped. Folders found unlike those of the recalled answer drop it, from
+  // the memory too, and draw the tab again at once: the index run after may take long or fail.
+  async index(cx) {
     const asked = statusFolders().folders;
     const moved = () => this.closed || !sameFolders(statusFolders().folders, asked);
     if (!this.accounts) {
       const read = await readAccounts(this.port, this.home, asked);
       if (moved()) return;
       this.folders = asked;
-      if (!read.ok) { this.usage = { at: this.port.now(), usage: this.usage?.usage ?? null, fail: read.msg, why: "failed" }; return; }
-      if (this.recalled && !sameAccounts(this.recalled.accounts, read.accounts)) this.recalled = null;
+      if (!read.ok) { const at = this.port.now(); this.usage = { at, began: at, usage: this.usage?.usage ?? null, fail: read.msg, why: "failed" }; return; }
+      if (this.recalled && !sameAccounts(this.recalled.accounts, read.accounts)) {
+        forgetUsage(this.recalled);
+        this.recalled = null;
+        cx.notify();
+      }
       this.accounts = read.accounts;
     }
     const accounts = this.accounts;
@@ -192,9 +197,12 @@ export default class AgentPopup {
     if (this.tab === "accounts") await this.readLimits();
   }
 
+  // The first read of a popup stands on the limits an earlier popup kept, so one that fails
+  // keeps them: its reason shows in this popup only (rememberUsage drops it).
   async readLimits() {
     const accounts = this.accounts, folders = this.folders;
-    const limits = await accountLimits(this.port, this.home, accounts, this.limits, this.port.now());
+    const before = this.limits ?? keptLimits(this.recalled, folders);
+    const limits = await accountLimits(this.port, this.home, accounts, before, this.port.now());
     if (this.closed || this.accounts !== accounts) return;
     this.limits = limits;
     rememberUsage({ folders, accounts, usage: this.usage, limits });
