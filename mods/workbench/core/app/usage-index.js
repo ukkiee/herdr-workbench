@@ -522,14 +522,15 @@ export function takeUsage(value) {
 
 // accountLimits(port, home, accounts, kept, now) → { [path]: { at, limits, fail } } for every
 // Claude account folder: claude-limits.js's, read again LIMITS_MS after the last read; a read that
-// failed keeps the limits before it, with fail its msg.
+// failed keeps the limits before it, with fail its msg. Each is read in the folder found (its
+// real path), the account the limits are kept for (agent-popup-model.js rememberUsage).
 export async function accountLimits(port, home, accounts, kept, now) {
   const out = {};
   for (const account of accounts) {
     if (account.kind !== "claude") continue;
     const before = kept?.[account.path] ?? null;
     if (before && now - before.at < LIMITS_MS) { out[account.path] = before; continue; }
-    const read = await readLimits(port, usageFile(home, account.path));
+    const read = await readLimits(port, usageFile(home, account.path, account.real ?? account.path));
     out[account.path] = read.ok ? { at: now, limits: read.limits, fail: null } : { at: now, limits: before?.limits ?? null, fail: read.msg };
   }
   return out;

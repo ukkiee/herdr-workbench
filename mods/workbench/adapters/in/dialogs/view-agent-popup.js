@@ -17,7 +17,8 @@
 // as soon as the tab shows, without the kept stamp, so its first run reads the records whole.
 // Today's and Accounts' last good answer outlives it too (rememberUsage): the next popup draws it
 // while the account folders chosen, the folders found and the local day are the same
-// (agent-popup-model.js usageShown), and reads again as it would without it. A tab with nothing
+// (agent-popup-model.js usageShown), and reads again as it would without it. That check runs on a
+// draw, so one timer redraws at the drawn answer's ends (dayEnds). A tab with nothing
 // yet draws its parts' places as faint blocks until its first answer.
 // props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
 
@@ -104,6 +105,10 @@ export default class AgentPopup {
     this.limits = null;
     this.folders = null;
     this.recalled = recallUsage();
+    // The end of the day the Today and Accounts sums drawn are of (usage.ends), and the timer that
+    // draws the tab again then (dayEnds).
+    this.endsAt = null;
+    this.endsTimer = null;
     this.home = home();
     this.running = false;
     this.noNode = null;
@@ -119,6 +124,9 @@ export default class AgentPopup {
 
   tick(cx) {
     if (this.closed) return;
+    // A clock moved forward past the end of the day drawn leaves its timer, set as a delay, to
+    // ring late: the tick, which runs while a read goes too, draws the tab again in its place.
+    if (this.endsAt !== null && this.port.now() >= this.endsAt) this.dayEnded(cx);
     this.followFolders();
     const run = nextRun(this, this.port.now());
     if (run === "node") this.spawn(cx, () => this.learnNode());
@@ -201,7 +209,7 @@ export default class AgentPopup {
   // keeps them: its reason shows in this popup only (rememberUsage drops it).
   async readLimits() {
     const accounts = this.accounts, folders = this.folders;
-    const before = this.limits ?? keptLimits(this.recalled, folders);
+    const before = this.limits ?? keptLimits(folders, accounts);
     const limits = await accountLimits(this.port, this.home, accounts, before, this.port.now());
     if (this.closed || this.accounts !== accounts) return;
     this.limits = limits;
@@ -224,8 +232,33 @@ export default class AgentPopup {
     cx.notify();
   }
 
+  // The sums drawn are of the day the helper read them on: when that day ends the tab is drawn
+  // again, as usageShown no longer draws them as today's, rather than waiting for a run that may
+  // be going still. One timer for the day drawn last. The timer forgets the day it was set for when
+  // it rings: a clock set back makes it ring before that day ends, and the draw it asks for then
+  // sets it again for the rest.
+  dayEnds(cx, usage, now) {
+    const ends = usage?.usage?.ends ?? null;
+    if (ends === null || ends === this.endsAt) return;
+    this.endsAt = ends;
+    this.endsTimer?.cancel?.();
+    try {
+      this.endsTimer = cx.timer.after(Math.max(0, ends - now), (cx) => { this.endsTimer = null; this.dayEnded(cx); });
+    } catch { this.endsAt = null; this.endsTimer = null; }
+  }
+
+  // The day drawn ended (its timer rang, or a tick found the clock past it): the tab is drawn again.
+  dayEnded(cx) {
+    this.endsTimer?.cancel?.();
+    this.endsTimer = null;
+    this.endsAt = null;
+    if (!this.closed) cx.notify();
+  }
+
   close() {
     this.closed = true;
+    this.endsTimer?.cancel?.();
+    this.endsTimer = null;
     answerMenu(this.bus, this.key, null);
     this.kept = null;
     this.usage = null;
@@ -234,10 +267,11 @@ export default class AgentPopup {
     this.recalled = null;
   }
 
-  render() {
+  render(cx) {
     const t = this.t;
     const now = this.port.now();
     const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, now);
+    if (shown && cx) this.dayEnds(cx, shown.usage, now);
     const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
       : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar }, t, now)
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
@@ -281,7 +315,7 @@ function tabsElement(t, tabs, pick) {
     .children(tabs.map((tab) => h_flex().id("agent-tab-" + tab.id).role("tab").aria_selected(tab.on).h(TAB_H).px(TAB_PX).rounded(TAB_RADIUS).items_center().flex_none()
       .text_color(tab.on ? t.foreground : t.muted)
       .when(tab.on, (el) => el.bg(t.selected))
-      .when(tab.off, (el) => el.opacity(0.5))
+      .when(tab.off, (el) => el.opacity(0.5).disabled(true))
       .when(!tab.off && !tab.on, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); pick(tab.id, cx); }))
       .child(tab.label)));

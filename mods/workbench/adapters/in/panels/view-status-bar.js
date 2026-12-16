@@ -73,7 +73,7 @@ import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
 import { statusItems, readStatus, dueRead, systemKept, activeState, ages, sectionsOn, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
 import { summaryTarget } from "../../../core/app/session-helper.js";
-import { noteFocus, activeAgent, machineOf } from "../../../core/app/status-agent.js";
+import { noteFocus, activeAgent, machineOf, readsNow } from "../../../core/app/status-agent.js";
 import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFolders, choose, savedWith, withPending, unsent, shownOf, foldersOf, addedFolder } from "../../../core/app/status-settings.js";
 import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
@@ -324,9 +324,10 @@ const AGENT_IDS = STATUS_ITEMS.filter((item) => item.section === "agent").map((i
 const spotAbove = (e, size, edge) => pressAbove(e, { width: size.width, height: size.height, edge, zoom: zoomOf(settings()) });
 
 // sessionOf(state) → what a press on the Agent items may open, for an agent read state: its
-// terminal, kind, machine and record (a Codex rollout's too, which summaryTarget doesn't name); null
+// terminal, kind, machine, process and record (a Codex rollout's too, which summaryTarget doesn't
+// name; the process, as one session can go on in another, resumed under a new pid); null
 // with no session found, or with the read failing, as a failed read keeps the session read before.
-const sessionOf = (state) => (state?.session && !state.fail ? JSON.stringify([state.address, state.kind, state.machine ?? null, state.session.path ?? null]) : null);
+const sessionOf = (state) => (state?.session && !state.fail ? JSON.stringify([state.address, state.kind, state.machine ?? null, state.pid ?? null, state.session.path ?? null]) : null);
 // readAgain(kept) → kept with its agent read due at once (status-read.js dueRead): what it holds was
 // read on a visit before.
 const readAgain = (kept) => (kept.agent ? { ...kept, agent: { ...kept.agent, at: null } } : kept);
@@ -363,6 +364,10 @@ export default class StatusBar extends WidgetHost {
     this.swapSoon = oneTimer();
     this.prSeen = -1;
     this.asks = 0;
+    // The newest read (by its ask) that started before a press found the terminal running another
+    // process: what such a read answers leaves the agent due again, so the read the press asked for
+    // runs once it ends rather than FAST_MS later.
+    this.staleAsk = 0;
     this.soon = oneTimer();
     this.answered = false;
     this.picking = false; // the system's folder picker is open (addFolder)
@@ -545,6 +550,7 @@ export default class StatusBar extends WidgetHost {
         this.agentSeen = visit;
         this.session = sessionOf(kept.agent);
       }
+      if (ask <= this.staleAsk) next = readAgain(next);
       this.kept = next;
     };
     spawnOrUndo(cx, () => { this.busySince = null; }, async (cx) => {
@@ -713,9 +719,19 @@ export default class StatusBar extends WidgetHost {
     const head = agentHead(items);
     return statusBarElement(t, faces, settings()?.font_family, {
       system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
-      agent: session ? (e) => {
+      agent: session ? (e, cx) => {
         const state = activeState(this.kept, this.port);
-        if (this.agentLive() && this.session === session && sessionOf(state) === session) this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state), head }, "left");
+        if (!this.agentLive() || this.session !== session || sessionOf(state) !== session) return;
+        // The terminal runs another process than the read saw (another pid, or Codex in place of
+        // Claude Code) with its address the same: that session is no longer the agent's, so
+        // nothing opens and the agent is read again at once.
+        if (!readsNow(state, activeAgent(this.kept, this.port), this.port)) {
+          this.kept = readAgain(this.kept);
+          this.staleAsk = this.asks;
+          this.soon.after(cx, 0, (cx) => this.tick(cx));
+          return;
+        }
+        this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state), head }, "left");
       } : null,
       git: repo ? (e, cx) => { if (this.gitLive() && sameRepo(this.widget.writeRepo(), repo)) this.widget.press(e, cx); } : null,
       pr: (e, cx) => this.openPr(e, cx, url),
