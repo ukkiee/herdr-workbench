@@ -2,11 +2,15 @@
 // summary and the usage index, and what it runs next.
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord,
   rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator } from "../../../core/i18n/i18n.js";
-import { REREAD_MS } from "../../../core/app/session-helper.js";
+import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
 
 const t = translator("en");
 
@@ -88,7 +92,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   forgetPopupMemory();
   const now = new Date(2026, 11, 2, 9, 0).getTime();
   const chosen = { add: ["/a"], remove: [] };
-  const accounts = [{ kind: "claude", path: "/a" }];
+  const accounts = [{ kind: "claude", path: "/a", real: "/a" }, { kind: "claude", path: "/b", real: "/b" }];
   const tomorrow = new Date(2026, 11, 3).getTime(), midnight = new Date(2026, 11, 2).getTime();
   const answer = (ends, tokens, fail = null) => ({ at: now - 1000, usage: { done: true, today: "2026-12-02", ends, total: [tokens, 0, 0], days: [[tokens, 0, 0]], sessions: [], moreSessions: 0, projects: [], moreProjects: 0 }, fail, why: fail ? "failed" : null });
   const failed = { key: "status.usage.failed", args: { machine: "", detail: "boom" } };
@@ -130,6 +134,22 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.equal(recallUsage().limits, null, "not the limits of other folders");
   forgetPopupMemory();
   assert.equal(recallUsage(), null);
+
+  // The limits are kept apart from the index: limits read after an index run that failed replace
+  // the ones kept, so the next popup draws the share read last, not an older one.
+  const share = (used, at) => ({ "/a": { at, limits: { windows: [{ id: "5h", used, resetsAt: null }], plan: null, fetchedAt: at - 100 }, fail: null } });
+  rememberUsage({ folders: chosen, accounts, usage: own, limits: share(0.2, now - 60000) });
+  rememberUsage({ folders: chosen, accounts, usage: answer(tomorrow, 7, failed), limits: share(0.9, now) });
+  assert.deepEqual(usageShown(view({ recalled: recallUsage() }), chosen, now), { usage: own, limits: share(0.9, now) }, "the good index answer before, the limits read last");
+  forgetPopupMemory();
+
+  // The folder chosen is a link that leads to another account since the limits were read (the
+  // account found has another real path): those limits aren't recalled for the account now.
+  rememberUsage({ folders: chosen, accounts: [{ kind: "claude", path: "/a", real: "/accounts/one" }], usage: own, limits: share(0.4, now) });
+  assert.deepEqual(recallUsage().limits, share(0.4, now));
+  rememberUsage({ folders: chosen, accounts: [{ kind: "claude", path: "/a", real: "/accounts/two" }], usage: answer(tomorrow, 8), limits: null });
+  assert.equal(recallUsage().limits, null, "not the limits of the account the link led to before");
+  forgetPopupMemory();
 }
 
 // The tab's line before a summary: node missing, no record, a failure, a record not written yet,
@@ -171,7 +191,9 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
     hints: { cold: { count: 1, tokens: 25, cost: null }, repeated: [] }, model: "x", context: 35, recent: { at: now, minutes: [40, 10, ...Array(58).fill(0)] },
   };
   const m = sessionModel({ kept: { summary, fail: { key: "status.agent.busy", args: {} } } }, t, now);
-  assert.deepEqual(m.stats, [{ value: "100", label: "total" }, { value: "50/h", label: "last hour" }, { value: "50%", label: "cache hits" }, { value: "35", label: "context now" }]);
+  // The total is a count of tokens here, and its name says so.
+  assert.deepEqual(m.stats, [{ value: "100", label: "total tokens" }, { value: "50/h", label: "last hour" }, { value: "50%", label: "cache hits" }, { value: "35", label: "context now" }]);
+  assert.equal(sessionModel({ kept: { summary, fail: null } }, translator("ko"), now).stats[0].label, "총 토큰");
   assert.equal(m.line, "2 requests · 50 tokens a request on average");
   assert.equal(m.chart.title, "Tokens per request");
   assert.deepEqual(m.chart.bars, [{ share: 0.25, marked: false, on: false }, { share: 1, marked: false, on: false }]);
@@ -186,6 +208,27 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual([none.mix.savings, none.note], [{ lines: ["Nothing in the record points to a saving"], none: true }, null]);
   // An hour on: the requests of the last run's hour have left it.
   assert.equal(sessionModel({ kept: { summary, fail: null } }, t, now + 3600000).stats[1].value, "0/h");
+}
+
+// A session on another machine whose clock is two hours behind this computer's: the helper counts
+// the last hour back from that machine's now, and the tab ages it from when the answer came here,
+// so a request ten minutes before the run is in the last hour.
+{
+  const folder = tempDir("agent-popup-model-");
+  const there = Date.parse("2026-12-01T10:00:00.000Z"), here = there + 2 * 3600000;
+  const record = join(folder, "far.jsonl");
+  // 250,000 input tokens on Opus 5.5 at $4 per million: $1.00.
+  const usage = { input_tokens: 250000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
+  writeFileSync(record, JSON.stringify({ type: "assistant", timestamp: new Date(there - 600000).toISOString(), requestId: "q1", isSidechain: false,
+    message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "text", text: "ok" }], usage } }) + "\n");
+  // Herdr's exec on that machine: the helper runs here, told that machine's now.
+  const exec = async (command, args) => {
+    const r = spawnSync(command, [...args, String(there)], { encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1" }, null);
+  assert.equal(kept.fail, null);
+  assert.equal(sessionModel({ kept }, t, here + 60000).stats[1].value, "$1.00/h");
 }
 
 // A priced summary: four numbers over a line of the requests, the average and the last

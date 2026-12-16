@@ -266,7 +266,9 @@ export function summaryDue(kept, target, now) {
 // readSummary(port, target, kept) → what the tab keeps after one run of the helper for target:
 //   { target, at, stamp, summary, missing, fail, why }
 //     summary  takeSummary's, kept from the run before for the same target when this one failed
-//              or found the records unchanged
+//              or found the records unchanged; its recent.at is when the answer came, by this
+//              computer's clock: the helper counts the minutes back from its machine's now, and
+//              another machine's clock may be off from this one's
 //     missing  the record isn't there (yet)
 //     fail     the msg of a run that failed, else null; why: node-helper.js's
 export async function readSummary(port, target, kept) {
@@ -279,7 +281,7 @@ export async function readSummary(port, target, kept) {
   if (ran.value.same === true && before?.summary) return base;
   const summary = takeSummary(ran.value);
   if (!summary) return { ...base, fail: { key: "status.agent.failed", args: { machine: target.on ?? "", detail: "unexpected answer" } }, why: "failed" };
-  return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary };
+  return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary: { ...summary, recent: { ...summary.recent, at } } };
 }
 
 const num = (v) => Number.isFinite(v) && v >= 0;

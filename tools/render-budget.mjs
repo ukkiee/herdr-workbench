@@ -263,14 +263,21 @@ export default class Budget extends View {
 }
 `;
 
-// The Status bar the frame after the focus moved: the Agent Section's six faces kept for the agent
-// (status-held.js) drawn in place of its read, the Git Section's four read and kept as a draw keeps
-// them, each kind holding as many targets as it keeps, and the System Section's four.
+// The Status bar the frame after the focus moved, drawn by its own render(): the Agent Section's six
+// faces kept for the agent now in front and the Git Section's four kept for its folder
+// (status-held.js), drawn in place of reads not answered yet, each kind holding as many targets as
+// it keeps, beside the System Section's four read. The draw takes the path a move takes: the bar
+// was drawn on another agent and folder before, the widget following that folder, so the draw
+// measured lets that visit go (widget.leave()) and notes the new ones from the workspace and the
+// folder, looks the faces up, and runs shownParts and drawnFaces. It fails unless it moved from the
+// visit before, drew the faces kept for the target now, which differ from every other target's,
+// and scheduled the reads of the target now (the widget's catch-up and the agent's read).
 const statusHeldHarness = () => `import { View } from "gpui-kit";
-import { theme } from "herdr";
-import { statusBarElement } from "./adapters/in/panels/view-status-bar.js";
+import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import { faceOf } from "./adapters/in/logic/status-face.js";
-import { keepFaces, heldFaces, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { keepFaces, heldOf, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { oneTimer } from "./adapters/in/logic/later.js";
+import { statusPort } from "./core/ports/status-port.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const GiB = 2 ** 30;
@@ -278,31 +285,76 @@ const AGENT = [${AGENT_ITEMS.claude}
 ];
 const GIT = [${GIT_ITEMS}
 ];
-const SYSTEM = [
-  { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
-  { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
-  { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
-  { id: "disk", section: "system", state: "stale", value: { used: 0.76, free: 222 * GiB, total: 926 * GiB }, age: 70000 },
-];
-const ON = { agent: AGENT.map((item) => item.id), git: GIT.map((item) => item.id) };
+// The System Section's values and how old each is, ms: the disk's past STALE_MS.
+const SYSTEM = {
+  cpu: [{ used: 0.91 }, 0],
+  memory: [{ used: 41 * GiB, total: 48 * GiB }, 0],
+  pressure: [{ level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB }, 0],
+  disk: [{ used: 0.76, free: 222 * GiB, total: 926 * GiB }, 70000],
+};
+const PROGRAM = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+const WORKSPACE = {
+  focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" },
+  agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program: PROGRAM, status: "idle" }],
+  spaces: [{ id: "s1", machine: null }], terminals: [{ address: "t1", foreground: { pid: 4242 } }],
+};
+// Where the focus was before it moved: another agent, in another space, and another folder.
+const BEFORE = {
+  focused: { space: "s0", tab: "s0-t", pane: "p0", terminal: "t0", shown: null, agent: null, cwd: "/work/before" },
+  agents: [{ address: "t0", pane: "p0", space: "s0", app: "claude-code", program: PROGRAM, status: "idle" }],
+  spaces: [{ id: "s0", machine: null }, { id: "s1", machine: null }], terminals: [{ address: "t0", foreground: { pid: 4141 } }],
+};
 
 export default class Budget extends View {
-  render() {
-    const t = theme();
+  init(props, cx) {
     const tr = translator("en");
+    const bar = new StatusBar();
+    Object.assign(bar, { t: tr, lang: "en" });
+    bar.init(props, cx);
+    const now = Date.now();
+    let ws = BEFORE, at = { folder: "/work/before", on: null, space: "s0" };
+    bar.port = statusPort({ snapshot: () => ({ platform: "macos", visible: true, active: true }), exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+      readFile: async () => null, now: Date.now, settings: () => null, workspace: () => ws, home: () => "/home/someone" });
+    bar.where = () => at;
+    bar.kept = { ...bar.kept, asked: now, fail: {}, last: Object.fromEntries(Object.entries(SYSTEM).map(([id, [value, age]]) => [id, { value, at: now - age }])) };
+    // The visit before, settled: drawn once, then the widget's catch-up timer that draw set has rung
+    // and the widget follows its folder (moveTo, what that timer does), and the choices are read
+    // (readChoices). Timers don't ring here: one left set would have the frame measured skip
+    // scheduling the reads of the target now.
+    bar.render(cx);
+    bar.widget.catching = oneTimer();
+    bar.widget.moveTo(bar.widget.contextKey());
+    bar.choicesRead = true;
+    this.before = { agent: bar.agentVisit.key, git: bar.gitVisit.key };
+    ws = WORKSPACE;
+    at = { folder: "/work/app", on: null, space: "s1" };
     const face = (item) => faceOf(item, tr);
-    const agentKept = AGENT.map(face).filter(Boolean);
-    for (let i = 0; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, agentKept); keepFaces("git", "folder-" + i, []); }
+    this.agent = AGENT.map(face).filter(Boolean);
+    this.git = GIT.map(face).filter(Boolean);
+    const other = (faces, i) => faces.map((one) => ({ ...one, text: "other " + i }));
+    for (let i = 1; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, other(this.agent, i)); keepFaces("git", "folder-" + i, other(this.git, i)); }
+    keepFaces("agent", bar.agentKeyNow(), this.agent);
+    keepFaces("git", bar.gitKeyNow(), this.git);
+    this.bar = bar;
+  }
+
+  render(cx) {
+    const bar = this.bar;
+    if (this.before.agent === undefined || this.before.git === undefined || bar.widget.context === null) throw new Error("no visit before the move to measure");
     const start = Date.now();
-    const git = GIT.map(face).filter(Boolean);
-    keepFaces("git", "folder-0", git);
-    const faces = [
-      ...heldFaces("agent", "agent-0").map((one) => ({ section: "agent", face: one })),
-      ...git.map((one) => ({ section: "git", face: one })),
-      ...SYSTEM.map((item) => ({ section: "system", face: face(item) })),
-    ];
-    statusBarElement(t, faces, "JetBrains Mono", { system: () => {}, agent: () => {}, git: () => {}, pr: () => {} });
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${faces.length} items\`);
+    bar.render(cx);
+    const took = Date.now() - start;
+    if (bar.agentVisit.key === this.before.agent || bar.gitVisit.key === this.before.git || bar.widget.context !== null) {
+      throw new Error("the draw measured didn't leave the visit before");
+    }
+    // It scheduled the reads of the target now: the widget's catch-up of the folder and the agent's read.
+    if (!bar.widget.catching.busy() || !bar.soon.busy()) throw new Error("the draw measured didn't schedule the reads of the target now");
+    const drawn = bar.drawn;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (!same(drawn.agent, heldOf(this.agent)) || !same(drawn.git, heldOf(this.git))) {
+      throw new Error(\`the bar drew other faces than the ones kept for the target now: \${JSON.stringify(drawn)}\`);
+    }
+    throw new Error(\`[budget] \${took} ms, \${drawn.agent.length + drawn.git.length + Object.keys(SYSTEM).length} items\`);
   }
 }
 `;

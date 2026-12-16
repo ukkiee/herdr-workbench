@@ -1201,9 +1201,12 @@ tell a whole session's tokens or which account's limits apply. A Codex agent the
 nothing.
 
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
-  Node.js: without `node`, every tab is off and says why, and the bar goes on without it.
+  Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A
+  press after the agent's terminal started another program (Codex in place of Claude Code, or
+  Claude Code again) opens nothing and reads the agent again.
   - **This session**, for a Claude Code session: its whole record summed up, on the machine of
-    its space. Four numbers first: the total, the money of the last hour, the cache hits, and the
+    its space. Four numbers first: the total (`total tokens` when a request had no list price),
+    the money of the last hour (on another machine, counted by this computer's clock), the cache hits, and the
     context now with the compactions; under them the requests, what one costs on average, the
     last compaction's size before and after, and the sub-agents. The cost per request as at most
     60 bars, with the tallest bar's sum and the first and the last request's times, the bars right
@@ -1221,7 +1224,8 @@ nothing.
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
     use, never `$0.00`; then the tokens of this computer's agents today and their list-price amount, by
-    session and by project, 6 of each.
+    session and by project, 6 of each. Open across midnight, the tab drops the day before's sums
+    at midnight and reads again.
   - **Accounts**: first each account's usage limits, a row a window: a small bar of the share
     used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has
     passed, the exact time in the tooltip) and the pace, the share used against the share of the

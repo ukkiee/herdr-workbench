@@ -6,7 +6,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readRemoteAgent, REMOTE_MS } from "./claude-remote.js";
@@ -244,6 +244,84 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   const failed = await readRemoteAgent(noAwk, before, agent, "far");
   assert.equal(failed.fail?.key, "status.remoteFailed");
   assert.equal(agentValues(failed, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// The size of the record picked can't be read there: the read fails with the reason and keeps the
+// values read before, rather than looking through no bytes and finding no answer. wc stands in
+// for the real one and fails, as a read refused would: a permission bit doesn't stop root.
+{
+  const shims = realpathSync(tempDir("claude-remote-wc-"));
+  writeFileSync(join(shims, "wc"), "#!/bin/sh\necho 'wc: stdin: read error' >&2; exit 1\n");
+  chmodSync(join(shims, "wc"), 0o755);
+  const noSize = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const locked = await readRemoteAgent(noSize, before, agent, "far");
+  assert.equal(locked.fail?.key, "status.remoteFailed");
+  assert.match(locked.fail.args.detail, /wc: stdin: read error/);
+  assert.equal(agentValues(locked, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// A candidate's line that comes out short (tail failing after the candidates were picked): the read
+// fails and keeps the values read before, rather than clearing the model. tail stands in for the
+// real one there: its first call (the window the candidates are picked from) runs it.
+{
+  const shims = realpathSync(tempDir("claude-remote-tail-"));
+  const realTail = spawnSync("/bin/sh", ["-c", "command -v tail"], { encoding: "utf8" }).stdout.trim();
+  const count = join(shims, "count");
+  writeFileSync(join(shims, "tail"), [
+    "#!/bin/sh",
+    "n=$(cat \"$TAIL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$TAIL_COUNT\"",
+    `[ "$n" -le 1 ] && exec ${realTail} "$@"`,
+    "echo 'tail: read error' >&2; exit 1",
+    "",
+  ].join("\n"));
+  chmodSync(join(shims, "tail"), 0o755);
+  const shimmed = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far, TAIL_COUNT: count } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const short = await readRemoteAgent(shimmed, before, agent, "far");
+  assert.equal(short.fail?.key, "status.remoteFailed");
+  assert.equal(agentValues(short, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// An older candidate's line comes out short after the newest came out whole (the file cut short
+// between the two): the read fails as a whole and keeps the values read before. tail stands in
+// for the real one there and fails at the call that takes that line out: the window, then the
+// newest candidate's request and line, then the older one's request and line.
+{
+  const shims = realpathSync(tempDir("claude-remote-tail-late-"));
+  const realTail = spawnSync("/bin/sh", ["-c", "command -v tail"], { encoding: "utf8" }).stdout.trim();
+  const count = join(shims, "count");
+  writeFileSync(join(shims, "tail"), [
+    "#!/bin/sh",
+    "n=$(cat \"$TAIL_COUNT\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$TAIL_COUNT\"",
+    `[ "$n" -ne 5 ] && exec ${realTail} "$@"`,
+    "echo 'tail: read error' >&2; exit 1",
+    "",
+  ].join("\n"));
+  chmodSync(join(shims, "tail"), 0o755);
+  const shimmed = { ...port, exec: async (command, args) => {
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far, TAIL_COUNT: count } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  const late = await readRemoteAgent(shimmed, before, agent, "far");
+  assert.equal(late.fail?.key, "status.remoteFailed");
+  assert.equal(agentValues(late, agent, clock).model.name, "Opus 5.5", "the values read before stay, to be drawn dim");
+}
+
+// The record ends inside a candidate's line, one byte into a character of three (Claude Code still
+// writing it): every byte awk counted comes out, so the read doesn't fail. The newest candidate
+// can't be read whole, so the last response is unknown and none shows.
+{
+  const writing = Buffer.from(answer("claude-haiku-5-5", { id: "m7", ref: "r2", at: T0 + 9500, extra: { note: "가".repeat(10) } }));
+  const into = writing.indexOf(Buffer.from("가")) + 1;
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, Buffer.concat([Buffer.from(RECORD), writing.subarray(0, into)]));
+  const writingNow = await readRemoteAgent(port, before, agent, "far");
+  assert.deepEqual([writingNow.fail, writingNow.record?.last], [null, null]);
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 }
 
 console.log("ok");

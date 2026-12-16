@@ -488,6 +488,32 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   const saved = Object.entries(files).find(([path]) => path.startsWith(HOME) && path.endsWith("/settings.json"));
   assert.deepEqual(JSON.parse(saved[1]), { statusItems: { context: false } });
 
+  // The terminal runs another process since the bar was drawn: a press opens no popup on the
+  // session read before, and asks for a read at once. Codex in its place, then back: read again,
+  // the items are the first one's. Another Claude Code (a pid the read didn't see): read, it has no
+  // session file, so the Agent items go.
+  {
+    const PRESS0 = { position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } };
+    const modelItem = () => items(bar, h).find((n) => n.calls.id[0].split("~")[0] === "status-item-model");
+    const readAsked = async (mark) => { for (const one of h.timers.slice(mark)) if (one.after === 0) one.fn(h.cx); await h.settle(); };
+    const first = ws;
+    const pressAfter = async (swap, restore) => {
+      const drawn = modelItem();
+      ws = { ...first, ...swap };
+      const before = overlays.length, mark = h.timers.length;
+      bar.presses = popupPress();
+      drawn.calls.on_mouse_down[1](PRESS0, h.cx);
+      assert.equal(overlays.length, before, "no popup on the session read before");
+      if (restore) ws = first;
+      await readAsked(mark);
+    };
+    await pressAfter({ agents: [{ ...first.agents[0], app: "codex", program: { ...program, key: "codex", name: "Codex" } }] }, true);
+    assert.equal(textOf(modelItem()), "Opus 5.5 · high", "read again on the first one");
+    await pressAfter({ terminals: [{ address: "t1", foreground: { pid: 5151 } }] }, false);
+    assert.equal(modelItem(), undefined, "read at once: no session for that pid");
+    ws = first;
+  }
+
   // The agent's pane closes: the Agent Section goes at the next draw, without a read.
   ws = { ...ws, focused: { ...ws.focused, pane: "shell", terminal: "t9" }, agents: [] };
   assert.deepEqual(find(bar.render(h.cx), "status-left"), []);
@@ -1211,6 +1237,16 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   modelPress()(PRESS_AT, h.cx);
   assert.equal(overlays.length, 1);
   assert.ok(overlays[0].props.target.path.endsWith("5555-6666.jsonl"), "the session read now");
+  // The same session goes on in another process (resumed under a new pid), read before the press:
+  // the item was drawn on the process before, so the press opens nothing.
+  bar.presses = popupPress();
+  const resumed = modelPress();
+  files["/home/someone/.claude/sessions/5151.json"] = sessionFile(5151, "5555-6666");
+  ws = { ...ws, terminals: ws.terminals.map((one) => (one.address === "t2" ? { ...one, foreground: { pid: 5151 } } : one)) };
+  clock.shift += FAST_MS;
+  await readNow(bar, h);
+  resumed(PRESS_AT, h.cx);
+  assert.equal(overlays.length, 1, "drawn on the process before: opens nothing");
 
   bar.presses = popupPress();
   const before = modelPress();
@@ -1511,6 +1547,46 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
   holdSystem = false;
   for (const go of systemHeld.splice(0)) go();
   await h.settle();
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// A press that finds the terminal running another process while a read is out (its agent part
+// answered, the System read not yet): nothing opens, and once that read ends the agent is read
+// again at once, not FAST_MS later.
+{
+  twoAgents();
+  const agentAnswer = answer;
+  let holdSystem = false;
+  const systemHeld = [];
+  answer = async (cmd, args) => {
+    const r = await agentAnswer(cmd, args);
+    if (holdSystem && r.stdout === BUNDLE) await new Promise((go) => systemHeld.push(go));
+    return r;
+  };
+  onB();
+  const { bar, h } = open();
+  const clock = clocked(bar);
+  await ringGit(h, (t) => t.after === 0);
+  const agentNow = () => sectionOf(bar.render(h.cx), AGENT_IDS);
+  assert.equal(agentNow()[0]?.text, "Opus 5.5 · low");
+  clock.shift += FAST_MS;
+  holdSystem = true;
+  bar.tick(h.cx);
+  await flushAll();
+  assert.equal(systemHeld.length, 1, "the System read waits");
+  ws = { ...ws, terminals: ws.terminals.map((one) => (one.address === "t2" ? { ...one, foreground: { pid: 5151 } } : one)) };
+  const model = find(bar.render(h.cx), "status-item-").find((n) => idOf(n) === "status-item-model");
+  const before = overlays.length, mark = h.timers.length;
+  bar.presses = popupPress();
+  model.calls.on_mouse_down[1](PRESS_AT, h.cx);
+  assert.equal(overlays.length, before, "no popup on the session read before");
+  for (const one of h.timers.slice(mark)) if (one.after === 0) one.fn(h.cx);
+  await flushAll();
+  holdSystem = false;
+  for (const go of systemHeld.splice(0)) go();
+  await h.settle();
+  await ringGit(h, (t) => t.after === 0);
+  assert.equal(agentNow()[0], undefined, "read again once the read out ends: no session for that pid");
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
