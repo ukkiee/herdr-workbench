@@ -259,7 +259,7 @@ mods/workbench/
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js` |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js` | `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈) |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-cells.js`, `status-settings-rows.js`, `agent-popup-model.js`, `asked-deletes.js` | 화면 쪽 순수 계산과 데이터: Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈), Delete Branch 대화상자가 물은 worktree 삭제를 물은 사본에 두고 번호로 꺼내기 |
 | `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
@@ -1065,17 +1065,27 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   저장소 안에 있으므로 다른 worktree와 그 저장소를 연 다른 Herdr에서도 같은 목록이 보인다.
 - **다른 worktree가 체크아웃한 브랜치는 기록하기 전에 거부한다**(`for-each-ref`의
   `%(worktreepath)`, git 2.23 이상). git이 `branch -D`를 거부할 브랜치를 기록해 두면, 그 브랜치가
-  움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 거부에는 그 worktree의 경로가 붙고,
-  화면은 띠 대신 Delete Branch 대화상자로 그 worktree를 제거하고 지울지 묻는다.
-- **worktree 제거는 강제 없이 먼저 해 보고, 브랜치는 그 뒤에 지운다**(`git-worktree-remove.js`).
-  `git worktree remove`가 바뀌었거나 추적하지 않는 파일 때문에 거절하면(그 worktree의
-  `git status --porcelain`이 비어 있지 않으면) 아무것도 지우지 않고 강제 제거를 한 번 더 묻는다.
-  그 파일은 브랜치와 달리 기록해 되살릴 길이 없기 때문이다. 강제는 `--force` 한 번뿐이라 잠긴
-  worktree에는 닿지 않는다. 주 worktree, 잠긴 worktree, 그 기계의 Herdr 터미널(자기 폴더나 포그라운드
-  프로세스의 폴더)이 들어가 있는 worktree는 대화상자 없이 거부한다. 터미널 아래 폴더를 지우면 그
-  셸과 에이전트가 없는 폴더에 남기 때문이고, space는 mod가 대신 닫지 않는다. 대화상자를 연 뒤 상태가
-  바뀔 수 있어 버튼을 누를 때 같은 검사를 다시 한다. worktree가 사라지면 브랜치 삭제가 거부돼도
-  "changed"를 알려 화면이 다시 읽는다.
+  움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 화면은 이 거부를 띠 대신 Delete Branch
+  대화상자의 worktree 질문으로 바꾼다.
+- **worktree를 지우는 삭제는 한 번만 묻고, 물을 때 보인 것만 실행한다**(`git-worktree-remove.js`).
+  묻기 전에 쓰기 없이 다 읽는다: `worktree list --porcelain -z`로 `refs/heads/<name>`을 가진
+  worktree(줄바꿈 든 경로도 그대로), `status.showUntrackedFiles=all`로 센 바뀌었거나 추적하지 않는
+  파일 수(저장소 설정이 숨겨도 세어야 묻지 않고 지우는 일이 없다), 병합 안 된 커밋 수. 잃을 것이
+  있으면 질문에 한 줄씩 붙고, 파일이 있으면 버튼이 Force Remove and Delete다. 거부는 띠로만: 주
+  worktree, 잠긴 worktree, 안에 다른 worktree가 등록된 worktree(git은 폴더째 지워 안쪽 것이 잠겨
+  있어도 사라진다), submodule이 설정된 worktree(강제 제거가 submodule 저장소와 그것만 가진 커밋을
+  지운다), 그 기계의 Herdr 터미널(자기 폴더나 포그라운드 프로세스의 폴더)이 들어가 있는 worktree.
+  터미널 위치는 git 읽기가 다 끝난 뒤에 읽는다. 터미널 아래 폴더를 지우면 그 셸과 에이전트가 없는
+  폴더에 남기 때문이고, space는 mod가 대신 닫지 않는다.
+- **읽은 대상은 물은 사본이 갖고, 대화상자는 그 번호만 돌려보낸다**(`asked-deletes.js`). 요청과
+  답은 공유 값이라 잘릴 수 있어(`shareAnswer`) 경로를 실어 보내면 다른 곳을 지울 수 있다. 번호가
+  없거나 모르는 요청은 다른 삭제로 떨어지지 않고 거절한다. 버튼을 누르면 그 사본이 저장소와 그
+  worktree(기계·경로 키) 두 쓰기 잠금을 잡고 다 다시 읽는다. 브랜치가 옮겨 갔거나, 없던 파일이나
+  병합 안 된 커밋이 생겼거나, 거부 조건이 새로 생겼으면 아무것도 지우지 않고 띠로 이유를 알린다.
+  같으면 `git worktree remove`(파일을 보였을 때만 `--force` 한 번이라 잠긴 worktree에는 닿지 않는다),
+  그다음 브랜치를 기록하고 지운다. 병합 안 된 커밋은 이미 물었으니 다시 묻지 않는다. 결과는 성공,
+  거부, worktree만 지워진 부분 실패 모두 그 사본의 보통 띠나 알림으로 알려, Esc로 대화상자가 먼저
+  닫혀도 보인다. worktree가 사라졌으면 "changed"를 알려 화면이 다시 읽는다.
 - **기록이 중간에 실패하면 ref를 세워 둘 커밋으로 되돌린다.** ref가 비켜 선 커밋(부모 없는
   `git-tools: deleted-branches`)에 남으면 `git log --all`에 보이기 때문이다. 그다음 실패를 알리고
   지우지 않는다.
@@ -3681,7 +3691,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   될 수 있다.
 - 터미널이 worktree 안에 있는지는 Herdr가 알려 주는 폴더 문자열로만 가린다. 링크로 닿은 폴더
   (`/private/tmp` 대신 `/tmp`)는 안으로 보지 않고, Herdr가 아직 새 폴더를 모르는 셸은 옛 폴더로 본다.
-  git이 무시하는 파일은 묻지 않고 worktree와 함께 지워진다(`git worktree remove`의 동작).
+  git이 무시하는 파일은 세지도 묻지도 않고 worktree와 함께 지워진다(`git worktree remove`의 동작).
+  두 번째 쓰기 잠금의 키는 git이 적어 둔 worktree 경로라, 같은 폴더를 링크로 연 화면은 다른 잠금을 쓴다.
 - 이 사본의 worktree를 포함해 어느 worktree든 분리된 HEAD에서 그 브랜치를 rebase·bisect하는
   중이면 그 브랜치는 현재 브랜치도 아니고(HEAD가 분리됨) `%(worktreepath)`도 비어 체크아웃으로
   보이지 않는다. 그 브랜치는 기록된 뒤 git이 지우기를 거부하고 기록은 남는다.
