@@ -202,7 +202,8 @@ let record;
 {
   const big = join(sub.path, "projects", "-work-my-repo-x", "big.jsonl");
   const filler = user("x".repeat(400));
-  const blocks = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1 }).replace('{"isSidechain"', `{"pad":"${"y".repeat(80 * 1024)}","isSidechain"`);
+  const blocks = answer({ msg: "m2", req: "q2", ref: "r2", at: T0 + 6000, use: u1 }).replace('{"parentUuid"', `{"pad":"${"y".repeat(80 * 1024)}","parentUuid"`);
+  assert.ok(blocks.length > 80 * 1024, `the response line is ${blocks.length} bytes`);
   writeFileSync(big, [request("r1", T0), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 3000, use: u2 }), request("r2", T0 + 5000), blocks, ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
   const back = await lookBack(port, big, takeRecord(null, (await readRecord(port, big, null, { max: 4000 })).chunk), null);
   assert.deepEqual([back.record.last?.at, back.record.last?.cacheFrom], [T0 + 6000, T0 + 5000]);
