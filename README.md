@@ -1161,7 +1161,8 @@ the agent's.
   75% and red from 90% of the most used one. The tooltip lists every limit, the one on the bar
   first, with when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
   plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
-  days: `16 hours`). They are dim once fetched more than 30 minutes ago.
+  days: `16 hours`). They are dim once fetched more than 30 minutes ago. When a read fails, the
+  tooltip gives the reason first, then the limits read before and how long ago they were fetched.
 - **Version**: the agent's version.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,

@@ -455,6 +455,41 @@ let spec;
   assert.equal(popup.kept, null);
 }
 
+// Opened again on a session whose remembered summary fills the tab (five rows in each list, the
+// cold cache and three repeated results), and the first run goes past its time: the reason shows
+// first in the tab, above the summary, so the body's fixed height can't cut it off.
+{
+  forgetPopupMemory();
+  runs = [];
+  const rows = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  const FULL = {
+    ...SUMMARY,
+    top: rows(5, (i) => ({ ...SUMMARY.top[0], n: 21 + i })),
+    tools: rows(5, (i) => ({ ...SUMMARY.tools[0], name: "Tool" + i })),
+    hints: { ...SUMMARY.hints, repeated: rows(3, (i) => ({ name: "Read" + i, chars: 45000, count: 3 })) },
+  };
+  const before = openPopup(spec);
+  await before.h.after0();
+  helperRuns()[0].done(sayJson(FULL));
+  await before.h.settle();
+  before.popup.close();
+
+  runs = [];
+  let ring = null;
+  const wait = (_ms, fn) => { ring = fn; return () => {}; };
+  const { popup, h } = openPopup(spec, "en", wait);
+  await h.after0();
+  ring();
+  await h.settle();
+  const drawn = popup.render(h.cx);
+  const body = one(drawn, "agent-popup-body");
+  assert.equal(find(body, "agent-hint-").length, 4, "the summary is the full one remembered");
+  const note = one(body, "agent-note");
+  assert.equal(textOf(note), "Showing the last summary. The session summary took over 20 s");
+  assert.equal(body.children.map(view)[0], note, "the reason comes first in the tab");
+  popup.close();
+}
+
 // More accounts than the tab is tall: nine Claude folders, each with a limits line. The rows and
 // the notes under them scroll, with a scrollbar laid over the area; the header row stays above.
 {

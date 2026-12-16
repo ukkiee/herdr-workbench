@@ -1255,7 +1255,8 @@ is then the bar's top. An item only as tall as its text would put the popup that
   turns dim with that reason. The usage limits go dim when fetched more than 30 minutes ago, or
   with their own failure (`No usage file for this account: {file}`, `Couldn't read the
   account's usage: …`, `Claude Code left no usage in {file}`, `Claude Code's usage in {file}
-  has a shape this doesn't know`). No Active session, no record yet, or every Agent item off:
+  has a shape this doesn't know`), the reason first in the tooltip, then the windows, plan and
+  `Fetched by {agent} {age} ago` read before. No Active session, no record yet, or every Agent item off:
   the Agent Section is empty. In a space on another machine: no tokens and no usage limits; a
   Codex agent there: nothing.
 
@@ -1437,8 +1438,9 @@ background, text 12.8px.
   (`Sub-agents: {files} · {requests} requests · {share}% of tokens` or `No sub-agents`) and the
   compactions' (`Compactions: {n}, the last before request #{at} ({pre} → {post})` or
   `No compactions`) in `muted`; then `Where to save` and a line per hint (the cache gone cold,
-  a result that came back the same), or `Nothing in the record points to a saving`; last, after
-  a failed rerun, `Showing the last summary. {reason}`.
+  a result that came back the same), or `Nothing in the record points to a saving`. After a
+  failed rerun, `Showing the last summary. {reason}` comes first, above the chart, so a summary
+  taller than the tab can't cut it off.
 - **Today**: a note while the index is behind (`Indexing the agents' records: {percent}% ·
   {left} left`) or failed (`Showing the last index. {reason}`); `Today {amount}` semibold, or
   `No agent used tokens today`; then `Sessions today` and `Projects today`, 6 rows each

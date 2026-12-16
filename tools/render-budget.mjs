@@ -196,20 +196,25 @@ export default class Budget extends View {
 // the cache, its window with no compact point, tokens with no price, its rollout's limits), and
 // for a Claude Code session on another machine (no tokens or limits, two items failed with the
 // remote read's reasons, one stale).
+// The limits are read at READ_AT; their resets fall later that local day and on the next one, so
+// they take the paths a limits item takes on the bar (status-face.js resetWords).
+const READ_AT = new Date(2026, 11, 16, 11, 26).getTime();
+const RESET_TODAY = new Date(2026, 11, 16, 14, 0).getTime();
+const RESET_TOMORROW = new Date(2026, 11, 17, 6, 59).getTime();
 const AGENT_ITEMS = {
   claude: `
   { id: "model", section: "agent", state: "shown", value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false } },
   { id: "context", section: "agent", state: "shown", value: { used: 372000, window: 1000000, compactAt: 400000 } },
   { id: "cache", section: "agent", state: "shown", value: { ttl: "1h", until: 0, left: 600000 } },
   { id: "tokens", section: "agent", state: "stale", value: { tokens: 81234567, cost: 1234.5678, since: 0, asOf: "2026-12-11" }, age: 70000 },
-  { id: "limits", section: "agent", state: "shown", value: { windows: [{ id: "5h", used: 0.82, resetsAt: Date.now() + 3600000 }, { id: "7d", used: 0.41, resetsAt: Date.now() + 4 * 86400000 }], plan: "Max", fetchedAt: Date.now() - 300000, age: 300000, agent: "Claude Code" } },
+  { id: "limits", section: "agent", state: "shown", value: { windows: [{ id: "5h", used: 0.82, resetsAt: ${RESET_TODAY} }, { id: "7d", used: 0.41, resetsAt: ${RESET_TOMORROW} }], plan: "Max", fetchedAt: ${READ_AT - 300000}, age: 300000, readAt: ${READ_AT}, agent: "Claude Code" } },
   { id: "version", section: "agent", state: "failed", msg: { key: "status.recordFailed", args: { detail: "denied" } }, last: { version: "2.1.300", agent: "Claude Code" } },`,
   codex: `
   { id: "model", section: "agent", state: "shown", value: { name: "gpt-test-1", model: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: "icons/codex.svg", tint: true } },
   { id: "context", section: "agent", state: "shown", value: { used: 234829, window: 258400, compactAt: null } },
   { id: "cache", section: "agent", state: "shown", value: { idle: 754000, at: 0, agent: "Codex" } },
   { id: "tokens", section: "agent", state: "shown", value: { tokens: 9742363, cost: null, since: null, asOf: "2026-12-11" } },
-  { id: "limits", section: "agent", state: "stale", value: { windows: [{ id: "5h", used: 0.93, resetsAt: Date.now() + 3600000 }, { id: "7d", used: 0.17, resetsAt: Date.now() + 4 * 86400000 }], plan: "pro", fetchedAt: Date.now() - 2400000, age: 2400000, agent: "Codex" }, age: 2400000 },
+  { id: "limits", section: "agent", state: "stale", value: { windows: [{ id: "5h", used: 0.93, resetsAt: ${RESET_TODAY} }, { id: "7d", used: 0.17, resetsAt: ${RESET_TOMORROW} }], plan: "pro", fetchedAt: ${READ_AT - 2400000}, age: 2400000, readAt: ${READ_AT}, agent: "Codex" }, age: 2400000 },
   { id: "version", section: "agent", state: "shown", value: { version: "0.180.0", agent: "Codex" } },`,
   remote: `
   { id: "model", section: "agent", state: "shown", value: { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false } },

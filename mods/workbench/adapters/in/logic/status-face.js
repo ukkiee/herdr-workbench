@@ -123,7 +123,8 @@ export const ageSpan = (ms, t) => {
 };
 
 // Per item: the text, the share its meter shows (null: no meter), its warning color, and the
-// tooltip; aged: the tooltip already says how old the value is. A Git item may name its icon's
+// tooltip; aged: the tooltip already says how old the value is, so a stale one adds no age and a
+// failed read keeps it after the reason (the limits list windows the text leaves out). A Git item may name its icon's
 // theme color (iconColor) and draw icon-and-text parts in place of one icon and text (parts);
 // the pr item names its icon (icon) and a badge after its text (badge). named: the tooltip holds
 // the whole value, which the text may cut, so a failed read keeps it before the reason.
@@ -216,7 +217,7 @@ export function faceOf(item, t) {
   if (!value) return { ...base, text: "—", cells: null, tone: null, dim: true, tip: t(item.msg.key, item.msg.args) };
   const { text, share, tone, tip, aged, named, iconColor, parts, icon, badge } = face(value, t);
   const failure = item.state === "failed" ? t(item.msg.key, item.msg.args) : null;
-  const words = failure !== null ? (named ? `${tip} · ${failure}` : failure) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
+  const words = failure !== null ? (named ? `${tip} · ${failure}` : aged ? `${failure} · ${tip}` : failure) : item.state === "stale" && !aged ? `${tip} · ${ageWords(item.age, t)}` : tip;
   return {
     ...base, ...(icon ? { icon } : {}), ...(iconColor ? { iconColor } : {}), ...(parts ? { parts } : {}), ...(badge ? { badge } : {}),
     text, cells: share === null ? null : cellsOf(share), tone, dim: item.state !== "shown", tip: words,

@@ -248,6 +248,15 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   for (const name of ["Claude Code", "Codex"]) assert.equal(face([seven(0.36)], ko, { agent: name }).tip.includes("이(가)"), false, name);
   const lost = faceOf(agent("limits", "failed", { msg: { key: "status.limitsNoKey", args: { file: "/h/.claude.json" } }, last: null }), en);
   assert.deepEqual([lost.text, lost.dim, lost.tip], ["—", true, "Claude Code left no usage in /h/.claude.json"]);
+  // A failed read after one that worked: the bar keeps its text, dim; the tooltip gives the
+  // reason, then every window read before, the one on the bar first, and how long ago they were
+  // fetched, so the 5-hour window the bar leaves out still shows and none passes for fresh.
+  const failedMsg = { key: "status.limitsFailed", args: { detail: "EACCES" } };
+  const kept = faceOf(agent("limits", "failed", { msg: failedMsg, last: limits([five(0.42), seven(0.13)], { age: 12 * 60000 }) }), en);
+  assert.deepEqual([kept.text, kept.cells, kept.dim, kept.tip], ["7d 13%", 1, true,
+    "Couldn't read the account's usage: EACCES · 7d limit 13% used, resets Dec 5 09:00 · 5h limit 42% used, resets 13:00 · Max plan · Fetched by Claude Code 12 minutes ago"]);
+  assert.equal(faceOf(agent("limits", "failed", { msg: failedMsg, last: limits([five(0.42), seven(0.13)]) }), ko).tip,
+    "계정 사용량을 읽을 수 없습니다: EACCES · 7d 한도 13% 사용, 12월 5일 09:00에 초기화 · 5h 한도 42% 사용, 13:00에 초기화 · Max 플랜 · Claude Code에서 5분 전에 받은 값");
 }
 
 console.log("ok");

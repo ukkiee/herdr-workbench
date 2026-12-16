@@ -215,7 +215,10 @@ function bodyElement(t, body, font) {
   if (body.kind === "skeleton") return skeletonElement(t, body);
   if (body.kind === "today") return todayElement(t, body, font);
   if (body.kind === "accounts") return accountsElement(t, body, font);
+  // The note (a failed rerun) comes first: a summary with full lists and hints is taller than the
+  // body, which cuts its bottom.
   return v_flex().id("agent-popup-body").h(BODY_H).flex_none().px(PAD).py(10).gap(10).overflow_hidden()
+    .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-note", body.note)))
     .child(chartElement(t, body.chart))
     .child(mixElement(t, body.mix))
     .child(h_flex().id("agent-popup-lists").flex_none().gap(16).items_start()
@@ -226,8 +229,7 @@ function bodyElement(t, body, font) {
       .child(div().id("agent-compactions").h(ROW_H).truncate().child(body.compactions)))
     .child(v_flex().id("agent-hints").flex_none().gap(2)
       .child(div().h(ROW_H).text_color(t.muted).child(body.hints.title))
-      .children(body.hints.lines.map((line, i) => div().id("agent-hint-" + i).h(ROW_H).truncate().text_color(body.hints.none ? t.muted : t.foreground).child(line))))
-    .when(Boolean(body.note), (el) => el.child(div().id("agent-note").h(ROW_H).truncate().text_color(t.muted).child(body.note)));
+      .children(body.hints.lines.map((line, i) => div().id("agent-hint-" + i).h(ROW_H).truncate().text_color(body.hints.none ? t.muted : t.foreground).child(line))));
 }
 
 // ---- Before a tab's first answer: its parts' places at the sizes the parts take, as faint
