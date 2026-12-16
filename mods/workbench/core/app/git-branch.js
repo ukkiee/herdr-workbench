@@ -304,7 +304,7 @@ export async function readMyBranches(git, root) {
   return { ok: true, code: 0, out: "", err: "", email, mine: [...mine] };
 }
 
-// deleteBranch(git, root, name, { confirmed }) → { ok, code, out, err, unmerged, deleted? }
+// deleteBranch(git, root, name, { confirmed, at }) → { ok, code, out, err, unmerged, deleted? }
 //   Local branches only; the current branch, one another worktree has checked out (msg
 //   branches.checkedOutElsewhere, with its path) and remote branches are refused,
 //   confirmed or not.
@@ -318,7 +318,11 @@ export async function readMyBranches(git, root) {
 //   "refs/heads/x", or "." for a local branch), or null when it tracked nothing.
 //   The same is recorded in the repository first (readDeletedBranches lists it); when
 //   that fails the branch is not deleted (msg branches.notRecorded, with git's words).
-export async function deleteBranch(git, root, name, { confirmed = false } = {}) {
+//   at: a commit the caller has checked the branch at. Then the commits counted are that
+//   commit's, and the branch is deleted only while it is still there: one that moved on is
+//   refused before it is recorded, or kept by git if it moves after. Its branch.<name>
+//   config goes with it, as with `git branch -D`.
+export async function deleteBranch(git, root, name, { confirmed = false, at = null } = {}) {
   const no = (err, unmerged = 0, msg = undefined) => ({ ...refused(err, msg ? { msg } : {}), unmerged });
   const own = await hasRef(git, root, HEADS + name);
   if (!own.ok) return { ...own, unmerged: 0 };
@@ -328,31 +332,49 @@ export async function deleteBranch(git, root, name, { confirmed = false } = {}) 
   const elsewhere = await checkedOutAt(git, root, name);
   if (!elsewhere.ok) return no(elsewhere.err);
   if (elsewhere.path) return no(`Cannot delete branch '${name}': it is checked out in the worktree at ${elsewhere.path}.`, 0, { key: "branches.checkedOutElsewhere", args: { name, path: elsewhere.path } });
-  const count = await unmergedCount(git, root, name);
+  const count = await unmergedCount(git, root, name, at);
   if (!count.ok) return { ...count, unmerged: 0 };
   const unmerged = count.n;
   if (unmerged > 0 && !confirmed) return no(`Branch '${name}' has ${unmerged} unmerged ${unmerged === 1 ? "commit" : "commits"} that would be lost.`, unmerged, { key: "log.unmerged", args: { name, n: unmerged } });
   // Read before deleting: `branch -D` drops the branch's config section with it.
   const was = await branchState(git, root, name);
   if (!was.ok) return no(was.err, unmerged, was.msg);
+  if (at !== null && was.hash !== at) return no(`Branch '${name}' was not deleted: it moved to another commit after it was checked.`, unmerged);
   // A branch that can't be recorded is not deleted.
   const kept = await recordDeleted(git, root, { name, hash: was.hash, upstream: was.upstream });
   if (!kept.ok) return no(`Branch '${name}' was not deleted: it couldn't be recorded to restore later. ${kept.err}`.trim(), unmerged, { key: "branches.notRecorded", args: { name, err: kept.err } });
   // -D: `-d` would refuse a branch that isn't merged into HEAD even when another branch
   // or the remote has all of it. The count above is the check.
-  const r = await git(root, ["branch", "-D", "--", name]);
+  const r = at === null ? await git(root, ["branch", "-D", "--", name]) : await deleteAt(git, root, name, at);
   return r.ok ? { ...r, unmerged, deleted: { name, hash: was.hash, upstream: was.upstream } } : { ...r, unmerged };
 }
 
-// unmergedCount(git, root, name) → { ok: true, n } or git's failure
+// deleteAt(git, root, name, at) → git's answer: refs/heads/<name> deleted only while it is at
+//   `at` (one transaction, so a commit after the check keeps it), then its branch.<name>
+//   config section removed. As `git branch -D` does, a section that stays is a warning in
+//   err, not a failure: the branch is gone.
+async function deleteAt(git, root, name, at) {
+  const r = await git(root, ["update-ref", "--no-deref", "-m", `branch: deleted ${name}`, "-d", HEADS + name, at]);
+  if (!r.ok) return r;
+  const section = `branch.${name}`;
+  const cfg = await git(root, ["config", "--remove-section", section]);
+  if (cfg.ok) return { ...r, out: "", err: "" };
+  // remove-section fails for a section that isn't there too: ask whether one is.
+  const left = await git.read(root, ["config", "--local", "--list", "--name-only", "-z"]);
+  const kept = !left.ok || left.out.split("\0").some((key) => key.startsWith(`${section}.`) && !key.slice(section.length + 1).includes("."));
+  return { ...r, out: "", err: kept ? `warning: update of config-file failed: ${cfg.err || left.err}`.trim() : "" };
+}
+
+// unmergedCount(git, root, name, from?) → { ok: true, n } or git's failure
 //   How many commits of local branch `name` no other branch, remote branch, tag or HEAD
-//   reaches: what deleteBranch asks about.
-export async function unmergedCount(git, root, name) {
+//   reaches: what deleteBranch asks about. from: count from that commit instead of the
+//   branch's tip as git reads it now.
+export async function unmergedCount(git, root, name, from = null) {
   // Unless HEAD is counted, a branch only a detached HEAD also holds would look unmerged.
   const at = await hasRef(git, root, "HEAD");
   if (!at.ok) return at;
   // --exclude takes the name without refs/heads/ and applies to the --branches after it.
-  const lost = await git.read(root, ["rev-list", "--count", HEADS + name, "--not", `--exclude=${name}`, "--branches", "--remotes", "--tags", ...(at.found ? ["HEAD"] : [])]);
+  const lost = await git.read(root, ["rev-list", "--count", from ?? HEADS + name, "--not", `--exclude=${name}`, "--branches", "--remotes", "--tags", ...(at.found ? ["HEAD"] : [])]);
   if (!lost.ok) return refused(lost.err);
   return { ok: true, n: Number(lost.out.trim()) || 0 };
 }

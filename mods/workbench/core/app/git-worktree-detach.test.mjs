@@ -54,6 +54,9 @@ const placed = (name) => {
   return { dir, wt };
 };
 
+// Whether a git run deletes a branch: `branch -D`, or update-ref -d of refs/heads/….
+const deletesBranch = (args) => args.includes("-D") || (args.includes("-d") && args.some((a) => a.startsWith("refs/heads/")));
+
 // The branch a worktree has checked out ("HEAD" when detached), and its commit.
 const headOf = (wt) => raw(wt, ["rev-parse", "--symbolic-full-name", "HEAD"]);
 const tipOf = (wt) => raw(wt, ["rev-parse", "HEAD"]);
@@ -103,6 +106,11 @@ if (canDetach) {
   writeFileSync(`${wt}/new.txt`, "untracked\n");
   const status = raw(wt, ["status", "--porcelain"]);
   const tip = tipOf(wt);
+  // Its config goes with it, as `git branch -D` takes it; another branch's stays.
+  raw(dir, ["config", "branch.w.remote", "."]);
+  raw(dir, ["config", "branch.w.merge", "refs/heads/main"]);
+  raw(dir, ["config", "branch.w.description", "kept nowhere"]);
+  raw(dir, ["config", "branch.w.x.remote", "."]);
   const read = await readDetachDelete(git, dir, "w");
   assert.deepEqual(read, { ok: true, target: { name: "w", path: wt, unmerged: 0 } });
   const r = await detachAndDelete(git, dir, read.target);
@@ -117,7 +125,11 @@ if (canDetach) {
   assert.deepEqual(registered(dir), [dir, wt]);
   assert.equal(exists(dir, "refs/heads/w"), false);
   assert.equal(r.deleted.name, "w");
-  assert.match(raw(dir, ["reflog", "show", "--format=%gs", "refs/git-tools/deleted-branches"]), /deleted w/);
+  assert.deepEqual(r.deleted.upstream, { remote: ".", merge: "refs/heads/main" });
+  assert.equal(ask(dir, ["config", "--get-regexp", "^branch\\.w\\.[^.]*$"]), null);
+  assert.equal(raw(dir, ["config", "branch.w.x.remote"]), ".");
+  assert.equal(ask(dir, ["reflog", "exists", "refs/heads/w"]), null);
+  assert.match(raw(dir, ["reflog", "show", "--format=%gs", "refs/git-tools/deleted-branches"]), /deleted w .* refs\/heads\/main/);
   raw(dir, ["branch", "free", "main"]);
   assert.deepEqual(await readDetachDelete(git, dir, "free"), { ok: true, target: null });
 }
@@ -320,7 +332,7 @@ if (canDetach) {
 if (canDetach) {
   const { dir, wt } = placed("half");
   const read = await readDetachDelete(git, dir, "w");
-  const failing = Object.assign((cwd, args, o) => (args.includes("branch") && args.includes("-D") ? Promise.resolve({ ok: false, code: 1, out: "", err: "error: cannot lock ref" }) : git(cwd, args, o)), { read: git.read });
+  const failing = Object.assign((cwd, args, o) => (deletesBranch(args) ? Promise.resolve({ ok: false, code: 1, out: "", err: "error: cannot lock ref" }) : git(cwd, args, o)), { read: git.read });
   const r = await detachAndDelete(failing, dir, read.target);
   assert.equal(r.ok, false);
   assert.equal(r.changed, true);
@@ -341,7 +353,7 @@ if (canDetach) {
   const read = await readDetachDelete(git, dir, "w");
   const losing = Object.assign(async (cwd, args, o) => {
     const r = await git(cwd, args, o);
-    return args.includes("branch") && args.includes("-D") ? { ok: false, code: -1, out: "", err: "no answer" } : r;
+    return deletesBranch(args) ? { ok: false, code: -1, out: "", err: "no answer" } : r;
   }, { read: git.read });
   const r = await detachAndDelete(losing, dir, read.target);
   assert.equal(r.ok, true, r.err);
@@ -354,7 +366,7 @@ if (canDetach) {
   const read = await readDetachDelete(git, dir, "w");
   let deleting = false;
   const blind = Object.assign(async (cwd, args, o) => {
-    if (args.includes("branch") && args.includes("-D")) { deleting = true; return { ok: false, code: -1, out: "", err: "no answer" }; }
+    if (deletesBranch(args)) { deleting = true; return { ok: false, code: -1, out: "", err: "no answer" }; }
     return git(cwd, args, o);
   }, { read: (cwd, args, o) => (deleting ? Promise.resolve({ ok: false, code: -1, out: "", err: "no answer" }) : git.read(cwd, args, o)) });
   const r = await detachAndDelete(blind, dir, read.target);
@@ -479,6 +491,62 @@ if (canDetach) {
   assert.equal(raw(dir, ["rev-parse", "refs/heads/w"]), tipOf(wt));
   assert.equal(raw(wt, ["log", "-1", "--format=%s"]), "w two");
   assert.equal(exists(dir, "refs/git-tools/detaching/w"), false);
+}
+
+// A commit on the branch from another git client after the unmerged commits were counted, while
+// the reads that follow run: the count the question showed no longer holds, so nothing changes.
+if (canDetach) {
+  const { dir, wt } = placed("tip-after-count");
+  commit(wt, "w.txt", "w one");
+  const read = await readDetachDelete(git, dir, "w");
+  assert.equal(read.target.unmerged, 1);
+  let counted = false;
+  const racing = Object.assign((cwd, args, o) => git(cwd, args, o), {
+    read: async (cwd, args, o) => {
+      const r = await git.read(cwd, args, o);
+      if (!counted && args.includes("rev-list") && args.includes("--count")) { counted = true; commit(wt, "w2.txt", "w two"); }
+      return r;
+    },
+  });
+  const r = await detachAndDelete(racing, dir, read.target);
+  worded(r, "branches.worktreeNewCommits");
+  assert.equal(r.msg.args.n, 2);
+  assert.equal(r.changed, undefined);
+  assert.equal(headOf(wt), "refs/heads/w");
+  assert.equal(raw(wt, ["log", "-1", "--format=%s"]), "w two");
+}
+
+// A commit on the branch from another git client once the worktree is detached, before the
+// branch is deleted: the newer tip stays, and nothing is recorded to restore at the older one.
+// Run once with the commit just after the detach and once just before the delete.
+if (canDetach) {
+  for (const when of ["detached", "deleting"]) {
+    const { dir, wt } = placed(`late-${when}`);
+    commit(wt, "w.txt", "w one");
+    const was = tipOf(wt);
+    const read = await readDetachDelete(git, dir, "w");
+    let late = null;
+    const advance = () => {
+      if (late) return;
+      late = raw(dir, ["commit-tree", "-p", was, "-m", "w late", `${was}^{tree}`]);
+      raw(dir, ["update-ref", "refs/heads/w", late]);
+    };
+    const racing = Object.assign(async (cwd, args, o) => {
+      if (when === "deleting" && deletesBranch(args)) advance();
+      const r = await git(cwd, args, o);
+      if (when === "detached" && args.includes("gittools-detach")) advance();
+      return r;
+    }, { read: git.read });
+    const r = await detachAndDelete(racing, dir, read.target);
+    assert.ok(late, when);
+    assert.equal(r.ok, false, when);
+    assert.equal(r.changed, true, when);
+    worded(r, "branches.detachedNotDeleted");
+    assert.equal(headOf(wt), "HEAD", when);
+    assert.equal(tipOf(wt), was, when);
+    assert.equal(raw(dir, ["rev-parse", "refs/heads/w"]), late, when);
+    if (when === "detached") assert.doesNotMatch(ask(dir, ["reflog", "show", "--format=%gs", "refs/git-tools/deleted-branches"]) ?? "", /deleted w/);
+  }
 }
 
 // A terminal going into the worktree while any git read before the write runs is seen before

@@ -55,7 +55,14 @@ export function spacesInside(workspace, path, on = null) {
 //     space).
 //   spacesAt(path) → { spaces, terminals }: the terminals in `path` now (spacesInside). It is
 //     asked after every git read, so a terminal that went in while git ran counts.
-export async function readDetachDelete(git, root, name, { spacesAt = () => ({ spaces: [], terminals: [] }) } = {}) {
+export async function readDetachDelete(git, root, name, ports = {}) {
+  const r = await inspect(git, root, name, ports);
+  return r.ok && r.target ? { ok: true, target: r.target } : r;
+}
+
+// inspect(git, root, name, { spacesAt }) → readDetachDelete's answer, with `oid` beside a
+//   target: the commit the branch was read at, the one `unmerged` counts from.
+async function inspect(git, root, name, { spacesAt = () => ({ spaces: [], terminals: [] }) } = {}) {
   const list = await worktrees(git, root);
   if (!list.ok) return list;
   const holding = list.worktrees.filter((w) => w.branch === HEADS + name);
@@ -70,9 +77,14 @@ export async function readDetachDelete(git, root, name, { spacesAt = () => ({ sp
   if (there.missing) return refused(`Cannot delete branch '${name}': the folder of the worktree at ${path} isn't there.`, { key: "branches.worktreeMissing", args });
   if (there.err !== undefined) return refused(`Cannot delete branch '${name}': the worktree at ${path} couldn't be read: ${there.err}`, { key: "branches.worktreeUnreachable", args: { ...args, err: there.err } });
   if (!there.ok) return refused(`Cannot delete branch '${name}': git in the folder at ${path} doesn't see the branch checked out there.`, { key: "branches.worktreeNotThere", args });
-  const count = await unmergedCount(git, root, name);
+  // Read once, before the count: the commit counted is the one detachAndDelete detaches at and
+  // deletes, so a commit after this read is caught there, not counted as if asked about.
+  const tip = await git.read(root, ["rev-parse", "--verify", "--quiet", `${HEADS}${name}^{commit}`]);
+  const oid = tip.ok ? tip.out.trim() : "";
+  if (!oid) return refused(tip.err || `git rev-parse found no commit on branch '${name}'.`);
+  const count = await unmergedCount(git, root, name, oid);
   if (!count.ok) return count;
-  return occupied(name, path, spacesAt) ?? { ok: true, target: { name, path, unmerged: count.n } };
+  return occupied(name, path, spacesAt) ?? { ok: true, target: { name, path, unmerged: count.n }, oid };
 }
 
 // occupied(name, path, spacesAt) → the refusal when a terminal is in the worktree now, or null.
@@ -99,18 +111,21 @@ function occupied(name, path, spacesAt) {
 //   (branches.worktreeMoved), it has another count of commits only it has than the question
 //   showed (branches.worktreeNewCommits), or a merge, cherry-pick or revert is in progress
 //   there (branches.worktreeOperation) or can't be ruled out (branches.worktreeOperationUnread),
-//   nothing changes. A terminal there is asked about once more after the last read. Then the
-//   worktree's HEAD is detached at the commit it is on only while it still points at
-//   refs/heads/<name> and that branch is still at that commit (detachHead; a commit since is
-//   branches.worktreeNewCommits): no file, index entry or prepared commit message there changes. Not detached (git refusing,
-//   or a git older than 2.46: branches.detachFailed, branches.detachNeedsGit) changes nothing.
-//   Then the branch is deleted, recorded as any Delete is; asked about its commits only when
-//   the question was. A failed delete is read again: the branch gone is a success, the
-//   worktree detached with the branch there is branches.detachedNotDeleted, and either one
-//   unreadable is branches.detachUnknown, all changed.
+//   nothing changes. A terminal there is asked about once more after the last read. One commit
+//   carries through: the one the branch was read at, before its commits were counted again.
+//   The worktree's HEAD is detached at it only while HEAD still points at refs/heads/<name>
+//   and that branch is still at it (detachHead; a commit since is
+//   branches.worktreeNewCommits): no file, index entry or prepared commit message there
+//   changes. Not detached (git refusing, or a git older than 2.46: branches.detachFailed,
+//   branches.detachNeedsGit) changes nothing. Then the branch is deleted, recorded as any
+//   Delete is, only while it is still at that commit (deleteBranch's `at`); asked about its
+//   commits only when the question was. A failed delete is read again: the branch gone is a
+//   success, the worktree detached with the branch there (a commit since included) is
+//   branches.detachedNotDeleted, and either one unreadable is branches.detachUnknown, all
+//   changed.
 export async function detachAndDelete(git, root, target, ports = {}) {
   const { name, path } = target;
-  const now = await readDetachDelete(git, root, name, ports);
+  const now = await inspect(git, root, name, ports);
   if (!now.ok) return { ...now, unmerged: 0 };
   if (!now.target || now.target.path !== path) return { ...moved(name, path), unmerged: 0 };
   if (now.target.unmerged !== target.unmerged) return { ...newCommits(name, now.target.unmerged), unmerged: 0 };
@@ -123,19 +138,17 @@ export async function detachAndDelete(git, root, target, ports = {}) {
   const op = await readOperation(git, path);
   if (!op.ok) return { ...op, ok: false, unmerged: 0 };
   if (op.kind) return { ...refused(`Nothing was deleted: a ${op.kind} is in progress in the worktree at ${path}. Finish or abort it first.`, { key: "branches.worktreeOperation", args: { name, path, kind: op.kind } }), unmerged: 0 };
-  const tip = await headCommit(git, path);
-  if (!tip.ok || !tip.hash) return { ...tip, ok: false, unmerged: 0, err: tip.err || "git rev-parse failed." };
   // Last before the write: a terminal may have gone in while the reads above ran.
   const using = occupied(name, path, ports.spacesAt ?? (() => null));
   if (using) return { ...using, unmerged: 0 };
-  const detached = await detachHead(git, path, name, tip.hash);
+  const detached = await detachHead(git, path, name, now.oid);
   if (detached.advanced) {
     const count = await unmergedCount(git, root, name);
     if (!count.ok) return { ...count, ok: false, unmerged: 0 };
     return { ...newCommits(name, count.n), unmerged: 0 };
   }
   if (!detached.ok) return { ...detached, unmerged: 0 };
-  const d = await deleteBranch(git, root, name, { confirmed: target.unmerged > 0 });
+  const d = await deleteBranch(git, root, name, { confirmed: target.unmerged > 0, at: now.oid });
   if (d.ok) return { ...d, changed: true };
   // The answer is not the outcome: git may have deleted it and the answer been lost.
   const [head, branch] = await Promise.all([headBranch(git, path), hasRef(git, root, HEADS + name)]);
