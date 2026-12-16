@@ -173,7 +173,9 @@ const FACES = {
   // one on the bar first.
   limits: (v, t) => {
     const most = Math.max(...v.windows.map((one) => one.used));
-    const now = v.fetchedAt + v.age;
+    // The clock the values were read by: fetchedAt + age is later when the fetch is stamped ahead
+    // of it, as age stops at 0.
+    const now = v.readAt;
     const main = v.windows.find((one) => one.id === "7d") ?? v.windows[v.windows.length - 1];
     const rest = v.windows.filter((one) => one !== main);
     const words = (one) => `${one.id} ${percent(one.used)}%`;

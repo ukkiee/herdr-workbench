@@ -13,8 +13,8 @@
 // goes on without it.
 //
 // The session summary outlives the popup (agent-popup-model.js rememberSession), a failure does
-// not: one opened again on the same session draws the summary from its first render and runs the summary once, with its stamp,
-// as soon as the tab shows. The Today and Accounts tabs start empty in each popup. A tab with
+// not: one opened again on the same session draws the summary from its first render and runs the summary once
+// as soon as the tab shows, without the kept stamp, so its first run reads the records whole. The Today and Accounts tabs start empty in each popup. A tab with
 // nothing yet draws its parts' places as faint blocks until its first answer.
 // props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
 
@@ -57,9 +57,12 @@ export default class AgentPopup {
     this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
     this.head = p.head ?? null;
     this.tab = "session";
-    // What an earlier popup kept for this session, drawn at once and checked by the first run
-    // (agent-popup-model.js nextRun).
-    this.kept = this.target.path ? recallSession(this.target) : null;
+    // What an earlier popup kept for this session, drawn at once and read again by the first run
+    // (agent-popup-model.js nextRun). Its stamp is left behind: the stamp sees sub-agent records
+    // only by count, total size and newest time, so a popup's first run reads the records whole,
+    // and its later runs pass the stamp that run answered.
+    const recalled = this.target.path ? recallSession(this.target) : null;
+    this.kept = recalled ? { ...recalled, stamp: null } : null;
     this.recheck = { summary: Boolean(this.kept) };
     // The Today and Accounts tabs': the index's last answer, the account folders it was run on and
     // the Claude accounts' limits.

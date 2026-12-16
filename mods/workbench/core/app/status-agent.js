@@ -118,8 +118,8 @@ async function accountLimits(port, kept, account, now) {
 //   cache    { ttl, until, left }: left 0 once it went cold; a Codex session's codexValues'
 //   tokens   { tokens, cost, since, asOf }: cost null without a list price; since null when
 //            counted from the record's start
-//   limits   { windows, plan, fetchedAt, age, agent }: claude-limits.js's, age how long ago
-//            Claude Code fetched them; windows [{ id, used, resetsAt }] in the shape a Codex
+//   limits   { windows, plan, fetchedAt, age, readAt, agent }: claude-limits.js's, age how long ago
+//            Claude Code fetched them (0 for a fetch stamped after now), readAt now; windows [{ id, used, resetsAt }] in the shape a Codex
 //            reader fills too
 //   version  { version, agent }
 // A remote state (machine set) has no tokens and no limits: its read is the last answer alone.
@@ -162,7 +162,7 @@ function codexValues(state, agent, now) {
     context: usage ? { used: usage.context, window: usage.window, compactAt: null } : null,
     cache: usage ? { idle: Math.max(0, now - usage.at), at: usage.at, agent: who } : null,
     tokens: usage ? { tokens: usage.tokens, cost: null, since: null, asOf: PRICES_AS_OF } : null,
-    limits: limits ? { ...limits, age: Math.max(0, now - limits.fetchedAt), agent: who } : null,
+    limits: limits ? { ...limits, age: Math.max(0, now - limits.fetchedAt), readAt: now, agent: who } : null,
     version,
   };
 }
@@ -171,7 +171,7 @@ function codexValues(state, agent, now) {
 function limitsValue(state, who, now) {
   const kept = state.limits;
   if (!kept?.limits || kept.account !== state.session.account) return null;
-  return { ...kept.limits, age: Math.max(0, now - kept.limits.fetchedAt), agent: who };
+  return { ...kept.limits, age: Math.max(0, now - kept.limits.fetchedAt), readAt: now, agent: who };
 }
 
 // limitsFailure(state) → the msg of the last read of the session's account limits when it

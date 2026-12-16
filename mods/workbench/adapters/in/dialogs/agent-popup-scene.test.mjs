@@ -346,8 +346,9 @@ let spec;
 }
 
 // Opened again on the same session: its first draw shows the summary the last popup read, before
-// any run; its first run passes that summary's stamp, so unchanged records answer short. Today
-// keeps nothing of the popup before: its places, faint, until its own run answers.
+// any run; its first run passes no stamp, so the records are read whole again, and the next run
+// passes the stamp that run answered. Today keeps nothing of the popup before: its places, faint,
+// until its own run answers.
 {
   execs = []; runs = [];
   const { popup, h } = openPopup(spec);
@@ -357,10 +358,16 @@ let spec;
   assert.equal(find(first, "agent-popup-skeleton").length, 0);
   await h.after0();
   assert.equal(helperRuns().length, 1, "checked once at opening, though REREAD_MS hasn't passed");
-  assert.equal(helperRuns()[0].args[5], SUMMARY.stamp);
-  helperRuns()[0].done(sayJson({ ok: true, same: true, stamp: SUMMARY.stamp }));
+  assert.equal(helperRuns()[0].args[5], "", "the first run of a popup reads the records whole");
+  helperRuns()[0].done(sayJson(SUMMARY));
   await h.settle();
   assert.equal(one(popup.render(h.cx), "agent-bars").children.length, 45);
+  clock += REREAD_MS;
+  await h.tick();
+  assert.equal(helperRuns().length, 2);
+  assert.equal(helperRuns()[1].args[5], SUMMARY.stamp, "the next run passes the stamp this popup got");
+  helperRuns()[1].done(sayJson({ ok: true, same: true, stamp: SUMMARY.stamp }));
+  await h.settle();
   press(find(popup.render(h.cx), "agent-tab-today")[0], h);
   const todayFirst = popup.render(h.cx);
   assert.equal(find(todayFirst, "agent-today-total").length, 0, "no sums of the popup before");

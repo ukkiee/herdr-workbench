@@ -186,7 +186,7 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   // "tomorrow" and a time, else the date and time), then the plan and how long ago the agent
   // fetched them, which a stale one says once.
   const fetchedAt = new Date(2026, 11, 1, 9, 0).getTime();
-  const limits = (windows, rest = {}) => ({ windows, plan: "Max", fetchedAt, age: 5 * 60000, agent: "Claude Code", ...rest });
+  const limits = (windows, rest = {}) => ({ windows, plan: "Max", fetchedAt, age: 5 * 60000, readAt: fetchedAt + 5 * 60000, agent: "Claude Code", ...rest });
   const five = (used) => ({ id: "5h", used, resetsAt: new Date(2026, 11, 1, 13, 0).getTime() });
   const seven = (used) => ({ id: "7d", used, resetsAt: new Date(2026, 11, 5, 9, 0).getTime() });
   const face = (windows, t = en, rest = {}) => faceOf(agent("limits", "shown", { value: limits(windows, rest) }), t);
@@ -218,7 +218,7 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   // The reset by local day: today a time, tomorrow "tomorrow" and a time, later the date.
   // The case seen: fetched 2026-12-16 11:26 local, the week resets 2026-12-16T21:59:59Z, 06:59 the next morning here.
   const seen = Date.parse("2026-12-16T21:59:59Z"), at = new Date(2026, 11, 16, 11, 26).getTime();
-  const reset = (resetsAt, t) => face([{ id: "7d", used: 0.36, resetsAt }], t, { fetchedAt: at, age: 0 }).tip.split(" · ")[0];
+  const reset = (resetsAt, t) => face([{ id: "7d", used: 0.36, resetsAt }], t, { fetchedAt: at, age: 0, readAt: at }).tip.split(" · ")[0];
   assert.deepEqual([reset(seen, en), reset(seen, ko)], ["7d limit 36% used, resets tomorrow 06:59", "7d 한도 36% 사용, 내일 06:59에 초기화"]);
   const day = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
   assert.deepEqual([reset(day(16, 23, 59), en), reset(day(16, 23, 59), ko)], ["7d limit 36% used, resets 23:59", "7d 한도 36% 사용, 23:59에 초기화"]);
@@ -226,8 +226,12 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   assert.deepEqual([reset(day(18, 0, 0), en), reset(day(18, 0, 0), ko)], ["7d limit 36% used, resets Dec 18 00:00", "7d 한도 36% 사용, 12월 18일 00:00에 초기화"]);
   assert.deepEqual([reset(day(19, 6, 59), en), reset(day(19, 6, 59), ko)], ["7d limit 36% used, resets Dec 19 06:59", "7d 한도 36% 사용, 12월 19일 06:59에 초기화"]);
   // Across the year: the 31st's tomorrow is the 1st.
-  const eve = (resetsAt) => face([{ id: "7d", used: 0.36, resetsAt }], en, { fetchedAt: new Date(2026, 11, 31, 22, 0).getTime(), age: 0 }).tip.split(" · ")[0];
+  const eve = (resetsAt) => face([{ id: "7d", used: 0.36, resetsAt }], en, { fetchedAt: new Date(2026, 11, 31, 22, 0).getTime(), age: 0, readAt: new Date(2026, 11, 31, 22, 0).getTime() }).tip.split(" · ")[0];
   assert.deepEqual([eve(new Date(2027, 0, 1, 6, 59).getTime()), eve(new Date(2027, 0, 2, 6, 59).getTime())], ["7d limit 36% used, resets tomorrow 06:59", "7d limit 36% used, resets Jan 2 06:59"]);
+  // The day is the clock's when the values were read, not the fetch's: a fetch stamped after
+  // midnight, read at 23:59 the day before (the clock moved back), still resets tomorrow.
+  const ahead = face([{ id: "7d", used: 0.36, resetsAt: day(17, 6, 59) }], en, { fetchedAt: day(17, 0, 1), age: 0, readAt: day(16, 23, 59) });
+  assert.equal(ahead.tip.split(" · ")[0], "7d limit 36% used, resets tomorrow 06:59");
 
   // How long ago, one rule for every place: seconds under a minute, minutes under an hour, hours
   // under a day, else days, each rounded down; English counts in the singular for one.

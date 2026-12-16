@@ -289,7 +289,7 @@ export function accountsModel(view, t, now) {
 
 // ---- What a popup keeps for the next one: the session summaries. Each opening is a new popup,
 // so they live in the module: a popup opened again on a session draws its summary at once and its
-// first run only checks it (the stamp answers short when the records didn't change). Plain data
+// first run reads the records whole again (view-agent-popup.js init). Plain data
 // only, the helper's answers and the targets they were for: never a popup, a cx or a function,
 // since the shared heap keeps a cycle until Herdr restarts (docs/design.md 5).
 
