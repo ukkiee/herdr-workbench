@@ -236,7 +236,7 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
     const unread = await readAgent(quiet, read, far);
     assert.deepEqual(calls, []);
     assert.deepEqual([unread.unread, unread.kind, unread.name, unread.session, unread.fail], [true, "codex", "Codex", null, null]);
-    assert.deepEqual(agentValues(unread, far, clock), { model: { name: "Codex", model: null, effort: null, agent: "Codex", icon: "icons/codex.svg", tint: true },
+    assert.deepEqual(agentValues(unread, far, clock), { model: { name: "Codex", model: null, effort: null, agent: null, icon: "icons/codex.svg", tint: true },
       context: null, cache: null, tokens: null, limits: null, version: null });
     assert.equal(limitsFailure(unread), null);
   } finally {
@@ -258,7 +258,7 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   const read = await readAgent(quiet, state, one);
   assert.deepEqual(calls, [], "no account folders, session file or record read");
   assert.deepEqual([read.unread, read.kind, read.name, read.pid, read.session, read.fail], [true, null, "Pi", 8080, null, null]);
-  assert.deepEqual(agentValues(read, one, clock), { model: { name: "Pi", model: null, effort: null, agent: "Pi", icon: "icons/pi.svg", tint: true },
+  assert.deepEqual(agentValues(read, one, clock), { model: { name: "Pi", model: null, effort: null, agent: null, icon: "icons/pi.svg", tint: true },
     context: null, cache: null, tokens: null, limits: null, version: null });
   assert.equal(limitsFailure(read), null);
   assert.equal(readsNow(read, one, quiet), true);
@@ -267,6 +267,19 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   assert.equal(readsNow(read, claudeAgent, port), false, "another program in another terminal");
   const again = await readAgent(port, read, claudeAgent);
   assert.deepEqual([again.unread, again.kind, again.session?.sessionId, again.fail, again.accounts], [undefined, "claude", "1111-2222", null, state.accounts]);
+}
+
+// Pi, then Gemini in the same terminal, with no foreground pid from Herdr for either: neither is
+// read and the pid is the same, but the read of Pi isn't Gemini's.
+{
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  const gemini = { key: "gemini", name: "Gemini", icon: "icons/gemini.svg", tint: true, agent: true };
+  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "pi", program: pi })], spaces, terminals: [{ address: "t8" }] };
+  const first = activeAgent(noteFocus({}, port), port);
+  const read = await readAgent(port, null, first);
+  assert.deepEqual([read.kind, read.pid, readsNow(read, first, port)], [null, null, true]);
+  ws = { ...ws, agents: [agent("t8", "p8", "s1", { app: "gemini", program: gemini })] };
+  assert.equal(readsNow(read, activeAgent(noteFocus({}, port), port), port), false, "Gemini in place of Pi");
 }
 
 // Every entry of the reader table has its read and values here, and a read on another machine
@@ -325,6 +338,34 @@ for (const one of AGENT_READERS) assert.equal(typeof AGENT_READS[one.key].remote
   const skipped = await readAgent(port, first, one);
   assert.ok(skipped.record.offset > first.record.offset);
   assert.deepEqual([skipped.fail, agentValues(skipped, one, clock).model?.name], [null, "Opus 5.5"]);
+}
+// A visit to an agent the table doesn't read keeps where the Claude Code read stopped: back on the
+// same terminal and process, the record is read on from there, so what was counted further back
+// than RECORD_MAX from its end still counts. While Pi is followed, none of it shows.
+{
+  const near = { focused: { space: "s1", pane: "p1", terminal: "t1" }, agents: [agent("t1", "p1", "s1")], spaces, terminals };
+  ws = near;
+  const pad = `${JSON.stringify({ type: "user", message: { content: "x".repeat(RECORD_MAX / 2) } })}\n`;
+  const second = lines("claude-opus-5-5").replaceAll('"m1"', '"m2"').replaceAll('"q1"', '"q2"').replaceAll('"r1"', '"r2"');
+  writeFileSync(record, lines("claude-opus-5-5") + pad);
+  const one = activeAgent(noteFocus({}, port), port);
+  const first = await readAgent(port, null, one);
+  appendFileSync(record, pad + second);
+  const both = await readAgent(port, first, one);
+  // Two responses of 121302 tokens each, counted from the record's start.
+  assert.deepEqual([agentValues(both, one, clock).tokens.tokens, agentValues(both, one, clock).tokens.since], [242604, null]);
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "pi", program: pi })], spaces,
+    terminals: [{ address: "t8", foreground: { pid: 8080, name: "pi" } }] };
+  const piAgent = activeAgent(noteFocus({}, port), port);
+  const away = await readAgent(port, both, piAgent);
+  assert.deepEqual(agentValues(away, piAgent, clock), { model: { name: "Pi", model: null, effort: null, agent: null, icon: "icons/pi.svg", tint: true },
+    context: null, cache: null, tokens: null, limits: null, version: null });
+  assert.deepEqual([away.session, away.record, limitsFailure(away)], [null, null, null]);
+  ws = near;
+  const back = await readAgent(port, away, one);
+  assert.deepEqual([back.unread, back.fail, agentValues(back, one, clock).tokens.tokens, back.record.offset], [undefined, null, 242604, both.record.offset]);
+  writeFileSync(record, lines("claude-opus-5-5"));
 }
 // The look before the new bytes fails once, after more than LOOK_BACK was added past the last
 // response: that read fails with the response before drawn dim, and the next one, which can't reach

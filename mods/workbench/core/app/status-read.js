@@ -16,7 +16,7 @@
 
 import { STATUS_ITEMS, itemShown } from "../domain/status-items.js";
 import { readSystem } from "./status-system.js";
-import { readAgent, agentValues, activeAgent, limitsFailure } from "./status-agent.js";
+import { readAgent, agentValues, activeAgent, limitsFailure, sameAgent } from "./status-agent.js";
 import { LIMITS_STALE_MS } from "./claude-limits.js";
 
 // While the window is in front a read every FAST_MS, behind other windows every SLOW_MS
@@ -145,10 +145,11 @@ function agentItems(kept, port, now) {
   };
 }
 
-// activeState(kept, port) → the agent read's state when it is the Active session's, else null.
+// activeState(kept, port) → the agent read's state when it is the Active session's, and of the
+// program its terminal runs now (status-agent.js sameAgent), else null.
 export function activeState(kept, port) {
   const active = activeAgent(kept, port);
-  return active && kept?.agent?.address === active.address ? kept.agent : null;
+  return sameAgent(kept?.agent, active) ? kept.agent : null;
 }
 
 function limitsItem(value, fail) {
@@ -180,13 +181,13 @@ function systemDue(kept, port) {
   return periodOver(kept?.asked, port);
 }
 
-// The agent: the Active session to read, when one of its items is on and it wasn't read yet or
-// its period is over; else null.
+// The agent: the Active session to read, when one of its items is on and it wasn't read yet (nor
+// the program its terminal runs now) or its period is over; else null.
 function agentDue(kept, port) {
   const saved = port.settings();
   if (!STATUS_ITEMS.some((item) => AGENT_IDS.includes(item.id) && itemShown(item, saved))) return null;
   const active = activeAgent(kept, port);
   if (!active) return null;
-  if (kept?.agent?.address !== active.address) return active;
+  if (!sameAgent(kept?.agent, active)) return active;
   return periodOver(kept.agent.at, port) ? active : null;
 }

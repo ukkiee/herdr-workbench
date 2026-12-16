@@ -1185,8 +1185,9 @@ name and icon alone.
 
 An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code and Codex)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
-read for it. Pressing it opens the Agent popup; This session says
-`This tab doesn't read <name> records`, and Today and Accounts work as for any agent.
+read for it. Pressing it opens the Agent popup, its header the name once; This session says
+`This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
+Claude Code agent after it, the tokens count on from where they were.
 
 - **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A

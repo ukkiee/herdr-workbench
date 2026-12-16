@@ -324,12 +324,12 @@ const AGENT_IDS = STATUS_ITEMS.filter((item) => item.section === "agent").map((i
 const spotAbove = (e, size, edge) => pressAbove(e, { width: size.width, height: size.height, edge, zoom: zoomOf(settings()) });
 
 // sessionOf(state) → what a press on the Agent items may open, for an agent read state: its
-// terminal, kind, machine, process and record (a Codex rollout's too, which summaryTarget doesn't
-// name; the process, as one session can go on in another, resumed under a new pid), or for an
-// agent whose records aren't read its terminal and process alone (the popup says so); null with no
+// terminal, program, kind, machine, process and record (a Codex rollout's too, which summaryTarget
+// doesn't name; the process, as one session can go on in another, resumed under a new pid), or for
+// an agent whose records aren't read its terminal, program and process alone (the popup says so); null with no
 // session found, or with the read failing, as a failed read keeps the session read before.
 const sessionOf = (state) => ((state?.session || state?.unread) && !state.fail
-  ? JSON.stringify([state.address, state.kind, state.machine ?? null, state.pid ?? null, state.session?.path ?? null]) : null);
+  ? JSON.stringify([state.address, state.program, state.kind, state.machine ?? null, state.pid ?? null, state.session?.path ?? null]) : null);
 // readAgain(kept) → kept with its agent read due at once (status-read.js dueRead): what it holds was
 // read on a visit before.
 const readAgain = (kept) => (kept.agent ? { ...kept, agent: { ...kept.agent, at: null } } : kept);

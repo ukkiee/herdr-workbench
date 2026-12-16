@@ -43,10 +43,18 @@ export function activeAgent(kept, port) {
 
 const spaceOf = (ws, agent) => (ws?.spaces ?? []).find((one) => one.id === agent.space) ?? null;
 
+// programOf(agent) → which program Herdr says the agent's terminal runs: its program's key, else what
+// the agent reported, else null. Agents the table doesn't read all have kind null; this tells them apart.
+export const programOf = (agent) => agent?.program?.key ?? agent?.app ?? null;
+
+// sameAgent(state, agent) → whether a read state is of the agent's terminal and of the program it
+// runs now, as Herdr tells it: what is drawn and what a read is due for go by it.
+export const sameAgent = (state, agent) => Boolean(state && agent) && state.address === agent.address && state.program === programOf(agent);
+
 // readsNow(state, agent, port) → whether a read state is of what the agent's terminal runs now: the
-// same kind of agent and the same foreground pid in Herdr's terminals(). The pid or the program
-// can change between a read and the next with the terminal and its address the same.
-export const readsNow = (state, agent, port) => Boolean(state && agent)
+// same program, the same kind of agent and the same foreground pid in Herdr's terminals(). The pid
+// or the program can change between a read and the next with the terminal and its address the same.
+export const readsNow = (state, agent, port) => sameAgent(state, agent)
   && state.kind === agentKind(agent) && state.pid === pidOf(port.workspace?.()?.terminals, agent.address);
 
 // machineOf(port, agent) → the name of the machine of the agent's space, or null for this computer.
@@ -59,17 +67,21 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 // machine). An agent the table doesn't read, or doesn't read on its machine, gets unreadState's
 // state, with no command run and no file read.
 //   state: the last one (for this or another agent), or null
-//   → { address, kind, accounts, pid, session, record, limits, at, fail }
+//   → { address, program, kind, accounts, pid, session, record, limits, at, fail }
+//     program: programOf(agent) when it was read
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
 //     fail: the msg of a read that failed this time, or null; what was read before stays
 export async function readAgent(port, state, agent) {
+  return { ...await readOnce(port, state, agent), program: programOf(agent) };
+}
+
+async function readOnce(port, state, agent) {
   const reader = readerOf(agent);
   const machine = machineOf(port, agent);
   if (!reader || (machine && !reader.remote)) return unreadState(port, state, agent, reader, machine);
   const kind = reader.key;
-  // An unread state is no read of this agent: only its account folders and limits carry over.
-  const before = state?.unread ? { accounts: state.accounts, limits: state.limits } : state;
+  const before = state?.unread ? resumed(state, agent) : state;
   if (machine) return AGENT_READS[kind].remote(port, before, agent, machine);
   const now = port.now();
   const saved = port.settings()?.accounts ?? null;
@@ -89,11 +101,23 @@ export async function readAgent(port, state, agent) {
 
 // unreadState(port, state, agent, reader, machine) → the state of an agent whose records aren't
 // read: unread, name Herdr's name for its program, and the pid readsNow checks. kind is the
-// table's key of an agent read elsewhere (a Codex agent of another machine), else null.
+// table's key of an agent read elsewhere (a Codex agent of another machine), else null. last: the
+// last read state before it (resumed), which no value, press or failure of this state shows.
 function unreadState(port, state, agent, reader, machine) {
   const name = agent.program?.name ?? reader?.name ?? agent.app ?? agent.program?.key ?? "";
   return { address: agent.address, kind: reader?.key ?? null, unread: true, name, machine, accounts: state?.accounts ?? null,
-    pid: pidOf(port.workspace?.()?.terminals, agent.address), session: null, record: null, limits: state?.limits ?? null, at: port.now(), fail: null };
+    pid: pidOf(port.workspace?.()?.terminals, agent.address), session: null, record: null, limits: state?.limits ?? null, at: port.now(), fail: null,
+    last: (state?.unread ? state.last : state) ?? null };
+}
+
+// resumed(state, agent) → what a read after an unread state goes on from: the last read state kept
+// when it is of the agent's terminal, so a Claude Code record is read on from where it stopped and
+// what it counted further back than RECORD_MAX stays counted; else the account folders and limits
+// alone. The read checks the process and the record again before it uses what that state holds:
+// another kind starts afresh, another pid finds another session, another record isn't read on.
+function resumed(state, agent) {
+  const carried = { accounts: state.accounts, limits: state.limits };
+  return state.last?.address === agent.address ? { ...state.last, ...carried } : carried;
 }
 
 // readClaude(port, next, now) → a Claude Code agent's state after the account folders and the
@@ -142,7 +166,8 @@ async function accountLimits(port, kept, account, now) {
 
 // agentValues(state, agent, now) → { model, context, cache, tokens, limits, version }, each a
 // value or null, or null when no session was found. An unread state's values are the model alone,
-// with model and effort null and name Herdr's name for the program.
+// with model, effort and agent null and name Herdr's name for the program: the name is the agent's
+// own, so no second one follows it.
 //   model    { name, model, effort, agent, icon, tint }: icon, tint: Herdr's for the program
 //   context  { used, window, compactAt }: window and compactAt null for a model without a rule
 //   cache    { ttl, until, left }: left 0 once it went cold; a Codex session's codexValues'
@@ -162,7 +187,7 @@ export function agentValues(state, agent, now) {
 function unreadValues(state, agent) {
   const program = agent?.program ?? {};
   return {
-    model: { name: state.name, model: null, effort: null, agent: state.name, icon: program.icon ?? null, tint: program.tint !== false },
+    model: { name: state.name, model: null, effort: null, agent: null, icon: program.icon ?? null, tint: program.tint !== false },
     context: null, cache: null, tokens: null, limits: null, version: null,
   };
 }
