@@ -25,7 +25,7 @@ import { makeGit } from "../../out/git.js";
 import { checkBranchName, createBranch, deleteBranch } from "../../../core/app/git-branch.js";
 import { readDetachDelete, detachAndDelete, spacesInside } from "../../../core/app/git-worktree-detach.js";
 import { keepAsked, takeAsked } from "../logic/asked-deletes.js";
-import { openDialog, dialogFrame, button, checkbox, close, scriptedRepo, askOwner, serveRequest, writeBlock, workName, scrollText, sentence, failureOf, notify } from "../shared/ui.js";
+import { openDialog, dialogFrame, button, checkbox, close, scriptedRepo, askOwner, serveRequest, writeBlock, workName, scrollText, sentence, failureOf, notify, broadcast } from "../shared/ui.js";
 
 const NAME_COMMAND = "branch-new-name:";
 
@@ -96,7 +96,9 @@ export function serveBranch(panel, e, cx) {
 //   fetching there. The caller holds the lock of `repo` (serveRequest). The success goes to
 //   the Log panel's Restore notice (panel.noteDeleted answers true) or else to a notification:
 //   a screen without that notice, or a Log panel that has moved to another repository, still
-//   tells it when Esc closed the dialog first.
+//   tells it when Esc closed the dialog first. A detached worktree's screens (a Push dialog on
+//   it, say) are told "changed" for its own root once its lock is free, the branch deleted or
+//   not: serveRequest tells only `repo`'s.
 export async function runAskedDelete(panel, git, repo, args, work = { key: "log.deleting" }) {
   const asked = takeAsked(panel, repo, args);
   if (!asked.ok) return asked;
@@ -106,12 +108,14 @@ export async function runAskedDelete(panel, git, repo, args, work = { key: "log.
     const label = took?.label ?? "…";
     return { ok: false, code: -1, out: "", err: `Nothing was deleted: another git operation is running in the worktree at ${target.path}: ${label}`, msg: { key: "branches.worktreeBusy", args: { path: target.path, label } } };
   }
+  let r = null;
   try {
-    const r = await detachAndDelete(git, repo.root, target, detachPorts(repo.on));
+    r = await detachAndDelete(git, repo.root, target, detachPorts(repo.on));
     if (r.ok && panel.noteDeleted?.(repo, r.deleted) !== true) notify({ title: panel.t("branches.worktreeDetached", { path: target.path, name: target.name }), level: "info" }, panel.t);
     return r;
   } finally {
     panel.locks.release(there);
+    if (r?.ok || r?.changed) broadcast({ type: "changed", root: target.path });
   }
 }
 
@@ -153,6 +157,7 @@ export default class BranchNewView {
     this.git = makeGit(exec, this.on, { wait: this.wait });
     this.deleting = p.mode === "delete";
     this.waiting = false; // asked the owner, no answer yet
+    this.spent = false; // the worktree question was answered and failed: the owner no longer holds it
     this.error = null; // git's words when Create or Delete failed
     this.handle = cx.focus_handle();
     this.scripted = p.chosen === true; // script commands that write are obeyed
@@ -219,7 +224,7 @@ export default class BranchNewView {
   }
 
   confirmDelete(cx) {
-    if (this.waiting || !this.root || this.writing()) return;
+    if (this.waiting || this.spent || !this.root || this.writing()) return;
     this.waiting = true; this.error = null;
     cx.notify();
     const action = this.target ? "branch-delete-worktree" : "branch-delete";
@@ -227,6 +232,9 @@ export default class BranchNewView {
     askOwner(this, action, args, "ui.logPanel", cx, (r) => {
       this.waiting = false;
       if (r.ok) { close(this.overlay); return; }
+      // The owner takes the question before it runs anything, so pressing again could only be
+      // told to ask again: Close is left, and Delete in the panel asks anew.
+      if (this.target) this.spent = true;
       this.error = failureOf(this.t, r);
     });
   }
@@ -268,6 +276,7 @@ export default class BranchNewView {
       .children(lines.map((line) => div().w_full().child(line)))
       .when(Boolean(note), (el) => el.child(div().w_full().text_size(12).text_color(t.muted).child(note)))
       .when(Boolean(said), (el) => el.child(scrollText("branch-delete-error", said ?? "", t, { maxHeight: 40, color: this.error ? t.ansi1 : t.muted })));
+    if (this.spent) return this.shell("branch-delete", this.t("dialogs.branch.deleteTitle"), t, body, [button("branch-delete-cancel", this.t("ui.close"), t, { onClick: shut })]);
     return this.shell("branch-delete", this.t("dialogs.branch.deleteTitle"), t, body, [
       button("branch-delete-cancel", this.t("dialogs.cancel"), t, { disabled: this.waiting, onClick: shut }),
       button("branch-delete-ok", this.t(ok), t, { kind: "primary", disabled: Boolean(writing), busy: this.waiting, onClick: (_e, cx) => this.confirmDelete(cx) }),
