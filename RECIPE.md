@@ -5315,7 +5315,10 @@ plain strings (`VIEWER_TABLES`).
   behind tens of thousands of tabs, drawn without colors so the draw is the find's paint,
   `status-bar`, `status-bar-codex` and `status-bar-remote`, the Status bar with its Agent items for a
   Claude Code session, for a Codex session and for a Claude Code session on another machine (no
-  tokens or limits, two items failed), its Git items and its System items, `system-popup`, the System popup
+  tokens or limits, two items failed), its Git items and its System items, `status-bar-held`, the
+  Status bar's own `render()` the frame after the focus moved, the Agent and Git faces kept for
+  the targets in front drawn in place of reads not answered yet, the memory full (no budget line
+  unless the faces drawn are the ones kept), `system-popup`, the System popup
   with its four cells, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, with the pointer on a bar of This session's chart and of Today's days, Accounts with more account rows than the tab is tall,
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and

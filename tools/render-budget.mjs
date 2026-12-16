@@ -263,14 +263,17 @@ export default class Budget extends View {
 }
 `;
 
-// The Status bar the frame after the focus moved: the Agent Section's six faces kept for the agent
-// (status-held.js) drawn in place of its read, the Git Section's four read and kept as a draw keeps
-// them, each kind holding as many targets as it keeps, and the System Section's four.
+// The Status bar the frame after the focus moved, drawn by its own render(): the Agent Section's six
+// faces kept for the agent now in front and the Git Section's four kept for its folder
+// (status-held.js), drawn in place of reads not answered yet, each kind holding as many targets as
+// it keeps, beside the System Section's four read. The draw takes the path a move takes: the
+// visits noted from the workspace and the folder, the faces looked up, shownParts and drawnFaces.
+// It fails unless the faces it drew are the ones kept.
 const statusHeldHarness = () => `import { View } from "gpui-kit";
-import { theme } from "herdr";
-import { statusBarElement } from "./adapters/in/panels/view-status-bar.js";
+import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import { faceOf } from "./adapters/in/logic/status-face.js";
-import { keepFaces, heldFaces, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { keepFaces, HELD_MAX } from "./adapters/in/logic/status-held.js";
+import { statusPort } from "./core/ports/status-port.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const GiB = 2 ** 30;
@@ -278,31 +281,49 @@ const AGENT = [${AGENT_ITEMS.claude}
 ];
 const GIT = [${GIT_ITEMS}
 ];
-const SYSTEM = [
-  { id: "cpu", section: "system", state: "shown", value: { used: 0.91 } },
-  { id: "memory", section: "system", state: "shown", value: { used: 41 * GiB, total: 48 * GiB } },
-  { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
-  { id: "disk", section: "system", state: "stale", value: { used: 0.76, free: 222 * GiB, total: 926 * GiB }, age: 70000 },
-];
-const ON = { agent: AGENT.map((item) => item.id), git: GIT.map((item) => item.id) };
+// The System Section's values and how old each is, ms: the disk's past STALE_MS.
+const SYSTEM = {
+  cpu: [{ used: 0.91 }, 0],
+  memory: [{ used: 41 * GiB, total: 48 * GiB }, 0],
+  pressure: [{ level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB }, 0],
+  disk: [{ used: 0.76, free: 222 * GiB, total: 926 * GiB }, 70000],
+};
+const PROGRAM = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, agent: true };
+const WORKSPACE = {
+  focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" },
+  agents: [{ address: "t1", pane: "p1", space: "s1", app: "claude-code", program: PROGRAM, status: "idle" }],
+  spaces: [{ id: "s1", machine: null }], terminals: [{ address: "t1", foreground: { pid: 4242 } }],
+};
 
 export default class Budget extends View {
-  render() {
-    const t = theme();
+  init(props, cx) {
     const tr = translator("en");
+    const bar = new StatusBar();
+    Object.assign(bar, { t: tr, lang: "en" });
+    bar.init(props, cx);
+    const now = Date.now();
+    bar.port = statusPort({ snapshot: () => ({ platform: "macos", visible: true, active: true }), exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+      readFile: async () => null, now: Date.now, settings: () => null, workspace: () => WORKSPACE, home: () => "/home/someone" });
+    bar.where = () => ({ folder: "/work/app", on: null, space: "s1" });
+    bar.kept = { ...bar.kept, asked: now, fail: {}, last: Object.fromEntries(Object.entries(SYSTEM).map(([id, [value, age]]) => [id, { value, at: now - age }])) };
     const face = (item) => faceOf(item, tr);
-    const agentKept = AGENT.map(face).filter(Boolean);
-    for (let i = 0; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, agentKept); keepFaces("git", "folder-" + i, []); }
+    this.agent = AGENT.map(face).filter(Boolean);
+    this.git = GIT.map(face).filter(Boolean);
+    for (let i = 1; i < HELD_MAX; i++) { keepFaces("agent", "agent-" + i, this.agent); keepFaces("git", "folder-" + i, []); }
+    keepFaces("agent", bar.agentKeyNow(), this.agent);
+    keepFaces("git", bar.gitKeyNow(), this.git);
+    this.bar = bar;
+  }
+
+  render(cx) {
     const start = Date.now();
-    const git = GIT.map(face).filter(Boolean);
-    keepFaces("git", "folder-0", git);
-    const faces = [
-      ...heldFaces("agent", "agent-0").map((one) => ({ section: "agent", face: one })),
-      ...git.map((one) => ({ section: "git", face: one })),
-      ...SYSTEM.map((item) => ({ section: "system", face: face(item) })),
-    ];
-    statusBarElement(t, faces, "JetBrains Mono", { system: () => {}, agent: () => {}, git: () => {}, pr: () => {} });
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${faces.length} items\`);
+    this.bar.render(cx);
+    const took = Date.now() - start;
+    const drawn = this.bar.drawn;
+    if (drawn.agent.length !== this.agent.length || drawn.git.length !== this.git.length) {
+      throw new Error(\`the bar drew \${drawn.agent.length} agent and \${drawn.git.length} git faces, not the \${this.agent.length} and \${this.git.length} kept\`);
+    }
+    throw new Error(\`[budget] \${took} ms, \${drawn.agent.length + drawn.git.length + Object.keys(SYSTEM).length} items\`);
   }
 }
 `;
