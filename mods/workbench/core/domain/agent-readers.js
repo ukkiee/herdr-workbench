@@ -11,13 +11,18 @@
 //            added the program to Herdr's table under another key
 //   name     the agent's name ("Claude Code"), for the Settings popup and This session
 //   short    its name before an account folder in Today and Accounts ("Claude · ~/.claude")
-//   folder   how its account folders' names start under the home: ".claude" finds .claude-work
+//   folder   how its account folders' names start under the home: ".claude" finds .claude-work;
+//            null for an agent read without account folders (ACCOUNT_READERS leaves it out)
 //   holds    the folders under an account folder that hold its records, at least one of which
 //            makes a folder its account folder; a folder the person adds is the first entry's
 //            whose holds[0] it has. Each is one ACCOUNTS_SCRIPT reports (agent-accounts.js).
+//   dir      for an agent that writes Pi's session format (pi-session.js), its agent folder under
+//            the home, which holds sessions/; else absent
+//   finds    for such an agent, how its terminal leads to its record: "tty", by the breadcrumb
+//            the agent writes per terminal; else absent
 //   remote   whether an agent in a space of another machine is read there
-//   limits   where its plan limits are: "account" (claude-limits.js, beside the account folder)
-//            or "record" (the session record carries them)
+//   limits   where its plan limits are: "account" (claude-limits.js, beside the account folder),
+//            "record" (the session record carries them), or null when none are read
 //   summary  whether This session sums its record up (session-helper.js)
 //   tagged   whether Today's session rows name it after the time
 
@@ -26,7 +31,13 @@ export const AGENT_READERS = Object.freeze([
     remote: true, limits: "account", summary: true, tagged: false }),
   Object.freeze({ key: "codex", app: "codex", name: "Codex", short: "Codex", folder: ".codex", holds: Object.freeze(["sessions"]),
     remote: false, limits: "record", summary: true, tagged: true }),
+  Object.freeze({ key: "omp", app: "omp", name: "omp", short: "omp", folder: null, holds: Object.freeze([]), dir: ".omp/agent", finds: "tty",
+    remote: false, limits: null, summary: true, tagged: false }),
 ]);
+
+// The entries read with account folders: those the account folders (agent-accounts.js), Today and
+// Accounts (usage-index.js) go by.
+export const ACCOUNT_READERS = Object.freeze(AGENT_READERS.filter((one) => one.folder));
 
 // readerByKey(key) → the entry of that key, or null.
 export const readerByKey = (key) => AGENT_READERS.find((one) => one.key === key) ?? null;

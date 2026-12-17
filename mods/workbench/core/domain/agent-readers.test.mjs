@@ -2,7 +2,7 @@
 // its program's key, else by what it reported; an agent the table has no entry for is read by none.
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
-import { AGENT_READERS, readerOf, readerByKey } from "./agent-readers.js";
+import { AGENT_READERS, ACCOUNT_READERS, readerOf, readerByKey } from "./agent-readers.js";
 
 const agent = (app, program) => ({ address: "t1", pane: "p1", space: "s1", app, program });
 
@@ -12,6 +12,9 @@ assert.equal(readerOf(agent("codex", { key: "codex", name: "Codex" }))?.key, "co
 assert.equal(readerOf(agent(null, { key: "codex" }))?.key, "codex");
 // A program the person added to Herdr's table under another key runs Claude Code: its report says so.
 assert.equal(readerOf(agent("claude-code", { key: "claude-alt", name: "Claude Alt" }))?.key, "claude");
+// omp, by its program's key or by what it reports.
+assert.equal(readerOf(agent("omp", { key: "omp", name: "omp" }))?.key, "omp");
+assert.equal(readerOf(agent("omp", { key: "agent", name: "Agent" }))?.key, "omp");
 // An agent Herdr knows that the table doesn't read, and a fallback program with an unknown report.
 assert.equal(readerOf(agent("pi", { key: "pi", name: "Pi" })), null);
 assert.equal(readerOf(agent("pi", { key: "agent", name: "Agent" })), null);
@@ -28,9 +31,15 @@ for (const one of AGENT_READERS) {
   assert.equal(readerOf(agent(one.app, { key: one.key })), one);
   assert.equal(readerOf(agent(one.app, { key: "agent" })), one);
 }
-for (const field of ["key", "app", "folder"]) {
-  const values = AGENT_READERS.map((one) => one[field]);
+for (const [field, list] of [["key", AGENT_READERS], ["app", AGENT_READERS], ["folder", ACCOUNT_READERS], ["dir", AGENT_READERS.filter((one) => one.dir)]]) {
+  const values = list.map((one) => one[field]);
   assert.equal(new Set(values).size, values.length, field);
 }
 // No account folder name starts with another's: a .codex-2 folder would be read as both.
-for (const a of AGENT_READERS) for (const b of AGENT_READERS) if (a !== b) assert.ok(!a.folder.startsWith(b.folder), `${a.folder} starts with ${b.folder}`);
+for (const a of ACCOUNT_READERS) for (const b of ACCOUNT_READERS) if (a !== b) assert.ok(!a.folder.startsWith(b.folder), `${a.folder} starts with ${b.folder}`);
+// An entry is read with account folders, or from its own agent folder by its terminal's tty.
+for (const one of AGENT_READERS) {
+  if (one.folder) assert.ok(one.holds.length > 0 && one.dir === undefined && one.finds === undefined, one.key);
+  else assert.ok(typeof one.dir === "string" && one.finds === "tty" && one.limits === null, one.key);
+}
+assert.deepEqual(ACCOUNT_READERS.map((one) => one.key), ["claude", "codex"]);

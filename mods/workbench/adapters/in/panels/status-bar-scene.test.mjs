@@ -1006,11 +1006,11 @@ const ghAnswer = async (cmd, args) => {
   assert.equal(overlays.length, opened + 1);
   assert.deepEqual(overlays.at(-1).props.target, { path, on: null, address: "t1", kind: "codex" });
 
-  // The same agent seen in a space of another machine, then Pi in this computer's space: the model
+  // The same agent seen in a space of another machine, then OpenCode in this computer's space: the model
   // item alone with Herdr's name and icon for the program, not dim, and no command run for the
   // agent. A press opens the Agent popup on a target that says the tab doesn't read its records.
-  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
-  for (const [address, space, extra, name] of [["far/t2", "far/s2", { app: "codex", program }, "Codex"], ["t3", "s1", { app: "pi", program: pi }, "Pi"]]) {
+  const opencode = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  for (const [address, space, extra, name] of [["far/t2", "far/s2", { app: "codex", program }, "Codex"], ["t3", "s1", { app: "opencode", program: opencode }, "OpenCode"]]) {
     const pane = address.replace("t", "p");
     ws = { ...ws, focused: { ...ws.focused, space, pane, terminal: address }, agents: [{ address, pane, space, status: "idle", ...extra }],
       terminals: [{ address: "t1", foreground: { pid: 5151 } }, { address, foreground: { pid: 6161 } }] };
@@ -1028,6 +1028,44 @@ const ghAnswer = async (cmd, args) => {
     shown[0].calls.on_mouse_down[1]({ position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } }, h.cx);
     assert.equal(overlays.length, before + 1, `${name}: the press opens the Agent popup`);
     assert.deepEqual([overlays.at(-1).props.view, overlays.at(-1).props.target], ["agent-popup", { none: { key: "status.agent.unread", args: { name } } }]);
+  }
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+// An omp agent with no record told: its breadcrumb isn't there before the first message, and one
+// run with --no-session writes none at all. The model item shows Herdr's name and icon for the
+// program, and a press opens the Agent popup on the reason.
+{
+  const omp = { key: "omp", name: "omp", icon: "icons/omp.svg", tint: true, agent: true };
+  answer = async (command, args) => {
+    const script = args[1];
+    if (script.startsWith("home=")) return { code: 0, stdout: "", stderr: "" };
+    if (script.startsWith("pid=")) return { code: 0, stdout: "@@none\n", stderr: "" };
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  const scenes = [
+    ["omp", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "omp", program: omp, status: "idle" }],
+      terminals: [{ address: "t1", foreground: { pid: 7171, cwd: "/work/app" } }] }, { key: "status.agent.noRecordYet", args: {} }],
+    ["omp", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "omp", program: omp, status: "idle" }],
+      terminals: [{ address: "t1", foreground: { pid: 7272, cwd: "/work/app", argv: ["omp", "--no-session"] } }] }, { key: "status.agent.recordOff", args: { name: "omp" } }],
+  ];
+  for (const [name, extra, why] of scenes) {
+    files = {};
+    ws = { focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" }, spaces: [{ id: "s1", machine: null }], ...extra };
+    const { bar, h } = open();
+    bar.where = () => ({ folder: null, on: null, space: null });
+    ring(h, "after", 0);
+    await h.settle();
+    const shown = find(bar.render(h.cx), "status-left")[0].children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
+    assert.deepEqual(shown.map((n) => [n.calls.id[0].split("~")[0].slice("status-item-".length), textOf(n)]), [["model", name]], name);
+    const press = shown[0].calls.on_mouse_down;
+    assert.ok(press, `${name}: the model item takes a press`);
+    bar.presses = popupPress();
+    bar.bus = { wait: () => new Promise(() => {}) };
+    const before = overlays.length;
+    press[1]({ position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } }, h.cx);
+    assert.equal(overlays.length, before + 1, `${name}: the press opens the Agent popup`);
+    assert.deepEqual([overlays.at(-1).props.view, overlays.at(-1).props.target], ["agent-popup", { none: why }]);
   }
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }

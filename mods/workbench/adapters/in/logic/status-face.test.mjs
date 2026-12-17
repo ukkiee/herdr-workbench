@@ -190,6 +190,9 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
     "950 토큰 · API 정가 환산 $0.00 (2026-12-11 기준) · 09:05부터 센 값");
   const free = faceOf(agent("tokens", "shown", { value: { tokens: 1000000, cost: null, since: null, asOf: "2026-12-11" } }), en);
   assert.deepEqual([free.text, free.tip], ["1M", "1,000,000 tokens · no list price for this model"]);
+  // A reader that counts no money (omp): neutral, as the model may well have a price.
+  const plain = (lang) => faceOf(agent("tokens", "shown", { value: { tokens: 1000000, cost: null, since: null, asOf: "2026-12-11", noCost: true } }), lang).tip;
+  assert.deepEqual([plain(en), plain(ko)], ["1,000,000 tokens · amounts aren't counted for this agent", "1,000,000 토큰 · 이 에이전트는 금액을 세지 않음"]);
 
   // The version, and a failure that keeps the value read before.
   const version = faceOf(agent("version", "shown", { value: { version: "2.1.300", agent: "Claude Code" } }), en);

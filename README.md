@@ -1152,7 +1152,7 @@ are UTF-8 with no NUL byte.
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
 whole width, under the sidebar too. Its left side shows the agent you work with (the Agent
-Section: what Claude Code and Codex record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
+Section: what Claude Code, Codex and omp record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
 Section); on macOS its right side shows this Mac (the System Section).
 
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
@@ -1194,8 +1194,8 @@ the agent's.
   context window, known from the model's name; for Claude Code it turns yellow from 90% of the
   point where Claude Code compacts on its own.
 - **Cache**: for Claude Code, how long the prompt cache stays warm (`4m`), from the last
-  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex records
-  no cache lifetime, so for Codex it is how long ago the last response came (`2m ago`).
+  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex and
+  omp record no cache lifetime, so for them it is how long ago the last response came (`2m ago`).
 - **Tokens**: the session's tokens and, for Claude Code, what they would cost at the API list
   prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
   price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
@@ -1216,10 +1216,20 @@ the agent's.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
 cache and version show; tokens and usage limits don't, since the one line read there can't
-tell a whole session's tokens or which account's limits apply. A Codex agent there shows its
-name and icon alone.
+tell a whole session's tokens or which account's limits apply. A Codex or omp agent there
+shows its name and icon alone.
 
-An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code and Codex)
+An omp agent on this computer shows the model and its thinking level, the context as omp counts
+it (what the last request sent; none after a compaction or a `/clear` until the next response)
+out of the window Workbench knows for the model of that response, the cache and the tokens, with
+no amount (the tooltip says Workbench doesn't count amounts for the agent), limits or version.
+omp writes no record before the first message, none at all when run with `--no-session`, and
+under a profile other than the default (`--profile`) one this bar doesn't find; then the bar
+shows its name and icon alone, and a press opens This session on why. So it does, with no token
+item, while the record holds no response and no counted call yet. On Windows it isn't read:
+its name and icon alone, as an agent Workbench doesn't read.
+
+An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex and omp)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
 read for it. Pressing it opens the Agent popup, its header the name once; This session says
 `This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
@@ -1251,7 +1261,13 @@ Claude Code agent after it, the tokens count on from where they were.
     lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
     compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
-    say (the header has no amount for a Codex session).
+    say (the header has no amount for a Codex session). For an omp session on this computer,
+    the same in tokens from its whole record: every model call it records counts, a branch left
+    behind in its session tree too, and its auxiliary calls, each call by the total omp wrote; its
+    task tool's sub-agent usage counts in the totals and as sub-agent requests, not as one request
+    of its own. The context is the Agent Section's, and no cache goes cold. Until omp writes its
+    record the tab says there is none yet; for a run with `--no-session` it says the session keeps
+    none, and for one under another profile that it doesn't find that profile's records.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
@@ -1440,7 +1456,12 @@ no file is open.
       account's `.claude.json` (`~/.claude.json` for `~/.claude`);
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
       a new rollout's first line and last `turn_context` line once with `head` and `grep`,
-      then the bytes it grew by with `tail`.
+      then the bytes it grew by with `tail`;
+    - for an omp agent, it runs `ps -o tty=` for the agent's process and reads, with `head`, the
+      note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`, and `cd -P` and
+      `pwd -P` for the folder the note names and the terminal's; then the record's new bytes with
+      `tail`, and when the first read leaves the model, the thinking level or the context untold,
+      `tail` and `awk` over up to 16 MiB before it, once.
   - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
     repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
     when Herdr's folder watch sees a terminal's git change the repository's git folder (this
@@ -1835,6 +1856,16 @@ no file is open.
   counts a Codex session in tokens, with no cache gone cold, as Codex records no cache lifetime,
   and without its sub-agents, whose rollouts it doesn't read. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
+- **omp is read on this computer only, from its default folder.** It is found by the note omp
+  keeps per terminal, and not on Windows. A profile chosen with `OMP_PROFILE` instead of
+  `--profile` isn't seen, so that session's note is looked for in the default folder, and a
+  folder moved elsewhere by omp's settings isn't followed (`~/.omp/agent` only). Pi shows its
+  name and icon alone, as an agent Workbench doesn't read. omp's tokens count from where the bar started reading (the last 512 KiB at first;
+  the model, thinking level and context those don't tell come each from the last line that tells
+  it in the 16 MiB before), they show no amount, limits or version, and Today and Accounts don't
+  count them. The note names no process: after `fg` brings back an omp suspended while another
+  omp ran and ended in the same terminal and folder, the bar shows the later one's session until
+  omp writes that terminal's note again.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds

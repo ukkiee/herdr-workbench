@@ -31,7 +31,7 @@
 
 import { runHelper } from "./node-helper.js";
 import { priceRules } from "../domain/claude-models.js";
-import { AGENT_READERS, readerByKey } from "../domain/agent-readers.js";
+import { ACCOUNT_READERS, readerByKey } from "../domain/agent-readers.js";
 import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 
 // The index file's name in the app's Workbench folder.
@@ -52,7 +52,7 @@ export const USAGE_DAYS = 30;
 
 // What the helper prices with, how long its lists are, and the order of the agent reader table's
 // keys, in which the accounts of no folder are listed: one JSON argument.
-export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS, kinds: AGENT_READERS.map((one) => one.key) };
+export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS, kinds: ACCOUNT_READERS.map((one) => one.key) };
 
 // Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
 // account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
@@ -469,7 +469,7 @@ export function usageDue(kept, now) {
 const num = (v) => Number.isFinite(v) && v >= 0;
 const numOrNull = (v) => v === null || num(v);
 const textOrNull = (v) => v === null || typeof v === "string";
-const KINDS = new Set(AGENT_READERS.map((one) => one.key));
+const KINDS = new Set(ACCOUNT_READERS.map((one) => one.key));
 // A sum: [tokens, dollars of the priced ones, tokens without a list price].
 const isSum = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
 const list = (v, max, each) => Array.isArray(v) && v.length <= max && v.every(each);
