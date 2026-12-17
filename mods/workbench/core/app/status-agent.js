@@ -207,9 +207,10 @@ async function readPiFrom(port, next, session) {
 // guessed find (the table's finds "db" or "cwd"): find(reader, terminal, pick) runs it with the
 // terminal's pick before. picks[address]: what each terminal's next read goes on from, kept from
 // the read before when this one failed; the picks of terminals Herdr no longer lists are dropped,
-// and every terminal whose foreground process this read saw beside it (seen) remembers the
-// neighbour, from now on, with or without a session picked, so neither follows the other's
-// session whichever was read.
+// and every terminal whose foreground process, or whose pick's process, this read saw beside it
+// (seen) remembers the neighbour, from now on, with or without a session picked, so neither follows
+// the other's session whichever was read. The pick's process counts while it isn't in the
+// foreground: a suspended agent still runs beside the other.
 async function readGuessed(port, next, find) {
   const reader = readerByKey(next.kind);
   const terminals = port.workspace?.()?.terminals ?? [];
@@ -223,9 +224,12 @@ async function readGuessed(port, next, find) {
   if (!found.ok) return { state: { ...next, picks, fail: found.msg } };
   const seen = new Set(found.seen ?? []);
   for (const one of terminals) {
-    const pid = one?.address && one.address !== next.address ? pidOf(terminals, one.address) : null;
-    if (pid === null || !seen.has(pid)) continue;
-    const pick = picks[one.address]?.pid === pid ? picks[one.address] : { pid, session: null };
+    if (!one?.address || one.address === next.address) continue;
+    const front = pidOf(terminals, one.address);
+    const saved = picks[one.address] ?? null;
+    const pid = front !== null && seen.has(front) ? front : saved && seen.has(saved.pid) ? saved.pid : null;
+    if (pid === null) continue;
+    const pick = saved?.pid === pid ? saved : { pid, session: null };
     picks[one.address] = { ...pick, since: null, neighbour: true };
   }
   if (!found.session) return { state: { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null } };

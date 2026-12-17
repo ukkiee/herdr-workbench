@@ -599,6 +599,37 @@ for (const one of AGENT_READERS) {
   read = await readAgent(ocPort, read, a);
   assert.equal(read.session?.id, "ses_w3a");
 }
+// A pick is marked by its own pid too, not only by the terminal's foreground process: OpenCode A
+// is suspended (its shell in the foreground, ps still lists A beside B); the read of B marks A's
+// pick; B writes a session and ends; back on A, A's session, not B's.
+{
+  const ocProgram = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  const a = agent("t9", "p9", "s1", { app: "opencode", program: ocProgram });
+  const b = agent("t8", "p8", "s1", { app: "opencode", program: ocProgram });
+  const running = { address: "t9", foreground: { pid: 9090, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w4" } };
+  const other = { address: "t8", foreground: { pid: 8080, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w4" } };
+  ws = { focused: { space: "s1", pane: "p9", terminal: "t9" }, agents: [a, b], spaces, terminals: [running, other] };
+  const dbFile = join(home, ".local/share/opencode/opencode.db");
+  ocSession(dbFile, { id: "ses_w4a", directory: "/w4", updated: clock - 30000 });
+  let procs = "@@procs\n9090\t100\t/w4\t/opt/bin/opencode\n";
+  const ocPort = { ...port, exec: async (command, args, options) => {
+    if (args[1] === OC_FIND) return { code: 0, stdout: procs, stderr: "" };
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  let read = await readAgent(ocPort, null, a);
+  assert.equal(read.session?.id, "ses_w4a");
+  ws = { ...ws, terminals: [{ address: "t9", foreground: { pid: 7070, name: "zsh", argv: ["-zsh"], cwd: "/w4" } }, other] };
+  procs = "@@procs\n9090\t100\t/w4\t/opt/bin/opencode\n8080\t5\t/w4\t/opt/bin/opencode\n";
+  read = await readAgent(ocPort, read, b);
+  assert.deepEqual([read.unrecorded, read.picks.t9.pid, read.picks.t9.neighbour], [{ why: "crowded", count: 2 }, 9090, true]);
+  ocSession(dbFile, { id: "ses_w4b", directory: "/w4", updated: clock + 5000 });
+  procs = "@@procs\n9090\t110\t/w4\t/opt/bin/opencode\n";
+  clock += 10000;
+  ws = { ...ws, terminals: [running, other] };
+  read = await readAgent(ocPort, read, a);
+  assert.equal(read.session?.id, "ses_w4a");
+}
 console.log("ok");
 
 // Pi of this computer: the record is a guess by folder and time (pi-guess.js), read as omp's but for
