@@ -1235,10 +1235,13 @@ response's tokens after the last compaction) out of the window Workbench knows f
 time since the last response, and the tokens OpenCode counted for the session and its sub-agents'
 sessions, with no amount, limits or version. OpenCode's records name no terminal, so the session
 is a guess: the newest session of the folder the OpenCode process runs in that changed since the
-process started, kept while that process runs (`--session` names it). While another OpenCode runs
-in the same folder, the bar picks none: it shows the name and icon alone, and a press opens This
-session on why. So it does before the first message and without `sqlite3`. On Windows it isn't
-read.
+process started, kept while that process runs and the session stays unarchived in that folder,
+even when a newer one appears there. `--session` names it; `--continue` takes the folder's newest
+session, one older than the process too. While another OpenCode runs in the same folder, or when
+OpenCode runs with `--server` or `run --worktree` (its session is in another database or folder),
+the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
+does before the first message and without `sqlite3`. Each terminal keeps its own session while you
+move between them. On Windows it isn't read.
 
 An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, omp and OpenCode)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
@@ -1280,11 +1283,12 @@ Claude Code agent after it, the tokens count on from where they were.
     record the tab says there is none yet; for a run with `--no-session` it says the session keeps
     none, and for one under another profile that it doesn't find that profile's records. For an
     OpenCode session on this computer, the same in tokens from its rows of OpenCode's database:
-    its responses and its compactions' own calls are the requests, its sub-agents' sessions count in
-    the totals and as sub-agent requests, the totals are what OpenCode counted for each session,
-    and the largest tool results are measured in the database (no text leaves it), with no
-    repeated results and no cache gone cold. Beside another OpenCode in the folder, or without
-    `sqlite3`, the tab says why.
+    its responses and its compactions' own calls with tokens are the requests, by the same rule in
+    its sub-agents' sessions, which count in the totals and as sub-agent requests; a fork's messages
+    copied from its parent count for its context, not as its requests; the totals are what OpenCode
+    counted for each session, and the largest tool results are measured in the database (no text
+    leaves it), with no repeated results and no cache gone cold. Beside another OpenCode in the
+    folder, with `--server` or `run --worktree`, or without `sqlite3`, the tab says why.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
@@ -1481,8 +1485,10 @@ no file is open.
       `tail` and `awk` over up to 16 MiB before it, once;
     - for an OpenCode agent, it runs `ps` for this user's OpenCode processes and `lsof -d cwd` for
       their folders, then `sqlite3 -readonly` once on `~/.local/share/opencode/opencode.db`, which
-      reads only the session columns it needs and, when the session changed, the last response's
-      model, tokens and time and the sessions' token counts (no message text, no account).
+      reads only the session columns it needs and, when the session or its messages changed
+      (recorded usage and a finished compaction too), the last response's model, tokens and time and
+      the sessions' token counts (no message text, no account). A database in a folder it can't
+      enter fails the read; it isn't taken for no database.
   - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
     repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
     when Herdr's folder watch sees a terminal's git change the repository's git folder (this
@@ -1891,7 +1897,9 @@ no file is open.
   or process, so the bar takes the newest session of the folder the process runs in that changed
   since it started. It picks none while another OpenCode runs in that folder; one that wrote there
   and ended before the bar first read the terminal can't be seen, and its session can be taken.
-  `--session` names the session even when the TUI later switches to another. The database is read
+  `--session` names the session even when the TUI later switches to another, and without it a
+  session the TUI switches to isn't followed while the one picked stays unarchived in the folder.
+  With `--server` or `run --worktree` nothing is read. The database is read
   at its default place only: `OPENCODE_DB`, `XDG_DATA_HOME` or another release channel aren't
   followed. Its tokens show no amount, limits or version, and Today and Accounts don't count them.
   Not on Windows.

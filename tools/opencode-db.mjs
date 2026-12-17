@@ -27,19 +27,19 @@ export function sql(db, text) {
 
 export const makeDb = (db) => sql(db, DDL);
 
-// session(db, { id, directory, updated, parent, archived, tokens: [input, output, reasoning, read, write], model, revert })
+// session(db, { id, directory, updated, created, parent, archived, tokens: [input, output, reasoning, read, write], model, revert, fork: { from, boundary } })
 export function session(db, one) {
   const [input, output, reasoning, read, write] = one.tokens ?? [0, 0, 0, 0, 0];
   sql(db, `INSERT OR REPLACE INTO session_v2 (id, project_id, parent_id, slug, directory, version, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read,
-    tokens_cache_write, model, revert, time_created, time_updated, time_archived) VALUES (${[one.id, "p1", one.parent ?? null, one.id, one.directory, "2.5.1", input, output,
+    tokens_cache_write, model, revert, time_created, time_updated, time_archived, fork_session_id, fork_boundary) VALUES (${[one.id, "p1", one.parent ?? null, one.id, one.directory, "2.5.1", input, output,
     reasoning, read, write, one.model ? JSON.stringify(one.model) : null, one.revert ? JSON.stringify(one.revert) : null, one.created ?? one.updated, one.updated,
-    one.archived ?? null].map(lit).join(", ")});`);
+    one.archived ?? null, one.fork?.from ?? null, one.fork ? JSON.stringify(one.fork.boundary) : null].map(lit).join(", ")});`);
 }
 
-// message(db, session, seq, type, data) → its id ("<session>-<seq>").
-export function message(db, sessionId, seq, type, data) {
+// message(db, session, seq, type, data, { created, updated }) → its id ("<session>-<seq>"); the times are 1 unless given.
+export function message(db, sessionId, seq, type, data, times = {}) {
   const id = `${sessionId}-${seq}`;
-  sql(db, `INSERT INTO session_message VALUES (${[id, sessionId, type, seq, 1, 1, JSON.stringify(data)].map(lit).join(", ")});`);
+  sql(db, `INSERT INTO session_message VALUES (${[id, sessionId, type, seq, times.created ?? 1, times.updated ?? times.created ?? 1, JSON.stringify(data)].map(lit).join(", ")});`);
   return id;
 }
 

@@ -6,19 +6,20 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { makeDb, session, message, part, tokens, tool } from "../../../../tools/opencode-db.mjs";
+import { makeDb, session, message, part, tokens, tool, sql } from "../../../../tools/opencode-db.mjs";
 import { OPENCODE_SCRIPT } from "./opencode-summary.js";
 import { SUMMARY_RULES, takeSummary, readSummary } from "./session-helper.js";
 import { sessionSql, QUERY_SCRIPT, takeRow } from "./opencode-session.js";
 
 const base = realpathSync(tempDir("opencode-summary-"));
-const db = join(base, "opencode.db");
+let db = join(base, "opencode.db");
 const T0 = 1797400000000;
+const run = (id, stamp, now) => spawnSync("node", ["-e", OPENCODE_SCRIPT, db, JSON.stringify(SUMMARY_RULES), stamp, String(now), id], { encoding: "utf8" });
 function summarize(id, stamp = "", now = "") {
-  const r = spawnSync("node", ["-e", OPENCODE_SCRIPT, db, JSON.stringify(SUMMARY_RULES), stamp, String(now), id], { encoding: "utf8" });
+  const r = run(id, stamp, now);
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout.trim());
 }
@@ -63,8 +64,81 @@ assert.equal(s.recent.minutes.reduce((a, b) => a + b, 0), 1720, "every request w
 assert.deepEqual(summarize("ses_a", s.stamp), { ok: true, same: true, stamp: s.stamp });
 session(db, { id: "ses_g", directory: "/w", parent: "ses_c", updated: T0 + 54000, tokens: [6, 0, 0, 0, 0] });
 assert.equal(summarize("ses_a", s.stamp).totals.tokens, 1737);
+// The stamp changes with what OpenCode writes without touching the sessions' times: usage
+// recorded (projector.ts applyUsage), a message updated (a compaction ending), a tool part updated.
+{
+  let stamp = summarize("ses_a").stamp;
+  sql(db, "UPDATE session_v2 SET tokens_input = tokens_input + 1 WHERE id = 'ses_a';");
+  // 181 own + 10 (ses_c) + 6 (ses_g, changed above).
+  assert.equal(summarize("ses_a", stamp).totals.input, 197);
+  stamp = summarize("ses_a").stamp;
+  sql(db, "UPDATE session_message SET time_updated = 5 WHERE id = 'ses_a-3';");
+  assert.equal(summarize("ses_a", stamp).same, undefined);
+  stamp = summarize("ses_a").stamp;
+  sql(db, `UPDATE session_part SET time_updated = 5, data = json_set(data, '$.state.content[0].text', '${"z".repeat(1300)}') WHERE message_id = '${four}';`);
+  assert.deepEqual(summarize("ses_a", stamp).tools[0].chars, 1300);
+  sql(db, "UPDATE session_v2 SET tokens_input = tokens_input - 1 WHERE id = 'ses_a';");
+}
 // A session that isn't there, and no database: missing.
 assert.deepEqual(summarize("ses_none"), { ok: true, missing: true });
+
+// A fork: OpenCode copies the parent's settled messages into it with their usage and starts its
+// token columns at 0 (projector.ts projectFork). The copies stand for the context, not as the
+// fork's requests. ses_f copies ses_a up to seq 4, then makes one request of its own:
+// 70 in, 10 out, 400 read: 480.
+session(db, { id: "ses_f", directory: "/w", created: T0 + 70000, updated: T0 + 80000, tokens: [70, 10, 0, 400, 0], fork: { from: "ses_a", boundary: { type: "before", messageID: "ses_a-5" } } });
+for (const seq of [1, 2, 3, 4]) sql(db, `INSERT INTO session_message SELECT 'fk_' || seq, 'ses_f', type, seq, time_created, time_updated, data FROM session_message WHERE id = 'ses_a-${seq}';`);
+{
+  const fresh = summarize("ses_f", "", T0 + 90000);
+  assert.deepEqual([fresh.requests, fresh.bars, fresh.top.length, fresh.compacted, fresh.context, fresh.totals.tokens], [0, [], 0, 0, 360, 480]);
+  message(db, "ses_f", 6, "assistant", assistant(T0 + 75000, tokens(70, 10, 0, 400, 0)), { created: T0 + 75000 });
+  const f = summarize("ses_f", "", T0 + 90000);
+  assert.deepEqual([f.requests, f.bars, f.top.map((one) => [one.n, one.tokens]), f.main.tokens, f.compacted, f.context],
+    [1, [480], [[1, 480]], 480, 0, 480]);
+  assert.equal(f.recent.minutes.reduce((a, b) => a + b, 0), 480);
+}
+
+// A revert staged before a finished compaction: the record still holds the compaction and the
+// requests after it, so they are drawn and the compaction is counted and marked; the context is
+// the last response before the revert's message. ses_r: seq 1 (100 in), seq 2 (200 in), seq 3 the
+// compaction's call (30 in), seq 4 (40 in); the revert back to seq 2.
+session(db, { id: "ses_r", directory: "/w", updated: T0, tokens: [370, 0, 0, 0, 0], revert: { messageID: "ses_r-2" } });
+message(db, "ses_r", 1, "assistant", assistant(T0 + 1000, tokens(100, 0, 0, 0, 0)));
+message(db, "ses_r", 2, "assistant", assistant(T0 + 2000, tokens(200, 0, 0, 0, 0)));
+message(db, "ses_r", 3, "compaction", { status: "completed", reason: "auto", model: OPUS, tokens: tokens(30, 0, 0, 0, 0), time: { created: T0 + 3000 } });
+message(db, "ses_r", 4, "assistant", assistant(T0 + 4000, tokens(40, 0, 0, 0, 0)));
+{
+  const r = summarize("ses_r", "", T0 + 10000);
+  assert.deepEqual([r.requests, r.bars, r.marks, r.compacted, r.compactions.map((one) => one.n), r.context], [4, [100, 200, 30, 40], [false, false, false, true], 1, [3], 100]);
+  const q = spawnSync("/bin/sh", ["-c", QUERY_SCRIPT, "sh", db, sessionSql({ id: "ses_r" })], { encoding: "utf8" });
+  assert.equal(takeRow(JSON.parse(q.stdout.split("\n")[1])).context, r.context);
+}
+
+// Sub-agents' requests by the parent's rule: a response or a compaction with tokens. ses_p's
+// ses_q made only a compaction's call (5 in); ses_q2 a response with all-zero tokens: 1 request.
+session(db, { id: "ses_p", directory: "/w", updated: T0, tokens: [1, 0, 0, 0, 0] });
+session(db, { id: "ses_q", directory: "/w", parent: "ses_p", updated: T0, tokens: [5, 0, 0, 0, 0] });
+session(db, { id: "ses_q2", directory: "/w", parent: "ses_p", updated: T0, tokens: [0, 0, 0, 0, 0] });
+message(db, "ses_q", 1, "compaction", { status: "completed", reason: "auto", tokens: tokens(5, 0, 0, 0, 0), time: { created: T0 } });
+message(db, "ses_q2", 1, "assistant", assistant(T0, tokens(0, 0, 0, 0, 0)));
+assert.deepEqual(summarize("ses_p").sub, { files: 2, requests: 1, tokens: 5, cost: null });
+
+// A database whose folder can't be searched fails the run instead of telling "missing".
+{
+  const shut = join(base, "shut");
+  mkdirSync(shut);
+  const kept = db;
+  db = join(shut, "opencode.db");
+  makeDb(db);
+  chmodSync(shut, 0o000);
+  try {
+    const r = run("ses_a", "", "");
+    assert.equal(r.status, 1, r.stdout);
+  } finally {
+    chmodSync(shut, 0o755);
+    db = kept;
+  }
+}
 
 // The Agent Section reads the same context from the same database.
 const q = spawnSync("/bin/sh", ["-c", QUERY_SCRIPT, "sh", db, sessionSql({ id: "ses_a" })], { encoding: "utf8" });

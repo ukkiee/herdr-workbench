@@ -14,8 +14,20 @@
 // - A session picked for a process is kept while that process runs, even when no newer one comes:
 //   after a time with another OpenCode in the folder, only sessions updated since it left are new
 //   candidates, so the neighbour's last session isn't taken.
-// - --session (-s) names the session, unless --fork asks for a new one made from it. The TUI can
-//   switch sessions after it starts; the named one is still read then.
+// - A session picked for a process is used first while it stays unarchived in the folder: a newer
+//   session of the folder isn't taken over it, so a session the TUI switches to later isn't
+//   followed either (opening another session and writing to it looks the same as a neighbour that
+//   came and went between two reads).
+// - --session (-s) names the session, unless --fork asks for a new one made from it. --continue
+//   (-c) opens the folder's newest top-level unarchived session, older than the process too. The
+//   TUI's --continue wins over its --session (run in packages/cli-rs/crates/tui/src/features/
+//   startup.rs), run's and mini's --session over their --continue (select_session in
+//   packages/cli-rs/crates/store/src/target.rs); the TUI has no --fork. The TUI can switch sessions
+//   after it starts; the named one is still read then.
+// - --server (another server's database, maybe on another machine) and run's --worktree (a session
+//   in a new worktree, not the process's folder) are told as the reason, not guessed.
+// - ps prints a neighbour's args as one text, so its words can't be told apart for sure: only a
+//   subcommand that writes no session right after the program word clears it.
 // - The folder is the process's own (lsof), not the terminal's: the TUI moves into the directory
 //   its first word names.
 // - The database is found under HOME/.local/share/opencode, OpenCode's default. OPENCODE_DB,
@@ -33,43 +45,135 @@ const firstLine = (text) => String(text ?? "").split("\n").map((line) => line.tr
 const failure = (detail) => ({ ok: false, msg: { key: "status.recordFailed", args: { detail: firstLine(detail) } } });
 
 // The subcommands of OpenCode's command line (ROOT in packages/cli-rs/crates/cli/src/args.rs of
-// OpenCode 2.5.1). A first word that isn't one of them is the root command's directory.
+// OpenCode 2.5.1), "update" upgrade's alias. A first word that isn't one of them is the root
+// command's directory.
 const COMMANDS = new Set(["upgrade", "update", "uninstall", "acp", "api", "debug", "auth", "login", "mcp", "plugin", "models", "stats", "mini", "run",
   "session", "service", "reload", "machine", "pair", "serve"]);
 // The commands that write sessions of their folder: the TUI (no command), mini, run and acp.
 const WRITES = new Set([null, "mini", "run", "acp"]);
-// The flags of those commands that take the next word (same file): --worktree (-w) takes one only
-// as --worktree=name, so it isn't here.
-const TAKES_WORD = new Set(["--server", "--session", "-s", "--prompt", "-p", "--log-level", "--completions", "--model", "-m", "--agent",
-  "--replay-limit", "--format", "--file", "-f", "--title"]);
 
-// argvOf(words) → { command, session, fork } of an OpenCode argv without its program word:
-// command the subcommand or null (the TUI), session the --session (-s) value or null, fork
-// whether --fork is set. "--flag=value" is the flag with its value; after "--" no flag is read.
-export function argvOf(words) {
-  let command = null, session = null, fork = false, seen = false;
-  const list = Array.isArray(words) ? words.map(String) : [];
-  for (let i = 0; i < list.length; i++) {
-    const word = list[i];
-    if (word === "--") break;
-    if (word.startsWith("-") && word.length > 1) {
-      const eq = word.startsWith("--") ? word.indexOf("=") : -1;
-      const flag = eq > 0 ? word.slice(0, eq) : word;
-      const value = eq > 0 ? word.slice(eq + 1) : TAKES_WORD.has(word) && i + 1 < list.length ? list[++i] : null;
-      if (flag === "--session" || flag === "-s") session = value;
-      else if (flag === "--fork") fork = true;
-      continue;
-    }
-    if (!seen) {
-      seen = true;
-      if (COMMANDS.has(word)) command = word;
+// The flags of the commands read here, as args.rs declares them: name, how it takes a value
+// ("bool": none, or a true/false word after it; "word": the next word; "optional": only after "=",
+// "" without), its alias. Global flags are taken on any level of the line; a command's own ones
+// on its level. Other commands' flags aren't read: their command is all that matters here.
+const flag = (name, kind, alias = null) => ({ name, kind, alias });
+const BUILTINS = [flag("help", "bool", "h"), flag("version", "bool", "v"), flag("wizard", "bool"), flag("completions", "word"), flag("log-level", "word"),
+  flag("print-logs", "bool")];
+const SERVER_FLAGS = [flag("standalone", "bool"), flag("server", "word")];
+const PERMISSIONS = [flag("auto", "bool"), flag("yolo", "bool"), flag("dangerously-skip-permissions", "bool")];
+const CONTINUE = flag("continue", "bool", "c"), SESSION = flag("session", "word", "s"), PROMPT = flag("prompt", "word", "p"), AGENT = flag("agent", "word");
+const SPECS = {
+  root: { own: [...SERVER_FLAGS, ...PERMISSIONS, CONTINUE, SESSION, PROMPT, flag("no-plugins", "bool")], globals: BUILTINS },
+  mini: { own: [CONTINUE, SESSION, flag("fork", "bool"), flag("replay", "bool"), flag("replay-limit", "word"), flag("model", "word", "m"), AGENT, PROMPT,
+    flag("demo", "bool")], globals: [...BUILTINS, ...SERVER_FLAGS] },
+  run: { own: [CONTINUE, SESSION, flag("fork", "bool"), flag("worktree", "optional", "w"), flag("model", "word", "m"), AGENT, flag("format", "word"),
+    flag("file", "word", "f"), flag("title", "word"), flag("archived", "bool"), flag("thinking", "bool"), ...PERMISSIONS], globals: [...BUILTINS, ...SERVER_FLAGS] },
+  acp: { own: [flag("login", "bool")], globals: BUILTINS },
+};
+// parse_bool's words (parse.rs).
+const TRUE_WORDS = new Set(["true", "yes", "on", "1", "y"]);
+const BOOL_WORDS = new Set([...TRUE_WORDS, "false", "no", "off", "0", "n"]);
+const NEGATIVE_NUMBER = /^-(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// lex in parse.rs: "--name=value", "-abc=value" (a short flag a letter, the value the last one's),
+// a lone "-" and negative numbers values; the words after "--" are dropped, as no flag is read there.
+function lex(words) {
+  const end = words.indexOf("--");
+  const tokens = [];
+  for (const word of end < 0 ? words : words.slice(0, end)) {
+    if (!word.startsWith("-") || word === "-" || NEGATIVE_NUMBER.test(word)) tokens.push({ value: word });
+    else if (word.startsWith("--")) {
+      const eq = word.indexOf("=");
+      if (eq === 2) tokens.push({ value: word });
+      else tokens.push(eq < 0 ? { long: word.slice(2) } : { long: word.slice(2, eq), inline: word.slice(eq + 1) });
+    } else {
+      const eq = word.indexOf("=");
+      const letters = Array.from(eq < 0 ? word.slice(1) : word.slice(1, eq));
+      const inline = eq < 0 ? undefined : word.slice(eq + 1);
+      if (!letters.length) tokens.push({ short: "", inline });
+      letters.forEach((letter, i) => tokens.push(i === letters.length - 1 && inline !== undefined ? { short: letter, inline } : { short: letter }));
     }
   }
-  return { command, session: session?.trim() || null, fork };
+  return tokens;
 }
 
-// Whether a process with this argv (program word first) writes sessions of its folder.
-export const writesSessions = (argv) => WRITES.has(argvOf(argv.slice(1)).command);
+// resolve in parse.rs: the flag by name, then a boolean's "--no-<name>", then by alias.
+function resolve(token, flags) {
+  const name = token.long ?? token.short;
+  const named = flags.find((one) => one.name === name);
+  if (named) return { flag: named, negated: false };
+  const negated = token.long !== undefined && flags.find((one) => one.kind === "bool" && !one.name.startsWith("no-") && "no-" + one.name === name);
+  if (negated) return { flag: negated, negated: true };
+  const aliased = flags.find((one) => one.alias === name);
+  return aliased ? { flag: aliased, negated: false } : null;
+}
+
+// consume_value in parse.rs → [value, words it took after the flag].
+function consume(token, next, { flag: one, negated }) {
+  const literal = next?.value !== undefined && BOOL_WORDS.has(next.value);
+  if (negated) return ["false", token.inline === undefined && literal && one.kind !== "optional" ? 1 : 0];
+  if (token.inline !== undefined) return [token.inline, 0];
+  if (one.kind === "optional") return ["", 0];
+  if (one.kind === "bool") return literal ? [next.value, 1] : ["true", 0];
+  return next?.value !== undefined ? [next.value, 1] : [undefined, 0];
+}
+
+// argvOf(words) → { command, session, fork, continued, server, worktree } of an OpenCode argv
+// without its program word, read as OpenCode 2.5.1's parser reads it (parse_levels in
+// packages/cli-rs/crates/cli/src/parse.rs): command the subcommand or null (the TUI); session the
+// --session (-s) value or null; fork and continued whether --fork and --continue (-c) are true;
+// server the --server value or null; worktree run's --worktree (-w) name, "" without one, or null.
+// A flag OpenCode wouldn't take is skipped: it refuses such a line, so no process runs with it.
+export function argvOf(words) {
+  const tokens = lex(Array.isArray(words) ? words.map(String) : []);
+  let command = null, spec = SPECS.root, awaiting = true;
+  const got = {};
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.value !== undefined) {
+      if (awaiting && spec === SPECS.root && COMMANDS.has(token.value)) {
+        command = token.value;
+        spec = SPECS[command];
+        if (!spec) break;
+        continue;
+      }
+      awaiting = false;
+      continue;
+    }
+    const found = resolve(token, spec.own) ?? resolve(token, spec.globals);
+    if (!found) continue;
+    const [value, used] = consume(token, tokens[i + 1], found);
+    i += used;
+    if (value !== undefined) got[found.flag.name] = value;
+  }
+  return {
+    command, session: got.session?.trim() || null, fork: TRUE_WORDS.has(got.fork), continued: TRUE_WORDS.has(got.continue),
+    server: got.server ?? null, worktree: command === "run" ? got.worktree ?? null : null,
+  };
+}
+
+// writesSessions(args) → whether a neighbour whose args ps printed as this text may write sessions
+// of its folder: ps joins the words with spaces, so a word holding one can't be told from two, and
+// only a subcommand that writes none, right after the program word, says it doesn't.
+export function writesSessions(args) {
+  const words = String(args ?? "").split(" ").filter(Boolean);
+  return !(words.length > 1 && COMMANDS.has(words[1]) && !WRITES.has(words[1]));
+}
+
+// targetOf(asked) → { named, continued }: the session argvOf's flags name ("" for none) and whether
+// the folder's newest one is continued. A fork is a new session: neither.
+function targetOf(asked) {
+  if (asked.command === null) return asked.continued ? { named: "", continued: true } : { named: asked.session ?? "", continued: false };
+  if (asked.command !== "mini" && asked.command !== "run") return { named: "", continued: false };
+  if (asked.fork) return { named: "", continued: false };
+  return asked.session ? { named: asked.session, continued: false } : { named: "", continued: asked.continued };
+}
+
+// elsewhereOf(asked) → the flag that keeps the session out of this database or folder, else null.
+function elsewhereOf(asked) {
+  if (asked.server !== null) return "--server";
+  return asked.worktree !== null ? "--worktree" : null;
+}
 
 // Run as `sh -c FIND_SCRIPT sh <pid>`: "@@none" when the process is gone, else "@@procs" and a line per
 // OpenCode process of this user (pid among them): "pid<TAB>elapsed seconds<TAB>folder<TAB>args", the
@@ -102,25 +206,31 @@ export const FIND_SCRIPT = [
   "exit 0",
 ].join("\n");
 
-// procsOf(stdout) → [{ pid, seconds, cwd, argv }] of FIND_SCRIPT's lines, null for "@@none",
-// undefined for anything else. argv: the args ps prints split at spaces, enough to read the
-// command word.
+// procsOf(stdout) → [{ pid, seconds, cwd, args }] of FIND_SCRIPT's lines, null for "@@none",
+// undefined for anything else. args: the text ps prints (writesSessions).
 export function procsOf(stdout) {
   const lines = String(stdout ?? "").split("\n");
   if (lines[0] === "@@none") return null;
   if (lines[0] !== "@@procs") return undefined;
   return lines.slice(1).filter(Boolean).map((line) => {
     const [pid, seconds, cwd, args = ""] = line.split("\t");
-    return { pid: Number(pid), seconds: Number(seconds), cwd: cwd || null, argv: args.split(" ").filter(Boolean) };
+    return { pid: Number(pid), seconds: Number(seconds), cwd: cwd || null, args };
   });
 }
 
 // Run as `sh -c QUERY_SCRIPT sh <db> <sql>`: "@@nosqlite" when sqlite3 isn't found, "@@nodb" when the
-// database isn't there, else "@@rows" and what the query prints (one JSON line, or nothing).
+// database isn't there, else "@@rows" and what the query prints (one JSON line, or nothing). A
+// database in a folder that can't be searched fails (exit 5): test -e says no for it too, so the
+// nearest folder above it that is there tells "not there" (searchable) from "can't be reached".
 export const QUERY_SCRIPT = [
   "db=$1; sql=$2",
   "command -v sqlite3 >/dev/null 2>&1 || { echo '@@nosqlite'; exit 0; }",
-  "[ -e \"$db\" ] || { echo '@@nodb'; exit 0; }",
+  "if [ ! -e \"$db\" ]; then",
+  "  up=$db",
+  "  while [ ! -e \"$up\" ]; do next=$(dirname \"$up\"); [ \"$next\" = \"$up\" ] && break; up=$next; done",
+  "  if [ -d \"$up\" ] && [ ! -x \"$up\" ]; then echo \"cannot search $up\" >&2; exit 5; fi",
+  "  echo '@@nodb'; exit 0",
+  "fi",
   "echo '@@rows'",
   "exec sqlite3 -init /dev/null -readonly -bail -batch -noheader -list -cmd '.timeout " + BUSY_MS + "' \"$db\" \"$sql\"",
 ].join("\n");
@@ -129,23 +239,35 @@ export const QUERY_SCRIPT = [
 const lit = (text) => "'" + String(text).replaceAll("'", "''") + "'";
 const int = (v) => (Number.isFinite(v) ? String(Math.floor(v)) : "0");
 
+// familyStamp(id) → an SQL expression of the stamp of the session id (an SQL expression) and its
+// family, the sessions a CTE fam(id) holds (it and its sub-agents' sessions, at any depth). Both
+// readers take it (opencode-summary.js too), so what one sees changed the other does: the
+// session's id and time_updated; the family's count, newest time_updated and token columns' sum
+// (OpenCode records usage without touching time_updated, projector.ts applyUsage); and their
+// messages' and parts' count, newest time_updated and last seq (a compaction ends, a tool part
+// completes, by updating its row alone).
+export const familyStamp = (id) => `(SELECT ${id} || ':' || (SELECT time_updated FROM session_v2 WHERE id = ${id}) || ':' || count(*) || ':' || max(v.time_updated)
+    || ':' || sum(v.tokens_input + v.tokens_output + v.tokens_reasoning + v.tokens_cache_read + v.tokens_cache_write) FROM session_v2 v WHERE v.id IN (SELECT id FROM fam))
+  || ':' || (SELECT count(*) || ':' || coalesce(max(time_updated), 0) || ':' || coalesce(max(seq), -1) FROM session_message WHERE session_id IN (SELECT id FROM fam))
+  || ':' || (SELECT count(*) || ':' || coalesce(max(time_updated), 0) FROM session_part WHERE session_id IN (SELECT id FROM fam))`;
+
 // sessionSql({ id, dirs, since, pinned, known }) → the query that picks the session and, when its
 // stamp isn't known, reads its values. id: the session the argv names, else ""; dirs: the folders
-// a candidate's directory may be; since: the oldest time_updated (ms) a candidate may have;
-// pinned: the session kept for the process, else "", taken when no candidate is. The stamp is the
-// session's time_updated, how many sessions its family (it and its sub-agents' sessions, at any
-// depth) holds and the newest time_updated among them: a change to any shows. Prints nothing when
-// no session is picked, else one JSON object (takeRow's input; same: 1 when the stamp is known).
+// a candidate's directory may be; pinned: the session kept for the process, else "", taken first
+// while it is a top-level unarchived session of those folders; since: the oldest time_updated (ms)
+// a candidate may have when the pinned one doesn't stand. The stamp is familyStamp's. Prints
+// nothing when no session is picked, else one JSON object (takeRow's input; same: 1 when the stamp
+// is known).
 export function sessionSql({ id = "", dirs = [], since = 0, pinned = "", known = "" }) {
   const folders = dirs.length ? dirs.map(lit).join(", ") : "NULL";
   return `WITH pick(id) AS (SELECT CASE WHEN ${lit(id)} <> '' THEN ${lit(id)} ELSE coalesce(
+    (SELECT id FROM session_v2 WHERE id = ${lit(pinned)} AND parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders})),
     (SELECT id FROM session_v2 WHERE parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders}) AND time_updated >= ${int(since)}
-      ORDER BY time_updated DESC, id DESC LIMIT 1),
-    (SELECT id FROM session_v2 WHERE id = ${lit(pinned)})) END),
+      ORDER BY time_updated DESC, id DESC LIMIT 1)) END),
   s AS (SELECT v.id, v.model, v.revert, v.time_updated FROM session_v2 v JOIN pick ON v.id = pick.id),
   fam(id) AS (SELECT id FROM s UNION SELECT v.id FROM session_v2 v JOIN fam ON v.parent_id = fam.id),
   famv AS (SELECT v.* FROM session_v2 v WHERE v.id IN (SELECT id FROM fam)),
-  stamp(text) AS (SELECT (SELECT time_updated FROM s) || ':' || count(*) || ':' || max(time_updated) FROM famv),
+  stamp(text) AS (SELECT ${familyStamp("(SELECT id FROM s)")}),
   bound(seq) AS (SELECT CASE WHEN json_extract(s.revert, '$.messageID') IS NULL THEN 9e18
     ELSE coalesce((SELECT seq FROM session_message WHERE id = json_extract(s.revert, '$.messageID') AND session_id = s.id), -1) END FROM s),
   cut(seq) AS (SELECT coalesce(max(seq), -1) FROM session_message WHERE session_id = (SELECT id FROM s) AND type = 'compaction'
@@ -198,17 +320,23 @@ export function takeRow(row) {
 
 // findOpenCodeSession(port, reader, home, pid, argv, kept, now) → { ok: true, session, record?,
 // pick, unrecorded? } or { ok: false, msg } (status.recordFailed). Two execs at most: ps and lsof,
-// then sqlite3 once. reader: the agent reader table's entry (db); argv: the foreground process's,
-// as Herdr gives it; kept: { pick, id, stamp } of the read before; now: ms.
+// then sqlite3 once; none when the argv tells the session is elsewhere. reader: the agent reader
+// table's entry (db); argv: the foreground process's, as Herdr gives it; kept: { pick, id, stamp }
+// of the read before for this terminal; now: ms.
 //   session     { path, id }: path the database, id the session's; null when none is picked
 //   record      takeRow's when the session's stamp changed, else absent (the one kept stands)
 //   pick        what the next read goes on from: { pid, since, session } (since null while
-//               another OpenCode runs in the folder), null when the process is gone
+//               another OpenCode runs in the folder, 0 for --continue: any time), null when the
+//               process is gone or its session is elsewhere
 //   unrecorded  why none is picked though one may be written: { why: "crowded", count } with
-//               another OpenCode in the folder, { why: "noSqlite" } without sqlite3
+//               another OpenCode in the folder, { why: "noSqlite" } without sqlite3,
+//               { why: "elsewhere", flag } with --server or run's --worktree
 // A failed read gives no pick: the caller keeps the one before.
 export async function findOpenCodeSession(port, reader, home, pid, argv, kept, now) {
   if (reader?.finds !== "db") return failure(`unknown way ${reader?.finds}`);
+  const asked = argvOf(Array.isArray(argv) ? argv.slice(1) : []);
+  const elsewhere = elsewhereOf(asked);
+  if (elsewhere) return { ok: true, session: null, pick: null, unrecorded: { why: "elsewhere", flag: elsewhere } };
   let answer;
   try {
     answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid)], { timeout: TIMEOUT });
@@ -222,12 +350,12 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   if (!me) return { ok: true, session: null, pick: null };
   if (!me.cwd) return failure(`lsof names no folder for ${pid}`);
   const before = kept?.pick?.pid === pid ? kept.pick : null;
-  const asked = argvOf(Array.isArray(argv) ? argv.slice(1) : []);
-  const named = asked.session && !asked.fork ? asked.session : "";
-  const crowd = procs.filter((one) => one.pid !== pid && one.cwd === me.cwd && writesSessions(one.argv));
+  const { named, continued } = targetOf(asked);
+  const crowd = procs.filter((one) => one.pid !== pid && one.cwd === me.cwd && writesSessions(one.args));
   if (crowd.length && !named) return { ok: true, session: null, pick: { pid, since: null, session: before?.session ?? null }, unrecorded: { why: "crowded", count: crowd.length + 1 } };
-  // ps gives whole seconds: a second more, so a session written in the second the process started counts.
-  const since = before ? before.since ?? now : now - (num(me.seconds) + 1) * 1000;
+  // ps gives whole seconds: a second more, so a session written in the second the process started
+  // counts. A continued session may be older than the process: any time, until a neighbour came.
+  const since = before ? before.since ?? now : continued ? 0 : now - (num(me.seconds) + 1) * 1000;
   const db = `${home}/${reader.db}`;
   const sql = sessionSql({ id: named, dirs: [me.cwd], since, pinned: before?.session ?? "", known: kept?.id ? kept.stamp ?? "" : "" });
   try {
@@ -247,7 +375,8 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   if (!row || typeof row.id !== "string" || typeof row.stamp !== "string") return failure(line);
   const session = { path: db, id: row.id };
   const next = { pid, since, session: row.id };
-  if (row.same === 1 && kept?.id === row.id) return { ok: true, session, pick: next };
+  // The stamp holds the session's id, so a known one is of the session read before.
+  if (row.same === 1) return kept?.id === row.id ? { ok: true, session, pick: next } : failure(line);
   const record = takeRow(row);
   return record ? { ok: true, session, record, pick: next } : failure(line);
 }

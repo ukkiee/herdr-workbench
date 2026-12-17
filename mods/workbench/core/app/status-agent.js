@@ -77,6 +77,8 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
 //     fail: the msg of a read that failed this time, or null; what was read before stays
+//     picks: { [address]: pick } the OpenCode sessions picked per terminal (readOpenCode), carried
+//            from agent to agent so a terminal's pick outlasts focus moving to another one
 export async function readAgent(port, state, agent) {
   return { ...await readOnce(port, state, agent), program: programOf(agent) };
 }
@@ -87,13 +89,14 @@ async function readOnce(port, state, agent) {
   if (!reader || (machine && !reader.remote) || (reader.finds && onWindows(port))) return unreadState(port, state, agent, reader, machine);
   const kind = reader.key;
   const before = state?.unread ? resumed(state, agent) : state;
-  if (machine) return AGENT_READS[kind].remote(port, before, agent, machine);
+  if (machine) return { ...await AGENT_READS[kind].remote(port, before, agent, machine), picks: before?.picks ?? null };
   const now = port.now();
   const saved = port.settings()?.accounts ?? null;
   const key = JSON.stringify(saved);
   const next = before?.address === agent.address && before.kind === kind && !before.machine
     ? { ...before, fail: null }
-    : { address: agent.address, kind, accounts: before?.accounts ?? null, pid: null, session: null, record: null, limits: reader.limits === "account" ? before?.limits ?? null : null, at: null, fail: null };
+    : { address: agent.address, kind, accounts: before?.accounts ?? null, pid: null, session: null, record: null, limits: reader.limits === "account" ? before?.limits ?? null : null, at: null, fail: null,
+      picks: before?.picks ?? null };
   next.at = now;
   // An agent read without account folders (the table's folder null) doesn't list them, so a
   // listing that fails or times out doesn't hold up its read.
@@ -116,7 +119,7 @@ const onWindows = (port) => port.snapshot?.()?.platform === "windows";
 // last read state before it (resumed), which no value, press or failure of this state shows.
 function unreadState(port, state, agent, reader, machine) {
   const name = agent.program?.name ?? reader?.name ?? agent.app ?? agent.program?.key ?? "";
-  return { address: agent.address, kind: reader?.key ?? null, unread: true, name, machine, accounts: state?.accounts ?? null,
+  return { address: agent.address, kind: reader?.key ?? null, unread: true, name, machine, accounts: state?.accounts ?? null, picks: state?.picks ?? null,
     pid: pidOf(port.workspace?.()?.terminals, agent.address), session: null, record: null, limits: state?.limits ?? null, at: port.now(), fail: null,
     last: (state?.unread ? state.last : state) ?? null };
 }
@@ -127,7 +130,7 @@ function unreadState(port, state, agent, reader, machine) {
 // alone. The read checks the process and the record again before it uses what that state holds:
 // another kind starts afresh, another pid finds another session, another record isn't read on.
 function resumed(state, agent) {
-  const carried = { accounts: state.accounts, limits: state.limits };
+  const carried = { accounts: state.accounts, limits: state.limits, picks: state.picks ?? null };
   return state.last?.address === agent.address ? { ...state.last, ...carried } : carried;
 }
 
@@ -194,20 +197,25 @@ async function readPi(port, next) {
 
 // readOpenCode(port, next) → an OpenCode agent's state after the pid: an exec of ps and lsof and,
 // unless the process is gone, one of sqlite3 that picks the session and reads its values when they
-// changed (opencode-session.js findOpenCodeSession). pick: what the next read goes on from, kept
-// from the read before when this one failed. waiting and unrecorded: readPi's (unrecorded:
-// another OpenCode in the folder, or no sqlite3).
+// changed (opencode-session.js findOpenCodeSession). picks[address]: what this terminal's next read
+// goes on from, kept from the read before when this one failed; the picks of terminals Herdr no
+// longer lists are dropped. waiting and unrecorded: readPi's (unrecorded: another OpenCode in the
+// folder, no sqlite3, or the session kept elsewhere).
 async function readOpenCode(port, next) {
   const reader = readerByKey(next.kind);
-  const terminal = (port.workspace?.()?.terminals ?? []).find((one) => one?.address === next.address);
+  const terminals = port.workspace?.()?.terminals ?? [];
+  const terminal = terminals.find((one) => one?.address === next.address);
+  const picks = {};
+  for (const one of terminals) if (one?.address && next.picks?.[one.address]) picks[one.address] = next.picks[one.address];
+  const withPick = (pick) => ({ ...picks, [next.address]: pick });
   const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
-  if (next.pid === null) return { ...none, pick: null };
-  const kept = { pick: next.pick ?? null, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null };
+  if (next.pid === null) return { ...none, picks: withPick(null) };
+  const kept = { pick: picks[next.address] ?? null, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null };
   const found = await findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv, kept, port.now());
-  if (!found.ok) return { ...next, fail: found.msg };
-  if (!found.session) return { ...none, pick: found.pick, unrecorded: found.unrecorded ?? null };
+  if (!found.ok) return { ...next, picks, fail: found.msg };
+  if (!found.session) return { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null };
   const record = found.record ?? (found.session.id === next.session?.id ? next.record : null);
-  return { ...next, session: found.session, record, pick: found.pick, unrecorded: null, waiting: false };
+  return { ...next, session: found.session, record, picks: withPick(found.pick), unrecorded: null, waiting: false };
 }
 
 // The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.

@@ -8,8 +8,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { makeDb, session, message, tokens } from "../../../../tools/opencode-db.mjs";
-import { findOpenCodeSession, argvOf } from "./opencode-session.js";
+import { makeDb, session, message, tokens, sql } from "../../../../tools/opencode-db.mjs";
+import { findOpenCodeSession, argvOf, writesSessions } from "./opencode-session.js";
 import { readerByKey } from "../domain/agent-readers.js";
 
 const base = realpathSync(tempDir("opencode-session-"));
@@ -62,13 +62,32 @@ const find = (kept, now, argv = TUI, at = home) => findOpenCodeSession(port, rea
 const assistant = (model, at, t) => ({ agent: "build", model, content: [], ...(t ? { tokens: t } : {}), time: { created: at, ...(t ? { completed: at + 2000 } : {}) } });
 const OPUS = { id: "claude-opus-5-5", providerID: "anthropic", variant: "high" };
 
-// The argv: the session --session or -s names, a subcommand, and a flag's word taken for no command.
-assert.deepEqual(argvOf(["-s", "ses_1"]), { command: null, session: "ses_1", fork: false });
-assert.deepEqual(argvOf(["--session=ses_2", "--fork"]), { command: null, session: "ses_2", fork: true });
-assert.deepEqual(argvOf(["--prompt", "run", "/some/dir"]), { command: null, session: null, fork: false });
+// The argv as OpenCode 2.5.1's parser reads it (packages/cli-rs/crates/cli/src/parse.rs): the
+// session --session or -s names, inline values of long and short flags, a boolean's literal value,
+// --continue (-c), --server, run's --worktree (-w), a subcommand, and a flag's word taken for no command.
+const ROOT0 = { command: null, session: null, fork: false, continued: false, server: null, worktree: null };
+assert.deepEqual(argvOf(["-s", "ses_1"]), { ...ROOT0, session: "ses_1" });
+assert.deepEqual(argvOf(["-s=ses_a"]), { ...ROOT0, session: "ses_a" });
+assert.deepEqual(argvOf(["--session=ses_2"]), { ...ROOT0, session: "ses_2" });
+assert.deepEqual(argvOf(["--prompt", "run", "/some/dir"]), ROOT0);
 assert.deepEqual(argvOf(["serve", "--service"]).command, "serve");
-assert.deepEqual(argvOf(["run", "-s", "ses_3", "fix it"]), { command: "run", session: "ses_3", fork: false });
-assert.deepEqual(argvOf(["--", "-s", "x"]), { command: null, session: null, fork: false });
+assert.deepEqual(argvOf(["--log-level", "debug", "run"]).command, "run");
+assert.deepEqual(argvOf(["run", "-s", "ses_3", "fix it"]), { ...ROOT0, command: "run", session: "ses_3" });
+assert.deepEqual(argvOf(["run", "-s", "ses_a", "--fork=false"]), { ...ROOT0, command: "run", session: "ses_a" });
+assert.deepEqual(argvOf(["run", "-s", "ses_a", "--fork", "false"]), { ...ROOT0, command: "run", session: "ses_a" });
+assert.deepEqual(argvOf(["run", "--fork", "-s", "ses_a"]), { ...ROOT0, command: "run", session: "ses_a", fork: true });
+assert.deepEqual(argvOf(["mini", "--no-fork", "-c"]), { ...ROOT0, command: "mini", continued: true });
+assert.deepEqual(argvOf(["-cs", "ses_x"]), { ...ROOT0, session: "ses_x", continued: true });
+assert.deepEqual(argvOf(["-c", "false"]), ROOT0);
+assert.deepEqual(argvOf(["--server=http://h:4096"]), { ...ROOT0, server: "http://h:4096" });
+assert.deepEqual(argvOf(["run", "--server", "http://h:4096", "hi"]), { ...ROOT0, command: "run", server: "http://h:4096" });
+assert.deepEqual(argvOf(["run", "-w", "fix it"]), { ...ROOT0, command: "run", worktree: "" });
+assert.deepEqual(argvOf(["run", "--worktree=feat"]), { ...ROOT0, command: "run", worktree: "feat" });
+assert.deepEqual(argvOf(["--", "-s", "x"]), ROOT0);
+// A neighbour seen by ps: its args are one text, so only a non-writing subcommand right after the
+// program word clears it; anything else may write sessions.
+assert.deepEqual([writesSessions("/opt/opencode/bin/opencode serve --port 1"), writesSessions("opencode session list"),
+  writesSessions("opencode --prompt please serve lunch"), writesSessions("opencode"), writesSessions("opencode run hi")], [false, false, true, true, true]);
 
 // No database yet: no session and no reason, so "first message" stands.
 processes([[ME, cwd, "opencode"]]);
@@ -125,10 +144,17 @@ session(db, { id: "ses_n", directory: cwd, updated: T0 + 180000 });
 processes([[ME, cwd, "opencode"]]);
 r = await find({ pick: crowded.pick, id: null, stamp: null }, T0 + 190000);
 assert.deepEqual([r.session?.id, r.pick.since], ["ses_a", T0 + 190000]);
-// A session of the folder written after that is this process's.
+// The session picked stays while it is unarchived in the folder, a newer one beside it too: a
+// client that wrote it and ended between two reads can't be told from this one.
 session(db, { id: "ses_b", directory: cwd, updated: T0 + 200000 });
 r = await find({ pick: r.pick, id: "ses_a", stamp: "x" }, T0 + 210000);
+assert.equal(r.session?.id, "ses_a");
+// Archived, it no longer stands: the newest session changed since the neighbour left is taken,
+// not the neighbour's.
+session(db, { id: "ses_a", directory: cwd, updated: T0 + 140000, tokens: [180, 35, 5, 1300, 200], archived: T0 + 205000 });
+r = await find({ pick: r.pick, id: "ses_a", stamp: "x" }, T0 + 210000);
 assert.equal(r.session?.id, "ses_b");
+session(db, { id: "ses_a", directory: cwd, updated: T0 + 140000, tokens: [180, 35, 5, 1300, 200] });
 // Another process in the terminal starts afresh from its own start.
 processes([[ME, cwd, "opencode"]], "00:05");
 r = await find({ pick: { pid: 1, since: 0, session: "ses_a" }, id: null, stamp: null }, T0 + 200000 + 5000);
@@ -138,8 +164,72 @@ assert.deepEqual([r.session?.id, r.pick.since], ["ses_b", T0 + 200000 - 1000]);
 processes([[ME, cwd, "opencode -s ses_other"], [5003, cwd, "opencode"]]);
 r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "-s", "ses_other"]);
 assert.deepEqual([r.session?.id, r.unrecorded], ["ses_other", undefined]);
-r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "-s", "ses_other", "--fork"]);
+r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "run", "-s", "ses_other", "--fork"]);
 assert.deepEqual(r.unrecorded, { why: "crowded", count: 2 });
+// -s=<id> and --fork=false name it too.
+r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "run", "-s=ses_other", "--fork=false", "hi"]);
+assert.deepEqual([r.session?.id, r.unrecorded], ["ses_other", undefined]);
+// A neighbour whose args ps can't split for sure (a quoted prompt holding "serve") counts.
+processes([[ME, cwd, "opencode"], [5004, cwd, "/opt/opencode/bin/opencode --prompt please serve lunch"]]);
+r = await find(null, T0 + 300000);
+assert.deepEqual(r.unrecorded, { why: "crowded", count: 2 });
+
+// --continue opens the folder's newest top-level unarchived session, one older than the process
+// too; the TUI's --continue wins over its --session (OpenCode's startup.rs run), run's --session
+// over its --continue (target.rs select_session).
+{
+  const dir = join(base, "cont");
+  session(db, { id: "ses_k1", directory: dir, updated: T0 - 90000 });
+  session(db, { id: "ses_k2", directory: dir, updated: T0 - 80000 });
+  session(db, { id: "ses_k3", directory: dir, updated: T0 - 70000, archived: T0 - 70000 });
+  session(db, { id: "ses_k4", directory: dir, parent: "ses_k2", updated: T0 - 60000 });
+  processes([[ME, dir, "opencode -c"]], "00:01");
+  r = await find(null, T0 + 1000, ["/opt/opencode/bin/opencode", "--continue"]);
+  assert.deepEqual([r.session?.id, r.pick.session, r.pick.since], ["ses_k2", "ses_k2", 0]);
+  // Kept on the next read, as any pick.
+  r = await find({ pick: r.pick, id: "ses_k2", stamp: "x" }, T0 + 2000, ["/opt/opencode/bin/opencode", "--continue"]);
+  assert.equal(r.session?.id, "ses_k2");
+  r = await find(null, T0 + 1000, ["/opt/opencode/bin/opencode", "-c", "-s", "ses_k1"]);
+  assert.equal(r.session?.id, "ses_k2");
+  r = await find(null, T0 + 1000, ["/opt/opencode/bin/opencode", "run", "-c", "-s", "ses_k1", "hi"]);
+  assert.equal(r.session?.id, "ses_k1");
+  // Forking the continued one makes a new session: none of the folder changed since the start.
+  r = await find(null, T0 + 1000, ["/opt/opencode/bin/opencode", "run", "-c", "--fork", "hi"]);
+  assert.equal(r.session, null);
+}
+
+// Another server, or run's new worktree: the session isn't in this database or folder, so none
+// is guessed and the reason is kept.
+processes([[ME, cwd, "opencode"]]);
+r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "--server", "http://h:4096"]);
+assert.deepEqual([r.ok, r.session, r.unrecorded], [true, null, { why: "elsewhere", flag: "--server" }]);
+r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "run", "-w", "hi"]);
+assert.deepEqual([r.ok, r.session, r.unrecorded], [true, null, { why: "elsewhere", flag: "--worktree" }]);
+
+// The stamp: OpenCode records usage without touching the session's time (projector.ts applyUsage),
+// and ends a compaction by updating its message alone; both change it. It holds the session's id,
+// so another session with the same times isn't taken for the one read before.
+{
+  const dir = join(base, "stamp");
+  processes([[ME, dir, "opencode"]]);
+  session(db, { id: "ses_s1", directory: dir, updated: T0 + 1000, tokens: [10, 0, 0, 0, 0] });
+  message(db, "ses_s1", 1, "assistant", assistant(OPUS, T0 + 500, tokens(10, 0, 0, 0, 0)), { created: T0 + 500 });
+  message(db, "ses_s1", 2, "compaction", { status: "running", reason: "auto", time: { created: T0 + 600 } }, { created: T0 + 600 });
+  const one = await find(null, T0 + 2000);
+  assert.deepEqual([one.session?.id, one.record?.tokens, one.record?.context], ["ses_s1", 10, 10]);
+  sql(db, "UPDATE session_v2 SET tokens_input = 25 WHERE id = 'ses_s1';");
+  const used = await find({ pick: one.pick, id: "ses_s1", stamp: one.record.stamp }, T0 + 3000);
+  assert.equal(used.record?.tokens, 25);
+  sql(db, `UPDATE session_message SET time_updated = ${T0 + 700}, data = json_set(data, '$.status', 'completed') WHERE id = 'ses_s1-2';`);
+  const compacted = await find({ pick: used.pick, id: "ses_s1", stamp: used.record.stamp }, T0 + 4000);
+  assert.deepEqual([compacted.record !== undefined, compacted.record?.context], [true, null]);
+  // ses_s2 has ses_s1's times and tokens; the read before was ses_s1's.
+  session(db, { id: "ses_s2", directory: dir, updated: T0 + 1000, tokens: [25, 0, 0, 0, 0] });
+  message(db, "ses_s2", 1, "assistant", assistant(OPUS, T0 + 500, tokens(10, 0, 0, 0, 0)), { created: T0 + 500 });
+  message(db, "ses_s2", 2, "compaction", { status: "completed", reason: "auto", time: { created: T0 + 600 } }, { created: T0 + 600, updated: T0 + 700 });
+  const other = await find({ pick: null, id: "ses_s1", stamp: compacted.record.stamp }, T0 + 4000, ["/opt/opencode/bin/opencode", "-s", "ses_s2"]);
+  assert.deepEqual([other.session?.id, other.record?.model?.model, other.record?.tokens], ["ses_s2", "claude-opus-5-5", 25]);
+}
 // A named session that isn't written yet: none.
 processes([[ME, cwd, "opencode"]]);
 r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "--session=ses_new"]);
@@ -184,4 +274,13 @@ mkdirSync(join(junkHome, ".local", "share", "opencode"), { recursive: true });
 writeFileSync(join(junkHome, ".local", "share", "opencode", "opencode.db"), "not a database\n".repeat(100));
 r = await find(null, T0 + 300000, TUI, junkHome);
 assert.equal(r.ok, false);
+// A database whose folder can't be searched isn't "no database": the read fails.
+const shut = join(home, ".local", "share", "opencode");
+chmodSync(shut, 0o000);
+try {
+  r = await find(null, T0 + 300000);
+  assert.deepEqual([r.ok, r.msg?.key], [false, "status.recordFailed"]);
+} finally {
+  chmodSync(shut, 0o755);
+}
 console.log("ok");

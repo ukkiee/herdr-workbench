@@ -260,7 +260,8 @@ export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CO
 // An agent found from its terminal (the table's finds) has written no record yet when none is
 // found, unless its arguments tell that none of its own will be (status-agent.js readPi's
 // unrecorded): run with --no-session, or under another profile; an OpenCode one, beside another
-// OpenCode in its folder, or without sqlite3.
+// OpenCode in its folder, without sqlite3, or with its session kept elsewhere (--server, run's
+// --worktree).
 export function summaryTarget(state, name = null) {
   if (state?.unread) return unreadLine(state.name);
   const reader = readerByKey(state?.kind);
@@ -269,6 +270,7 @@ export function summaryTarget(state, name = null) {
   if (why === "profile") return { none: { key: "status.agent.otherProfile", args: { name: name ?? reader.name, profile: String(state.unrecorded.profile) } } };
   if (why === "crowded") return { none: { key: "status.agent.crowded", args: { name: name ?? reader.name, count: Number(state.unrecorded.count) || 2 } } };
   if (why === "noSqlite") return { none: { key: "status.agent.noSqlite", args: { name: name ?? reader.name } } };
+  if (why === "elsewhere") return { none: { key: "status.agent.elsewhere", args: { name: name ?? reader.name, flag: String(state.unrecorded.flag) } } };
   if (!state?.session) return reader?.finds ? NO_RECORD_YET : NO_SESSION;
   if (!reader?.summary) return unreadLine(name ?? reader?.name ?? String(state.kind));
   const at = state.session.path;

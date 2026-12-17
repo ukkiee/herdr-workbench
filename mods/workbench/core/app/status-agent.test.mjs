@@ -14,6 +14,7 @@ import { RECORD_MAX } from "./claude-session.js";
 import { summaryTarget } from "./session-helper.js";
 import { ACCOUNTS_SCRIPT } from "./agent-accounts.js";
 import { FIND_SCRIPT as OC_FIND, QUERY_SCRIPT as OC_QUERY } from "./opencode-session.js";
+import { makeDb, session as ocSession } from "../../../../tools/opencode-db.mjs";
 
 const home = realpathSync(tempDir("status-agent-"));
 mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
@@ -524,15 +525,48 @@ for (const one of AGENT_READERS) {
   read = await readAgent(ocPort, read, one);
   assert.equal(agentValues(read, one, clock).tokens.tokens, 1735);
   // A failed read keeps the pick and shows as a failure.
-  const pick = read.pick;
+  const pick = read.picks.t9;
   procs = "";
   const failed = await readAgent({ ...ocPort, exec: async () => ({ code: 4, stdout: "", stderr: "ps: boom" }) }, read, one);
-  assert.deepEqual([failed.fail?.key, failed.pick], ["status.recordFailed", pick]);
+  assert.deepEqual([failed.fail?.key, failed.picks.t9], ["status.recordFailed", pick]);
   // Another OpenCode in the folder: the name alone, and This session says why.
   procs = "@@procs\n9090\t100\t/w\t/opt/bin/opencode\n9191\t50\t/w\t/opt/bin/opencode\n";
   read = await readAgent(ocPort, failed, one);
   assert.deepEqual([read.session, read.waiting, read.unrecorded], [null, true, { why: "crowded", count: 2 }]);
   assert.deepEqual(agentValues(read, one, clock).model, { name: "OpenCode", model: null, effort: null, agent: null, icon: "icons/opencode.svg", tint: true });
   assert.deepEqual(summaryTarget(read).none, { key: "status.agent.crowded", args: { name: "OpenCode", count: 2 } });
+}
+// Each OpenCode terminal keeps its own pick while focus moves: A picks its session, B starts in the
+// same folder, both are read while crowded, B writes a session and ends; back on A, A's session,
+// not B's. The query runs on a real database; ps and lsof are stood in.
+{
+  const ocProgram = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  const a = agent("t9", "p9", "s1", { app: "opencode", program: ocProgram });
+  const b = agent("t8", "p8", "s1", { app: "opencode", program: ocProgram });
+  ws = { focused: { space: "s1", pane: "p9", terminal: "t9" }, agents: [a, b], spaces,
+    terminals: [{ address: "t9", foreground: { pid: 9090, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w2" } },
+      { address: "t8", foreground: { pid: 8080, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w2" } }] };
+  mkdirSync(join(home, ".local/share/opencode"), { recursive: true });
+  const dbFile = join(home, ".local/share/opencode/opencode.db");
+  makeDb(dbFile);
+  ocSession(dbFile, { id: "ses_a", directory: "/w2", updated: clock - 30000 });
+  let procs = "@@procs\n9090\t100\t/w2\t/opt/bin/opencode\n";
+  const ocPort = { ...port, exec: async (command, args, options) => {
+    if (args[1] === OC_FIND) return { code: 0, stdout: procs, stderr: "" };
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  let read = await readAgent(ocPort, null, a);
+  assert.equal(read.session?.id, "ses_a");
+  procs = "@@procs\n9090\t100\t/w2\t/opt/bin/opencode\n8080\t5\t/w2\t/opt/bin/opencode\n";
+  read = await readAgent(ocPort, read, a);
+  assert.deepEqual(read.unrecorded, { why: "crowded", count: 2 });
+  read = await readAgent(ocPort, read, b);
+  assert.deepEqual(read.unrecorded, { why: "crowded", count: 2 });
+  ocSession(dbFile, { id: "ses_b", directory: "/w2", updated: clock + 5000 });
+  procs = "@@procs\n9090\t110\t/w2\t/opt/bin/opencode\n";
+  clock += 10000;
+  read = await readAgent(ocPort, read, a);
+  assert.equal(read.session?.id, "ses_a");
 }
 console.log("ok");

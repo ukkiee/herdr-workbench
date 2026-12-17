@@ -5,10 +5,17 @@
 // database made with sqlite3 in a temporary folder.
 //
 // Gotchas:
-// - A request is a response with tokens (an assistant message) or a compaction's own model call.
-//   Responses of sub-agents' sessions (sessions under this one, at any depth) count in the
-//   session's totals and as sub-agent requests (sub), not in the bars, costliest requests or
-//   average.
+// - A request is a response with tokens (an assistant message) or a compaction's own model call
+//   with tokens, in the session and in sub-agents' sessions (sessions under this one, at any depth)
+//   alike. Sub-agents' requests count in the session's totals and as sub-agent requests (sub), not
+//   in the bars, costliest requests or average.
+// - A fork holds copies of its parent's settled messages, with their usage, and starts its token
+//   columns at 0 (projectFork in packages/core/src/session/projector.ts of OpenCode 2.5.1): the
+//   copies, those up to the parent's last message before (or at) the fork's boundary, else those
+//   created before the fork when the parent is gone, set the context but aren't the fork's
+//   requests or compactions.
+// - A revert staged but not committed leaves its messages in the record: they are drawn and
+//   counted, compactions after the revert's message too; the context alone stops before it.
 // - The totals are what OpenCode counted for each session (session_v2's token columns), the same
 //   the Agent Section shows: they can be a little more than the responses' sum, as OpenCode counts
 //   calls of its own (a title) there too.
@@ -18,15 +25,20 @@
 // - The context is OpenCode's (opencode-session.js takeRow, of which this holds a copy for node;
 //   opencode-summary.test.mjs compares the two): the last response with tokens after the last
 //   completed compaction, before a revert's message.
+// - The stamp is opencode-session.js familyStamp's, so what changes the Agent Section's values
+//   changes this summary's too.
 // - A tool result's size is the length of its text, read in SQL: no tool output leaves sqlite3.
 //   Newer responses keep their content in session_part, older ones in the message: both are read.
 //   No hash of the text is made, so no repeated result is told.
 // - OpenCode writes an amount of money per response; it isn't used. No cache lifetime is recorded,
 //   so no cache goes cold here.
 
+import { familyStamp } from "./opencode-session.js";
+
 // Run as `node -e OPENCODE_SCRIPT <database> <rules> <stamp or ""> <now ms or ""> <session id>`,
 // rules session-helper.js SUMMARY_RULES (the lists' sizes). Prints one JSON line, as
-// session-helper.js SESSION_SCRIPT does, with window null.
+// session-helper.js SESSION_SCRIPT does, with window null; a database that can't be reached (not
+// one that isn't there) fails, exit 1.
 export const OPENCODE_SCRIPT = String.raw`
 const fs = require("fs");
 const { execFileSync } = require("child_process");
@@ -44,7 +56,9 @@ function sql(text) {
   return line ? JSON.parse(line) : null;
 }
 const FAM = "WITH RECURSIVE fam(id) AS (SELECT id FROM session_v2 WHERE id = " + lit(id) + " UNION SELECT v.id FROM session_v2 v JOIN fam ON v.parent_id = fam.id)";
-const STAMP = FAM + " SELECT json_object('stamp', (SELECT time_updated FROM session_v2 WHERE id = " + lit(id) + ") || ':' || count(*) || ':' || max(v.time_updated)) FROM session_v2 v WHERE v.id IN (SELECT id FROM fam) AND EXISTS (SELECT 1 FROM session_v2 WHERE id = " + lit(id) + ")";
+const STAMP = FAM + " SELECT json_object('stamp', " + ${JSON.stringify(familyStamp("@ID@"))}.replaceAll("@ID@", () => lit(id)) + ") WHERE EXISTS (SELECT 1 FROM session_v2 WHERE id = " + lit(id) + ")";
+const USED = "(coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0) + coalesce(json_extract(data, '$.tokens.reasoning'), 0)"
+  + " + coalesce(json_extract(data, '$.tokens.cache.read'), 0) + coalesce(json_extract(data, '$.tokens.cache.write'), 0)) > 0";
 const COLS = "json_object('input', coalesce(sum(tokens_input), 0), 'output', coalesce(sum(tokens_output), 0), 'reasoning', coalesce(sum(tokens_reasoning), 0), 'read', coalesce(sum(tokens_cache_read), 0), 'write', coalesce(sum(tokens_cache_write), 0), 'files', count(*))";
 const SIZE = (item) => "(SELECT sum(length(json_extract(c.value, '$.text'))) FROM json_each(" + item + ", '$.state.content') c WHERE json_extract(c.value, '$.type') = 'text')";
 const DATA = FAM + " SELECT json_object("
@@ -59,7 +73,11 @@ const DATA = FAM + " SELECT json_object("
   + " WHERE chars > 0 ORDER BY chars DESC, seq LIMIT " + Number(R.top) + ")),"
   + "'own', (SELECT " + COLS + " FROM session_v2 WHERE id = " + lit(id) + "),"
   + "'sub', (SELECT " + COLS + " FROM session_v2 WHERE id IN (SELECT id FROM fam) AND id <> " + lit(id) + "),"
-  + "'subRequests', (SELECT count(*) FROM session_message WHERE session_id IN (SELECT id FROM fam WHERE id <> " + lit(id) + ") AND type = 'assistant' AND json_type(data, '$.tokens') = 'object'),"
+  + "'subRequests', (SELECT count(*) FROM session_message WHERE session_id IN (SELECT id FROM fam WHERE id <> " + lit(id) + ") AND type IN ('assistant', 'compaction') AND " + USED + "),"
+  + "'copied', (SELECT CASE WHEN s.fork_session_id IS NULL THEN -1 ELSE coalesce("
+  + "(SELECT max(p.seq) FROM session_message p WHERE p.session_id = s.fork_session_id AND p.seq <= (SELECT b.seq FROM session_message b WHERE b.session_id = s.fork_session_id"
+  + " AND b.id = json_extract(s.fork_boundary, '$.messageID')) - CASE json_extract(s.fork_boundary, '$.type') WHEN 'before' THEN 1 ELSE 0 END),"
+  + "(SELECT max(m.seq) FROM session_message m WHERE m.session_id = s.id AND m.time_created < s.time_created), -1) END FROM session_v2 s WHERE s.id = " + lit(id) + "),"
   + "'bound', (SELECT CASE WHEN json_extract(s.revert, '$.messageID') IS NULL THEN NULL ELSE coalesce((SELECT seq FROM session_message WHERE id = json_extract(s.revert, '$.messageID') AND session_id = s.id), -1) END FROM session_v2 s WHERE s.id = " + lit(id) + "))";
 const kindsOf = (c) => ({ input: n(c.input), write5m: n(c.write), write1h: 0, read: n(c.read), output: n(c.output) + n(c.reasoning) });
 function keepTop(list, item, max, by) {
@@ -70,7 +88,7 @@ function keepTop(list, item, max, by) {
   if (list.length > max) list.pop();
 }
 function run() {
-  if (!fs.existsSync(db)) return { ok: true, missing: true };
+  try { fs.statSync(db); } catch (e) { if (e.code === "ENOENT" || e.code === "ENOTDIR") return { ok: true, missing: true }; throw e; }
   const head = sql(STAMP);
   if (!head || typeof head.stamp !== "string") return { ok: true, missing: true };
   if (head.stamp === known) return { ok: true, same: true, stamp: head.stamp };
@@ -78,21 +96,26 @@ function run() {
   const main = [], compactions = [], breaks = [];
   let compacted = 0, context = null, contextModel = null, model = null;
   const bound = d.bound === null || d.bound === undefined ? Infinity : d.bound;
+  const copied = Number.isFinite(d.copied) ? d.copied : -1;
   for (const [seq, type, status, created, mid, tokensType, input, output, reasoning, read, write, reason] of d.msgs || []) {
     const t = { input: n(input), write5m: n(write), write1h: 0, read: n(read), output: n(output) + n(reasoning) };
     const tokens = t.input + t.write5m + t.read + t.output;
     const at = Number.isFinite(created) ? created : null;
+    const own = seq > copied;
     if (type === "assistant" && typeof mid === "string") model = mid;
-    if (tokens > 0) main.push({ seq, at, model: String(mid || model || "?").slice(0, 60), t, tokens });
-    if (seq >= bound) continue;
+    if (tokens > 0 && own) main.push({ seq, at, model: String(mid || model || "?").slice(0, 60), t, tokens });
     if (type === "compaction" && status === "completed") {
-      compacted++;
-      breaks.push(main.length);
-      compactions.push({ at, n: main.length, trigger: typeof reason === "string" ? reason.slice(0, 20) : null, pre: 0, post: 0 });
-      if (compactions.length > R.compactions) compactions.shift();
-      context = null;
-      contextModel = null;
-    } else if (type === "assistant" && tokensType === "object") {
+      if (own) {
+        compacted++;
+        breaks.push(main.length);
+        compactions.push({ at, n: main.length, trigger: typeof reason === "string" ? reason.slice(0, 20) : null, pre: 0, post: 0 });
+        if (compactions.length > R.compactions) compactions.shift();
+      }
+      if (seq < bound) {
+        context = null;
+        contextModel = null;
+      }
+    } else if (type === "assistant" && tokensType === "object" && seq < bound) {
       context = tokens > 0 ? tokens : null;
       contextModel = tokens > 0 && typeof mid === "string" ? mid : null;
     }

@@ -2403,19 +2403,31 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 - **OpenCode는 폴더와 시각으로 세션을 추정한다**(`opencode-session.js`). OpenCode는 세션을 SQLite 데이터베이스
   (`~/.local/share/opencode/opencode.db`, 표의 `db`, `finds` `db`)의 `session_v2` 행으로 두고, 메시지는 `session_message`·
   `session_part`에 둔다. 데이터베이스를 여는 것은 TUI가 아니라 따로 뜨는 `opencode serve` 서버이고, 어디에도 pid나 터미널이
-  적혀 있지 않다. 그래서 foreground 프로세스의 실제 폴더(`lsof -d cwd`)와 시작 시각으로 고른다: `argv`의 `--session`/`-s`가 있으면
-  그 세션(`--fork`면 OpenCode가 새 세션을 만들므로 쓰지 않음), 없으면 그 폴더(`directory`)의 최상위(`parent_id` 없음)·보관되지 않은
-  세션 가운데 프로세스 시작(`etime`에서 1초를 더 뺀 시각) 뒤에 바뀐(`time_updated`) 가장 새 것. 첫 메시지 전에는 행이 없어 고르지
-  않는다. 고른 세션은 `pick`(pid, 기준 시각, 세션)으로 상태에 실어 같은 pid가 도는 동안 유지한다: 그 폴더에 나중에 생긴 세션이
-  가져가지 않고, 읽기 실패에도 버리지 않는다. 같은 사용자의 OpenCode 프로세스(`serve` 등 세션을 쓰지 않는 하위 명령은 뺌)가 같은
-  폴더에 둘 이상이면 고르지 않고 `unrecorded` `{ why: "crowded", count }`로 This session까지 이유를 나르며, 기준 시각을 그 순간으로
-  옮긴다. 그러면 이웃이 끝난 뒤에도 이웃의 세션을 가져가지 않고, 그 뒤 이 프로세스가 쓴 세션만 고른다. 실패는 셋으로 가른다:
-  `sqlite3`가 없으면 이유(`noSqlite`), 데이터베이스 파일이 없으면 기록 없음, ps 실패·lsof 없음·잠긴 데이터베이스·읽기 오류는
-  `status.recordFailed`이고 앞 값과 `pick`을 그대로 둔다. 실패를 "찾음"으로 기억하지 않는다. 읽기는 `sqlite3 -init /dev/null
+  적혀 있지 않다. 그래서 foreground 프로세스의 실제 폴더(`lsof -d cwd`)와 시작 시각으로 고른다. `argv`는 OpenCode 2.5.1 파서
+  (`parse.rs`)와 같은 규칙으로 읽는다(`-s=<id>`, `-cs <id>`, `--fork=false`, `--fork false`, `--no-fork`, 전역 플래그). 고르는 순서:
+  `--server`(다른 서버의 데이터베이스)나 `run --worktree`(새 worktree의 세션)면 추정하지 않고 `unrecorded`
+  `{ why: "elsewhere", flag }`로 이유를 나른다. 이름 붙은 세션은 TUI면 `--continue`가 없을 때의 `--session`/`-s`(OpenCode
+  `startup.rs` `run`이 이어 받기를 뒤에 적용), `run`·`mini`면 `--fork`가 없을 때의 `--session`(`target.rs` `select_session`이
+  이름을 먼저 봄). `--fork`는 OpenCode가 새 세션을 만들므로 이름으로 쓰지 않는다. 이름이 없으면 같은 pid가 이미 고른 세션이 그 폴더의
+  보관되지 않은 최상위 세션으로 남아 있는 한 그것을 먼저 쓰고, 아니면 그 폴더(`directory`)의 최상위(`parent_id` 없음)·보관되지 않은
+  세션 가운데 기준 시각 뒤에 바뀐(`time_updated`) 가장 새 것을 고른다. 기준 시각은 프로세스 시작(`etime`에서 1초를 더 뺀 시각)이고,
+  `--continue`(이름 없이)면 0이라 시작 전의 세션도 고른다(OpenCode가 그 폴더의 가장 최근 세션을 이어 받음). 첫 메시지 전에는 행이
+  없어 고르지 않는다. 고른 세션을 먼저 쓰는 까닭: 다른 클라이언트가 두 읽기 사이에 와서 새 세션을 쓰고 끝나면 이 프로세스가 새
+  세션으로 옮긴 것과 가려지지 않는다. 고른 세션은 `picks[address]`(pid, 기준 시각, 세션)로 터미널마다 상태에 실어, 다른 터미널의
+  에이전트를 읽는 동안에도 같은 pid가 도는 동안 유지하고(Herdr가 더는 알리지 않는 터미널의 것은 버림), 읽기 실패에도 버리지 않는다.
+  같은 사용자의 OpenCode 프로세스가 같은 폴더에 둘 이상이면 고르지 않고 `unrecorded` `{ why: "crowded", count }`로 This session까지
+  이유를 나르며, 기준 시각을 그 순간으로 옮긴다. 그러면 이웃이 끝난 뒤에도 이웃의 세션을 가져가지 않고, 그 뒤 이 프로세스가 쓴
+  세션만 고른다. 이웃의 `args`는 ps가 공백으로 이은 글자라 낱말 경계를 되살릴 수 없어, 프로그램 다음 낱말이 세션을 쓰지 않는
+  하위 명령(`serve` 등)일 때만 빼고 나머지는 모두 세션을 쓸 수 있는 OpenCode로 센다. 실패는 셋으로 가른다: `sqlite3`가 없으면
+  이유(`noSqlite`), 데이터베이스 파일이 없으면 기록 없음, ps 실패·lsof 없음·잠긴 데이터베이스·읽기 오류·찾아 들어갈 수 없는 폴더
+  안의 데이터베이스(`test -e`가 없다고 하므로 있는 가장 가까운 위 폴더의 검색 권한으로 가름)는 `status.recordFailed`이고 앞 값과
+  pick을 그대로 둔다. 실패를 "찾음"으로 기억하지 않는다. 읽기는 `sqlite3 -init /dev/null
   -readonly -bail -batch`에 busy timeout `BUSY_MS`(300 ms)다: `-init /dev/null`은 사용자의 `~/.sqliterc`가 출력 모양을 바꾸지 않게
   하고, `-readonly`는 OpenCode 서버의 데이터베이스에 쓰지 않으며, 짧은 timeout은 서버가 쓰는 동안 읽기가 render 주기를 붙잡지
-  않게 한다. 한 읽기에 sqlite3는 한 번이고, 그 질의가 세션과 하위 세션들의 `time_updated`·수로 만든 stamp가 앞과 같으면 stamp만
-  돌려준다. 바뀌었을 때만 값을 읽는다: 모델(`model` JSON의 id·provider·variant, `default` variant는 생각 수준 없음), 컨텍스트, 토큰.
+  않게 한다. 한 읽기에 sqlite3는 한 번이고, 그 질의가 만든 stamp(`familyStamp`)가 앞과 같으면 stamp만 돌려준다. stamp는 세션 id와
+  `time_updated`, 가족(세션과 하위 세션들)의 수·가장 새 `time_updated`·토큰 칸 합, 가족 메시지와 part의 수·가장 새 `time_updated`·
+  마지막 seq다: OpenCode는 사용량을 기록할 때 `time_updated`를 그대로 두고(`projector.ts` `applyUsage`), 압축 끝·도구 part 완료는
+  그 행만 고친다. id가 들어 있어 같은 밀리초에 바뀐 다른 세션을 앞 세션으로 보지 않는다. This session도 같은 식을 쓴다. 바뀌었을 때만 값을 읽는다: 모델(`model` JSON의 id·provider·variant, `default` variant는 생각 수준 없음), 컨텍스트, 토큰.
   컨텍스트는 OpenCode 사이드바의 정의(`sidebar_context.rs` `usage()`)를 따른다: 마지막 완료된 압축 뒤, revert가 가리키는 메시지 앞의
   토큰 있는 마지막 응답의 input+output+reasoning+cache read+cache write이고, revert의 메시지를 찾지 못하면 없다. 창은 기록에 없어
   `claude-models.js`에서 그 응답의 모델 창을 쓴다. 토큰은 그 세션과 `parent_id`로 이어진 모든 하위 세션의 토큰 칸 합이다. 필요한
@@ -2456,9 +2468,13 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   세션 합계와 하위 에이전트 몫(`sub`, 요청 수는 `details.results[].requests`의 합, 없으면 결과 수, 그것도 없으면 하나)에만 넣고,
   요청별 막대·비싼 요청·평균의 요청 하나로 넣지 않는다. 컨텍스트 계산은 node 쪽 사본과 `pi-session.js` `contextOf`를
   `pi-summary.test.mjs`가 같은 기록에서 대조한다. OpenCode는 `opencode-summary.js` `OPENCODE_SCRIPT`가 node에서
-  `sqlite3 -readonly`를 두 번까지 돌린다: 먼저 stamp만, 다르면 세션의 응답·압축 행. 요청은 토큰 있는 응답과 압축 자체의
-  호출이고, 완료된 압축 다음 요청의 막대에 표시를 단다. 합계는 OpenCode가 세션마다 센 토큰 칸이고, 하위 세션은 합계와 `sub`에만
-  든다(요청별 막대에는 넣지 않음). 큰 도구 결과는 메시지 `content`와 `session_part`(새 응답은 내용을 여기 둔다)에서 SQL의 `length()`로
+  `sqlite3 -readonly`를 두 번까지 돌린다: 먼저 stamp만, 다르면 세션의 응답·압축 행. 요청은 토큰 있는 응답과 토큰 있는 압축 자체의
+  호출이고(하위 세션도 같은 규칙), 완료된 압축 다음 요청의 막대에 표시를 단다. 합계는 OpenCode가 세션마다 센 토큰 칸이고, 하위
+  세션은 합계와 `sub`에만 든다(요청별 막대에는 넣지 않음). fork는 부모의 정리된 메시지를 사용량째 복사해 오고 토큰 칸은 0에서
+  시작하므로(`projector.ts` `projectFork`), 복사된 메시지(부모에서 fork 경계 앞, 또는 경계까지의 마지막 seq 이하, 부모가 없으면 fork보다
+  먼저 만들어진 것)는 컨텍스트에만 쓰고 요청 수·막대·최근 사용량·비싼 요청·압축 수에서 뺀다. 아직 확정하지 않은 revert는 메시지를
+  남기므로, revert 메시지 뒤의 요청과 완료된 압축도 막대·압축 수·표시에 넣고, 컨텍스트만 revert 메시지 앞에서 끝낸다(Agent Section과
+  같음). 데이터베이스가 있지만 들어갈 수 없으면(`stat`의 `ENOENT`·`ENOTDIR`이 아닌 오류) 없음이 아니라 실패다. 큰 도구 결과는 메시지 `content`와 `session_part`(새 응답은 내용을 여기 둔다)에서 SQL의 `length()`로
   길이만 재어, 글이 데이터베이스 밖으로 나오지 않는다. 그래서 반복 결과는 가리지 않는다. 컨텍스트 계산은 `opencode-summary.test.mjs`가
   같은 데이터베이스에서 `takeRow`와 대조한다. 약 250 MB 데이터베이스에서 요청 313개짜리 세션 요약이 87 ms, 바뀌지 않은 stamp는
   36 ms였다. 대상에는 데이터베이스 경로와 세션 id가 함께 실려(`sameTarget`이 id도 본다) 같은 파일의 다른 세션을 같은 대상으로 보지
@@ -3855,7 +3871,9 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   트리에서 다른 갈래로 옮겨 간 뒤에는 파일의 마지막 응답 기준이라 에이전트 화면과 다를 수 있다.
 - OpenCode 세션은 추정이다. 기록에 터미널도 프로세스도 없어 폴더와 시각으로 고르고, 같은 폴더에 OpenCode가 둘 이상 돌면 고르지
   않는다. 같은 폴더에 쓰고 bar가 그 터미널을 처음 읽기 전에 끝난 OpenCode의 세션은 가려낼 수 없어 고를 수 있다. `--session`으로
-  띄운 TUI가 나중에 다른 세션으로 옮겨 가도 bar는 인자의 세션을 본다. 폴더는 `lsof`가 준 실제 경로와 `directory`를 그대로
+  띄운 TUI가 나중에 다른 세션으로 옮겨 가도 bar는 인자의 세션을 보고, 인자 없이 띄운 TUI도 고른 세션이 그 폴더에 보관되지 않고
+  남아 있는 동안은 TUI가 새로 연 세션을 따라가지 않는다. `--continue`의 첫 읽기가 붐빈 폴더에서 이뤄지면 이어 받은 세션 대신 이웃이
+  떠난 뒤 바뀐 세션만 고른다. `--server`·`run --worktree`는 읽지 않는다. 폴더는 `lsof`가 준 실제 경로와 `directory`를 그대로
   비교해, OpenCode가 심볼릭 링크 경로를 적는 경우(예: `/tmp`)는 실제 OpenCode로 확인하지 않았다. 데이터베이스는 기본 자리만
   읽는다: `OPENCODE_DB`, `XDG_DATA_HOME`, `OPENCODE_CHANNEL`·`OPENCODE_DISABLE_CHANNEL_DB`로 옮긴 데이터베이스는 따라가지 않는다.
   OpenCode는 이 컴퓨터에서만, Windows가 아닐 때만 읽고, Today·Accounts에는 들지 않는다. 표의 키는 Herdr 프로그램 키가 `opencode`라고
