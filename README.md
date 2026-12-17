@@ -1235,9 +1235,11 @@ response's tokens after the last compaction) out of the window Workbench knows f
 time since the last response, and the tokens OpenCode counted for the session and its sub-agents'
 sessions, with no amount, limits or version. OpenCode's records name no terminal, so the session
 is a guess: the newest session of the folder the OpenCode process runs in that changed since the
-process started, kept while that process runs and the session stays unarchived in that folder,
-even when a newer one appears there. `--session` names it; `--continue` takes the folder's newest
-session, one older than the process too. While another OpenCode runs in the same folder, or when
+process started. `--session` names the first one; `--continue` takes the folder's newest session,
+one older than the process too. A session of that folder written later than the one picked takes
+its place, so a new session in the TUI, or one it switches to, shows once it is written to. Once
+another OpenCode has run in that folder, the bar keeps the session picked until the process ends,
+so a session the other one wrote is never taken. While another OpenCode runs in the same folder, or when
 OpenCode runs with `--server` or `run --worktree` (its session is in another database or folder),
 the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
 does before the first message and without `sqlite3`. Each terminal keeps its own session while you
@@ -1897,9 +1899,10 @@ no file is open.
   or process, so the bar takes the newest session of the folder the process runs in that changed
   since it started. It picks none while another OpenCode runs in that folder; one that wrote there
   and ended before the bar first read the terminal can't be seen, and its session can be taken.
-  `--session` names the session even when the TUI later switches to another, and without it a
-  session the TUI switches to isn't followed while the one picked stays unarchived in the folder.
-  With `--server` or `run --worktree` nothing is read. The database is read
+  So can the session of one that started, wrote there and ended between two reads. A session the
+  TUI switches to shows only once it is written to. After another OpenCode has run in the folder,
+  the bar stays on the session it picked until the process ends, so a new session in the TUI isn't
+  followed then. With `--server` or `run --worktree` nothing is read. The database is read
   at its default place only: `OPENCODE_DB`, `XDG_DATA_HOME` or another release channel aren't
   followed. Its tokens show no amount, limits or version, and Today and Accounts don't count them.
   Not on Windows.

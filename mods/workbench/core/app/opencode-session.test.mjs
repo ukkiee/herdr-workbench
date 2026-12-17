@@ -111,7 +111,7 @@ message(db, "ses_a", 5, "assistant", assistant({ ...OPUS, variant: "max" }, T0 +
 // The newest top-level, unarchived session of the folder updated since the process started.
 r = await find(null, T0 + 100000);
 assert.deepEqual(r.session, { path: db, id: "ses_a" });
-assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: "ses_a" });
+assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: "ses_a", neighbour: false });
 // The last response's model and variant; the context of the last response with tokens after the
 // compaction: 50 + 10 + 300; the time it started (it didn't complete); the tokens of ses_a and its
 // sub-agents' sessions two deep: 1,720 + 11 + 4.
@@ -138,14 +138,15 @@ r = await find({ pick: first.pick, id: "ses_a", stamp: "" }, T0 + 160000);
 assert.deepEqual([r.session?.id, r.unrecorded], ["ses_a", undefined]);
 processes([[ME, cwd, "opencode"], [5003, cwd, "/opt/opencode/bin/opencode --prompt hi"]]);
 const crowded = await find({ pick: r.pick, id: "ses_a", stamp: "" }, T0 + 170000);
-assert.deepEqual([crowded.session, crowded.unrecorded, crowded.pick], [null, { why: "crowded", count: 2 }, { pid: ME, since: null, session: "ses_a" }]);
+assert.deepEqual([crowded.session, crowded.unrecorded, crowded.pick], [null, { why: "crowded", count: 2 }, { pid: ME, since: null, session: "ses_a", neighbour: true }]);
 // The neighbour writes a session of the folder, then ends: it isn't taken; the one picked before stays.
 session(db, { id: "ses_n", directory: cwd, updated: T0 + 180000 });
 processes([[ME, cwd, "opencode"]]);
 r = await find({ pick: crowded.pick, id: null, stamp: null }, T0 + 190000);
 assert.deepEqual([r.session?.id, r.pick.since], ["ses_a", T0 + 190000]);
-// The session picked stays while it is unarchived in the folder, a newer one beside it too: a
-// client that wrote it and ended between two reads can't be told from this one.
+// A neighbour was seen since the pick: the session picked stays while it is unarchived in the
+// folder, a newer one beside it too, as another client may have written it and ended between two
+// reads.
 session(db, { id: "ses_b", directory: cwd, updated: T0 + 200000 });
 r = await find({ pick: r.pick, id: "ses_a", stamp: "x" }, T0 + 210000);
 assert.equal(r.session?.id, "ses_a");
@@ -159,6 +160,90 @@ session(db, { id: "ses_a", directory: cwd, updated: T0 + 140000, tokens: [180, 3
 processes([[ME, cwd, "opencode"]], "00:05");
 r = await find({ pick: { pid: 1, since: 0, session: "ses_a" }, id: null, stamp: null }, T0 + 200000 + 5000);
 assert.deepEqual([r.session?.id, r.pick.since], ["ses_b", T0 + 200000 - 1000]);
+
+// No other OpenCode seen in the folder since the pick: a top-level unarchived session of the folder
+// written later than the one picked is taken, so the TUI's new session, or one it switches to and
+// writes to, is followed. Once a neighbour is seen, the pick stays for the process, after the
+// neighbour ends too.
+{
+  const dir = join(base, "follow");
+  // Started at T0 + 489 s: 10 s elapsed at T0 + 500 s, less a second.
+  processes([[ME, dir, "opencode"]], "00:10");
+  session(db, { id: "ses_f0", directory: dir, updated: T0 + 400000 });
+  session(db, { id: "ses_f1", directory: dir, updated: T0 + 495000 });
+  let f = await find(null, T0 + 500000);
+  assert.deepEqual([f.session?.id, f.pick], ["ses_f1", { pid: ME, since: T0 + 489000, session: "ses_f1", neighbour: false }]);
+  // A new session in the TUI, written to: followed.
+  session(db, { id: "ses_f2", directory: dir, updated: T0 + 510000 });
+  f = await find({ pick: f.pick, id: "ses_f1", stamp: "x" }, T0 + 520000);
+  assert.deepEqual([f.session?.id, f.pick.session], ["ses_f2", "ses_f2"]);
+  // Back on ses_f1 and written to: followed back. A child session newer than both isn't a candidate.
+  session(db, { id: "ses_f1", directory: dir, updated: T0 + 530000 });
+  session(db, { id: "ses_f1c", directory: dir, parent: "ses_f1", updated: T0 + 535000 });
+  f = await find({ pick: f.pick, id: "ses_f2", stamp: "x" }, T0 + 540000);
+  assert.equal(f.session?.id, "ses_f1");
+  // Another OpenCode comes: none while it runs, the pick kept and the neighbour remembered.
+  processes([[ME, dir, "opencode"], [5005, dir, "opencode"]], "00:10");
+  const busy = await find({ pick: f.pick, id: "ses_f1", stamp: "x" }, T0 + 550000);
+  assert.deepEqual([busy.session, busy.pick], [null, { pid: ME, since: null, session: "ses_f1", neighbour: true }]);
+  // It writes ses_f3 and ends; a session written after it left isn't followed either.
+  session(db, { id: "ses_f3", directory: dir, updated: T0 + 555000 });
+  processes([[ME, dir, "opencode"]], "00:10");
+  f = await find({ pick: busy.pick, id: null, stamp: null }, T0 + 560000);
+  assert.deepEqual([f.session?.id, f.pick], ["ses_f1", { pid: ME, since: T0 + 560000, session: "ses_f1", neighbour: true }]);
+  session(db, { id: "ses_f4", directory: dir, updated: T0 + 570000 });
+  f = await find({ pick: f.pick, id: "ses_f1", stamp: "x" }, T0 + 580000);
+  assert.equal(f.session?.id, "ses_f1");
+}
+// A neighbour seen before anything was picked: once it ends, the first pick is a session changed
+// since then, and a later one is followed.
+{
+  const dir = join(base, "follow-late");
+  processes([[ME, dir, "opencode"], [5006, dir, "opencode"]], "00:10");
+  session(db, { id: "ses_l0", directory: dir, updated: T0 + 495000 });
+  const busy = await find(null, T0 + 500000);
+  assert.deepEqual([busy.session, busy.pick], [null, { pid: ME, since: null, session: null, neighbour: false }]);
+  processes([[ME, dir, "opencode"]], "00:10");
+  session(db, { id: "ses_l1", directory: dir, updated: T0 + 515000 });
+  let f = await find({ pick: busy.pick, id: null, stamp: null }, T0 + 510000);
+  assert.deepEqual([f.session?.id, f.pick], ["ses_l1", { pid: ME, since: T0 + 510000, session: "ses_l1", neighbour: false }]);
+  session(db, { id: "ses_l2", directory: dir, updated: T0 + 525000 });
+  f = await find({ pick: f.pick, id: "ses_l1", stamp: "x" }, T0 + 530000);
+  assert.equal(f.session?.id, "ses_l2");
+}
+// The session --session names, or --continue takes, is the first pick; a session of the folder
+// written later than it, and since the start, is followed as well. One older than the start isn't.
+{
+  const dir = join(base, "follow-named");
+  const named = ["/opt/opencode/bin/opencode", "-s", "ses_m0"];
+  processes([[ME, dir, "opencode -s ses_m0"]], "00:10");
+  session(db, { id: "ses_m0", directory: dir, updated: T0 + 100000 });
+  session(db, { id: "ses_m1", directory: dir, updated: T0 + 300000 });
+  let f = await find(null, T0 + 500000, named);
+  assert.deepEqual([f.session?.id, f.pick], ["ses_m0", { pid: ME, since: T0 + 489000, session: "ses_m0", neighbour: false }]);
+  f = await find({ pick: f.pick, id: "ses_m0", stamp: "x" }, T0 + 505000, named);
+  assert.equal(f.session?.id, "ses_m0");
+  session(db, { id: "ses_m2", directory: dir, updated: T0 + 510000 });
+  f = await find({ pick: f.pick, id: "ses_m0", stamp: "x" }, T0 + 520000, named);
+  assert.equal(f.session?.id, "ses_m2");
+  // With a neighbour from the first read, the named session stays.
+  processes([[ME, dir, "opencode -s ses_m0"], [5007, dir, "opencode"]], "00:10");
+  f = await find(null, T0 + 530000, named);
+  assert.deepEqual([f.session?.id, f.pick.neighbour], ["ses_m0", true]);
+  processes([[ME, dir, "opencode -s ses_m0"]], "00:10");
+  f = await find({ pick: f.pick, id: "ses_m0", stamp: "x" }, T0 + 540000, named);
+  assert.equal(f.session?.id, "ses_m0");
+
+  const cdir = join(base, "follow-continue");
+  const continued = ["/opt/opencode/bin/opencode", "--continue"];
+  processes([[ME, cdir, "opencode --continue"]], "00:10");
+  session(db, { id: "ses_q0", directory: cdir, updated: T0 + 100000 });
+  f = await find(null, T0 + 500000, continued);
+  assert.deepEqual([f.session?.id, f.pick.since], ["ses_q0", 0]);
+  session(db, { id: "ses_q1", directory: cdir, updated: T0 + 510000 });
+  f = await find({ pick: f.pick, id: "ses_q0", stamp: "x" }, T0 + 520000, continued);
+  assert.equal(f.session?.id, "ses_q1");
+}
 
 // --session names the session, beside a neighbour too; with --fork it names none.
 processes([[ME, cwd, "opencode -s ses_other"], [5003, cwd, "opencode"]]);

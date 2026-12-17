@@ -14,16 +14,17 @@
 // - A session picked for a process is kept while that process runs, even when no newer one comes:
 //   after a time with another OpenCode in the folder, only sessions updated since it left are new
 //   candidates, so the neighbour's last session isn't taken.
-// - A session picked for a process is used first while it stays unarchived in the folder: a newer
-//   session of the folder isn't taken over it, so a session the TUI switches to later isn't
-//   followed either (opening another session and writing to it looks the same as a neighbour that
-//   came and went between two reads).
-// - --session (-s) names the session, unless --fork asks for a new one made from it. --continue
+// - Until another OpenCode is seen in the folder after the pick, a session of the folder written
+//   later than the one picked (and since the process started) takes its place: that is how the
+//   TUI's new session, or one it switched to, shows. Once one is seen, the pick stays for the
+//   process, as a session the neighbour wrote can't be told from one this process wrote. So a
+//   neighbour that starts, writes and ends between two reads is taken for this process, and a
+//   session switched to shows only once it is written to.
+// - --session (-s) names the first pick, unless --fork asks for a new one made from it. --continue
 //   (-c) opens the folder's newest top-level unarchived session, older than the process too. The
 //   TUI's --continue wins over its --session (run in packages/cli-rs/crates/tui/src/features/
 //   startup.rs), run's and mini's --session over their --continue (select_session in
-//   packages/cli-rs/crates/store/src/target.rs); the TUI has no --fork. The TUI can switch sessions
-//   after it starts; the named one is still read then.
+//   packages/cli-rs/crates/store/src/target.rs); the TUI has no --fork.
 // - --server (another server's database, maybe on another machine) and run's --worktree (a session
 //   in a new worktree, not the process's folder) are told as the reason, not guessed.
 // - ps prints a neighbour's args as one text, so its words can't be told apart for sure: only a
@@ -251,19 +252,23 @@ export const familyStamp = (id) => `(SELECT ${id} || ':' || (SELECT time_updated
   || ':' || (SELECT count(*) || ':' || coalesce(max(time_updated), 0) || ':' || coalesce(max(seq), -1) FROM session_message WHERE session_id IN (SELECT id FROM fam))
   || ':' || (SELECT count(*) || ':' || coalesce(max(time_updated), 0) FROM session_part WHERE session_id IN (SELECT id FROM fam))`;
 
-// sessionSql({ id, dirs, since, pinned, known }) → the query that picks the session and, when its
-// stamp isn't known, reads its values. id: the session the argv names, else ""; dirs: the folders
-// a candidate's directory may be; pinned: the session kept for the process, else "", taken first
-// while it is a top-level unarchived session of those folders; since: the oldest time_updated (ms)
-// a candidate may have when the pinned one doesn't stand. The stamp is familyStamp's. Prints
-// nothing when no session is picked, else one JSON object (takeRow's input; same: 1 when the stamp
-// is known).
-export function sessionSql({ id = "", dirs = [], since = 0, pinned = "", known = "" }) {
+// sessionSql({ id, dirs, since, pinned, follow, known }) → the query that picks the session and,
+// when its stamp isn't known, reads its values. id: the session the argv names, else ""; dirs: the
+// folders a candidate's directory may be; pinned: the session kept for the process (else id),
+// standing while it is the named one or a top-level unarchived session of those folders; since:
+// the oldest time_updated (ms) a candidate may have; follow: whether a candidate written later
+// than the pinned one goes before it. Without a pinned one standing, the named one, else the
+// newest candidate. The stamp is familyStamp's. Prints nothing when no session is picked, else one
+// JSON object (takeRow's input; same: 1 when the stamp is known).
+export function sessionSql({ id = "", dirs = [], since = 0, pinned = "", follow = false, known = "" }) {
   const folders = dirs.length ? dirs.map(lit).join(", ") : "NULL";
-  return `WITH pick(id) AS (SELECT CASE WHEN ${lit(id)} <> '' THEN ${lit(id)} ELSE coalesce(
-    (SELECT id FROM session_v2 WHERE id = ${lit(pinned)} AND parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders})),
-    (SELECT id FROM session_v2 WHERE parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders}) AND time_updated >= ${int(since)}
-      ORDER BY time_updated DESC, id DESC LIMIT 1)) END),
+  const candidates = `FROM session_v2 WHERE parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders}) AND time_updated >= ${int(since)}`;
+  return `WITH kept(id, time_updated) AS (SELECT id, time_updated FROM session_v2 WHERE id = ${lit(pinned || id)}
+    AND (id = ${lit(id)} OR (parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders})))),
+  pick(id) AS (SELECT coalesce(
+    CASE WHEN ${follow ? 1 : 0} THEN (SELECT id ${candidates} AND time_updated > (SELECT time_updated FROM kept) ORDER BY time_updated DESC, id DESC LIMIT 1) END,
+    (SELECT id FROM kept),
+    CASE WHEN ${lit(id)} <> '' THEN ${lit(id)} ELSE (SELECT id ${candidates} ORDER BY time_updated DESC, id DESC LIMIT 1) END)),
   s AS (SELECT v.id, v.model, v.revert, v.time_updated FROM session_v2 v JOIN pick ON v.id = pick.id),
   fam(id) AS (SELECT id FROM s UNION SELECT v.id FROM session_v2 v JOIN fam ON v.parent_id = fam.id),
   famv AS (SELECT v.* FROM session_v2 v WHERE v.id IN (SELECT id FROM fam)),
@@ -325,9 +330,10 @@ export function takeRow(row) {
 // of the read before for this terminal; now: ms.
 //   session     { path, id }: path the database, id the session's; null when none is picked
 //   record      takeRow's when the session's stamp changed, else absent (the one kept stands)
-//   pick        what the next read goes on from: { pid, since, session } (since null while
-//               another OpenCode runs in the folder, 0 for --continue: any time), null when the
-//               process is gone or its session is elsewhere
+//   pick        what the next read goes on from: { pid, since, session, neighbour } (since null
+//               while another OpenCode runs in the folder, 0 for --continue: any time; neighbour
+//               whether another was seen there since a session was picked, which stops following
+//               newer sessions), null when the process is gone or its session is elsewhere
 //   unrecorded  why none is picked though one may be written: { why: "crowded", count } with
 //               another OpenCode in the folder, { why: "noSqlite" } without sqlite3,
 //               { why: "elsewhere", flag } with --server or run's --worktree
@@ -352,12 +358,14 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   const before = kept?.pick?.pid === pid ? kept.pick : null;
   const { named, continued } = targetOf(asked);
   const crowd = procs.filter((one) => one.pid !== pid && one.cwd === me.cwd && writesSessions(one.args));
-  if (crowd.length && !named) return { ok: true, session: null, pick: { pid, since: null, session: before?.session ?? null }, unrecorded: { why: "crowded", count: crowd.length + 1 } };
+  // The named session is the first pick, so a neighbour beside it counts from the first read.
+  const neighbour = Boolean(before?.neighbour) || (crowd.length > 0 && Boolean(before?.session || named));
+  if (crowd.length && !named) return { ok: true, session: null, pick: { pid, since: null, session: before?.session ?? null, neighbour }, unrecorded: { why: "crowded", count: crowd.length + 1 } };
   // ps gives whole seconds: a second more, so a session written in the second the process started
   // counts. A continued session may be older than the process: any time, until a neighbour came.
   const since = before ? before.since ?? now : continued ? 0 : now - (num(me.seconds) + 1) * 1000;
   const db = `${home}/${reader.db}`;
-  const sql = sessionSql({ id: named, dirs: [me.cwd], since, pinned: before?.session ?? "", known: kept?.id ? kept.stamp ?? "" : "" });
+  const sql = sessionSql({ id: named, dirs: [me.cwd], since, pinned: before?.session ?? "", follow: !neighbour, known: kept?.id ? kept.stamp ?? "" : "" });
   try {
     answer = await port.exec("/bin/sh", ["-c", QUERY_SCRIPT, "sh", db, sql], { timeout: TIMEOUT });
   } catch (error) {
@@ -365,7 +373,7 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   }
   if (answer.code !== 0) return failure(answer.stderr || answer.stdout || `exit ${answer.code}`);
   const out = String(answer.stdout ?? "");
-  const pick = { pid, since, session: before?.session ?? null };
+  const pick = { pid, since, session: before?.session ?? null, neighbour };
   if (out.startsWith("@@nosqlite")) return { ok: true, session: null, pick, unrecorded: { why: "noSqlite" } };
   if (out.startsWith("@@nodb")) return { ok: true, session: null, pick };
   if (!out.startsWith("@@rows")) return failure(out);
@@ -374,7 +382,7 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   const row = parsed(line);
   if (!row || typeof row.id !== "string" || typeof row.stamp !== "string") return failure(line);
   const session = { path: db, id: row.id };
-  const next = { pid, since, session: row.id };
+  const next = { pid, since, session: row.id, neighbour };
   // The stamp holds the session's id, so a known one is of the session read before.
   if (row.same === 1) return kept?.id === row.id ? { ok: true, session, pick: next } : failure(line);
   const record = takeRow(row);
