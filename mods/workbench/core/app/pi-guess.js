@@ -22,9 +22,12 @@
 //   Pi 1.2.0), in createSessionManager's order (main.js): --no-session keeps no record and
 //   --session-dir keeps it in another folder, so neither is guessed (unrecorded); --fork makes a
 //   new record, found as any new one, or the one --session-id names; --session names a record by
-//   its path (from the process's folder) or the start of its id, in the session folder (an id
-//   of another folder's record falls back to the guess); --continue (-c) takes the folder's newest
-//   record, older than the process too; --session-id names a record by its whole id. A print run
+//   its path (pathOf) or by the id in the headers of the session folder's records, the exact id
+//   before one it starts (an id of another folder's record falls back to the guess); --continue
+//   (-c) takes what Pi's continueRecent takes, the session folder's newest record with a header,
+//   older than the process too, whichever folder the header names; --session-id names a record by
+//   its whole id. A record opened by its path keeps its folder: Pi writes the next ones beside it
+//   (SessionManager.open), so that folder is read from then on. A print run
 //   (-p) doesn't switch records, so its pick isn't followed. Pi names its process "pi" when it
 //   starts (process.title), which on some systems overwrites the arguments ps and Herdr read: then
 //   the argv tells none of this, and the record is guessed.
@@ -50,47 +53,56 @@ export const PI_CANDIDATES = 8;
 export const HEADER_MAX = 16384;
 export const STAT_BATCH = 256;
 
-// Run as `sh -c FILES_SCRIPT sh <session folder> <kept record or ""> <id or ""> <1: whole id> <batch>`:
-// "@@kept <mtime seconds> <path>" and its header, or "@@gone", for a kept record asked for; then
-// "@@nofolder" when the session folder isn't there, else "@@files" and, newest first, "@@file
-// <mtime> <path>" and its header for the PI_CANDIDATES newest records, and "@@named <mtime>
-// <path>" and its header for the newest whose name's id (after the first "_") starts with the id
-// asked for, or is it with the whole id. GNU stat (-c) or BSD stat (-f) is picked by trying -c on
-// /, as -f means another thing to GNU stat. A folder that can't be read or searched, or above it
-// one that can't be searched, fails (exit 5); stat or a header read failing too (exit 4), so a
-// record that can't be read isn't skipped for an older one.
+// Run as `sh -c FILES_SCRIPT sh <session folder> <kept record or ""> <id or ""> <batch>`: "@@kept
+// <mtime> <path>" and its header, or "@@gone", for a kept record asked for; then "@@nofolder" when
+// the session folder isn't there, else "@@files" and, newest first, "@@file <mtime> <path>" and its
+// header for the PI_CANDIDATES newest records, and, with an id, "@@named <mtime> <path>" and its
+// header for every record whose header holds '"id":"<id>' (the caller tells an exact id from one
+// it starts). The mtime is in seconds, to the nanosecond where stat tells it (GNU %.9Y, BSD %.9Fm),
+// else whole: a whole second is the start of the second the record was written in. GNU stat (-c) or
+// BSD stat (-f) is picked by trying -c on /, as -f means another thing to GNU stat. A folder that
+// can't be read or searched, or above it, or above a kept record that isn't there, one that can't
+// be searched, fails (exit 5); stat or a header read failing too, or a header longer than
+// HEADER_MAX (exit 4), so a record that can't be read isn't skipped for an older one.
 export const FILES_SCRIPT = [
-  "dir=$1; keep=$2; id=$3; exact=$4; batch=$5",
+  "dir=$1; keep=$2; id=$3; batch=$4",
   "LC_ALL=C; export LC_ALL",
-  "if stat -c %Y / >/dev/null 2>&1; then way=-c; form='%Y %n'; else way=-f; form='%m %N'; fi",
+  "if stat -c %Y / >/dev/null 2>&1; then way=-c; fine=%.9Y; whole=%Y; name=%n; else way=-f; fine=%.9Fm; whole=%m; name=%N; fi",
+  "case $(stat \"$way\" \"$fine\" / 2>/dev/null) in *.*) form=\"$fine $name\";; *) form=\"$whole $name\";; esac",
   "head1() {",
   "  [ -r \"$1\" ] || { echo \"cannot read $1\" >&2; return 1; }",
-  "  h=$(head -c " + HEADER_MAX + " \"$1\") || return 1",
-  "  printf '%s\\n' \"$h\" | sed -n 1p",
+  "  h=$(head -c " + (HEADER_MAX + 1) + " \"$1\") || return 1",
+  "  h=$(printf '%s\\n' \"$h\" | sed -n 1p)",
+  "  [ ${#h} -le " + HEADER_MAX + " ] || { echo \"header longer than " + HEADER_MAX + " bytes: $1\" >&2; return 1; }",
+  "  printf '%s\\n' \"$h\"",
+  "}",
+  // Outside the $( ) below: bash 3.2 reads a case pattern's ")" there as the substitution's end.
+  "holds() { case $1 in *\"\\\"id\\\":\\\"$2\"*) return 0;; esac; return 1; }",
+  // A path that isn't there may be behind a folder that can't be searched: that is a failure.
+  "reach() {",
+  "  up=$1",
+  "  while [ ! -e \"$up\" ]; do next=$(dirname \"$up\"); [ \"$next\" = \"$up\" ] && break; up=$next; done",
+  "  if [ -d \"$up\" ] && [ ! -x \"$up\" ]; then echo \"cannot search $up\" >&2; exit 5; fi",
   "}",
   "if [ -n \"$keep\" ]; then",
   "  if [ -e \"$keep\" ]; then",
   "    m=$(stat \"$way\" \"$form\" \"$keep\" 2>&1) || { echo \"stat: $m\" >&2; exit 4; }",
   "    printf '@@kept %s\\n' \"$m\"",
   "    head1 \"$keep\" || exit 4",
-  "  else echo '@@gone'; fi",
+  "  else reach \"$keep\"; echo '@@gone'; fi",
   "fi",
-  "if [ ! -e \"$dir\" ]; then",
-  "  up=$dir",
-  "  while [ ! -e \"$up\" ]; do next=$(dirname \"$up\"); [ \"$next\" = \"$up\" ] && break; up=$next; done",
-  "  if [ -d \"$up\" ] && [ ! -x \"$up\" ]; then echo \"cannot search $up\" >&2; exit 5; fi",
-  "  echo '@@nofolder'; exit 0",
-  "fi",
+  "if [ ! -e \"$dir\" ]; then reach \"$dir\"; echo '@@nofolder'; exit 0; fi",
   "[ -d \"$dir\" ] && [ -r \"$dir\" ] && [ -x \"$dir\" ] || { echo \"cannot read $dir\" >&2; exit 5; }",
   "echo '@@files'",
   "exec 3>&1",
   // Every failure of the pipeline writes to stderr, which is read whole: the statuses of its
   // first commands are lost in it.
   "err=$( { find \"$dir\" -maxdepth 1 -type f -name '*.jsonl' -print0 | xargs -0 -r -n \"$batch\" stat \"$way\" \"$form\" | sort -rn"
-    + " | awk -v n=" + PI_CANDIDATES + " -v id=\"$id\" -v exact=\"$exact\" '{ b = $0; sub(/.*\\//, \"\", b); if (NR <= n) print \"@@file \" $0;"
-    + " if (id != \"\" && !named) { k = index(b, \"_\"); rest = k ? substr(b, k + 1) : \"\";"
-    + " if ((exact == 1 && rest == id \".jsonl\") || (exact != 1 && index(rest, id) == 1)) { print \"@@named \" $0; named = 1 } } }'"
-    + " | while IFS= read -r line; do printf '%s\\n' \"$line\"; p=${line#@@* }; p=${p#* }; head1 \"$p\" || exit 1; done >&3; } 2>&1 ); r=$?",
+    + " | awk -v n=" + PI_CANDIDATES + " -v id=\"$id\" '{ if (NR <= n) print \"@@file \" $0; else if (id != \"\") print \"@@scan \" $0 }'"
+    + " | while IFS= read -r line; do tag=${line%% *}; rest=${line#* }; p=${rest#* }; h=$(head1 \"$p\") || exit 1;"
+    + " [ \"$tag\" = @@file ] && printf '%s\\n%s\\n' \"$line\" \"$h\";"
+    + " if [ -n \"$id\" ] && holds \"$h\" \"$id\"; then printf '@@named %s\\n%s\\n' \"$rest\" \"$h\"; fi;"
+    + " done >&3; } 2>&1 ); r=$?",
   "[ $r -eq 0 ] && [ -z \"$err\" ] || { echo \"$err (exit $r)\" >&2; exit 4; }",
   "exit 0",
 ].join("\n");
@@ -151,11 +163,31 @@ function resolved(cwd, path) {
   return "/" + parts.join("/");
 }
 
+// pathOf(home, cwd, path) → the record a --session path names, as Pi's resolvePath reads it
+// (utils/paths.js): "~" and "~/…" from the home, a file:// URL its decoded path (fileURLToPath),
+// anything else from cwd. null for a URL that names no file of this computer (another host, an
+// encoded "/", a bad escape), which Pi refuses.
+function pathOf(home, cwd, path) {
+  if (path === "~") return resolved(home, ".");
+  if (path.startsWith("~/")) return resolved(home, path.slice(2));
+  if (!path.startsWith("file://")) return resolved(cwd, path);
+  const rest = path.slice("file://".length);
+  const slash = rest.indexOf("/");
+  const host = slash < 0 ? rest : rest.slice(0, slash);
+  if (slash < 0 || (host !== "" && host.toLowerCase() !== "localhost")) return null;
+  const end = rest.slice(slash).search(/[?#]/);
+  const coded = end < 0 ? rest.slice(slash) : rest.slice(slash, slash + end);
+  if (/%2f/i.test(coded)) return null;
+  try { return resolved("/", decodeURIComponent(coded)); } catch { return null; }
+}
+
+const folderOf = (path) => path.slice(0, path.lastIndexOf("/")) || "/";
+
 // targetOf(asked) → { unrecorded } when no record of this folder is guessed, else { path, id,
-// exact, continued, follows }: the record the argv names by path (from the folder, at the find) or
-// by id (exact: the whole id), whether the folder's newest is continued, and whether a newer
-// record is followed. createSessionManager in Pi's main.js: --no-session first, then --fork,
-// --session, --resume, --continue, --session-id; --session-dir moves them all.
+// exact, continued, follows }: the record the argv names by path (as given) or by id (exact: the
+// whole id), whether the folder's newest is continued, and whether a newer record is followed.
+// createSessionManager in Pi's main.js: --no-session first, then --fork, --session, --resume,
+// --continue, --session-id; --session-dir moves them all.
 function targetOf(asked) {
   if (asked.off) return { unrecorded: { why: "off" } };
   if (asked.dir !== null) return { unrecorded: { why: "elsewhere", flag: "--session-dir" } };
@@ -171,21 +203,13 @@ function targetOf(asked) {
   return asked.sessionId ? { ...none, id: asked.sessionId, exact: true } : none;
 }
 
-// idMatches(path, id, exact) → whether a record's name names the id: what follows the name's
-// first "_" starts with it, or is it and ".jsonl".
-function idMatches(path, id, exact) {
-  const name = String(path).slice(String(path).lastIndexOf("/") + 1);
-  const k = name.indexOf("_");
-  const rest = k < 0 ? "" : name.slice(k + 1);
-  return exact ? rest === id + ".jsonl" : rest.startsWith(id);
-}
-
 // filesOf(stdout) → { kept, files, named, folder } of FILES_SCRIPT's lines: kept { at, path, head }
-// or "gone" or null; files the newest records, newest first; named the one the id names, or null;
-// folder false for "@@nofolder". undefined for output of another shape.
+// or "gone" or null; files the newest records, newest first; named the records whose header may
+// hold the id, newest first; folder false for "@@nofolder". at: ms, a fraction kept. undefined for
+// output of another shape.
 export function filesOf(stdout) {
   const lines = String(stdout ?? "").split("\n");
-  const out = { kept: null, files: [], named: null, folder: true };
+  const out = { kept: null, files: [], named: [], folder: true };
   let shaped = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -193,12 +217,12 @@ export function filesOf(stdout) {
     else if (line === "@@nofolder") { out.folder = false; shaped = true; }
     else if (line === "@@files") shaped = true;
     else {
-      const one = /^@@(kept|file|named) (\d+) (\/.*)$/.exec(line);
+      const one = /^@@(kept|file|named) (\d+(?:\.\d+)?) (\/.*)$/.exec(line);
       if (!one) continue;
       const entry = { at: Number(one[2]) * 1000, path: one[3], head: parsed(lines[i + 1]) };
       i++;
       if (one[1] === "kept") out.kept = entry;
-      else if (one[1] === "named") out.named = entry;
+      else if (one[1] === "named") out.named.push(entry);
       else out.files.push(entry);
     }
   }
@@ -210,17 +234,30 @@ function parsed(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+// A record Pi would open: its header is a session's with an id (loadEntriesFromFile).
+const valid = (one) => one?.head?.type === "session" && typeof one.head.id === "string";
+
+// byId(found, id, exact) → the record an id names, as Pi's resolveSessionPath finds it in the
+// session folder: the exact id (findById), else, unless exact, the newest whose id starts with it.
+function byId(found, id, exact) {
+  const ids = found.named.filter(valid);
+  return ids.find((one) => one.head.id === id) ?? (exact ? null : ids.find((one) => one.head.id.startsWith(id)) ?? null);
+}
+
 // findPiGuess(port, reader, home, pid, argv, kept, now, { batch }) → { ok: true, session, pick,
-// seen, unrecorded? } or { ok: false, msg } (status.recordFailed). Two execs at most: ps and lsof
-// (session-guess.js PROCS_SCRIPT), then the session folder's records (FILES_SCRIPT); none when the
-// argv tells no record of the folder is kept. reader: the agent reader table's entry (dir, app);
-// argv: the foreground process's, as Herdr gives it; kept: { pick } of the read before for this
-// terminal; now: ms; batch: how many records one stat is given.
+// seen, unrecorded? } or { ok: false, msg } (status.recordFailed). Three execs at most: ps and lsof
+// (session-guess.js PROCS_SCRIPT), then the session folder's records (FILES_SCRIPT), run before
+// the crowd is judged while a record the argv names isn't found yet; none when the argv tells no
+// record of the folder is kept. reader: the agent reader table's entry (dir, app); argv: the
+// foreground process's, as Herdr gives it; kept: { pick } of the read before for this terminal;
+// now: ms; batch: how many records one stat is given.
 //   session     { path } of the record picked, or null when none is
-//   pick        what the next read goes on from: { pid, since, session, neighbour, from } (since
-//               and neighbour planGuess's, session the record's path, from when the process's
-//               first record was picked: a record followed must be written after it), null when
-//               the process is gone or keeps no record of the folder
+//   pick        what the next read goes on from: { pid, since, session, neighbour, from, named,
+//               cwd } (since and neighbour planGuess's, session the record's path, from when the
+//               process's first record was picked: a record followed must be written after it;
+//               named the record the argv named or --continue took, once found; cwd the folder
+//               the records Pi writes next name), null when the process is gone or keeps no record
+//               of the folder
 //   seen        the pids of the other Pi processes that crowd the folder (none: [])
 //   unrecorded  why none is picked though one may be written: { why: "off" } for --no-session,
 //               { why: "elsewhere", flag: "--session-dir" }, { why: "crowded", count }
@@ -241,45 +278,83 @@ export async function findPiGuess(port, reader, home, pid, argv, kept, now, { ba
   if (procs === null) return { ok: true, session: null, pick: null };
   const before = kept?.pick?.pid === pid ? kept.pick : null;
   const cwd = procs.find((one) => one.pid === pid)?.cwd ?? null;
-  const named = target.path && cwd ? resolved(cwd, target.path) : null;
-  const isNamed = (path) => path === named || (target.id !== null && idMatches(path, target.id, target.exact));
-  const plan = planGuess(procs, pid, before, { named: Boolean(named || target.id), isNamed, continued: target.continued, now });
+  const path = target.path !== null && cwd ? pathOf(home, cwd, target.path) : null;
+  const opened = before?.named ?? null;
+  // Pi keeps a record opened by its path in that record's folder (SessionManager.open).
+  const at = opened ?? path;
+  const dir = at ? folderOf(at) : cwd ? home + "/" + reader.dir + "/sessions/" + piFolder(cwd) : null;
+  const keep = before?.session ?? path ?? "";
+  const id = target.id !== null && !before?.session ? target.id : "";
+  const list = async () => {
+    try {
+      const got = await port.exec("/bin/sh", ["-c", FILES_SCRIPT, "sh", dir, keep, id, String(batch)], { timeout: TIMEOUT });
+      if (got.code !== 0) return failure(got.stderr || got.stdout || "exit " + got.code);
+      return filesOf(got.stdout) ?? failure(got.stdout);
+    } catch (error) {
+      return failure(error?.message ?? error);
+    }
+  };
+  // A named record is told by its name only once it is found, so one that names none crowds.
+  let found = null;
+  if (cwd && !opened && (path || id)) {
+    found = await list();
+    if (found.ok === false) return found;
+  }
+  const record = found ? namedIn(found, { path, target }) : null;
+  const named = opened ?? record?.path ?? null;
+  const plan = planGuess(procs, pid, before, { named: Boolean(named), isNamed: (one) => one === named, continued: target.continued, now });
   if (plan.gone) return { ok: true, session: null, pick: null };
   if (plan.fail) return failure(plan.fail);
-  if (plan.crowded) return { ...plan.crowded, pick: { ...plan.crowded.pick, from: before?.from ?? null } };
-  const { me, seen, neighbour, since } = plan;
-  const keep = before?.session ?? named ?? "";
-  const dir = home + "/" + reader.dir + "/sessions/" + piFolder(me.cwd);
-  try {
-    answer = await port.exec("/bin/sh", ["-c", FILES_SCRIPT, "sh", dir, keep, target.id ?? "", target.exact ? "1" : "0", String(batch)], { timeout: TIMEOUT });
-  } catch (error) {
-    return failure(error?.message ?? error);
+  if (plan.crowded) {
+    return { ...plan.crowded, pick: { ...plan.crowded.pick, from: before?.from ?? null, named: opened, cwd: before?.cwd ?? null } };
   }
-  if (answer.code !== 0) return failure(answer.stderr || answer.stdout || "exit " + answer.code);
-  const found = filesOf(answer.stdout);
-  if (!found) return failure(answer.stdout);
-  const chosen = choose(found, { cwd: me.cwd, named, isNamed, target, before, neighbour, since, now });
-  const pick = { pid, since, session: chosen?.path ?? null, neighbour, from: before?.from ?? (chosen ? now : null) };
-  return { ok: true, session: chosen ? { path: chosen.path } : null, pick, seen };
+  const { me, seen, neighbour, since } = plan;
+  if (!found) {
+    found = await list();
+    if (found.ok === false) return found;
+  }
+  const chosen = choose(found, { me, path, target, record, opened, before, neighbour, since, now });
+  const pick = { pid, since, session: chosen?.one.path ?? null, neighbour, from: before?.from ?? (chosen ? now : null),
+    named: opened ?? (chosen?.named ? chosen.one.path : null), cwd: before?.cwd ?? (chosen ? chosen.cwd : null) };
+  return { ok: true, session: chosen ? { path: chosen.one.path } : null, pick, seen };
 }
 
-const second = (ms) => Math.floor(ms / 1000) * 1000;
+// namedIn(found, …) → the record the argv names, found: by its path, or by its id.
+function namedIn(found, { path, target }) {
+  if (path) return found.kept && found.kept !== "gone" && found.kept.path === path ? found.kept : null;
+  return target.id !== null ? byId(found, target.id, target.exact) : null;
+}
 
-// choose(found, …) → the record picked of filesOf's, or null. The kept record stands while it is
-// the named one or one of the folder; a newer record of the folder written after the first pick
-// takes its place while no neighbour was seen and the run follows. Without one standing, the named
-// record (an id of no record of the folder falls back to the guess, a whole id doesn't), else the
-// newest record of the folder changed in or after since's second.
-function choose(found, { cwd, named, isNamed, target, before, neighbour, since, now }) {
-  const ours = (one) => one?.head?.type === "session" && one.head.cwd === cwd;
+// choose(found, …) → { one, named, cwd } of the record picked of filesOf's (named: the argv named
+// it or --continue took it; cwd: the folder the records Pi writes next name), or null. The kept
+// record stands while it is the one named or one of the run's folder; a newer record of that
+// folder written after the first pick takes its place while no neighbour was seen and the run
+// follows. Without one standing: a record named by path or by a whole id stands alone, none until
+// it is written; a record named by id (an id of no record of the folder falls back to the guess);
+// for --continue's first pick, what Pi's continueRecent takes, the newest record with a header,
+// whatever folder it names; else the newest record of the folder changed at or after since. Times
+// compare as stat told them: a whole second is the earliest the record may have been written in it,
+// so a record of the cutoff's second isn't taken.
+function choose(found, { me, path, target, record, opened, before, neighbour, since, now }) {
+  // SessionManager.open runs on the opened header's folder; --continue and a new record on the process's.
+  const opens = path !== null || target.id !== null;
   const kept = found.kept && found.kept !== "gone" ? found.kept : null;
-  if (kept && (isNamed(kept.path) || ours(kept))) {
-    if (!target.follows || neighbour || !before?.session) return kept;
-    const from = second(before.from ?? now);
-    return found.files.find((one) => ours(one) && one.path !== kept.path && one.at > kept.at && one.at >= from) ?? kept;
+  const cwd = before?.cwd ?? (opens && typeof (record ?? kept)?.head?.cwd === "string" ? (record ?? kept).head.cwd : me.cwd);
+  const ours = (one) => one?.head?.type === "session" && one.head.cwd === cwd;
+  if (kept && (kept.path === opened || kept.path === record?.path || ours(kept))) {
+    const stays = { one: kept, named: kept.path === opened || kept.path === record?.path, cwd };
+    if (!target.follows || neighbour || !before?.session) return stays;
+    const from = before.from ?? now;
+    const next = found.files.find((one) => ours(one) && one.path !== kept.path && one.at > kept.at && one.at >= from);
+    return next ? { one: next, named: false, cwd } : stays;
   }
-  if (named) return null;
-  if (found.named) return found.named;
+  if (path) return null;
+  if (record) return { one: record, named: true, cwd };
   if (target.id !== null && target.exact) return null;
-  return found.files.find((one) => ours(one) && one.at >= second(since)) ?? null;
+  if (target.continued && !before?.session && !before?.neighbour) {
+    const newest = found.files.find(valid);
+    if (newest) return { one: newest, named: true, cwd };
+  }
+  const guessed = found.files.find((one) => ours(one) && one.at >= since);
+  return guessed ? { one: guessed, named: false, cwd } : null;
 }

@@ -1230,17 +1230,20 @@ item, while the record holds no response and no counted call yet. On Windows it 
 its name and icon alone, as an agent Workbench doesn't read.
 
 A Pi agent on this computer shows the same items as an omp agent, but the context is Pi's own
-count (the last response's whole usage; none after a compaction or a context edit until the next
-response). Pi's records name no terminal, so the record is a guess: of the session folder Pi keeps
+count (the last response's whole usage on the branch Pi is on, so a branch `/tree` left doesn't
+count; none after a compaction or a context edit until the next response). Pi's records name no terminal, so the record is a guess: of the session folder Pi keeps
 for the folder the Pi process runs in, the newest record changed since the process started whose
-header names that folder. `--session` names the first one (by path or id), `--session-id` the one
-with that id, and `--continue` takes the folder's newest record, one older than the process too. A
+header names that folder. `--session` names the first one, by path (`~/` and `file://` read as
+Pi reads them; the records Pi writes next go beside it, and are followed there) or by the id in the
+records' headers (that id exactly first, else the newest that starts with it), `--session-id` the one
+with that whole id, and `--continue` takes what Pi continues: the newest record of the session
+folder, one older than the process too, whichever folder its header names. A
 record of that folder written later than the one picked, and after it was picked, takes its place,
 so `/new`, `/fork` and `/resume` show once Pi writes to the record; a print run (`-p`) stays on its
 first pick. Once another Pi has been seen in that folder, before the first message too, both
 terminals keep what they picked until the process ends, so a record the other one wrote is never
-taken. While another Pi runs in the same folder, or when Pi runs with `--no-session` or
-`--session-dir`, the bar picks none: it shows the name and icon alone, and a press opens This
+taken. While another Pi runs in the same folder (unless `--session` or `--session-id` names a record
+that is found), or when Pi runs with `--no-session` or `--session-dir`, the bar picks none: it shows the name and icon alone, and a press opens This
 session on why. So it does before the first message. On Windows it isn't read.
 
 An OpenCode agent on this computer shows the same items from OpenCode's database: the model and
@@ -1936,7 +1939,11 @@ no file is open.
   (`/a-b` beside `/a/b`) that writes more often can push this one's records past them. It picks
   none while another Pi runs in that folder; one that wrote there and ended before the bar first
   read the terminal, or started, wrote and ended between two reads, can't be seen, and its record
-  can be taken. A record `/resume` opens shows once Pi writes to it. Pi renames its process `pi`
+  can be taken. A record `/resume` opens shows once Pi writes to it. A record's time is compared to
+  the fraction of a second where `stat` tells it; where it tells whole seconds, a record of the
+  same second as the time it must follow isn't taken until it is written again. A first line longer
+  than 16 KiB in a record read fails the read. `/tree` without a summary moves Pi to another branch
+  without writing: the context follows once Pi writes the next entry. Pi renames its process `pi`
   when it starts, which on macOS wipes the arguments `ps` shows; when the arguments Herdr gives
   are wiped too, `--no-session` and `--session` aren't seen and the record is guessed.
   `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and the `sessionDir` setting aren't

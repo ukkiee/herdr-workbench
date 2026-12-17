@@ -2456,19 +2456,32 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `status-agent.js` `readGuessed`가 두 에이전트에 똑같이 한다. 폴더 이름은 Pi `getDefaultSessionDirPath`의 규칙(앞 구분자를 빼고
   `/`·`\`·`:`를 `-`로, 양쪽에 `--`)이라 `/a-b`와 `/a/b`가 같은 폴더를 쓴다: 머리줄의 `cwd`가 프로세스 폴더와 같은 기록만 고른다.
   `FILES_SCRIPT`는 `find -print0 | xargs -0 -r -n 256 stat`로 기록을 묶음씩 넘겨 인자 길이 한도를 넘지 않고, GNU `stat -c`와 BSD
-  `stat -f`는 기록이 아니라 `/`에 `-c`를 돌려 고른다(GNU에서 `-f`는 파일 시스템 정보를 찍는다). 가장 새 8개와 이름 붙은 id의
-  기록만 첫 줄(16 KiB까지)과 함께 넘기고, 파이프 어디서든 stderr에 쓰면 실패다: 읽지 못한 머리줄을 건너뛰고 더 오래된 기록을
-  고르지 않는다. 폴더가 없으면 기록 없음, 읽거나 들어갈 수 없는 폴더는 읽기 실패다. 고르는 순서: 지킨 기록이 이름 붙은 것이거나
-  이 폴더의 것으로 남아 있으면 그것, 다만 이웃을 본 적 없고 출력 실행(`-p`)이 아니면 첫 pick 뒤에 쓰였고 그보다 새 이 폴더의
-  기록으로 옮긴다(`/new`, `/fork`, `/resume` 뒤 쓴 기록; pick의 `from`이 첫 pick 시각). 없으면 이름 붙은 기록, 없으면 기준 시각
-  뒤에 바뀐 이 폴더의 가장 새 기록이다. `argv`는 Pi 1.2.0 `parseArgs`(`cli/args.js`)의 규칙으로 읽고(값을 받는 플래그는 다음 낱말을
+  `stat -f`는 기록이 아니라 `/`에 `-c`를 돌려 고른다(GNU에서 `-f`는 파일 시스템 정보를 찍는다). 시각은 `/`에 `%.9Y`(BSD `%.9Fm`)를
+  돌려 소수점이 나오면 나노초까지, 아니면 초 단위로 받는다. 초 단위 시각은 그 초의 시작이라, 기준 시각(프로세스 시작, 이웃이 떠난
+  뒤 읽기, 첫 pick)과 같은 초에 쓴 기록은 기준보다 앞선 것으로 보아 고르지 않는다(이웃이 0.3초에 쓰고 0.8초 읽기가 기준이면 같은 초라도
+  가져오지 않는다). 가장 새 8개는 첫 줄(16 KiB까지)과 함께 넘기고, id를 찾을 때는 머리줄에 `"id":"<id>`가 든 모든 기록을 넘겨 JS가
+  머리줄의 `id`로 Pi `resolveSessionPath`처럼 똑같은 것을 먼저, 없으면 그것으로 시작하는 가장 새 것을 고른다(`findById`가 파일 이름이
+  아니라 머리줄을 본다). 파이프 어디서든 stderr에 쓰면 실패다: 읽지 못한 머리줄이나 16 KiB보다 긴 첫 줄을 건너뛰고 더 오래된 기록을
+  고르지 않는다. 폴더가 없으면 기록 없음, 읽거나 들어갈 수 없는 폴더는 읽기 실패이고, 지킨 기록이 없을 때도 그 위에 들어갈 수 없는
+  폴더가 있으면 지워짐이 아니라 읽기 실패다. 이름 붙은 기록(`--session`, `--session-id`)을 아직 찾지 못했으면 붐빔을 판단하기 전에
+  기록을 읽고, 찾았을 때만 이웃 곁에서도 고른다: 못 찾은 이름으로 추정해 이웃의 기록을 보이지 않는다. 고르는 순서: 지킨 기록이 이름
+  붙은 것이거나 이 실행의 폴더(연 기록 머리줄의 `cwd`, 아니면 프로세스 폴더) 것으로 남아 있으면 그것, 다만 이웃을 본 적 없고 출력
+  실행(`-p`)이 아니면 첫 pick 뒤에 쓰였고 그보다 새 그 폴더의 기록으로 옮긴다(`/new`, `/fork`, `/resume` 뒤 쓴 기록; pick의
+  `from`이 첫 pick 시각). 없으면 이름 붙은 기록, `--continue`의 첫 pick이면 Pi `continueRecent`처럼 머리줄 `cwd`와 상관없이 세션
+  폴더에서 머리줄이 있는 가장 새 기록, 없으면 기준 시각 뒤에 바뀐 이 폴더의 가장 새 기록이다. 이름 붙은 기록과 `--continue`가 고른
+  기록은 pick의 `named`에 남아 다음 읽기에서도 이름 붙은 것으로 선다. `argv`는 Pi 1.2.0 `parseArgs`(`cli/args.js`)의 규칙으로 읽고(값을 받는 플래그는 다음 낱말을
   무엇이든 가져가고, `--이름=값`은 모르는 플래그, `--` 뒤는 메시지), `createSessionManager`(`main.js`)의 순서를 따른다:
   `--no-session`(`{ why: "off" }`)과 `--session-dir`(`{ why: "elsewhere" }`)은 추정하지 않고 이유를 나르며, `--fork`는 새 기록이라
-  추정에 맡기되 `--session-id`가 있으면 그 id, `--session`은 경로(구분자가 있거나 `.jsonl`로 끝남, 프로세스 폴더 기준)나 id 앞부분,
+  추정에 맡기되 `--session-id`가 있으면 그 id, `--session`은 경로(구분자가 있거나 `.jsonl`로 끝남, Pi `resolvePath`처럼 `~`·`~/`는 홈,
+  `file://` URL은 푼 경로, 나머지는 프로세스 폴더 기준; Pi `SessionManager.open`이 그 파일의 폴더를 세션 폴더로 쓰므로 이후 읽기도
+  그 폴더를 본다)나 id 앞부분,
   `--continue`는 기준 시각 0, `--session-id`는 id 전체(쓰기 전에는 고르지 않음)다. 다른 폴더 기록의 id는 이 세션 폴더에 없어 추정으로
   돌아간다. 컨텍스트는 Pi의 정의다: 마지막 정상 응답 usage의 `totalTokens`, 없으면 입력·출력·캐시 읽기·쓰기 합(Pi
   `calculateContextTokens`, 0이면 없음), 그 뒤의 압축이나 `context_edit`이 있으면 Pi가 어림으로 바꾸므로(`estimateProjectedContextTokens`)
-  다음 응답까지 비운다. 나머지 기록 읽기·셈·lookback·요약은 omp와 같은 코드(`pi-session.js`, `pi-summary.js` `PI_SCRIPT`)이고
+  다음 응답까지 비운다. 그 응답은 활성 갈래의 것이다: Pi `buildSessionPath`처럼 마지막으로 쓴 항목에서 `parentId`를 따라 올라가 처음
+  만나는 응답(그 사이의 압축·`context_edit`이면 없음)이고, `/tree`로 떠난 갈래의 응답은 아니다. 그래서 Pi 기록은 모든 줄을 파싱해
+  `tree`(id → 부모·컨텍스트)를 쌓는다. 앞부분을 건너뛴 읽기에서 갈래가 읽은 바이트 밖으로 나가면 파일 순서의 값(lookback이 채움)을
+  쓴다. 토큰 합계는 그대로 모든 갈래다. 나머지 기록 읽기·셈·lookback·요약은 omp와 같은 코드(`pi-session.js`, `pi-summary.js` `PI_SCRIPT`)이고
   금액은 쓰지 않는다.
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
   기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾는다. 세션 파일은 모두 앞 16 KiB씩
@@ -3923,7 +3936,11 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   찾지 못하고, `/resume`으로 연 기록은 Pi가 거기에 쓰기 전에는 보이지 않는다. Pi는 시작할 때 `process.title`로 macOS의 `ps`가 보이는
   인자를 지운다. Herdr가 주는 `argv`도 그렇게 지워지는지는 실제 Pi로 확인하지 않았고, 지워지면 `--no-session`·`--session`을 보지
   못해 추정으로 돌아간다. `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, 설정의 `sessionDir`은 mod가 Pi의 환경과 설정을 보지
-  않아 따라가지 않는다. `--session`의 `~` 경로와 다른 폴더 기록의 id는 풀지 않는다. GNU `stat`은 가짜 명령으로만 시험했다.
+  않아 따라가지 않는다. 다른 폴더 기록의 id는 풀지 않는다(Pi는 그 기록을 이 폴더로 fork하고, 그 새 기록은 추정으로 찾는다). id
+  앞부분에 맞는 기록이 여럿이면 Pi는 마지막 메시지 시각 순, Workbench는 파일 시각 순으로 고른다. 이름 붙은 id를 찾을 때까지는 읽을
+  때마다 세션 폴더의 머리줄을 모두 읽는다. 요약 없는 `/tree`는 항목을 쓰지 않고 갈래를 옮겨, 다음 항목이 쓰일 때까지 앞 갈래의
+  컨텍스트를 보인다. 초 단위만 주는 `stat`에서는 기준 시각과 같은 초에 쓴 기록을 다시 쓰일 때까지 고르지 않는다. GNU `stat`은 가짜
+  명령으로만 시험했다.
   Pi는 이 컴퓨터에서만, Windows가 아닐 때만 읽고, Today·Accounts에는 들지 않는다.
 - This session은 Codex 세션의 하위 에이전트 rollout을 읽지 않아 하위 에이전트 몫을 세지 않는다. Codex rollout의 캐시 쓰기
   (`cache_write_input_tokens`)가 `input_tokens`에 든다는 것은 이 컴퓨터의 rollout에서 값이 모두 0이라 확인하지 못했다.

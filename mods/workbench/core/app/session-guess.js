@@ -71,8 +71,9 @@ const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 //                         guessed session may have been written, neighbour whether another process
 //                         was seen in the folder since this one's start, before its first session
 //                         too, which stops following newer sessions
-// named: whether the argv names the session; isNamed(session) whether a kept session is the named
-// one, which is told by its name, not guessed, so a neighbour doesn't stop it. continued: the
+// named: whether the argv names a session that is found (a name that names none is no exception
+// to the crowd); isNamed(session) whether a kept session is the named one, which is told by its
+// name, not guessed, so a neighbour doesn't stop it. continued: the
 // folder's newest session is taken, older than the process too, until a neighbour comes. writes:
 // whether a neighbour whose args ps printed may write sessions. ps gives whole seconds: a second
 // more, so a session written in the second the process started counts.

@@ -74,6 +74,33 @@ function contextOf(m) {
 const main = [], tools = [], compactions = [], breaks = [], repeats = new Map();
 const sub = { requests: 0, tokens: 0, t: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 } };
 let model = null, context = null, contextModel = null, compacted = 0;
+// Pi's context is the active branch's (see pi-session.js takeBranch): id → its parent and what it
+// tells of the context; the leaf is the last entry written.
+const tree = new Map();
+let leaf = null;
+function grow(o) {
+  if (typeof o.id !== "string" || o.type === "session") return;
+  const m = o.type === "message" && o.message && typeof o.message === "object" && o.message.role === "assistant" ? o.message : null;
+  tree.set(o.id, { parent: typeof o.parentId === "string" ? o.parentId : null, reset: o.type === "compaction" || o.type === "context_edit",
+    context: m ? contextOf(m) : null, model: m && typeof m.model === "string" ? m.model : null });
+  leaf = o.id;
+}
+function onBranch() {
+  const seen = new Set();
+  for (let id = leaf; id !== null && !seen.has(id);) {
+    seen.add(id);
+    const e = tree.get(id);
+    if (!e) return;
+    if (e.reset || e.context !== null) {
+      context = e.reset ? null : e.context;
+      contextModel = e.reset ? null : e.model;
+      return;
+    }
+    id = e.parent;
+  }
+  context = null;
+  contextModel = null;
+}
 const place = () => main.length;
 function kinds(u) {
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
@@ -111,9 +138,10 @@ function result(at, m) {
 const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"', '"context_edit"'];
 
 function take(line) {
-  if (!MARKS.some((m) => line.includes(m))) return;
+  if (KIND !== "pi" && !MARKS.some((m) => line.includes(m))) return;
   const o = parse(line);
   if (!o || typeof o !== "object") return;
+  if (KIND === "pi") grow(o);
   const at = Date.parse(o.timestamp);
   if (o.type === "compaction") {
     request(at, o.usage, null);
@@ -159,6 +187,7 @@ async function run() {
   if (stamp === known) return { ok: true, same: true, stamp };
   const lines = readline.createInterface({ input: fs.createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
   for await (const line of lines) take(line);
+  if (KIND === "pi") onBranch();
   // Every compaction marks the request after it, not only the last ones listed.
   const every = new Set(breaks);
   const per = Math.max(1, Math.ceil(main.length / R.bars));

@@ -162,20 +162,63 @@ const continues = (record, chunk) => Boolean(record) && record.inode === chunk.i
 //   toldContext     the bytes read set the context: a response that tells one, a compaction or a
 //                   reset
 //   looked          lookBackPi looked before the bytes read (set by it alone)
+//   tree, leaf      Pi's alone: every entry read, id → { parent, reset, context, model }, and the
+//                   last one's id, which is the active branch's end (takeBranch)
 export function takePiRecord(record, chunk, kind = "omp") {
   if (!chunk) return record;
   const goesOn = continues(record, chunk);
   if (goesOn && !chunk.text) return record;
   const next = goesOn ? { ...record }
     : { inode: chunk.inode, offset: chunk.from, start: chunk.from, whole: chunk.from === 0, since: null, tokens: 0, model: null, effort: null, context: null, contextModel: null, at: null, toldEffort: false, toldContext: false };
+  if (kind === "pi") {
+    next.tree = new Map(goesOn ? record.tree ?? [] : []);
+    next.leaf = goesOn ? record.leaf ?? null : null;
+  }
   const lines = chunk.text.split("\n");
   const cut = lines.pop();
   // A read that jumped into the middle of the file starts inside a line unless the byte before it
   // ends one (readPiRecord).
   if (!goesOn && chunk.from > 0 && chunk.lineStart !== true) lines.shift();
   for (const line of lines) takeLine(next, line, kind);
+  if (kind === "pi") takeBranch(next);
   next.offset = chunk.size - utf8Length(cut);
   return next;
+}
+
+// takeBranch(record) → Pi's context from the active branch: Pi takes it from the last response on
+// the path from the leaf, the last entry written, up its parents (buildSessionPath in Pi's
+// core/session-manager.js), so a response of a branch left by /tree isn't it. A compaction or a
+// context edit on that path leaves it unknown; a path with no response, none. A path that leaves
+// the bytes read (a read that started past the record's start) keeps what the lines in file order
+// told, which lookBackPi may fill. Pi's /tree without a summary moves the leaf without writing an
+// entry: the branch shows from the next entry written.
+function takeBranch(record) {
+  const seen = new Set();
+  for (let id = record.leaf; id !== null && !seen.has(id);) {
+    seen.add(id);
+    const entry = record.tree.get(id);
+    if (!entry) return;
+    if (entry.reset || entry.context !== null) {
+      record.context = entry.reset ? null : entry.context;
+      record.contextModel = entry.reset ? null : entry.model;
+      record.toldContext = true;
+      return;
+    }
+    id = entry.parent;
+  }
+  record.context = null;
+  record.contextModel = null;
+  record.toldContext = true;
+}
+
+// grow(record, one) → Pi's tree with an entry read: its parent, whether it leaves the context
+// unknown, and the context and model of a response that tells one.
+function grow(record, one) {
+  if (typeof one.id !== "string" || one.type === "session") return;
+  const message = one.type === "message" && one.message && typeof one.message === "object" && one.message.role === "assistant" ? one.message : null;
+  record.tree.set(one.id, { parent: typeof one.parentId === "string" ? one.parentId : null, reset: one.type === "compaction" || one.type === "context_edit",
+    context: message ? contextOf(message, "pi") : null, model: message && typeof message.model === "string" ? message.model : null });
+  record.leaf = one.id;
 }
 
 const MARKS = ['"role":"assistant"', '"thinking_level_change"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"', '"context_edit"'];
@@ -187,9 +230,11 @@ const MARKS = ['"role":"assistant"', '"thinking_level_change"', '"compaction"', 
 const resets = (kind, type) => type === "reset_boundary" || (kind === "pi" && type === "context_edit");
 
 function takeLine(record, line, kind) {
-  if (!MARKS.some((mark) => line.includes(mark))) return;
+  // Pi's branch needs every entry's parent, so each of its lines is parsed.
+  if (kind !== "pi" && !MARKS.some((mark) => line.includes(mark))) return;
   const one = parsed(line);
   if (!one || typeof one !== "object") return;
+  if (kind === "pi") grow(record, one);
   const at = Date.parse(one.timestamp);
   if (one.type === "thinking_level_change") {
     // omp writes null when the model or the choice has no level of its own.

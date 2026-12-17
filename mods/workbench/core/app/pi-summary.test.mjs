@@ -174,3 +174,29 @@ const NOW = T0 + 2 * HOUR + 30000;
   assert.deepEqual([summarize(PI_SCRIPT, pi).context, takePiRecord(null, chunk(), "pi").context], [null, null]);
   assert.deepEqual([summarize(OMP_SCRIPT, pi).context, takePiRecord(null, chunk(), "omp").context], [970, 970]);
 }
+
+// Pi's context is the active branch's: from the last entry written up its parents (buildSessionPath
+// in Pi's core/session-manager.js). After /tree goes back to a1 and writes a branch summary there,
+// the 9,000 of the branch left aren't the context, a1's 100 are; every call still counts in the
+// tokens: 100 + 9,000 + the summary's 10. The Agent Section, read in two parts, and the summary agree.
+{
+  const tree = join(base, "2026-12-01T12-00-00-000Z_t.jsonl");
+  const head = [
+    JSON.stringify({ type: "session", version: 3, id: "t", timestamp: iso(T0), cwd: "/w" }),
+    entry("u1", null, T0, { type: "message", message: { role: "user", content: "go", timestamp: T0 } }),
+    assistant("a1", "u1", T0 + 1000, usage(100, 0, 0, 0)),
+    entry("u2", "a1", T0 + 2000, { type: "message", message: { role: "user", content: "more", timestamp: T0 + 2000 } }),
+    assistant("a2", "u2", T0 + 3000, usage(9000, 0, 0, 0)),
+  ];
+  const back = entry("b", "a1", T0 + 4000, { type: "branch_summary", fromId: "a2", summary: "left", usage: usage(5, 5, 0, 0) });
+  writeFileSync(tree, head.join("\n") + "\n");
+  const chunk = (from = 0) => { const text = readFileSync(tree, "utf8"); return { inode: "1", size: Buffer.byteLength(text), from, text: Buffer.from(text).subarray(from).toString() }; };
+  const before = takePiRecord(null, chunk(), "pi");
+  assert.equal(before.context, 9000);
+  writeFileSync(tree, [...head, back].join("\n") + "\n");
+  const after = takePiRecord(before, chunk(before.offset), "pi");
+  const s = summarize(PI_SCRIPT, tree);
+  assert.deepEqual([after.context, s.context], [100, 100], "the active branch's context");
+  assert.deepEqual([after.tokens, s.totals.tokens], [9110, 9110], "every branch's tokens");
+}
+console.log("ok");

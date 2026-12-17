@@ -6,9 +6,10 @@ import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { findPiGuess, piArgv, piFolder } from "./pi-guess.js";
+import { findPiGuess, piArgv, piFolder, HEADER_MAX } from "./pi-guess.js";
 import { readerByKey } from "../domain/agent-readers.js";
 
 const base = realpathSync(tempDir("pi-guess-"));
@@ -16,7 +17,8 @@ const home = join(base, "home");
 const bin = join(base, "bin");
 const gnu = join(base, "gnu");
 const bsd = join(base, "bsd");
-for (const dir of [bin, gnu, bsd]) mkdirSync(dir, { recursive: true });
+const oldGnu = join(base, "old-gnu");
+for (const dir of [bin, gnu, bsd, oldGnu]) mkdirSync(dir, { recursive: true });
 const reader = readerByKey("pi");
 
 // ps and lsof as in opencode-session.test.mjs: ps's own process's elapsed time (exit 1 with nothing
@@ -32,21 +34,23 @@ writeFileSync(join(bin, "ps"), [
   "esac",
 ].join("\n") + "\n");
 writeFileSync(join(bin, "lsof"), "#!/bin/sh\ncat \"$(dirname \"$0\")/cwds\"\n");
-// stat in GNU form (-c, %Y %n; -f reads file systems, so it fails here) and in BSD form (-f, %m %N;
-// no -c), each failing like a too long argument list when given more files than "max" names. Perl
-// reads the times, so neither depends on the host's stat.
-const fakeStat = (way, time, name, refusal) => [
+// stat in GNU form (-c, %Y %n and %.9Y for the time to the nanosecond; -f reads file systems, so it
+// fails here), in BSD form (-f, %m %N and %.9Fm; no -c), and an old GNU one that prints whole
+// seconds for %.9Y too; each failing like a too long argument list when given more files than "max"
+// names. Perl reads the times, so none depends on the host's stat.
+const fakeStat = (way, fine, time, name, refusal, whole = false) => [
   "#!/bin/sh",
   "d=$(dirname \"$0\")",
   "[ \"$1\" = \"" + way + "\" ] || { echo \"" + refusal + "\" >&2; exit 1; }",
   "fmt=$2; shift 2",
   "if [ -f \"$d/max\" ] && [ $# -gt \"$(cat \"$d/max\")\" ]; then echo 'stat: Argument list too long' >&2; exit 126; fi",
-  "exec perl -e 'my $f = shift; my $bad = 0; for my $p (@ARGV) { my @s = stat $p; if (!@s) { print STDERR \"stat: $p: No such file or directory\\n\"; $bad = 1; next } "
-    + "my $o = $f; $o =~ s/" + time + "/$s[9]/g; $o =~ s/" + name + "/$p/g; print \"$o\\n\" } exit $bad' \"$fmt\" \"$@\"",
+  "exec perl -MTime::HiRes -e 'my $f = shift; my $bad = 0; for my $p (@ARGV) { my @s = Time::HiRes::stat($p); if (!@s) { print STDERR \"stat: $p: No such file or directory\\n\"; $bad = 1; next } "
+    + "my $o = $f; my $t = " + (whole ? "int($s[9])" : "sprintf(\"%.9f\", $s[9])") + "; $o =~ s/" + fine.replace(".", "\\.") + "/$t/g; my $w = int($s[9]); $o =~ s/" + time + "/$w/g; $o =~ s/" + name + "/$p/g; print \"$o\\n\" } exit $bad' \"$fmt\" \"$@\"",
 ].join("\n") + "\n";
-writeFileSync(join(gnu, "stat"), fakeStat("-c", "%Y", "%n", "stat: cannot read file system information for '%m %N': No such file or directory"));
-writeFileSync(join(bsd, "stat"), fakeStat("-f", "%m", "%N", "stat: illegal option -- c"));
-for (const one of [join(bin, "ps"), join(bin, "lsof"), join(gnu, "stat"), join(bsd, "stat")]) chmodSync(one, 0o755);
+writeFileSync(join(gnu, "stat"), fakeStat("-c", "%.9Y", "%Y", "%n", "stat: cannot read file system information for '%m %N': No such file or directory"));
+writeFileSync(join(bsd, "stat"), fakeStat("-f", "%.9Fm", "%m", "%N", "stat: illegal option -- c"));
+writeFileSync(join(oldGnu, "stat"), fakeStat("-c", "%.9Y", "%Y", "%n", "stat: cannot read file system information for '%m %N': No such file or directory", true));
+for (const one of [join(bin, "ps"), join(bin, "lsof"), join(gnu, "stat"), join(bsd, "stat"), join(oldGnu, "stat")]) chmodSync(one, 0o755);
 const fake = (name, text) => writeFileSync(join(bin, name), text);
 const flag = (name, on) => (on ? writeFileSync(join(bin, name), "") : rmSync(join(bin, name), { force: true }));
 // procs: [pid, folder]; the first is the terminal's.
@@ -103,17 +107,17 @@ assert.deepEqual(piArgv(["--model", "-c", "--unknown", "--session", "s"]), { ...
 processes([[ME, cwd]]);
 let r = await find(null, T0 + 100000);
 assert.deepEqual([r.ok, r.session, r.unrecorded], [true, null, undefined]);
-assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: null, neighbour: false, from: null });
+assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: null, neighbour: false, from: null, named: null, cwd: null });
 
 // The process started at T0 - 1000 (elapsed 1:40 at T0 + 100 s, less a second for ps's whole
 // seconds): of the records changed since, the newest whose header names the folder. A record of
 // /a/b-like twin folder (another header cwd) and one older than the process don't count.
 const old = record("2026-12-14T00-00-00-000Z_old.jsonl", T0 - 5000);
 const mine = record("2026-12-14T00-00-01-000Z_mine.jsonl", T0 + 20000);
-record("2026-12-14T00-00-02-000Z_twin.jsonl", T0 + 30000, join(base, "twin"));
+const twin = record("2026-12-14T00-00-02-000Z_twin.jsonl", T0 + 30000, join(base, "twin"));
 r = await find(null, T0 + 100000);
 assert.deepEqual([r.ok, r.session, r.unrecorded, r.seen], [true, { path: mine }, undefined, []]);
-assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: mine, neighbour: false, from: T0 + 100000 });
+assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: mine, neighbour: false, from: T0 + 100000, named: null, cwd });
 const first = r.pick;
 
 // GNU stat and BSD stat each pick the same record, with one record or more.
@@ -155,7 +159,7 @@ const followed = r.pick;
 processes([[ME, cwd], [5151, cwd]]);
 r = await find(followed, T0 + 140000);
 assert.deepEqual([r.ok, r.session, r.unrecorded, r.seen], [true, null, { why: "crowded", count: 2 }, [5151]]);
-assert.deepEqual(r.pick, { pid: ME, since: null, session: next, neighbour: true, from: T0 + 100000 });
+assert.deepEqual(r.pick, { pid: ME, since: null, session: next, neighbour: true, from: T0 + 100000, named: null, cwd });
 // One whose folder lsof doesn't name may be this one: it crowds too.
 processes([[ME, cwd], [5151, null]]);
 assert.deepEqual((await find(followed, T0 + 140000)).unrecorded, { why: "crowded", count: 2 });
@@ -186,7 +190,7 @@ r = await findPiGuess(counting, reader, home, ME, ["pi", "--session-dir", "/x"],
 assert.deepEqual([r.unrecorded, ran], [{ why: "elsewhere", flag: "--session-dir" }, 0]);
 
 // --session names the record, older than the process too, by path (from the process's folder)
-// or by the start of its id; --continue (-c) takes the folder's newest one, older too.
+// or by the start of its id; --continue (-c) takes the session folder's newest one, older too.
 assert.deepEqual((await find(null, T0 + 100000, ["pi", "--session", old])).session, { path: old });
 assert.deepEqual((await find(null, T0 + 100000, ["pi", "--session", "./x.jsonl"])).pick.session, null, "not written yet");
 mkdirSync(cwd, { recursive: true });
@@ -204,7 +208,7 @@ assert.deepEqual([r.session, r.unrecorded, r.pick.neighbour], [{ path: old }, un
 processes([[ME, cwd]]);
 rmSync(next);
 r = await find(null, T0 + 100000, ["pi", "-c"]);
-assert.deepEqual([r.session, r.pick.since], [{ path: mine }, 0]);
+assert.deepEqual([r.session, r.pick.since], [{ path: twin }, 0], "the newest of the session folder, the twin's too, as Pi continues it");
 // A print run (-p) doesn't switch: a newer record of the folder isn't followed.
 r = await find(null, T0 + 100000, ["pi", "-p", "hi"]);
 const newer = record("2026-12-14T00-04-00-000Z_newer.jsonl", T0 + 200000);
@@ -233,4 +237,108 @@ flag("gone", true);
 r = await find(first, T0 + 100000);
 assert.deepEqual([r.ok, r.session, r.pick], [true, null, null]);
 flag("gone", false);
+// From here, records of a folder of their own. write(path, at, header, lines): a record with the
+// header given and its other lines, last changed at (ms, to the millisecond).
+processes([[ME, cwd]]);
+const sub = join(base, "sub");
+const subFolder = join(home, ".pi", "agent", "sessions", piFolder(sub));
+const headOf = (id, where = sub) => ({ type: "session", version: 3, id, timestamp: new Date(T0).toISOString(), cwd: where });
+const said = (at) => ({ type: "message", id: "u1", parentId: null, timestamp: new Date(at).toISOString(), message: { role: "user", content: "hi", timestamp: at } });
+function write(path, at, header, lines = [said(at)]) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, [header, ...lines].map((one) => JSON.stringify(one)).join("\n") + "\n");
+  utimesSync(path, at / 1000, at / 1000);
+  return path;
+}
+processes([[ME, sub]]);
+const S = T0 + 300000;
+
+// A neighbour wrote its last record at S + 0.3 s and ended; the read after it, at S + 0.8 s, is the
+// time from which records are new. The neighbour's record isn't taken though it is of the same
+// second, with GNU, BSD and the host's stat; one written at S + 0.9 s is.
+const n1 = write(join(subFolder, "2026-12-14T01-00-00-300Z_n1.jsonl"), S + 300, headOf("n1"));
+const left = { pid: ME, since: null, session: null, neighbour: true, from: null };
+for (const dir of [gnu, bsd, null]) {
+  statDir = dir;
+  r = await find(left, S + 800);
+  assert.deepEqual([r.ok, r.session, r.pick.since], [true, null, S + 800], "the neighbour's record, " + dir);
+}
+const n2 = write(join(subFolder, "2026-12-14T01-00-00-900Z_n2.jsonl"), S + 900, headOf("n2"));
+for (const dir of [gnu, bsd, null]) {
+  statDir = dir;
+  assert.equal((await find({ ...left, since: S + 800 }, S + 2000)).session?.path, n2, "after the cutoff, " + dir);
+}
+// A stat that tells whole seconds alone can't place S + 0.9 s after S + 0.8 s: nothing is picked in
+// that second; a record of the next second is.
+statDir = oldGnu;
+r = await find({ ...left, since: S + 800 }, S + 2000);
+assert.deepEqual([r.ok, r.session], [true, null], "whole seconds: none in the cutoff's second");
+const n3 = write(join(subFolder, "2026-12-14T01-00-01-500Z_n3.jsonl"), S + 1500, headOf("n3"));
+assert.equal((await find({ ...left, since: S + 800 }, S + 2000)).session?.path, n3, "whole seconds: the next second");
+statDir = null;
+for (const one of [n1, n2, n3]) rmSync(one);
+
+// Pi reads an id from the record's header, not its name (findById in core/session-manager.js),
+// the exact id before one it starts (resolveSessionPath in main.js): "dev" is dev's record though
+// dev-main's is newer, and a record renamed is still found by its id.
+const dev = write(join(subFolder, "2026-12-14T01-09-00-000Z_dev.jsonl"), S + 4000, headOf("dev"));
+const devMain = write(join(subFolder, "2026-12-14T01-10-00-000Z_dev-main.jsonl"), S + 5000, headOf("dev-main"));
+const renamed = write(join(subFolder, "renamed.jsonl"), S + 3000, headOf("u7"));
+assert.equal((await find(null, S + 6000, ["pi", "--session", "dev"])).session?.path, dev, "the exact id first");
+assert.equal((await find(null, S + 6000, ["pi", "--session", "dev-m"])).session?.path, devMain, "then the start of one");
+assert.equal((await find(null, S + 6000, ["pi", "--session", "u"])).session?.path, renamed, "a renamed record by its start");
+assert.equal((await find(null, S + 6000, ["pi", "--session-id", "u7"])).session?.path, renamed, "a renamed record by its id");
+assert.equal((await find(null, S + 6000, ["pi", "--session-id", "dev-"])).session, null, "--session-id: the whole id alone");
+
+// Beside another Pi, a named record is told by its name only once the name names one: an id of
+// no record is crowded, not guessed.
+processes([[ME, sub], [5151, sub]]);
+r = await find(null, S + 6000, ["pi", "--session", "zz"]);
+assert.deepEqual([r.ok, r.session, r.unrecorded], [true, null, { why: "crowded", count: 2 }]);
+r = await find(null, S + 6000, ["pi", "--session", "dev"]);
+assert.deepEqual([r.session?.path, r.unrecorded], [dev, undefined]);
+processes([[ME, sub]]);
+
+// A record opened by its path keeps its session folder: Pi's /new and /fork write beside it
+// (SessionManager.open takes the file's folder), and the next one there is followed.
+const notesDir = join(base, "notes");
+const notes = write(join(notesDir, "notes.jsonl"), S - 60000, headOf("nt"));
+r = await find(null, S + 6000, ["pi", "--session", notes]);
+assert.equal(r.session?.path, notes);
+const fresh = write(join(notesDir, "2026-12-14T01-20-00-000Z_nn.jsonl"), S + 8000, headOf("nn"));
+r = await find(r.pick, S + 9000, ["pi", "--session", notes]);
+assert.equal(r.session?.path, fresh, "followed beside the record opened");
+
+// A path is read as Pi's resolvePath reads it (utils/paths.js): ~ is the home, and a file URL its
+// path, decoded.
+const tilde = write(join(home, "pi notes.jsonl"), S - 1000, headOf("tl"));
+assert.equal((await find(null, S + 6000, ["pi", "--session", "~/pi notes.jsonl"])).session?.path, tilde);
+const spaced = write(join(base, "a dir", "u.jsonl"), S - 1000, headOf("ul"));
+assert.equal((await find(null, S + 6000, ["pi", "--session", pathToFileURL(spaced).href])).session?.path, spaced);
+
+// --continue takes what Pi's continueRecent takes: the newest record of the session folder with a
+// header, whichever folder the header names (/s/x and /s-x share one), and keeps it.
+const sx = join(base, "s", "x");
+const sxFolder = join(home, ".pi", "agent", "sessions", piFolder(sx));
+assert.equal(piFolder(sx), piFolder(join(base, "s-x")));
+write(join(sxFolder, "2026-12-14T00-50-00-000Z_o1.jsonl"), S - 50000, headOf("o1", sx));
+const twinNew = write(join(sxFolder, "2026-12-14T00-51-00-000Z_t1.jsonl"), S - 40000, headOf("t1", join(base, "s-x")));
+processes([[ME, sx]]);
+r = await find(null, S + 6000, ["pi", "-c"]);
+assert.equal(r.session?.path, twinNew, "the folder's newest, as Pi continues it");
+assert.equal((await find(r.pick, S + 7000, ["pi", "-c"])).session?.path, twinNew, "kept");
+processes([[ME, sub]]);
+
+// A header longer than the part read is a failure, not a record of another folder.
+const long = write(join(subFolder, "2026-12-14T02-00-00-000Z_lg.jsonl"), S + 20000, { ...headOf("lg"), pad: "x".repeat(HEADER_MAX) });
+r = await find(null, S + 30000);
+assert.deepEqual([r.ok, r.msg?.key], [false, "status.recordFailed"], "a header past the cap");
+rmSync(long);
+
+// A record named by its path behind a folder that can't be searched is a failure, not one gone.
+const inLocked = write(join(base, "locked", "in", "x.jsonl"), S, headOf("lk"));
+chmodSync(join(base, "locked", "in"), 0o000);
+r = await find(null, S + 6000, ["pi", "--session", inLocked]);
+chmodSync(join(base, "locked", "in"), 0o755);
+assert.deepEqual([r.ok, r.msg?.key], [false, "status.recordFailed"], "an explicit record behind a closed folder");
 console.log("ok");
