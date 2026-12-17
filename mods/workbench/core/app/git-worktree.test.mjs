@@ -8,7 +8,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { createWorktree, worktreeSources, worktreePath, worktreeFolder, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
+import { createWorktree, setupFacts, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
 import { translator } from "../i18n/i18n.js";
 
 // The user's own git settings stay out of every git these tests start.
@@ -230,6 +230,29 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.notEqual(again.msg?.key, "worktree.madeWithError");
 }
 
+// The setup's event tells what the new checkout has, read once the worktree is made: a
+// post-checkout hook that detaches HEAD leaves no branch. The label is the repository's name.
+{
+  const { repo } = setup("facts");
+  const plain = `${base}/facts-plain`;
+  assert.equal((await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: plain })).ok, true);
+  assert.deepEqual(await setupFacts(git, { root: repo, path: plain, branch: "feature" }), { worktree: { path: plain, branch: "feature" }, label: "facts" });
+  const hook = `${repo}/.git/hooks/post-checkout`;
+  writeFileSync(hook, '#!/bin/sh\ngit update-ref --no-deref HEAD "$(git rev-parse HEAD)"\n');
+  chmodSync(hook, 0o755);
+  const detached = `${base}/facts-detached`;
+  const made = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "topic", path: detached });
+  assert.equal(made.ok, true, made.err);
+  assert.equal(made.branch, "topic", "git was asked for topic");
+  assert.equal(branchAt(detached), "", "the hook detached HEAD");
+  assert.deepEqual(await setupFacts(git, { root: repo, path: detached, branch: made.branch }), { worktree: { path: detached, branch: null }, label: "facts" });
+  // A checkout whose HEAD git can't read keeps the branch asked for; a root git can't read is
+  // named by its folder.
+  const none = `${base}/facts-none`;
+  mkdirSync(none);
+  assert.deepEqual(await setupFacts(git, { root: `${none}/`, path: none, branch: "topic" }), { worktree: { path: none, branch: "topic" }, label: "facts-none" });
+}
+
 // The folder name a branch gets, as Herdr names it when it makes a worktree: Unicode
 // letters, combining marks, digits, ".", "_" and "-" stay, case kept, after NFC; each run
 // of anything else is one dash; no dash at either end. A name with nothing left is
@@ -331,14 +354,20 @@ assert.equal(pathSlug("a.b"), "a.b");
   // From a linked worktree: still the main repository's name.
   sh(repo, `git worktree add -q ${base}/place-linked main~1`);
   assert.equal((await worktreeFolder(git, `${base}/place-linked`, `${root}/`)).folder, `${root}/place`);
+  // The name the setup's event carries as Herdr's label: the main repository's too, not the
+  // linked worktree's folder.
+  assert.deepEqual(await repositoryName(git, `${base}/place-linked`), { ok: true, code: 0, out: "", err: "", name: "place" });
+  assert.equal((await repositoryName(git, repo)).name, "place");
 
   // A repository kept bare beside its worktrees (<project>/.bare) is named after the project.
   const project = `${base}/bare-project`;
   sh(base, `git clone -q --bare ${repo} ${project}/.bare && git -C ${project}/.bare worktree add -q ${project}/main main`);
   assert.equal((await worktreeFolder(git, `${project}/main`, root)).folder, `${root}/bare-project`);
+  assert.equal((await repositoryName(git, `${project}/main`)).name, "bare-project");
 
   // Outside a repository: git's failure, no folder.
   assert.equal((await worktreeFolder(git, base, root)).ok, false);
+  assert.equal((await repositoryName(git, base)).ok, false);
 }
 
 // The source list: local branches, then remote ones (no remote HEAD), each with the

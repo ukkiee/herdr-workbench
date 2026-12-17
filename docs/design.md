@@ -246,13 +246,13 @@ mods/workbench/
 | `core/ports` | `mod-name.js`, `remote-results.js`, `write-refusal.js` | 설치 이름과 남기는 이름(`MOD`, `KEPT`, `sharedKey`, `commonKey`, `appFolder`), 다른 기계의 결과 읽기(`cksum` 표식, 거절 종류, 저장 실패), 이 컴퓨터의 `writeTextFile` 거절 읽기 |
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
-| `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
+| `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `worktree-setup.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리와 그 뒤의 setup 단계, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
 | `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
 | `adapters/out` | `system-lang.js`, `file-access.js`, `local-write.js`, `open-beside.js`, `markdown-image-loader.js`, `listed-extensions.js`, `shell-pane.js` | 창의 플랫폼에 맞춘 시스템 언어 읽기(Git 화면과 뷰어가 함께 쓴다), 기계마다 하나인 뷰어의 파일 접근, `openFile`에 Herdr 함수를 건네는 열기, 마크다운 그림 사본, `extensions.json` 읽기, 셸 pane 실행 |
-| `adapters/out` | `worktree-host.js` | New Worktree가 git 밖에서 쓰는 것: Herdr의 `settings.json` 읽기, space 기계의 홈 폴더 |
+| `adapters/out` | `worktree-host.js` | New Worktree가 git 밖에서 쓰는 것: Herdr의 `settings.json` 읽기, space 기계의 홈 폴더, 이 컴퓨터의 Herdr 폴더 읽기와 setup 단계 실행 |
 | `adapters/out` | `head-watch.js` | 저장소마다 하나인 HEAD 감시: 열 때·bus "changed"·보이고 pane이 그려지는 동안 10초마다 HEAD를 읽어 듣는 쪽에 알림 |
 | `adapters/in/viewer` | `editor-pane.js`, `file-view.js`, `file-popup.js`, `editors.js`, `tab-strip.js`, `header.js`, `find-bar.js`, `markdown-view.js`, `markdown-document.js`, `code-card.js`, `code-view.js`, `image-view.js` | 편집기 pane 사본(`EditorPane`: 파일 탭, 탭 줄과 메뉴, 닫기와 묻는 띠, 초안과 되살리기, 요청), 파일 하나의 보기(`FileView`: 읽기, 감시, 편집과 저장, 찾기, 탭·셸 명령의 배선), 파일 팝업과 경로 고르기 창의 사본, 편집기를 만드는 곳(`editors.js`), 머리줄, 찾기 막대, 세 보기 |
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
@@ -1560,9 +1560,85 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   등록 목록을 견주는 것은 git이 경로를 실제 경로(심볼릭 링크를 푼 것)로 적기 때문이다. 분리된 HEAD(New
   branch를 끈 원격 브랜치)는 견줄 브랜치가 없어 git의 실패를 그대로 돌려준다.
 - **새 space에는 이름을 주지 않는다**(`space.new`에 `name` 없음). Herdr가 worktree로 여는 space와 같이
-  checkout 폴더를 따라 이름이 붙고 사이드바에서 저장소 아래에 묶인다. worktree add와 `space.new`는
-  저장소 쓰기 잠금 안에서 owner 사본이 돈다(`serve-actions.js` `worktree-create`). Herdr가 worktree를
-  만들 때처럼 그 뒤에 Herdr 플러그인 setup은 돌리지 않는다.
+  checkout 폴더를 따라 이름이 붙고 사이드바에서 저장소 아래에 묶인다.
+- **순서는 worktree add → `space.new` → 창의 답 → setup 단계다.** Herdr 터미널판이 워크트리를 만들고
+  작업공간을 연 뒤 `worktree.created`를 보내고, 훅을 스레드로 띄워 아무도 끝을 기다리지 않는 것과 같다
+  (Herdr `src/app/api/worktrees.rs` `emit_worktree_created_event`, `src/app/api/plugins/runtime.rs`).
+  add만 저장소 쓰기 잠금 안에서 돈다(`serve-actions.js` `worktree-create`의 `run`). 잠금을 돌려주고
+  "changed"를 알린 뒤 같은 owner 사본이 `after`(`ui.js` `serveRequest`)에서 `space.new`를 부르고
+  (`view-worktree.js` `openWorktree`), 창에 답한 다음 `after`가 돌려준 함수로 setup을 시작한다. 창과 space
+  열기는 setup을 기다리지 않는다(`ui-serve.test.mjs`). setup의 실패는 그 훅이 끝나는 대로 플러그인 이름을
+  단 경고 알림이라 창이 닫힌 뒤에도 보인다. setup에만 쓰는 저장소 이름(`label`)과 새 checkout의 HEAD도
+  잠금·창의 답·space 열기 뒤 setup 단계에서 읽는다(`git-worktree.js` `setupFacts`). 오류 띠는 `after` 전에 비운다: 그동안 같은 저장소의 다른 쓰기가
+  실패하면 그 실패가 띠에 남는다. Esc로 창을 닫아도 owner가 space 열기와 setup을 마친다. owner 사본(그
+  pane)이 닫히면 남은 setup의 알림은 오지 않는다.
+- **setup은 이 컴퓨터 space에서만 돈다.** 다른 기계 space는 setup 없이 연다: 그 기계의 Herdr 플러그인
+  목록을 읽을 길이 없고, 플러그인 명령은 이 컴퓨터의 경로다.
+- **명령마다 Herdr `exec` 한 번이다.** `/bin/sh -c`가 상태 폴더를 만든 뒤 `exec`로
+  `env -u <호출별 변수>… <플러그인 변수>… <명령>`이 되므로, `exec`가 띄운 프로세스가 곧 그 명령이고 `exec`의
+  `timeout`(5분)이 그 명령을 끝낸다. node나 감독 프로세스가 필요 없다. 켜진 훅은 모두 함께 띄우고 각자
+  시한을 둔다: 하나가 오래 걸려도 다른 훅을 막지 않는다. 알림은 훅마다 끝나는 대로 나가므로 끝난 순서다.
+
+#### setup 단계의 계약
+
+Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이 이벤트 명령을 부르는 것처럼
+부른다. 특정 플러그인을 이름으로 고르지 않는다. 코드는 `core/app/worktree-setup.js`
+(`runWorktreeSetup`), 실행은 `adapters/out/worktree-host.js` `worktreeSetup`.
+
+- **먼저 거르는 것**: Windows(`window().platform`)면 `Worktree setup didn't run` 경고 하나로 끝난다.
+  `XDG_CONFIG_HOME`·`XDG_STATE_HOME`·`HOME`과 `uname -s`는 `exec`의 `/bin/sh`로 읽고, 그 `exec`가
+  거절되거나 0이 아닌 코드로 끝나면 `~/.config`로 넘어가지 않고 같은 제목의 경고 하나로 끝난다(없음과
+  못 읽음을 가른다. space는 이미 열려 있다). `HOME`이 비면 Herdr `home()`을 쓴다.
+- **목록**: `$XDG_CONFIG_HOME/herdr/plugins.json`, 없으면 `~/.config/herdr/plugins.json`. 파일이 없으면 조용히 아무 일도 없다. 읽기
+  실패, JSON이 아닌 파일, 배열이 아닌 JSON은 경고 알림 하나(`Worktree setup didn't run`)이고 setup만
+  건너뛴다. 없음과 실패를 가르는 것은 플러그인을 안 쓰는 사람에게 매번 경고를 띄우지 않으면서, 깨진
+  목록 때문에 setup이 몰래 빠지는 일은 알리기 위해서다.
+- **고르기**: `enabled`가 `true`(불리언 그 자체)인 플러그인의 `events` 가운데 `on`이
+  `worktree.created`이고 `command`가 빈 인자 없는 비지 않은 배열인 것마다. `plugin_id`나
+  `plugin_root`가 없는 항목은 건너뛴다. 고른 명령은 모두 함께 시작한다. 플랫폼은
+  Herdr의 `effective_platforms`·`ensure_platform_supported`(`src/app/api/plugins/manifest.rs`)대로, 훅의
+  `platforms`가 있으면 그것, 없으면 플러그인의 `platforms`가 이 시스템(`uname -s`가 `Linux`면 `linux`,
+  `Darwin`이면 `macos`, 그 밖은 Herdr처럼 `windows`)을 담을 때만 돈다. 둘 다 없으면(`null` 포함) 돈다.
+  있는데 문자열 배열이 아니면 그 훅은 돌지 않는다: 없는 것으로 읽으면 모든 시스템으로 넓어진다. 둘 다
+  `plugins.json`에 실린다(`InstalledPluginInfo.platforms`, `PluginManifestEventHook.platforms`).
+- **폴더**: 작업 폴더는 `plugin_root`(`exec`의 `cwd`). 상대 경로 명령(`./run`)은 그 폴더에서, 이름만
+  있는 명령은 `PATH`에서 찾는다(Herdr `src/plugin_command.rs` `program_for_cwd`와 같다). 상태 폴더
+  `<state>/plugins/<id>`는 Herdr처럼 명령 전에 만들고, 만들지 못하면 명령을 시작하지 않는다(시작 실패
+  경고에 `mkdir`의 말). 설정 폴더 `<config>/plugins/config/<id>`는 경로만 넘기고 만들지 않는다: Herdr는
+  설정 폴더가 없을 때 옛 폴더(`<config>/plugins/<plugin id>`나 `<slug>-<해시>`)를 복사해 만드는데, 여기서
+  빈 폴더를 먼저 만들면 그 이관을 막는다. `<config>`는 `plugins.json`이 있는 폴더, `<state>`는
+  `$XDG_STATE_HOME/herdr`, 없으면 `~/.local/state/herdr`다. `<id>`(`folderPart`)는 플러그인 id의 UTF-8
+  바이트 가운데 소문자 ASCII 글자·숫자·`.`·`_`·`-` 밖의 것을 `%XX`로, 끝의 `.`을 `%2E`로 바꾸고,
+  빈 이름은 `%plugin`, Windows 예약 이름(`con` 등)은 앞에 `%`, 120자를 넘으면 앞 107자와 `-`와
+  id의 SHA-256 앞 12자리다(`src/plugin_paths.rs`). 앱 엔진에 crypto가 없어 SHA-256은 `sha256Hex`가 직접 센다.
+- **환경**: `env -u`로 앱에서 물려받은 환경에서 Herdr 터미널판이 호출마다 넣는 변수
+  (`HERDR_CALL_VARS`: `src/app/api/plugins/runtime.rs`·`env.rs`·`panes.rs`의 것, 다른 호출의 소켓·
+  작업공간·탭·pane id·플러그인 변수)를 지우고 `HERDR_PLUGIN_ROOT`, `HERDR_PLUGIN_CONFIG_DIR`,
+  `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ID`, `HERDR_PLUGIN_EVENT`, `HERDR_PLUGIN_EVENT_JSON`을 넣는다.
+  `HERDR_PLUGIN_EVENT`는 선택자인 점 이름 `worktree.created`(`EventKind::dot_name`), 봉투의 `event`는
+  직렬화한 이름 `worktree_created`(`EventKind`의 snake_case)다. 봉투:
+  `{"event":"worktree_created","data":{"type":"worktree_created","worktree":{"path","branch","is_bare","is_detached","is_prunable","is_linked_worktree","label"}}}`
+  (`EventEnvelope`, `WorktreeInfo`의 칸 순서). `branch`는 git에 청한 브랜치가 아니라 새 checkout에서
+  읽은 HEAD다(`post-checkout` 훅이 HEAD를 분리하거나 옮길 수 있다). 분리된 HEAD면 `branch`가 없고
+  `is_detached`가 참이다. HEAD를 읽지 못하면 청한 브랜치를 쓴다.
+  `label`은 저장소 이름: git common dir에서 얻은 주 저장소 폴더 이름(`git-worktree.js` `repositoryName`,
+  `worktreeFolder`와 같은 규칙)이라, 링크된 worktree에서 열어도 그 checkout 폴더가 아니라 저장소 이름이다.
+- **Herdr와 다른 점**: Herdr 서버가 없으므로 `HERDR_SOCKET_PATH`, `HERDR_ENV`, `HERDR_BIN_PATH`,
+  `HERDR_PLUGIN_CONTEXT_JSON`, `HERDR_WORKSPACE_ID`·`HERDR_TAB_ID`·`HERDR_PANE_ID`를 주지 않는다
+  (`HERDR_ENV=1`만 주면 플러그인이 없는 소켓으로 `herdr`를 부른다). 봉투에 `data.workspace`와
+  `worktree.open_workspace_id`를 넣지 않는다: space는 열려 있지만 `WorkspaceInfo`의 `workspace_id`·
+  `active_tab_id`는 Herdr 서버의 id이고 `agent_status`·`number`도 이 앱에 같은 값이 없어, 넣으려면 지어내야
+  한다. Herdr는 시한 없이 기다리지만 여기서는 명령마다 5분이다. 매니페스트를 다시 읽지 않는 것은 "알려진
+  한계"에 있다.
+- **시간과 실패**: 명령 하나에 5분. 0이 아닌 종료 코드(`env`가 명령을 찾지 못한 127 포함)는
+  `Worktree setup failed: <plugin>` 경고 알림(종료 코드와 마지막 출력 세 줄)이고, 시간 초과와 시작 실패는
+  같은 제목에 그 이유다. `exec`는 시한과 시작 실패 둘 다 거절로 답하므로, 거절까지 걸린 시간이 시한에
+  닿았으면 시간 초과로 본다. 보이는 출력은 stderr, 비었으면 stdout이다. 가리기는 글 길이를 따라 비싸므로
+  그 끝 4,096자만 떼어 내고, 떼어 낸 자리가 줄 가운데면 그 줄을 버린 뒤(잘린 자리가 URL의 사용자 부분
+  안일 수 있다) URL 자격 증명을 `git-console.js` `hideCredentials`로 가리고, 그다음 마지막 세 줄을
+  400자로 자른다. 그 줄기가 Herdr `exec`의 출력 한도(8 MiB, UTF-8 바이트로 셈)에 닿았으면 글은 보이지
+  않고 출력이 너무 길어 잘렸다고만 적는다: 진짜 끝은 사라졌고, 잘린 자리가 URL 자격 증명 안일 수 있다. 어느 경우에도
+  worktree와 space는 남는다. `<plugin>`은 플러그인의 `name`, 없으면 id다.
 
 ### 비교와 보기 탭
 
@@ -3659,7 +3735,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node
@@ -3993,9 +4069,24 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   옛 자리가 아니라 새 자리에 열린다.
 - 떨어진 여러 커밋의 패치는 사이의 고르지 않은 커밋도 담는다.
 - 새 워크트리의 위치는 전체 경로만 받는다(`~`와 상대 경로는 거절). 새 space가 열리지 않아도 따로
-  알리지 않는다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
+  알리지 않고, space를 열지 못해도 setup은 돈다: `run("space.new")`는 열렸다는 답을 주지 않아 확인할 수 없다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
   읽는다)는 Unix로 보여 설정의 드라이브 경로를 기본 위치로 제안하지 않는다(쳐 넣은 드라이브 경로는 받는다).
   Unix 기계에서 친 `C:/…`는 git이 상대 경로로 읽어 저장소 안에 worktree를 만든다.
+- 새 워크트리의 setup은 `plugins.json`만 읽고 플러그인 매니페스트(`herdr-plugin.toml`)는 읽지 않는다.
+  Herdr 터미널판은 이벤트마다 등록 목록을 읽은 뒤 각 항목의 `manifest_path`를 다시 파싱해 훅을 정하지만
+  (Herdr `src/app/api/plugins/runtime.rs` `run_plugin_event_hooks` → `mod.rs` `refresh_installed_plugins`
+  → `src/persist/plugin_registry.rs` `reload_manifests`), 그 결과를 `plugins.json`에 다시 쓰지 않는다.
+  `plugins.json`은 등록 목록이 바뀔 때(link, unlink, 켜고 끄기: `plugin_registry.rs` `update`)만 쓰인다.
+  그래서 연결(link)한 플러그인의 매니페스트를 고친 뒤 다시 연결하지 않았으면 여기서는 옛 명령·옛
+  플랫폼으로 돌 수 있고, 매니페스트 파일이 없어진 플러그인도 돈다(Herdr는 건너뛴다). mod에 TOML
+  파서를 두지 않으려고 이렇게 둔다. 또 Herdr 서버가 없어 `HERDR_SOCKET_PATH`·`HERDR_ENV`·
+  `HERDR_BIN_PATH`·`HERDR_PLUGIN_CONTEXT_JSON`·작업공간·탭·pane id와 봉투의 `workspace`를 주지 않으므로,
+  이것에 기대는 플러그인은 터미널판과 다르게 동작할 수 있다.
+- 새 워크트리의 setup은 space를 연 뒤 뒤에서 돌므로, 새 space에서 바로 띄운 에이전트가 setup보다 먼저
+  시작할 수 있다(Herdr 터미널판도 같다). setup의 `exec`는 시한이 지나면 그 명령만 끝내고, 명령이 띄운
+  자식이 출력을 쥐고 있으면 그 `exec`가 끝나지 않을 수 있다. 그때 그 훅의 알림만 늦거나 오지 않고, 창·space·
+  다른 훅과 그 알림은 막지 않는다. 설정 폴더가 아직 없으면 만들지 않는다(Herdr의 옛 폴더 이관을 막지 않으려고).
+  명령의 첫 인자에 `=`가 있으면 `env`가 그것을 변수로 읽는다.
 - Git console은 쓰기 흐름 안에서 `READ` 없이 부르는 읽기도 기록한다. 쓰기 명령마다 기록 파일(최대
   512 KiB)을 다시 쓰고 창을 다시 그리므로, 명령이 많은 동작(Rollback 등)은 한 번에 십수 번 다시 그린다.
 - "콘솔에서 보기"는 글로 맞춘다. 띠가 git의 오류를 담지 않은 우리 문장만 보이면 콘솔에 기록이 있어도

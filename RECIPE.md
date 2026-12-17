@@ -1694,7 +1694,11 @@ layout is told the same as a peek, so the screens hold then too.
   closes.
 - **`cmd-shift-n`**: the New Worktree dialog on the repository of the focused space,
   Source branch the current branch: what `cmd-shift-v` → New Worktree… opens, from the
-  same panel, and nothing when neither panel shows.
+  same panel, and nothing when neither panel shows. After Create the space opens and the
+  dialog closes at once; then, for a space on this computer, the enabled Herdr plugins with a
+  `worktree.created` command for this system in Herdr's `plugins.json` run in the
+  background, all at once, each for up to 5 minutes; a space on another machine opens with no
+  plugin run.
 - In the Commit list, Shift-click picks a range, Cmd-click adds or takes off one,
   Cmd-Shift-click adds a range; ← goes to the child commit and → to the parent.
 - In the Files panel, Cmd-click on a file (Ctrl-click on Windows and Linux) opens it as a
@@ -2399,7 +2403,14 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
   staged.` when a patch needed a 3-way merge and nothing conflicts; with conflicts the
   Conflicts dialog opens instead. `The remote <name> is defined, but fetching from it
   failed` with git's words when Define Remote added or changed the remote and only its
-  Fetch from the remote failed: the dialog closes and the remote stays.
+  Fetch from the remote failed: the dialog closes and the remote stays. After New Worktree
+  for a space on this computer, once its space is open, a warning `Worktree setup failed:
+  <plugin>` for each Herdr plugin whose `worktree.created` command exits non-zero (with its
+  exit code and last lines, URL credentials as `***`; when that output reached exec's 8 MiB, only
+  that it was too long and cut), runs past 5 minutes or can't start, each as soon as that
+  command ends, and one `Worktree setup didn't run` when Herdr's
+  `plugins.json` can't be read or isn't a list of plugins, when this computer's environment
+  can't be read, or on Windows; the worktree and its space stay.
 - **Apply Patch's path.** `~` and `~/…` mean the home folder of the machine the patch is
   on; `~name` stays as typed. A patch over 1 MiB, counted in UTF-8 bytes, shows
   `Couldn't read <file>: the patch is larger than 1 MiB`. The checked files are always
@@ -4148,7 +4159,7 @@ dialog requests: `ASK_WITHIN` (3000), `askOwner(screen, action, args, who, cx, d
 (from a dialog; `done(r, cx)` gets `{ ok, err, msg?, moved?, inConsole? }`, or `{ ok: false,
 err, unheard: true }` when the owner didn't take it in time; `inConsole`, on a failure, says
 whether the Git console has it, and the dialog's strip keeps that: `failureOf`),
-`serveRequest(screen, e, label, work, cx)` (from a panel's `serve`: `label` is a work
+`serveRequest(screen, e, label, work, cx, failed?, after?)` (from a panel's `serve`: `label` is a work
 `{ key, args? }`; takes the lock on the request's repository with
 `setBusy(label, cx, repo)`, runs `work(repo)`, releases,
 broadcasts `changed` when the write succeeded or `changed: true`, hands the failure to
@@ -4158,7 +4169,9 @@ credentials hidden and a longer text cut to 4,000 characters (`shareAnswer`): it
 and its end with `omittedText(chars, tr)` (`… 1,234 characters left out …`) on a line
 between them, the msg's words hidden and cut with it so the whole answer stays within
 4,000, and `inConsole: true` when `inConsole` finds the failure in git's words before
-that); `clip(text, tr)` does the same for a text alone (a failed push's for other
+that; `after(repo, r)`, for a write that worked, is awaited after the release and before the
+answer, and a function it gives back is started after the answer and awaited by nobody: New
+Worktree's space, then its setup); `clip(text, tr)` does the same for a text alone (a failed push's for other
 Commit panels);
 `scriptedRepo(git, root)` → Promise of
 true when `git config --local --type=bool --get gittools.scripted` says `true`;
@@ -4462,7 +4475,8 @@ repositories):
 | `git-smart.js` | `forceCheckout`, `SMART_RUNS` (the requests Smart runs itself, by type), `smartRun` (`smartRunWith` with the request run by its type), the other exports of `git-blocked.js` and `git-smart-stash.js` again (one place for screens to take Smart from) |
 | `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `rebase-plan.js`, `git-changes.js` | stash; reset and the record before a hard one; history edits through one rebase plan (`editCheck`, `readEditFacts`); file-level revert and cherry-pick |
 | `git-remote.js`, `git-refs.js`, `git-heads.js` | pull, update, Update Project (git's failure as it came, not `remote.trackedGone` or `remote.diverged`, when git can't say where a branch is or whether it is behind), the Update Info range (a failure when the changed files can't be counted), `pullRemoteBranch(git, root, { name, options })` (a remote branch's Pull into; git's failure as it came when the remotes can't be read); tags, branch names, remotes, Push Tag; what the VCS widget shows and keeps of a folder it left (`faceOf`), the popup's rows (`popupRows`), where ↑ ↓ go among them (`popupStep`) and the branch a row's menu is about (`popupTarget`) |
-| `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees (the location Herdr uses for a worktree it makes: `worktreesRoot` from Herdr's settings.json, a drive path only for a Windows machine, the "/" of a home at the top of a disk (`/`, `H:/`) kept; `worktreeFolder`, named after the main repository, `<project>` for `<project>/.bare`; `worktreePath` with `pathSlug`, Herdr's slug (its hash name for `.` and `..` too), worked out at once from the branch, a taken name suggested all the same for git to refuse; a typed location taken from `/`, a drive or a share without asking the machine (`fullPath`); a branch git made before a failed add said to be left, with the upstream git saved for it (`worktree.leftTracking`, `worktree.leftBranch`, `changed`); a worktree git made before it failed (a hook) reported made, with git's words (`worktree.madeWithError`, the `worktree list` before and after compared); a remote branch with New branch off checked out as a detached HEAD at its commit, no local branch made or checked out; a new branch from a remote branch made with `--no-track`) and Checkout Tag or Revision |
+| `git-compare.js`, `git-revision.js`, `git-worktree.js` | comparisons, patches, Get from, Show Changes to Parents (`parentDiffs`); a revision's files, history, child commits; new worktrees (the location Herdr uses for a worktree it makes: `worktreesRoot` from Herdr's settings.json, a drive path only for a Windows machine, the "/" of a home at the top of a disk (`/`, `H:/`) kept; `worktreeFolder`, named after the main repository (`repositoryName`, also the setup event's `label`); `setupFacts`, read in the setup step outside the write lock: the setup event's `label` and the branch the new checkout's HEAD has (none when a hook detached it, the one asked for when HEAD can't be read), `<project>` for `<project>/.bare`; `worktreePath` with `pathSlug`, Herdr's slug (its hash name for `.` and `..` too), worked out at once from the branch, a taken name suggested all the same for git to refuse; a typed location taken from `/`, a drive or a share without asking the machine (`fullPath`); a branch git made before a failed add said to be left, with the upstream git saved for it (`worktree.leftTracking`, `worktree.leftBranch`, `changed`); a worktree git made before it failed (a hook) reported made, with git's words (`worktree.madeWithError`, the `worktree list` before and after compared); a remote branch with New branch off checked out as a detached HEAD at its commit, no local branch made or checked out; a new branch from a remote branch made with `--no-track`) and Checkout Tag or Revision |
+| `worktree-setup.js` | the setup step after New Worktree (`runWorktreeSetup`), started once the new space is open and the dialog answered, awaited by nobody: Herdr's `plugins.json` read from `herdrFolders` (`$XDG_CONFIG_HOME/herdr`, else `~/.config/herdr`), nothing for no file, one `worktree.setupSkipped` warning for one that can't be read or isn't a list; each `worktree.created` command of a plugin whose `enabled` is `true` and whose platforms (the hook's, else the plugin's) name this system (platforms that aren't a list of strings run nowhere), all started together, each one exec of `/bin/sh` that makes the plugin's state folder and becomes `env -u <HERDR_CALL_VARS>… <plugin variables and the event JSON>… <command>` in its `plugin_root`, for at most `SETUP_TIMEOUT` (5 minutes, exec's timeout); the config folder is named, not made; a non-zero exit, a run past the time or a command that can't start is a `worktree.setupFailed` warning naming the plugin, shown as soon as that command ends, with the end of its output (only its last 4,096 characters hidden, a cut first line dropped, then cut to 400), or `worktree.setupExitCut` when that output reached exec's 8 MiB; Windows or an environment that can't be read is one `worktree.setupSkipped` warning; `folderPart(id)` (Herdr's folder name for a plugin id) and `sha256Hex(text)` |
 | `git-patch.js` | `readPatchFiles(text)` (pure: a patch's files, statuses and names as `git apply -p1` takes them), `applyPatch(git, root, { file, paths })` (checked files only, always named with `--include`, in parts when there are many; a 3-way retry; conflicts from `ls-files -u`), `READ_LIMIT`, `readMayBeCut(text)` (the 1 MiB read limit in UTF-8 bytes), `homePath(typed, home)` (a leading `~` or `~/` as that machine's home), `changesCommit(git, root, { paths, message })` (a commit of the checked local changes on HEAD, no ref) |
 | `git-console.js`, `log-menus.js`, `log-select.js`, `log-options.js`, `branch-order.js`, `vcs-ops.js`, `ui-icons.js` | console records, with a URL's credentials hidden (`hideCredentials`, found from each "://", its @ looked for in its user part only and its scheme read back once; in its query, the value of a parameter whose name holds token, secret, passw, pwd, key, signature, credential or auth, or is sig, pass or pw, its %XX decoded to tell; a ? or ; that starts no parameter is the secret's; a query in a query's URL goes on; `hideUrl` for a URL given whole, a quote in it the URL's own), and a text cut to its two ends (`cutMiddle`, `keepEnds`, and `hideEnds`, which cuts first and hides what it keeps, what a cut leaves of a URL's user part or of a secret in its query too, and counts the gap in git's characters); the Log panel's menus; picking commits; graph and view options; branch order and favorites (the widget popup's favorites first), the Branch tree's rows (`treeRows`, a tag's row made when asked for) and which remote a remote branch is of (`remoteOf`: the longest remote that fits, as a remote's own name may hold slashes); the VCS Operations popup's items and the widget its Branches… opens with (the Log panel's own only on the same repository and machine); UI icons |
 | `ui-size.js`, `focus-repo.js` | `textWidth`, `menuWidth`, `menuChecks`, `menuStates`, `MENU_TEXT`, `HINT_TEXT`, `MENU_GAP`, `MENU_CHECK`, `CHIP`, `chipWidth(label, value, narrow)` (a Log filter button's estimated px, its `x` included), `foldFilters(room, { keep, least, chips, gap, more, tail, box })` → `{ shown, least, toggles, tail }` (how many filter buttons stay in the row, the search box's least width there, and whether its toggles and Clear all filters stay in the row), `WIDGET`, `widgetWidth({ name, behind, ahead, progress })` (the VCS widget's estimated px), `TAB_BAND` (the tab bar row's bottom 35px, where the Git button and the VCS widget sit as the tab bar's own buttons do), `GIT_BUTTON` (the Git button's sizes and the row's right padding), `gitButtonWidth()` (the px those take: `layout.mjs` `BUTTON_WIDTH` holds it), `belowSpot`, `pressSpot`, `pressAbove(e, { width, height, edge, zoom })` (the Status bar popups' top left in window px: the popup's right edge on the pressed element's, its left edge on it for `edge` `"left"`, or its right edge at the press for `edge` `"press"`, 2 px above it, the size taken off times `zoom`), `zoomOf(settings)` (Herdr's zoom, 1 when unset or not above 0), `sideOf`, `dialogFills`, `dialogRoom`, `ERROR_BOX`, `ERROR_ROOM`, `widgetBlockWidth`; `whereFocused`, `peekOpen({ focused, layout })` (whether the keyboard is in a terminal over the layout, Herdr's peek: `focused()` with no pane names a terminal no block of the layout holds, hidden ones and stack children included since `layout()` leaves the layout's options out, floating blocks not; `layout` is a function, called only then), `layoutLoading({ space, machines })` (whether a missing folder is only Herdr still reading a layout: the active space's machine `loading`, or with no active space any machine `loading` or none listed), `newPanes`, `rememberTab`, `noteOpened(record, { before, after, props })` → `{ added, record }` (the new panes' ids, and the record with the pane noted under `props.claim` when they hold exactly one), `isTabScreen`, `registerTab` (→ `{ pane, record }`, `record` null when nothing changes), `paneRename(added, name)` → `{ pane, name }` for `pane.rename` when the new panes' ids hold exactly one and the name isn't empty, else null, `ownPaneRename(props, pane, panes, tabs)` → the same for a screen naming the pane it found, only while `panes()` lists that pane with no name: a Diff kept beside (`props.beside`) after its file, any other after its tab when the tab is named, else null, `panesNamed(panes, tabs, name)` (the panes of this mod in tabs called `name`, which `newTab` keeps out of its screen's guess) |
@@ -4587,7 +4601,7 @@ filter or read run everywhere.
 `layout`, `spaces`, `panes`, `focused`, `watchFolder`, `readTextFile` (the File tab's file, the Conflicts dialog's working-tree file, the Status bar's Claude Code `sessions/<pid>.json`,
 Apply Patch's patch file, the viewer's shown file, the mod's `extensions.json`,
 the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview,
-New Worktree's Herdr `settings.json`, and the app
+New Worktree's Herdr `settings.json` and `plugins.json`, and the app
 home's `console.jsonl` and `settings.json`),
 `writeTextFile` (the editor pane's save and drafts, and the copy a save on another machine hands `hc`),
 `appHome`,
@@ -5644,7 +5658,7 @@ plain strings (`VIEWER_TABLES`).
   Conflicts dialog's working-tree file, Apply Patch's patch file, the viewer's shown file,
   the mod's `extensions.json`, the opener's `request.json` and `answer-<id>`,
   the viewer's `request.json`, handoff file and svg preview and
-  New Worktree's Herdr `settings.json`
+  New Worktree's Herdr `settings.json` and `plugins.json`
   (`readTextFile`, the git screens' up to 1 MiB), and writes one only for the editor pane's
   save (with `writeTextFile` on this computer, through `hc` on another
   machine) and the viewer's own files below; `watchFolder` watches the repository root and
@@ -6819,7 +6833,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (204 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (206 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -7661,7 +7675,20 @@ commit `main` lacks)
      with `.git/config.lock` created first (`touch`) names no upstream (`git rev-parse
      <new>@{upstream}` fails). With a `post-checkout` hook that ends in `exit 1`, Create
      opens the new space all the same and a notification says the worktree was made but git
-     reported an error.
+     reported an error. With two plugins in `~/.config/herdr/plugins.json` listening for
+     `worktree.created` (`"enabled": true`, a `command` that appends its name and
+     `$HERDR_PLUGIN_EVENT_JSON` to a file and sleeps 3 seconds), Create opens the space and
+     closes the dialog at once, and within a second the file has both plugins' lines (they run
+     together), each with `"event":"worktree_created"`, the new folder's `path` and as
+     `label` the repository's folder name, also when the dialog was opened from a linked
+     worktree's space; with `"enabled": false` on one, only the other's line comes. A command
+     that ends in `exit 2` gives a `Worktree setup failed: <plugin>` warning naming exit code 2
+     after the space has opened, and the worktree and its space are still there.
+     `plugins.json` holding `{` gives one `Worktree setup didn't run` warning and the space
+     opens. A space on another machine opens with no
+     plugin run (the file gets no line). With a `post-checkout` hook in the repository that runs
+     `git update-ref --no-deref HEAD "$(git rev-parse HEAD)"`, a new branch's line has no
+     `branch` and `"is_detached":true`.
 234. Press `cmd-shift-v` with the Commit panel showing: a `VCS Operations` popup with
      group Git and numbered items; press a number to run one, Esc closes it. With only the
      Files panel showing, nothing opens; with `Console` in front of the Git panel and the
