@@ -79,7 +79,7 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   세 Section을 다 그려 왼쪽 Agent, 오른쪽 Git과 System 두 단이다. 켜 두었는데 숨은 풀 리퀘스트 항목은 그 줄 아래에 이유
   한 줄을 보인다. Agent Section 아래에 계정 폴더 목록과 추가 단추가 있다.
 - **Agent popup** (`view-agent-popup.js`, 내용은 `agent-popup-model.js`): Agent 항목을 누르면 그 위에 뜨는 560×470 팝업.
-  머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`, `usage-index.js`)가
+  머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`와 Codex의 `codex-summary.js`, `usage-index.js`)가
   돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다. Accounts 탭은 한도 줄, 머리 줄, 계정 줄, 발 줄을 스크롤 막대를 겹친
   스크롤 영역 하나에 두고, 한도를 금액 위에 둔다(구독에서 먼저 닿는 제약이 한도라서). 한도 창의 속도 판정 문턱은
   `agent-popup-model.js`의 `PACE` 한 곳이고, 지난 비율은 쓴 비율을 받은 시각(`fetchedAt`)으로 재어 같은 순간의 두 비율을
@@ -247,7 +247,7 @@ mods/workbench/
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `worktree-setup.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리와 그 뒤의 setup 단계, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
-| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
+| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
@@ -2383,8 +2383,28 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   나눈 값을 더하고, 총액은 그 합이라 둘이 갈리지 않는다. 정가는 `claude-models.js`의 `priceRules()`를
   인자로 넘기고, 도우미 안의 `costOf`·`tokensOf` 사본은 `session-helper.test.mjs`가 같은 usage로 mod의 것과 대조한다. 탭이
   보이는 동안 30초(`REREAD_MS`)마다 다시 돌리고, 기록과 하위 기록의 크기·시각이 같으면 도우미가 곧바로 `same`으로 답한다.
-  다른 기계의 세션은 그 기계에서 돌린다. 요약은 기록 읽기 표에서 `summary`인 항목(Claude Code)만 한다. Codex rollout은
-  아직 요약하지 않아 탭이 "이 탭은 Codex 기록을 읽지 않습니다"라고 말한다.
+  다른 기계의 세션은 그 기계에서 돌린다. 요약은 기록 읽기 표에서 `summary`인 항목만 하고, 어느 스크립트로 읽을지는
+  `SUMMARY_SCRIPTS`가 표의 key로 정한다(Claude Code는 `SESSION_SCRIPT`, Codex는 `codex-summary.js` `CODEX_SCRIPT`).
+  `summaryTarget`이 대상에 kind를 실어, 표 밖의 갈래가 다른 곳에 생기지 않는다. 두 스크립트의 답은 같은 모양이라
+  `takeSummary`와 탭이 하나로 그린다.
+- **Codex 요약은 요청을 `token_usage_record`로 센다**(`codex-summary.js`). `token_count`의 `last_token_usage`도 요청마다의
+  사용량이지만, Codex는 같은 누계의 `token_count`를 거듭 쓰고 몇몇 요청 뒤에는 쓰지 않는다. 이 컴퓨터의 rollout을 세었을 때
+  둘 다 있는 파일은 모두 `token_usage_record`가 같거나 많았고, 짝이 맞는 줄의 사용량은 모두 같았다. 첫 `token_usage_record`
+  앞(그 줄을 쓰기 전의 Codex가 쓴 rollout 전체, 또는 Codex를 올리기 전에 쓴 앞부분)에서만 누계가 늘어난 `token_count`마다 요청
+  하나로 센다. Codex는 요청의 record를 그 `token_count`보다 먼저 쓰므로, 첫 record 뒤의 `token_count`는 이미 센 요청이다.
+  누계가 줄면(옛 Codex가 누계를 새로 시작) 새 기준점이지 요청이 아니고, 입력·출력이 모두 0인 `token_count`(Codex가 누계를 창까지
+  채울 때)도 요청이 아니다. `input_tokens`는 캐시 읽기와
+  캐시 쓰기를 품고 `total_tokens`는 입력과 출력의 합이라, 입력에서 두 캐시를 빼야 구성 띠의 합이 `total_tokens`와 같다.
+  Codex 모델의 정가가 없어 토큰 기준이고, 기록에 캐시 수명이 없어 식은 캐시 판정(`cold`)을 하지 않는다. 지금 컨텍스트는
+  요청 셈과 따로, record와 `token_count` 가운데 `total_tokens`가 있는 가장 나중 줄의 값이다: 압축 뒤 Codex는 새 요청 없이
+  어림한 남은 양을 `token_count`로 쓰고(막대는 늘지 않는다), Agent Section의 context 항목(`codex-session.js` `takeRollout`)도
+  같은 `token_count`를 읽는다. 분모인 창은 그 값을 낸 줄의 것이다: `token_count`면 그 줄의 `model_context_window`, record면
+  그 턴의 `task_started`가 적은 창, 모르면 창 없이 보인다. 다른 모델의 `task_started`는 그 모델의 첫 요청보다 앞서 오므로 그것만으로
+  창을 바꾸지 않는다. 두 정의는 node 스크립트와 mod 코드에 따로 있어
+  `codex-summary.test.mjs`가 같은 rollout에서 두 값(압축 뒤 포함)을 견준다. Agent Section은 `token_count`만 읽어서, 마지막
+  `token_usage_record` 뒤에 `token_count`가 오지 않은 동안에는 그 앞 요청의 값을 보인다. 같은 도구 결과 되풀이는 `namespace`까지
+  붙인 온전한 이름으로 묶고, 보이는 이름만 줄인다. 하위 에이전트는 rollout을 따로 써서 세지 않는다. Codex가
+  압축한 `.jsonl.zst`는 사용량 색인과 같이 node의 zstd로 읽고, 못 읽으면 이유와 함께 실패로 보인다(빈 요약으로 두지 않는다).
 - **This session 탭은 금액을 기준으로 그린다**(`agent-popup-model.js` `sessionModel`). 캐시 읽기는 토큰당 가장 싸서, 토큰
   비중으로는 돈이 어디로 갔는지 보이지 않는다. 그래서 구성 띠와 범례는 종류별 금액이고, 정가가 없는 요청이 하나라도 있으면
   토큰으로 그리며 제목이 그렇다고 말한다. 압축 직후 막대는 색만 바꾸고, 차트 제목 줄 오른쪽의 범례가 같은 색
@@ -3745,6 +3765,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 다른 기계의 Active session은 Claude Code만 읽어 모델·컨텍스트·캐시·버전을 보이고, 그 밖의 에이전트는 이름과 아이콘만 보인다.
   기록 읽기 표에 없는 에이전트도 어느 기계에서든 이름과 아이콘만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
   Usage index는 이 컴퓨터의 기록만 센다.
+- This session은 Codex 세션의 하위 에이전트 rollout을 읽지 않아 하위 에이전트 몫을 세지 않는다. Codex rollout의 캐시 쓰기
+  (`cache_write_input_tokens`)가 `input_tokens`에 든다는 것은 이 컴퓨터의 rollout에서 값이 모두 0이라 확인하지 못했다.
 - Codex 프로세스가 세션 rollout(`source` "cli") 두 개를 함께 열어 두면 Codex Active session은 빈칸이다. 실제 codex 프로세스가
   `/new` 뒤 옛 rollout을 닫는지는 확인하지 않았다.
 - Usage index의 중복 키는 53비트 해시라, 두 응답이 같은 해시를 가지면 하나가 빠진다(백만 요청에서 어느 둘이 겹칠 확률 약

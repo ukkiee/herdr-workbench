@@ -426,8 +426,9 @@ export default class Budget extends View {
 // The Agent popup's This session tab at its fullest: BARS bars (a session of thousands of requests
 // summed in runs over two days, so times carry their day's word), marked bars with the legend, the
 // pointer on a marked bar, the money mix, the costliest requests with their reasons, five tool
-// results in one row's tooltip, and the cold cache with the repeated results.
-const agentPopupHarness = () => `import { View } from "gpui-kit";
+// results in one row's tooltip, and the cold cache with the repeated results. For a Codex session
+// ("codex"), the same in tokens: no money, no cold cache, the context out of the model's window.
+const agentPopupHarness = (agent) => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
 import { sessionModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
@@ -449,16 +450,26 @@ const SUMMARY = {
   model: "claude-opus-5-5", context: 372000, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
   spans: Array.from({ length: BARS }, (_, i) => [T0 + i * 1800000, T0 + i * 1800000 + 1700000, 80]), marks: Array.from({ length: BARS }, (_, i) => i % 3 === 1),
 };
-const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
+const CODEX = {
+  ...SUMMARY, priced: false, unit: "tokens", bars: SUMMARY.bars.map((one) => Math.round(one * 400000)), totals: { ...SUMMARY.totals, write1h: 0, cost: null }, costs: null,
+  main: { tokens: SUMMARY.totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+  top: SUMMARY.top.map((one) => ({ ...one, model: "gpt-test-1", cost: null, parts: null })), tools: SUMMARY.tools.map((one) => ({ ...one, sub: false })),
+  compactions: SUMMARY.compactions.map((one) => ({ ...one, trigger: null, pre: 0, post: 0 })), hints: { cold: null, repeated: SUMMARY.hints.repeated },
+  model: "gpt-test-1", context: 234829, window: 258400, recent: { ...SUMMARY.recent, minutes: SUMMARY.recent.minutes.map((one) => one * 100000) },
+};
+const SHOWN = ${agent === "codex" ? "CODEX" : "SUMMARY"};
+const HEAD = ${agent === "codex"
+  ? '{ name: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: null, tint: true, version: "0.180.0", tokens: 103722000, cost: null }'
+  : '{ name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 }'};
 
 export default class Budget extends View {
   render() {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const body = sessionModel({ noNode: null, none: null, kept: { summary: SUMMARY, fail: null }, bar: 20 }, tr, T0 + 31 * 3600000);
+    const body = sessionModel({ noNode: null, none: null, kept: { summary: SHOWN, fail: null }, bar: 20 }, tr, T0 + 31 * 3600000);
     if (!body.chart.axis.text) throw new Error("the pointer's bar wasn't read out");
-    agentPopupElement(t, { head: popupHead(HEAD, SUMMARY, tr), icon: HEAD, tabs: agentTabs("session", null, tr), body }, "JetBrains Mono", () => {});
+    agentPopupElement(t, { head: popupHead(HEAD, SHOWN, tr), icon: HEAD, tabs: agentTabs("session", null, tr), body }, "JetBrains Mono", () => {});
     throw new Error(\`[budget] \${Date.now() - start} ms, \${body.chart.bars.length} items\`);
   }
 }
@@ -536,7 +547,8 @@ const HARNESSES = {
   "status-bar-remote": () => statusHarness("remote"),
   "status-bar-held": statusHeldHarness,
   "system-popup": systemPopupHarness,
-  "agent-popup": agentPopupHarness,
+  "agent-popup": () => agentPopupHarness("claude"),
+  "agent-popup-codex": () => agentPopupHarness("codex"),
   "agent-popup-today": usagePopupHarness("today"),
   "agent-popup-accounts": usagePopupHarness("accounts"),
   "agent-popup-skeleton-session": skeletonPopupHarness("session"),
@@ -580,7 +592,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);
