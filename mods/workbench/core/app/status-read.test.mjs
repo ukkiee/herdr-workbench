@@ -195,15 +195,15 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
   const off = Object.fromEntries(agentIds.map((id) => [id, false]));
   assert.equal(dueRead(keepReading(null, reading(T0)), agentPort(T0 + 1000, "p2", { settings: off }), null), false);
 }
-// Another program in the terminal read (Pi, then Gemini, neither read, no pid from Herdr): what was
-// read for Pi doesn't show for Gemini, which is read at once. The same for two programs Herdr's
+// Another program in the terminal read (Amp, then Gemini, neither read, no pid from Herdr): what was
+// read for Amp doesn't show for Gemini, which is read at once. The same for two programs Herdr's
 // table doesn't list, which share its key "program" and differ by what they report.
 {
   const program = (key, name) => ({ key, name, icon: `icons/${key}.svg`, tint: true, agent: true });
   const on = (app, one) => ({ ...portAt(T0 + 1000), home: () => "/home/x", workspace: () => ({ focused: { space: "s1", pane: "p1", terminal: null },
     spaces: [{ id: "s1", machine: null }], terminals: [], agents: [{ address: "t1", pane: "p1", space: "s1", app, program: one }] }) });
   for (const [first, second, name] of [
-    [on("pi", program("pi", "Pi")), on("gemini", program("gemini", "Gemini")), "Pi"],
+    [on("amp", program("amp", "Amp")), on("gemini", program("gemini", "Gemini")), "Amp"],
     [on("alpha", program("program", "alpha")), on("beta", program("program", "beta")), "alpha"],
   ]) {
     const firstRead = await readAgent(first, null, activeAgent(noteFocus({}, first), first));
