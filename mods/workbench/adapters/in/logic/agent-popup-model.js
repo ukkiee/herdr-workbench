@@ -149,7 +149,8 @@ const amountOf = (value, unit) => (unit === "cost" ? money(value) : compact(valu
 // The four numbers over the tab, { value, label } each: the whole session's money (its tokens
 // when a request had no price); the main thread's in the last hour as of now, from the minutes of
 // the last run's hour still within it; the share of what was sent that the cache read; the
-// context the last request sent, with how many compactions there were.
+// context the last request sent, out of the model's window when the record names it, with how
+// many compactions there were.
 function statsOf(summary, now, t) {
   const { totals, recent, unit } = summary;
   const total = totals.cost === null ? compact(totals.tokens) : money(totals.cost);
@@ -160,7 +161,7 @@ function statsOf(summary, now, t) {
     { value: total, label: t(totals.cost === null ? "status.agent.stat.totalTokens" : "status.agent.stat.total") },
     { value: t("status.agent.perHour", { amount: amountOf(hour, unit) }), label: t("status.agent.stat.hour") },
     { value: sent > 0 ? percent(totals.read, sent) + "%" : "–", label: t("status.agent.stat.hits") },
-    { value: summary.context === null ? "–" : compact(summary.context),
+    { value: summary.context === null ? "–" : summary.window ? compact(summary.context) + "/" + compact(summary.window) : compact(summary.context),
       label: summary.compacted > 0 ? t("status.agent.stat.contextCompacted", { n: summary.compacted }) : t("status.agent.stat.context") },
   ];
 }

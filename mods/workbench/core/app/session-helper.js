@@ -1,8 +1,10 @@
-// The Agent popup's This session tab: what a Claude Code session's whole record says about where
-// its tokens went, read by a node helper (node-helper.js) that prints only a summary. The record
-// is the Active session's (status-agent.js readAgent), on this computer or on the machine of its
-// space. Pure but for the port: tested by session-helper.test.mjs, which runs SESSION_SCRIPT
-// with node on records made in a temporary folder.
+// The Agent popup's This session tab: what a session's whole record says about where its tokens
+// went, read by a node helper (node-helper.js) that prints only a summary. The record is the
+// Active session's (status-agent.js readAgent): a Claude Code session's, on this computer or on
+// the machine of its space, summed up by SESSION_SCRIPT, or a Codex session's rollout, by
+// codex-summary.js CODEX_SCRIPT in the same shape. Pure but for the port: tested by
+// session-helper.test.mjs, which runs SESSION_SCRIPT with node on records made in a temporary
+// folder.
 //
 // Gotchas:
 // - The helper reads the record itself, all of it, line by line: a record grows to hundreds of MB,
@@ -16,10 +18,9 @@
 // - The cache is taken as gone cold when a request comes after its predecessor's cache lifetime
 //   and writes more than it reads: the record names no cache miss. Times are those the responses
 //   were written at, so a gap near the lifetime can go either way.
-// - A Codex rollout counts its session's tokens as running totals, with no per-request cache
-//   writes and no list prices here: a Codex session has no summary (summaryTarget).
 
 import { runHelper } from "./node-helper.js";
+import { CODEX_SCRIPT } from "./codex-summary.js";
 import { priceRules } from "../domain/claude-models.js";
 import { readerByKey } from "../domain/agent-readers.js";
 
@@ -53,7 +54,7 @@ export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, bigResult:
 //   { ok: true, missing: true }                 no record at that path
 //   { ok: true, same: true, stamp }             the records didn't change since stamp
 //   { ok: true, stamp, requests, priced, unit, per, bars, spans, first, last, totals, costs, main,
-//     sub, top, tools, compactions, compacted, hints, model, context, recent }     see takeSummary
+//     sub, top, tools, compactions, compacted, hints, model, context, window, recent }     see takeSummary
 export const SESSION_SCRIPT = String.raw`
 const fs = require("fs");
 const path = require("path");
@@ -235,32 +236,38 @@ async function run() {
     main: { tokens: mainTokens, cost: mainPriced ? round(main.reduce((s, one) => s + one.cost, 0)) : null },
     sub: { files: sub.files, requests: sub.requests, tokens: sub.tokens, cost: sub.priced ? round(sub.cost) : null },
     top, tools, compactions, compacted, hints: { cold, repeated }, model: lastOne ? lastOne.model : null, spans, marks,
-    context: lastOne ? lastOne.t.input + lastOne.t.write5m + lastOne.t.write1h + lastOne.t.read : null,
+    context: lastOne ? lastOne.t.input + lastOne.t.write5m + lastOne.t.write1h + lastOne.t.read : null, window: null,
     recent: { at: NOW, minutes: mainPriced ? minutes.map(round) : minutes },
   };
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
 `;
 
+// The helper script of each entry of the agent reader table with summary, by key: the record's
+// kind picks the script that reads it. session-helper.test.mjs fails when these and the table's
+// entries differ.
+export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT });
+
 // summaryTarget(state, name?) → the record to sum up for the Agent Section's read state
-// (status-agent.js readAgent): { path, on, address } with on the machine of the agent's space
-// (null for this computer), or { none: msg } when there is none to read (msg: why, for the tab).
-// Only an entry of the agent reader table with summary is summed up; another agent's tab names it
-// by name, Herdr's name for its program, else the table's.
+// (status-agent.js readAgent): { path, on, address, kind } with on the machine of the agent's
+// space (null for this computer) and kind the table's key (SUMMARY_SCRIPTS), or { none: msg } when
+// there is none to read (msg: why, for the tab). Only an entry of the agent reader table with
+// summary is summed up; the tab names an agent by Herdr's name for its program, else the table's.
 export function summaryTarget(state, name = null) {
   if (state?.unread) return unreadLine(state.name);
-  if (!state?.session) return { none: { key: "status.agent.noSession", args: {} } };
+  if (!state?.session) return NO_SESSION;
   const reader = readerByKey(state.kind);
   if (!reader?.summary) return unreadLine(name ?? reader?.name ?? String(state.kind));
   const at = state.session.path;
-  if (typeof at !== "string" || !at.endsWith(".jsonl")) return { none: { key: "status.agent.noSession", args: {} } };
-  return { path: at, on: state.machine ?? null, address: state.address };
+  if (typeof at !== "string" || !at.endsWith(".jsonl")) return NO_SESSION;
+  return { path: at, on: state.machine ?? null, address: state.address, kind: reader.key };
 }
 
 const unreadLine = (name) => ({ none: { key: "status.agent.unread", args: { name } } });
+const NO_SESSION = Object.freeze({ none: { key: "status.agent.noSession", args: {} } });
 
-// sameTarget(a, b) → whether two targets name the same record on the same machine.
-export const sameTarget = (a, b) => Boolean(a && b) && a.path === b.path && (a.on ?? null) === (b.on ?? null);
+// sameTarget(a, b) → whether two targets name the same record of the same kind on the same machine.
+export const sameTarget = (a, b) => Boolean(a && b) && a.path === b.path && (a.on ?? null) === (b.on ?? null) && (a.kind ?? null) === (b.kind ?? null);
 
 // summaryDue(kept, target, now) → whether to sum the target up now: never summed up, another
 // target, or REREAD_MS since the last run ended (BUSY_MS when it found another run out).
@@ -280,7 +287,12 @@ export function summaryDue(kept, target, now) {
 //     fail     the msg of a run that failed, else null; why: node-helper.js's
 export async function readSummary(port, target, kept) {
   const before = kept && sameTarget(kept.target, target) ? kept : null;
-  const ran = await runHelper(port, SESSION_SCRIPT, [target.path, JSON.stringify(SUMMARY_RULES), before?.stamp ?? ""], { on: target.on ?? null, ms: SUMMARY_MS });
+  const script = Object.hasOwn(SUMMARY_SCRIPTS, target.kind) ? SUMMARY_SCRIPTS[target.kind] : null;
+  if (!script) {
+    const fail = { key: "status.agent.failed", args: { machine: target.on ?? "", detail: "no summary for " + String(target.kind) } };
+    return { target, at: port.now(), stamp: null, summary: null, missing: false, fail, why: "failed" };
+  }
+  const ran = await runHelper(port, script, [target.path, JSON.stringify(SUMMARY_RULES), before?.stamp ?? ""], { on: target.on ?? null, ms: SUMMARY_MS });
   const at = port.now();
   const base = { target, at, stamp: before?.stamp ?? null, summary: before?.summary ?? null, missing: false, fail: null, why: null };
   if (!ran.ok) return { ...base, fail: ran.msg, why: ran.why };
@@ -320,6 +332,8 @@ const byKind = (v) => Boolean(v) && COST_KINDS.every((k) => num(v[k]));
 //   model               the last main-thread request's model
 //   context             the tokens the last main-thread request sent (input, cache writes and
 //                       read), or null with no request
+//   window              the model's context window as the record names it (a Codex rollout), or
+//                       null
 //   recent              { at, minutes }: the run's time and the main thread's sum in the unit for
 //                       each minute before it, newest first, RECENT_SLOTS of them
 export function takeSummary(value) {
@@ -331,7 +345,7 @@ export function takeSummary(value) {
   if (!Array.isArray(spans) || spans.length !== bars.length || !spans.every((one) => Array.isArray(one) && one.length === 3 && numOrNull(one[0]) && numOrNull(one[1]) && num(one[2]))) return null;
   const { marks } = value;
   if (!Array.isArray(marks) || marks.length !== bars.length || !marks.every((one) => typeof one === "boolean")) return null;
-  if (!numOrNull(context) || !recent || !num(recent.at) || !Array.isArray(recent.minutes) || recent.minutes.length !== RECENT_SLOTS || !recent.minutes.every(num)) return null;
+  if (!numOrNull(context) || !numOrNull(value.window) || !recent || !num(recent.at) || !Array.isArray(recent.minutes) || recent.minutes.length !== RECENT_SLOTS || !recent.minutes.every(num)) return null;
   if (!numOrNull(first) || !numOrNull(last)) return null;
   if (!totals || !["input", "write5m", "write1h", "read", "output", "tokens"].every((k) => num(totals[k])) || !numOrNull(totals.cost)) return null;
   if (!(costs === null || byKind(costs))) return null;
@@ -343,6 +357,6 @@ export function takeSummary(value) {
   if (!hints || !arr(hints.repeated, REPEATS) || !(hints.cold === null || num(hints.cold?.count))) return null;
   return {
     requests, priced, unit, per, bars, spans, marks, first, last, totals, costs, main, sub, top, tools, compactions, compacted,
-    hints: { cold: hints.cold, repeated: hints.repeated }, model: typeof value.model === "string" ? value.model : null, context, recent,
+    hints: { cold: hints.cold, repeated: hints.repeated }, model: typeof value.model === "string" ? value.model : null, context, window: value.window, recent,
   };
 }

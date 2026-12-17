@@ -8,7 +8,9 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { SESSION_SCRIPT, SUMMARY_RULES, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
+import { SESSION_SCRIPT, SUMMARY_RULES, SUMMARY_SCRIPTS, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
+import { CODEX_SCRIPT } from "./codex-summary.js";
+import { AGENT_READERS } from "../domain/agent-readers.js";
 import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
 import { costOf } from "../domain/claude-models.js";
 
@@ -250,25 +252,50 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(after, { ok: true, value: { fresh: true } });
 }
 
-// The target: a Claude Code session's record, on the machine of its space; none before a session
-// is found, and for a Codex session or an agent not read, a line that names the agent.
+// The target: a Claude Code session's record, on the machine of its space, or a Codex session's
+// rollout, each with its kind; none before a session is found, and for an agent not read, a line
+// that names it.
 {
   const session = { account: "/h/.claude", sessionId: "s1", cwd: "/w", version: "2", path: record };
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session }), { path: record, on: null, address: "t1" });
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", machine: "far", session }), { path: record, on: "far", address: "t1" });
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session }, "Work Codex"), { none: { key: "status.agent.unread", args: { name: "Work Codex" } } }, "Herdr's name first");
+  const rollout = { account: "/h/.codex", path: "/h/.codex/sessions/2026/12/01/rollout-x.jsonl", id: "x", version: "0.1", turn: null };
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session }), { path: record, on: null, address: "t1", kind: "claude" });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", machine: "far", session }), { path: record, on: "far", address: "t1", kind: "claude" });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session: rollout }), { path: rollout.path, on: null, address: "t1", kind: "codex" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: null, unread: true, name: "Pi", session: null }), { none: { key: "status.agent.unread", args: { name: "Pi" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", machine: "far", unread: true, name: "Codex", session: null }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
-  assert.equal(summaryTarget({ address: "t1", kind: "claude", session: null }).none.key, "status.agent.noSession");
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session: null }), { none: { key: "status.agent.noSession", args: {} } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session: null }), { none: { key: "status.agent.noSession", args: {} } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session: rollout }, "Work Codex").kind, "codex");
   assert.equal(summaryTarget({ address: "t1", kind: "claude", machine: "far", session: { ...session, path: "-" } }).none.key, "status.agent.noSession");
   assert.equal(summaryTarget(null).none.key, "status.agent.noSession");
+}
+
+// Every entry of the agent reader table with summary has its helper script, and no other key
+// has one: a Claude Code record goes to SESSION_SCRIPT, a Codex rollout to CODEX_SCRIPT.
+{
+  assert.deepEqual(Object.keys(SUMMARY_SCRIPTS).sort(), AGENT_READERS.filter((one) => one.summary).map((one) => one.key).sort());
+  assert.equal(SUMMARY_SCRIPTS.claude, SESSION_SCRIPT);
+  assert.equal(SUMMARY_SCRIPTS.codex, CODEX_SCRIPT);
+}
+
+// readSummary runs the target's kind's script: a Codex rollout summed up in tokens; a target of a
+// kind with no script fails before anything runs.
+{
+  const rollout = write(join(base, "rollout-2026-12-01T10-00-00-c1.jsonl"), [
+    JSON.stringify({ timestamp: iso(T0), type: "session_meta", payload: { id: "c1", source: "cli" } }),
+    JSON.stringify({ timestamp: iso(T0), type: "token_usage_record", payload: { model: "gpt-test-1", usage: { input_tokens: 100, cached_input_tokens: 60, cache_write_input_tokens: 0, output_tokens: 10, reasoning_output_tokens: 0, total_tokens: 110 } } }),
+  ]);
+  const codex = await readSummary(port, { path: rollout, on: null, address: "t2", kind: "codex" }, null);
+  assert.deepEqual([codex.fail, codex.summary.unit, codex.summary.requests, codex.summary.totals.read], [null, "tokens", 1, 60]);
+  let ran = 0;
+  const none = await readSummary({ ...port, exec: async () => { ran++; return { code: 0, stdout: "{}\n", stderr: "" }; } }, { path: rollout, on: null, address: "t2", kind: "pi" }, null);
+  assert.deepEqual([ran, none.why, none.fail.key, none.summary], [0, "failed", "status.agent.failed", null]);
 }
 
 // readSummary: the first run sums up; a run within REREAD_MS isn't due; the next finds the
 // records unchanged and keeps the summary; a failure keeps it too, with the reason.
 {
-  const target = { path: record, on: null, address: "t1" };
+  const target = { path: record, on: null, address: "t1", kind: "claude" };
   clock = T0;
   const first = await readSummary(port, target, null);
   assert.equal(first.fail, null);

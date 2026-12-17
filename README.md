@@ -1232,8 +1232,14 @@ Claude Code agent after it, the tokens count on from where they were.
     result that came back the same; the 3 costliest requests with their time and why they cost
     that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
-    30 seconds while the tab shows. A Codex session has no summary: the tab says
-    `This tab doesn't read Codex records`. Every amount is at API list
+    30 seconds while the tab shows. For a Codex session on this computer, the same from its whole
+    rollout in tokens, as Codex models have no list price here: the context now (the last
+    request's tokens, its answer included, or after a compaction Codex's estimate of what is left;
+    the same number as the Agent Section's context item, though the two can differ for a moment
+    until Codex writes token_count after the last request) out of the context window the
+    rollout names for that request's model (none when it names none), no cache gone cold (Codex records no cache
+    lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
+    compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
     say (the header has no amount for a Codex session).
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
@@ -1449,7 +1455,7 @@ no file is open.
     given up after 20 seconds and its late answer dropped, and an answer over 64 KiB counts as
     failed.
     - **This session** sums up the session's record and its sub-agents' records, on the
-      machine of its space, again every 30 seconds while the tab shows.
+      machine of its space, or a Codex session's rollout, again every 30 seconds while the tab shows.
     - **Today and Accounts** grow the usage index on this computer: a run reads for at most 10
       seconds, saves how far it read each file and answers; it runs again at once while the
       index is behind, then every 60 seconds while one of the two tabs shows. Accounts also reads
@@ -1815,8 +1821,9 @@ no file is open.
   Accounts count this computer's records only.
 - **The account folder choices are this computer's only.** In a space on another machine the
   bar looks in that machine's `~/.claude*` folders, with no way to add or remove one.
-- **Codex has no amounts and no This session.** There is no list price for Codex models here,
-  and This session doesn't sum rollouts up. When the codex process
+- **Codex has no amounts.** There is no list price for Codex models here, so This session
+  counts a Codex session in tokens, with no cache gone cold, as Codex records no cache lifetime,
+  and without its sub-agents, whose rollouts it doesn't read. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
