@@ -146,12 +146,8 @@ export function worktreesRoot(settings, home) {
 // null when detached; when git can't read its HEAD, the `branch` asked for. label: the
 // repository's name (repositoryName), the root folder's name when git can't say.
 export async function setupFacts(git, { root, path, branch = null }) {
-  const [name, head] = await Promise.all([
-    repositoryName(git, root),
-    git.read(path, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
-  ]);
-  // symbolic-ref --quiet ends 1 on a detached HEAD and 128 when it can't read one.
-  const now = head.ok ? head.out.trim() || null : head.code === 1 ? null : branch;
+  const [name, head] = await Promise.all([repositoryName(git, root), headBranch(git, path)]);
+  const now = head.ok ? head.branch : branch;
   const label = name.ok ? name.name : String(root ?? "").replace(/\/+$/, "").split("/").pop() ?? "";
   return { worktree: { path, branch: now }, label };
 }
