@@ -190,9 +190,12 @@ export function takePiRecord(record, chunk, kind = "omp") {
 // core/session-manager.js), so a response of a branch left by /tree isn't it. A compaction or a
 // context edit on that path leaves it unknown; a path with no response, none. A path that leaves
 // the bytes read (a read that started past the record's start) keeps what the lines in file order
-// told, which lookBackPi may fill. Pi's /tree without a summary moves the leaf without writing an
-// entry: the branch shows from the next entry written.
+// told, which lookBackPi may fill; so does a read past the record's start that holds no whole
+// entry (one longer than the read): its leaf is unknown, not a path without a response. Pi's /tree
+// without a summary moves the leaf without writing an entry: the branch shows from the next entry
+// written.
 function takeBranch(record) {
+  if (record.leaf === null && !record.whole) return;
   const seen = new Set();
   for (let id = record.leaf; id !== null && !seen.has(id);) {
     seen.add(id);

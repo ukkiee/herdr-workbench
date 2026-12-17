@@ -2481,7 +2481,10 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   다음 응답까지 비운다. 그 응답은 활성 갈래의 것이다: Pi `buildSessionPath`처럼 마지막으로 쓴 항목에서 `parentId`를 따라 올라가 처음
   만나는 응답(그 사이의 압축·`context_edit`이면 없음)이고, `/tree`로 떠난 갈래의 응답은 아니다. 그래서 Pi 기록은 모든 줄을 파싱해
   `tree`(id → 부모·컨텍스트)를 쌓는다. 앞부분을 건너뛴 읽기에서 갈래가 읽은 바이트 밖으로 나가면 파일 순서의 값(lookback이 채움)을
-  쓴다. 토큰 합계는 그대로 모든 갈래다. 나머지 기록 읽기·셈·lookback·요약은 omp와 같은 코드(`pi-session.js`, `pi-summary.js` `PI_SCRIPT`)이고
+  쓴다. 그런 읽기에 온전한 항목이 하나도 없으면(도구 결과 한 줄이 읽은 크기보다 김) leaf를 모르는 것이라, 응답 없는 갈래로 보지
+  않고 컨텍스트를 모름으로 두어 lookback이 채운다. 모든 줄을 파싱하고 읽을 때마다 트리(Map)를 복사하는 값은 bun에서 512 KiB
+  첫 읽기(1,865줄) 약 0.6 ms, 항목 10만 개 트리에 한 줄 더하기 약 0.5 ms였다. QuickJS가 100배 남짓 느려도 작업 단계
+  한도(0.45초)에 못 미친다고 보지만 QuickJS에서 잰 값은 아니다. 토큰 합계는 그대로 모든 갈래다. 나머지 기록 읽기·셈·lookback·요약은 omp와 같은 코드(`pi-session.js`, `pi-summary.js` `PI_SCRIPT`)이고
   금액은 쓰지 않는다.
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
   기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾는다. 세션 파일은 모두 앞 16 KiB씩
