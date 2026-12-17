@@ -13,7 +13,7 @@
 //   columns at 0 (projectFork in packages/core/src/session/projector.ts of OpenCode 2.5.1): the
 //   copies, those up to the parent's last message before (or at) the fork's boundary, else those
 //   created before the fork when the parent is gone, set the context but aren't the fork's
-//   requests or compactions.
+//   requests, compactions or tool results.
 // - A revert staged but not committed leaves its messages in the record: they are drawn and
 //   counted, compactions after the revert's message too; the context alone stops before it.
 // - The totals are what OpenCode counted for each session (session_v2's token columns), the same
@@ -61,7 +61,12 @@ const USED = "(coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json
   + " + coalesce(json_extract(data, '$.tokens.cache.read'), 0) + coalesce(json_extract(data, '$.tokens.cache.write'), 0)) > 0";
 const COLS = "json_object('input', coalesce(sum(tokens_input), 0), 'output', coalesce(sum(tokens_output), 0), 'reasoning', coalesce(sum(tokens_reasoning), 0), 'read', coalesce(sum(tokens_cache_read), 0), 'write', coalesce(sum(tokens_cache_write), 0), 'files', count(*))";
 const SIZE = (item) => "(SELECT sum(length(json_extract(c.value, '$.text'))) FROM json_each(" + item + ", '$.state.content') c WHERE json_extract(c.value, '$.type') = 'text')";
-const DATA = FAM + " SELECT json_object("
+// cp: the last seq of the copies a fork holds, -1 for none.
+const DATA = FAM + ", cp(seq) AS (SELECT coalesce((SELECT CASE WHEN s.fork_session_id IS NULL THEN -1 ELSE coalesce("
+  + "(SELECT max(p.seq) FROM session_message p WHERE p.session_id = s.fork_session_id AND p.seq <= (SELECT b.seq FROM session_message b WHERE b.session_id = s.fork_session_id"
+  + " AND b.id = json_extract(s.fork_boundary, '$.messageID')) - CASE json_extract(s.fork_boundary, '$.type') WHEN 'before' THEN 1 ELSE 0 END),"
+  + "(SELECT max(m.seq) FROM session_message m WHERE m.session_id = s.id AND m.time_created < s.time_created), -1) END FROM session_v2 s WHERE s.id = " + lit(id) + "), -1))"
+  + " SELECT json_object("
   + "'msgs', (SELECT json_group_array(json(x)) FROM (SELECT json_array(seq, type, json_extract(data, '$.status'), json_extract(data, '$.time.created'), json_extract(data, '$.model.id'), json_type(data, '$.tokens'),"
   + " json_extract(data, '$.tokens.input'), json_extract(data, '$.tokens.output'), json_extract(data, '$.tokens.reasoning'), json_extract(data, '$.tokens.cache.read'), json_extract(data, '$.tokens.cache.write'), json_extract(data, '$.reason')) x"
   + " FROM session_message WHERE session_id = " + lit(id) + " AND type IN ('assistant', 'compaction') ORDER BY seq)),"
@@ -70,14 +75,11 @@ const DATA = FAM + " SELECT json_object("
   + " FROM session_message m, json_each(m.data, '$.content') j WHERE m.session_id = " + lit(id) + " AND m.type = 'assistant' AND json_extract(j.value, '$.type') = 'tool'"
   + " UNION ALL SELECT m.seq, json_extract(p.data, '$.name'), " + SIZE("p.data") + ", json_extract(p.data, '$.time.completed')"
   + " FROM session_part p JOIN session_message m ON m.id = p.message_id WHERE p.session_id = " + lit(id) + " AND p.type = 'tool')"
-  + " WHERE chars > 0 ORDER BY chars DESC, seq LIMIT " + Number(R.top) + ")),"
+  + " WHERE chars > 0 AND seq > (SELECT seq FROM cp) ORDER BY chars DESC, seq LIMIT " + Number(R.top) + ")),"
   + "'own', (SELECT " + COLS + " FROM session_v2 WHERE id = " + lit(id) + "),"
   + "'sub', (SELECT " + COLS + " FROM session_v2 WHERE id IN (SELECT id FROM fam) AND id <> " + lit(id) + "),"
   + "'subRequests', (SELECT count(*) FROM session_message WHERE session_id IN (SELECT id FROM fam WHERE id <> " + lit(id) + ") AND type IN ('assistant', 'compaction') AND " + USED + "),"
-  + "'copied', (SELECT CASE WHEN s.fork_session_id IS NULL THEN -1 ELSE coalesce("
-  + "(SELECT max(p.seq) FROM session_message p WHERE p.session_id = s.fork_session_id AND p.seq <= (SELECT b.seq FROM session_message b WHERE b.session_id = s.fork_session_id"
-  + " AND b.id = json_extract(s.fork_boundary, '$.messageID')) - CASE json_extract(s.fork_boundary, '$.type') WHEN 'before' THEN 1 ELSE 0 END),"
-  + "(SELECT max(m.seq) FROM session_message m WHERE m.session_id = s.id AND m.time_created < s.time_created), -1) END FROM session_v2 s WHERE s.id = " + lit(id) + "),"
+  + "'copied', (SELECT seq FROM cp),"
   + "'bound', (SELECT CASE WHEN json_extract(s.revert, '$.messageID') IS NULL THEN NULL ELSE coalesce((SELECT seq FROM session_message WHERE id = json_extract(s.revert, '$.messageID') AND session_id = s.id), -1) END FROM session_v2 s WHERE s.id = " + lit(id) + "))";
 const kindsOf = (c) => ({ input: n(c.input), write5m: n(c.write), write1h: 0, read: n(c.read), output: n(c.output) + n(c.reasoning) });
 function keepTop(list, item, max, by) {

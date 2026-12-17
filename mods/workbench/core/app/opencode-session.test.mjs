@@ -5,7 +5,8 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { makeDb, session, message, tokens, sql } from "../../../../tools/opencode-db.mjs";
@@ -43,7 +44,8 @@ function processes(procs, etime = "01:40") {
   fake("etime", etime + "\n");
   fake("comm", procs.map(([pid]) => `${pid} /opt/opencode/bin/opencode\n`).join("") + "99 /bin/zsh\n");
   fake("list", procs.map(([pid, , args]) => `${pid} ${etime} ${args}\n`).join(""));
-  fake("cwds", procs.map(([pid, cwd]) => `p${pid}\nfcwd\nn${cwd}\n`).join(""));
+  // A folder null: lsof names none for that process.
+  fake("cwds", procs.map(([pid, cwd]) => `p${pid}\nfcwd\n${cwd === null ? "" : `n${cwd}\n`}`).join(""));
 }
 // The query runs without sqlite3 on its PATH while noSqlite is set.
 let noSqlite = false;
@@ -65,7 +67,7 @@ const OPUS = { id: "claude-opus-5-5", providerID: "anthropic", variant: "high" }
 // The argv as OpenCode 2.5.1's parser reads it (packages/cli-rs/crates/cli/src/parse.rs): the
 // session --session or -s names, inline values of long and short flags, a boolean's literal value,
 // --continue (-c), --server, run's --worktree (-w), a subcommand, and a flag's word taken for no command.
-const ROOT0 = { command: null, session: null, fork: false, continued: false, server: null, worktree: null };
+const ROOT0 = { command: null, session: null, fork: false, continued: false, server: null, worktree: null, archived: false };
 assert.deepEqual(argvOf(["-s", "ses_1"]), { ...ROOT0, session: "ses_1" });
 assert.deepEqual(argvOf(["-s=ses_a"]), { ...ROOT0, session: "ses_a" });
 assert.deepEqual(argvOf(["--session=ses_2"]), { ...ROOT0, session: "ses_2" });
@@ -84,10 +86,15 @@ assert.deepEqual(argvOf(["run", "--server", "http://h:4096", "hi"]), { ...ROOT0,
 assert.deepEqual(argvOf(["run", "-w", "fix it"]), { ...ROOT0, command: "run", worktree: "" });
 assert.deepEqual(argvOf(["run", "--worktree=feat"]), { ...ROOT0, command: "run", worktree: "feat" });
 assert.deepEqual(argvOf(["--", "-s", "x"]), ROOT0);
-// A neighbour seen by ps: its args are one text, so only a non-writing subcommand right after the
-// program word clears it; anything else may write sessions.
+assert.deepEqual(argvOf(["run", "--archived", "hi"]), { ...ROOT0, command: "run", archived: true });
+// A neighbour seen by ps: its args are one text, so only a command that writes no session, right
+// after the program word, clears it: the server, session list and export, models. api (a request
+// to the server, a prompt too) and session import (new records) may write, as anything else.
 assert.deepEqual([writesSessions("/opt/opencode/bin/opencode serve --port 1"), writesSessions("opencode session list"),
-  writesSessions("opencode --prompt please serve lunch"), writesSessions("opencode"), writesSessions("opencode run hi")], [false, false, true, true, true]);
+  writesSessions("opencode session export ses_1"), writesSessions("opencode models"),
+  writesSessions("opencode --prompt please serve lunch"), writesSessions("opencode"), writesSessions("opencode run hi"),
+  writesSessions("opencode api session.prompt -d x"), writesSessions("opencode session import f.json"), writesSessions("opencode session")],
+  [false, false, false, false, true, true, true, true, true, true]);
 
 // No database yet: no session and no reason, so "first message" stands.
 processes([[ME, cwd, "opencode"]]);
@@ -226,6 +233,10 @@ assert.deepEqual([r.session?.id, r.pick.since], ["ses_b", T0 + 200000 - 1000]);
   session(db, { id: "ses_m2", directory: dir, updated: T0 + 510000 });
   f = await find({ pick: f.pick, id: "ses_m0", stamp: "x" }, T0 + 520000, named);
   assert.equal(f.session?.id, "ses_m2");
+  // Followed off the named session, the pick is a guess like any other: a neighbour crowds it.
+  processes([[ME, dir, "opencode -s ses_m0"], [5008, dir, "opencode"]], "00:10");
+  const moved = await find({ pick: f.pick, id: "ses_m2", stamp: "x" }, T0 + 525000, named);
+  assert.deepEqual([moved.session, moved.unrecorded], [null, { why: "crowded", count: 2 }]);
   // With a neighbour from the first read, the named session stays.
   processes([[ME, dir, "opencode -s ses_m0"], [5007, dir, "opencode"]], "00:10");
   f = await find(null, T0 + 530000, named);
@@ -258,6 +269,11 @@ assert.deepEqual([r.session?.id, r.unrecorded], ["ses_other", undefined]);
 processes([[ME, cwd, "opencode"], [5004, cwd, "/opt/opencode/bin/opencode --prompt please serve lunch"]]);
 r = await find(null, T0 + 300000);
 assert.deepEqual(r.unrecorded, { why: "crowded", count: 2 });
+// A neighbour whose folder lsof doesn't name may be in this one: it crowds the folder too. The
+// pids seen crowding it are told, for the other terminals' picks.
+processes([[ME, cwd, "opencode"], [5009, null, "/opt/opencode/bin/opencode"]]);
+r = await find(null, T0 + 300000);
+assert.deepEqual([r.unrecorded, r.seen], [{ why: "crowded", count: 2 }, [5009]]);
 
 // --continue opens the folder's newest top-level unarchived session, one older than the process
 // too; the TUI's --continue wins over its --session (OpenCode's startup.rs run), run's --session
@@ -281,6 +297,62 @@ assert.deepEqual(r.unrecorded, { why: "crowded", count: 2 });
   // Forking the continued one makes a new session: none of the folder changed since the start.
   r = await find(null, T0 + 1000, ["/opt/opencode/bin/opencode", "run", "-c", "--fork", "hi"]);
   assert.equal(r.session, null);
+}
+
+// run resolves its session once and sends its prompt there, without switching: the session -s
+// names stays for the whole run, and without one the first pick stays, though a session of the
+// folder is written later.
+{
+  const dir = join(base, "run");
+  processes([[ME, dir, "opencode run -s ses_r0 hi"]], "00:10");
+  session(db, { id: "ses_r0", directory: dir, updated: T0 + 100000 });
+  session(db, { id: "ses_r1", directory: dir, updated: T0 + 695000 });
+  const runNamed = ["/opt/opencode/bin/opencode", "run", "-s", "ses_r0", "hi"];
+  // Started at T0 + 689 s: ses_r1 is newer than ses_r0 and since the start.
+  let f = await find(null, T0 + 700000, runNamed);
+  assert.equal(f.session?.id, "ses_r0");
+  session(db, { id: "ses_r2", directory: dir, updated: T0 + 705000 });
+  f = await find({ pick: f.pick, id: "ses_r0", stamp: "x" }, T0 + 710000, runNamed);
+  assert.equal(f.session?.id, "ses_r0");
+  // A run that makes a new session, started at T0 + 699 s: ses_r2, then still ses_r2.
+  const runNew = ["/opt/opencode/bin/opencode", "run", "hi"];
+  f = await find(null, T0 + 710000, runNew);
+  assert.equal(f.session?.id, "ses_r2");
+  session(db, { id: "ses_r3", directory: dir, updated: T0 + 715000 });
+  f = await find({ pick: f.pick, id: "ses_r2", stamp: "x" }, T0 + 720000, runNew);
+  assert.equal(f.session?.id, "ses_r2");
+}
+// run -s <id> --fork makes a new session from <id>, in <id>'s folder (projectFork): the session
+// whose fork_session_id is <id>, made since the start, wherever it is; not <id> itself, nor a
+// session of the folder the run started in.
+{
+  const dir = join(base, "fork-from"), there = join(base, "fork-parent");
+  processes([[ME, dir, "opencode run -s ses_fp --fork hi"]], "00:10");
+  const forking = ["/opt/opencode/bin/opencode", "run", "-s", "ses_fp", "--fork", "hi"];
+  // Started at T0 + 796 s.
+  session(db, { id: "ses_fp", directory: there, updated: T0 + 805000 });
+  session(db, { id: "ses_fu", directory: dir, updated: T0 + 806000 });
+  session(db, { id: "ses_fo", directory: there, created: T0 + 700000, updated: T0 + 806500, fork: { from: "ses_fp", boundary: { type: "before", messageID: "ses_fp-1" } } });
+  let f = await find(null, T0 + 807000, forking);
+  assert.equal(f.session, null);
+  session(db, { id: "ses_fk", directory: there, created: T0 + 808000, updated: T0 + 809000, fork: { from: "ses_fp", boundary: { type: "before", messageID: "ses_fp-1" } } });
+  f = await find({ pick: f.pick, id: null, stamp: null }, T0 + 810000, forking);
+  assert.equal(f.session?.id, "ses_fk");
+  f = await find({ pick: f.pick, id: "ses_fk", stamp: "x" }, T0 + 820000, forking);
+  assert.equal(f.session?.id, "ses_fk");
+}
+// run --archived archives a new session before its first prompt (run.rs): with no session it is
+// made from to find it by, none is guessed and the reason is kept. A fork of a named session is
+// found by its source, archived too.
+{
+  const dir = join(base, "archived");
+  processes([[ME, dir, "opencode run --archived hi"]], "00:10");
+  session(db, { id: "ses_av", directory: dir, updated: T0 + 905000 });
+  let f = await find(null, T0 + 910000, ["/opt/opencode/bin/opencode", "run", "--archived", "hi"]);
+  assert.deepEqual([f.ok, f.session, f.pick, f.unrecorded], [true, null, null, { why: "archived" }]);
+  session(db, { id: "ses_ak", directory: dir, created: T0 + 906000, updated: T0 + 907000, archived: T0 + 906000, fork: { from: "ses_av", boundary: { type: "before", messageID: "ses_av-1" } } });
+  f = await find(null, T0 + 910000, ["/opt/opencode/bin/opencode", "run", "-s", "ses_av", "--fork", "--archived", "hi"]);
+  assert.equal(f.session?.id, "ses_ak");
 }
 
 // Another server, or run's new worktree: the session isn't in this database or folder, so none
@@ -320,6 +392,33 @@ processes([[ME, cwd, "opencode"]]);
 r = await find(null, T0 + 300000, ["/opt/opencode/bin/opencode", "--session=ses_new"]);
 assert.deepEqual([r.ok, r.session], [true, null]);
 
+// The folder as the real lsof names it, for a process (sleep under the name opencode) in a folder
+// named in Korean, with no locale set, as an app may run: it reaches the query byte for byte.
+{
+  const ko = join(base, "한글 repo");
+  const named = join(base, "named");
+  mkdirSync(ko);
+  mkdirSync(named);
+  symlinkSync("/bin/sleep", join(named, "opencode"));
+  const child = spawn(join(named, "opencode"), ["30"], { cwd: ko, stdio: "ignore" });
+  const closed = once(child, "close");
+  try {
+    await once(child, "spawn");
+    session(db, { id: "ses_ko", directory: ko, updated: Date.now() });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "LANG" && !key.startsWith("LC_")));
+    const real = { exec: async (command, args, options) => {
+      const run = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env });
+      if (run.error) throw run.error;
+      return { code: run.status, stdout: run.stdout, stderr: run.stderr };
+    } };
+    const found = await findOpenCodeSession(real, reader, home, child.pid, TUI, null, Date.now());
+    assert.deepEqual([found.ok, found.session?.id], [true, "ses_ko"]);
+  } finally {
+    child.kill();
+    await closed;
+  }
+}
+
 // The process gone: no session, no pick.
 flag("gone", true);
 r = await find(null, T0 + 300000);
@@ -342,9 +441,15 @@ r = await find(null, T0 + 300000);
 assert.deepEqual([r.ok, r.session, r.unrecorded], [true, null, { why: "noSqlite" }]);
 noSqlite = false;
 {
-  const holder = spawn("sqlite3", ["-init", "/dev/null", db], { stdio: ["pipe", "ignore", "ignore"] });
-  holder.stdin.write("BEGIN EXCLUSIVE;\n");
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // The holder prints a line once its transaction holds the lock; the read waits for that line.
+  const holder = spawn("sqlite3", ["-init", "/dev/null", db], { stdio: ["pipe", "pipe", "ignore"] });
+  let said = "";
+  const ready = new Promise((resolve, reject) => {
+    holder.stdout.on("data", (chunk) => { said += chunk; if (said.includes("held")) resolve(); });
+    holder.on("close", () => reject(new Error(`the lock holder ended: ${said}`)));
+  });
+  holder.stdin.write("BEGIN EXCLUSIVE;\nSELECT 'held';\n");
+  await ready;
   try {
     r = await find(null, T0 + 300000);
     assert.equal(r.ok, false);

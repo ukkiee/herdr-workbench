@@ -199,8 +199,10 @@ async function readPi(port, next) {
 // unless the process is gone, one of sqlite3 that picks the session and reads its values when they
 // changed (opencode-session.js findOpenCodeSession). picks[address]: what this terminal's next read
 // goes on from, kept from the read before when this one failed; the picks of terminals Herdr no
-// longer lists are dropped. waiting and unrecorded: readPi's (unrecorded: another OpenCode in the
-// folder, no sqlite3, or the session kept elsewhere).
+// longer lists are dropped, and those of the OpenCode processes this read saw beside it (seen)
+// remember the neighbour, so neither terminal follows the other's session whichever was read.
+// waiting and unrecorded: readPi's (unrecorded: another OpenCode in the folder, no sqlite3, the
+// session kept elsewhere, or archived by run --archived).
 async function readOpenCode(port, next) {
   const reader = readerByKey(next.kind);
   const terminals = port.workspace?.()?.terminals ?? [];
@@ -213,6 +215,8 @@ async function readOpenCode(port, next) {
   const kept = { pick: picks[next.address] ?? null, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null };
   const found = await findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv, kept, port.now());
   if (!found.ok) return { ...next, picks, fail: found.msg };
+  const seen = new Set(found.seen ?? []);
+  for (const [address, pick] of Object.entries(picks)) if (pick?.session && seen.has(pick.pid)) picks[address] = { ...pick, neighbour: true };
   if (!found.session) return { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null };
   const record = found.record ?? (found.session.id === next.session?.id ? next.record : null);
   return { ...next, session: found.session, record, picks: withPick(found.pick), unrecorded: null, waiting: false };

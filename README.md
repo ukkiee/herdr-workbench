@@ -1236,12 +1236,15 @@ time since the last response, and the tokens OpenCode counted for the session an
 sessions, with no amount, limits or version. OpenCode's records name no terminal, so the session
 is a guess: the newest session of the folder the OpenCode process runs in that changed since the
 process started. `--session` names the first one; `--continue` takes the folder's newest session,
-one older than the process too. A session of that folder written later than the one picked takes
-its place, so a new session in the TUI, or one it switches to, shows once it is written to. Once
-another OpenCode has run in that folder, the bar keeps the session picked until the process ends,
-so a session the other one wrote is never taken. While another OpenCode runs in the same folder, or when
-OpenCode runs with `--server` or `run --worktree` (its session is in another database or folder),
-the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
+one older than the process too; `run --session <id> --fork` takes the fork made from `<id>`,
+wherever it is. A session of that folder written later than the one picked takes its place, so a
+new session in the TUI, or one it switches to, shows once it is written to; `opencode run` doesn't
+switch, so the bar stays on its first pick. Once another OpenCode has run in that folder, the bar
+keeps the session picked until the process ends, in both terminals whichever you were looking at,
+so a session the other one wrote is never taken. While another OpenCode runs in the same folder
+(or one whose folder can't be read), when OpenCode runs with `--server` or `run --worktree` (its
+session is in another database or folder), or when `run --archived` makes a new session (archived
+from the start), the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
 does before the first message and without `sqlite3`. Each terminal keeps its own session while you
 move between them. On Windows it isn't read.
 
@@ -1287,10 +1290,11 @@ Claude Code agent after it, the tokens count on from where they were.
     OpenCode session on this computer, the same in tokens from its rows of OpenCode's database:
     its responses and its compactions' own calls with tokens are the requests, by the same rule in
     its sub-agents' sessions, which count in the totals and as sub-agent requests; a fork's messages
-    copied from its parent count for its context, not as its requests; the totals are what OpenCode
+    copied from its parent count for its context, not as its requests or tool results; the totals are what OpenCode
     counted for each session, and the largest tool results are measured in the database (no text
     leaves it), with no repeated results and no cache gone cold. Beside another OpenCode in the
-    folder, with `--server` or `run --worktree`, or without `sqlite3`, the tab says why.
+    folder, with `--server`, `run --worktree` or a new `run --archived` session, or without
+    `sqlite3`, the tab says why.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
@@ -1902,7 +1906,8 @@ no file is open.
   So can the session of one that started, wrote there and ended between two reads. A session the
   TUI switches to shows only once it is written to. After another OpenCode has run in the folder,
   the bar stays on the session it picked until the process ends, so a new session in the TUI isn't
-  followed then. With `--server` or `run --worktree` nothing is read. The database is read
+  followed then. A `--session` the TUI has switched away from is a guess like any other then. With
+  `--server` or `run --worktree` nothing is read, nor a new session of `run --archived`. The database is read
   at its default place only: `OPENCODE_DB`, `XDG_DATA_HOME` or another release channel aren't
   followed. Its tokens show no amount, limits or version, and Today and Accounts don't count them.
   Not on Windows.

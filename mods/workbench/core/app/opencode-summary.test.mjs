@@ -88,13 +88,18 @@ assert.deepEqual(summarize("ses_none"), { ok: true, missing: true });
 // 70 in, 10 out, 400 read: 480.
 session(db, { id: "ses_f", directory: "/w", created: T0 + 70000, updated: T0 + 80000, tokens: [70, 10, 0, 400, 0], fork: { from: "ses_a", boundary: { type: "before", messageID: "ses_a-5" } } });
 for (const seq of [1, 2, 3, 4]) sql(db, `INSERT INTO session_message SELECT 'fk_' || seq, 'ses_f', type, seq, time_created, time_updated, data FROM session_message WHERE id = 'ses_a-${seq}';`);
+// The copies' tool results are the parent's: bash (500 characters) in seq 2's content and read
+// (1,200) in a part of seq 4. Neither is the fork's, so neither is listed.
+part(db, "ses_f", "fk_4", 0, "tool", tool("read", "y".repeat(1200), T0 + 31000));
 {
   const fresh = summarize("ses_f", "", T0 + 90000);
-  assert.deepEqual([fresh.requests, fresh.bars, fresh.top.length, fresh.compacted, fresh.context, fresh.totals.tokens], [0, [], 0, 0, 360, 480]);
-  message(db, "ses_f", 6, "assistant", assistant(T0 + 75000, tokens(70, 10, 0, 400, 0)), { created: T0 + 75000 });
+  assert.deepEqual([fresh.requests, fresh.bars, fresh.top.length, fresh.compacted, fresh.context, fresh.totals.tokens, fresh.tools], [0, [], 0, 0, 360, 480, []]);
+  // Its own request calls edit (100 characters), listed with the request after it: the second.
+  message(db, "ses_f", 6, "assistant", assistant(T0 + 75000, tokens(70, 10, 0, 400, 0), [tool("edit", "e".repeat(100), T0 + 76000)]), { created: T0 + 75000 });
   const f = summarize("ses_f", "", T0 + 90000);
   assert.deepEqual([f.requests, f.bars, f.top.map((one) => [one.n, one.tokens]), f.main.tokens, f.compacted, f.context],
     [1, [480], [[1, 480]], 480, 0, 480]);
+  assert.deepEqual(f.tools.map((one) => [one.name, one.chars, one.n]), [["edit", 100, 2]]);
   assert.equal(f.recent.minutes.reduce((a, b) => a + b, 0), 480);
 }
 

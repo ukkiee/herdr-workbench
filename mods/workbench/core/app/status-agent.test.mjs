@@ -569,4 +569,32 @@ for (const one of AGENT_READERS) {
   read = await readAgent(ocPort, read, a);
   assert.equal(read.session?.id, "ses_a");
 }
+// The overlap is remembered for both terminals whichever is read: A picks its session, focus moves
+// straight to B, whose read alone sees both; B writes a session and ends; back on A, A's session.
+{
+  const ocProgram = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  const a = agent("t9", "p9", "s1", { app: "opencode", program: ocProgram });
+  const b = agent("t8", "p8", "s1", { app: "opencode", program: ocProgram });
+  ws = { focused: { space: "s1", pane: "p9", terminal: "t9" }, agents: [a, b], spaces,
+    terminals: [{ address: "t9", foreground: { pid: 9090, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w3" } },
+      { address: "t8", foreground: { pid: 8080, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w3" } }] };
+  const dbFile = join(home, ".local/share/opencode/opencode.db");
+  ocSession(dbFile, { id: "ses_w3a", directory: "/w3", updated: clock - 30000 });
+  let procs = "@@procs\n9090\t100\t/w3\t/opt/bin/opencode\n";
+  const ocPort = { ...port, exec: async (command, args, options) => {
+    if (args[1] === OC_FIND) return { code: 0, stdout: procs, stderr: "" };
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  let read = await readAgent(ocPort, null, a);
+  assert.equal(read.session?.id, "ses_w3a");
+  procs = "@@procs\n9090\t100\t/w3\t/opt/bin/opencode\n8080\t5\t/w3\t/opt/bin/opencode\n";
+  read = await readAgent(ocPort, read, b);
+  assert.deepEqual([read.unrecorded, read.picks.t9.neighbour], [{ why: "crowded", count: 2 }, true]);
+  ocSession(dbFile, { id: "ses_w3b", directory: "/w3", updated: clock + 5000 });
+  procs = "@@procs\n9090\t110\t/w3\t/opt/bin/opencode\n";
+  clock += 10000;
+  read = await readAgent(ocPort, read, a);
+  assert.equal(read.session?.id, "ses_w3a");
+}
 console.log("ok");
