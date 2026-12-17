@@ -1211,10 +1211,12 @@ shows its name and icon alone.
 
 A Pi or omp agent on this computer shows the model and its thinking level, the context as the
 agent counts it (Pi the last response's whole usage, omp what the last request sent; none after a
-compaction until the next response) out of the window Workbench knows for that model, the cache
-and the tokens, with no amount, limits or version. Neither writes a record before the first
-message; until then, and for a Pi whose folder another Pi runs in, the bar shows its name and
-icon alone and This session says why.
+compaction, or omp's `/clear`, until the next response) out of the window Workbench knows for
+the model of that response, the cache and the tokens, with no amount (the tooltip says Workbench
+doesn't count amounts for the agent), limits or version. Neither writes a record before the first
+message; until then, for a Pi whose folder another Pi runs in, and for an omp run with
+`--no-session`, the bar shows its name and icon alone, and a press opens This session on why. On
+Windows neither is read: its name and icon alone, as an agent Workbench doesn't read.
 
 An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, Pi and omp)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
@@ -1250,8 +1252,9 @@ Claude Code agent after it, the tokens count on from where they were.
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
     say (the header has no amount for a Codex session). For a Pi or omp session on this computer,
     the same in tokens from its whole record: every model call it records counts, a branch left
-    behind in its session tree too, the context now as the Agent Section shows it, no cache gone
-    cold and no sub-agents. Until the agent writes its record the tab says there is none yet, and
+    behind in its session tree too (for omp also its auxiliary calls and its task tool's sub-agent
+    usage, each call by the total omp wrote), the context now as the Agent Section shows it, no
+    cache gone cold and no sub-agents. Until the agent writes its record the tab says there is none yet, and
     with more than one Pi in the folder it says it can't tell which record is this one's.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
@@ -1442,10 +1445,12 @@ no file is open.
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
       a new rollout's first line and last `turn_context` line once with `head` and `grep`,
       then the bytes it grew by with `tail`;
-    - for an omp agent, it runs `ps -o tty=` for the agent's process and reads, with `head`, the
-      note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`; for a Pi agent,
-      `ps -o lstart=` and `stat` over its folder's records under `~/.pi/agent/sessions/`; then
-      the record's new bytes with `tail`.
+    - for an omp agent, it runs `ps -o tty= -o args=` for the agent's process and reads, with
+      `head`, the note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`; for a
+      Pi agent, `ps -o lstart=`, one `stat` over its folder's records under
+      `~/.pi/agent/sessions/` and `head` of the newest ones' first line; then the record's new
+      bytes with `tail`, and when the first read holds no response, `tail`, `grep` and `awk`
+      over up to 16 MiB before it, once.
   - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
     repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
     when Herdr's folder watch sees a terminal's git change the repository's git folder (this
@@ -1841,12 +1846,14 @@ no file is open.
   and without its sub-agents, whose rollouts it doesn't read. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **Pi's record is a guess.** Pi leaves no trace of the record a terminal writes, so the bar
-  takes the newest record of the terminal's folder changed since Pi started. With more than one
-  Pi in one folder it takes none and This session says so, and a session resumed from an older
-  record isn't found. omp is found exactly, by the note it keeps per terminal. Both are read on
-  this computer only, from `~/.pi/agent` and `~/.omp/agent` (a folder moved elsewhere by the
-  agent's settings isn't followed). Their tokens count from where the bar started reading, they
-  show no amount, limits or version, and Today and Accounts don't count them.
+  takes the newest record of the terminal's folder changed since Pi started whose first line
+  names that folder. With more than one Pi in one folder it takes none and This session says so,
+  and a session resumed from an older record isn't found. omp is found exactly, by the note it
+  keeps per terminal. Both are read on this computer only, and not on Windows, from
+  `~/.pi/agent` and `~/.omp/agent` (a folder moved elsewhere by the agent's settings isn't
+  followed). Their tokens count from where the bar started reading (the last 512 KiB at first;
+  when those hold no response, the model and context come from the last one in the 16 MiB
+  before), they show no amount, limits or version, and Today and Accounts don't count them.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds

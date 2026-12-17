@@ -6,15 +6,20 @@
 //
 // Gotchas:
 // - A request is every model call the record names with usage: an assistant message (an aborted or
-//   failed one too, when it used tokens), a usage entry, a compaction's or branch summary's usage,
-//   and a tool result's own model work. Entries form a tree (id, parentId); the branches left by
+//   failed one too, when it used tokens), a usage entry (omp's model_usage too), a compaction's or
+//   branch summary's usage, and a tool result's own model work (omp's task tool keeps it under
+//   details). Entries form a tree (id, parentId); the branches left by
 //   going back in it count as well, as their tokens were spent, as Pi's own session totals count
 //   them. omp's own totals count the active messages only, so its numbers can be lower.
-// - A call's tokens are its input, output (reasoning inside), cache read and cache write, which
-//   add up to the agents' totalTokens. cacheWrite1h is part of cacheWrite.
+// - A call's tokens are the totalTokens the agent wrote, else its input, output (reasoning
+//   inside), cache read and cache write. omp puts orchestration tokens some providers report apart
+//   into totalTokens; they are added to their kinds here, so the kinds add up to it. cacheWrite1h
+//   is part of cacheWrite.
 // - The context is the agent's own count (pi-session.js contextOf, of which this holds a copy for
-//   node; pi-summary.test.mjs compares the two). After a compaction it is unknown (null) until the
-//   next response. The record names no window: the mod adds its table's (session-helper.js).
+//   node; pi-summary.test.mjs compares the two). After a compaction or omp's /clear
+//   (reset_boundary) it is unknown (null) until the next response. The record names no window: the
+//   mod adds its table's for model, the model of the response the context is from
+//   (session-helper.js).
 // - Both agents write an amount of money per call, subscriptions included; it isn't used.
 // - Neither agent records a cache lifetime, so no cache goes cold here.
 
@@ -60,13 +65,14 @@ function contextOf(m) {
   return Math.max(0, sent - n(s && s.historyRewriteTokensRemoved));
 }
 const main = [], tools = [], compactions = [], breaks = [], repeats = new Map();
-let model = null, context = null, compacted = 0;
+let model = null, context = null, contextModel = null, compacted = 0;
 const place = () => main.length;
 function request(at, u, from) {
   if (!u || typeof u !== "object") return;
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
-  const t = { input: n(u.input), write5m: write - w1, write1h: w1, read: n(u.cacheRead), output: n(u.output) };
-  const tokens = t.input + t.write5m + t.write1h + t.read + t.output;
+  const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
+  const t = { input: n(u.input) + n(o.input), write5m: write - w1, write1h: w1, read: n(u.cacheRead) + n(o.cacheRead), output: n(u.output) + n(o.output) };
+  const tokens = n(u.totalTokens) || t.input + t.write5m + t.write1h + t.read + t.output;
   if (!tokens) return;
   main.push({ at: Number.isFinite(at) ? at : null, model: String(from || model || "?").slice(0, 60), t, tokens });
 }
@@ -81,7 +87,12 @@ function result(at, m) {
   if (one) one.count++;
   else repeats.set(h, { name: name.slice(0, 80), chars: text.length, count: 1 });
 }
-const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"'];
+const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"'];
+function toolUsage(m) {
+  if (m.usage && typeof m.usage === "object") return m.usage;
+  const inner = m.toolName === "task" && m.details ? m.details.usage : null;
+  return inner && typeof inner === "object" ? inner : null;
+}
 function take(line) {
   if (!MARKS.some((m) => line.includes(m))) return;
   const o = parse(line);
@@ -91,24 +102,33 @@ function take(line) {
     request(at, o.usage, null);
     compacted++;
     breaks.push(place());
-    compactions.push({ at: Number.isFinite(at) ? at : null, n: place(), trigger: null, pre: n(o.tokensBefore), post: 0 });
+    compactions.push({ at: Number.isFinite(at) ? at : null, n: place(), trigger: null, pre: n(o.tokensBefore), post: n(o.tokensAfter) });
     if (compactions.length > R.compactions) compactions.shift();
     context = null;
+    contextModel = null;
     return;
   }
-  if (o.type === "usage" || o.type === "branch_summary") return request(at, o.usage, typeof o.model === "string" ? o.model : null);
+  if (o.type === "reset_boundary") {
+    context = null;
+    contextModel = null;
+    return;
+  }
+  if (o.type === "usage" || o.type === "branch_summary" || o.type === "model_usage") return request(at, o.usage, typeof o.model === "string" ? o.model : null);
   const m = o.type === "message" ? o.message : null;
   if (!m || typeof m !== "object") return;
   if (m.role === "toolResult") {
     result(at, m);
-    request(at, m.usage, null);
+    request(at, toolUsage(m), null);
     return;
   }
   if (m.role !== "assistant") return;
   if (typeof m.model === "string") model = m.model;
   request(at, m.usage, null);
   const used = contextOf(m);
-  if (used !== null) context = used;
+  if (used !== null) {
+    context = used;
+    contextModel = typeof m.model === "string" ? m.model : null;
+  }
 }
 const timeOf = (one) => (one && Number.isFinite(one.at) ? one.at : null);
 function statOf(at) {
@@ -149,7 +169,7 @@ async function run() {
   return {
     ok: true, stamp, requests: main.length, priced: false, unit: "tokens", per, bars, spans, marks, first: timeOf(main[0]), last: timeOf(last),
     totals, costs: null, main: { tokens: totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top, tools, compactions, compacted, hints: { cold: null, repeated }, model: last ? last.model : model, context, window: null,
+    top, tools, compactions, compacted, hints: { cold: null, repeated }, model: contextModel || model || (last ? last.model : null), context, window: null,
     recent: { at: NOW, minutes },
   };
 }

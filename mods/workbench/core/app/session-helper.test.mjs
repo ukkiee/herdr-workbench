@@ -267,6 +267,9 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   // Pi and omp: the record found, none written yet, or Pi's folder shared by another Pi.
   assert.deepEqual(summaryTarget({ address: "t1", kind: "pi", session: { path: "/h/.pi/agent/sessions/--w--/a.jsonl" } }), { path: "/h/.pi/agent/sessions/--w--/a.jsonl", on: null, address: "t1", kind: "pi" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null }), { none: { key: "status.agent.noRecordYet", args: {} } });
+  // omp takes a session file named without .jsonl (its --session): the breadcrumb names it.
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: { path: "/w/.omp-sessions/work" } }), { path: "/w/.omp-sessions/work", on: null, address: "t1", kind: "omp" });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session: { path: "/w/work" } }), { none: { key: "status.agent.noSession", args: {} } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "pi", session: null, crowded: true }), { none: { key: "status.agent.piCrowded", args: { name: "Pi" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "pi", session: null, crowded: true }, "My Pi"), { none: { key: "status.agent.piCrowded", args: { name: "My Pi" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", machine: "far", unread: true, name: "Codex", session: null }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });

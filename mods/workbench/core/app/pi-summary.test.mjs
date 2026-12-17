@@ -98,3 +98,43 @@ const NOW = T0 + 2 * HOUR + 30000;
     assert.equal(takePiRecord(null, chunk, kind).context, summarize(script, record).context, kind);
   }
 }
+
+// omp's calls in the popup as on the bar (pi-session.test.mjs has the same record): an assistant
+// response whose usage carries orchestration (100 in, 20 out, plus 25 in and 5 out: 150, as omp's
+// totalTokens), a model_usage entry (50), a task result's usage under details (360), a second
+// response (215). 775 tokens, 4 requests; /clear's reset_boundary empties the context and is no
+// compaction. A compaction that records tokensAfter keeps it.
+{
+  const u = (input, output, cacheRead, more = {}) => ({ input, output, cacheRead, cacheWrite: 0, totalTokens: input + output + cacheRead, cost: { total: 0 }, ...more });
+  const ompAssistant = (id, parent, at, model, usage) => entry(id, parent, at, { type: "message", message: { role: "assistant", content: [], api: "openai-responses", provider: "openai", model, usage, stopReason: "stop", timestamp: at } });
+  const o = join(base, "omp.jsonl");
+  const lines = [
+    JSON.stringify({ type: "session", version: 3, id: "o", timestamp: iso(T0), cwd: "/w" }),
+    ompAssistant("o1", null, T0 + 1000, "gpt-test-1", u(100, 20, 0, { orchestration: { input: 25, output: 5 }, totalTokens: 150 })),
+    entry("mu", "o1", T0 + 1100, { type: "model_usage", purpose: "title", api: "openai-responses", provider: "openai", model: "tiny-1", usage: u(40, 10, 0), stopReason: "stop" }),
+    entry("tr", "o1", T0 + 1200, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [{ type: "text", text: "done" }], details: { usage: u(300, 60, 0) }, isError: false, timestamp: T0 + 1200 } }),
+    ompAssistant("o2", "tr", T0 + 2000, "gpt-test-2", u(10, 5, 200)),
+  ];
+  writeFileSync(o, lines.join("\n") + "\n");
+  let s = summarize(OMP_SCRIPT, o, "", T0 + 3000);
+  assert.deepEqual([s.requests, s.totals.tokens, s.bars, s.context, s.model], [4, 775, [150, 50, 360, 215], 210, "gpt-test-2"]);
+  assert.deepEqual([s.totals.input, s.totals.output, s.totals.read], [475, 100, 200], "orchestration's tokens in their kinds");
+  writeFileSync(o, [...lines, entry("rb", "o2", T0 + 2500, { type: "reset_boundary" })].join("\n") + "\n");
+  s = summarize(OMP_SCRIPT, o, "", T0 + 3000);
+  assert.deepEqual([s.totals.tokens, s.context, s.compacted], [775, null, 0]);
+  writeFileSync(o, [...lines, entry("c", "o2", T0 + 2500, { type: "compaction", summary: "s", firstKeptEntryId: "o2", tokensBefore: 9000, tokensAfter: 1200 })].join("\n") + "\n");
+  assert.deepEqual(summarize(OMP_SCRIPT, o, "", T0 + 3000).compactions, [{ at: T0 + 2500, n: 4, trigger: null, pre: 9000, post: 1200 }]);
+}
+
+// The model the popup's window goes by is the response's whose context it shows, not a later
+// usage entry's on another model, as on the bar (pi-session.js contextModel).
+{
+  const w = join(base, "window.jsonl");
+  writeFileSync(w, [
+    JSON.stringify({ type: "session", version: 3, id: "w", timestamp: iso(T0), cwd: "/w" }),
+    assistant("a1", null, T0 + 1000, usage(10, 20, 3000, 100)),
+    entry("x", "a1", T0 + 2000, { type: "usage", kind: "side", provider: "openai", model: "gpt-side-1", usage: usage(5, 5, 0, 0) }),
+  ].join("\n") + "\n");
+  const s = summarize(PI_SCRIPT, w, "", T0 + 3000);
+  assert.deepEqual([s.model, s.context, s.top.find((one) => one.n === 2)?.model], ["claude-opus-5-5", 3130, "gpt-side-1"]);
+}

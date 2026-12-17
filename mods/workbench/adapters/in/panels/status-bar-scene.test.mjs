@@ -1032,6 +1032,45 @@ const ghAnswer = async (cmd, args) => {
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
+// A Pi or omp agent with no record told yet: omp's breadcrumb isn't there before the first
+// message, and a Pi agent shares its folder with another Pi agent. The model item shows Herdr's
+// name and icon for the program, and a press opens the Agent popup on the reason.
+{
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  const omp = { key: "omp", name: "omp", icon: "icons/omp.svg", tint: true, agent: true };
+  answer = async (command, args) => {
+    const script = args[1];
+    if (script.startsWith("home=")) return { code: 0, stdout: "", stderr: "" };
+    if (script.startsWith("how=")) return { code: 0, stdout: "@@none\n", stderr: "" };
+    return { code: 0, stdout: BUNDLE, stderr: "" };
+  };
+  const scenes = [
+    ["omp", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "omp", program: omp, status: "idle" }],
+      terminals: [{ address: "t1", foreground: { pid: 7171, cwd: "/work/app" } }] }, { key: "status.agent.noRecordYet", args: {} }],
+    ["Pi", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "pi", program: pi, status: "idle" }, { address: "t2", pane: "p2", space: "s1", app: "pi", program: pi, status: "idle" }],
+      terminals: [{ address: "t1", foreground: { pid: 7272, cwd: "/work/app" } }, { address: "t2", foreground: { pid: 7373, cwd: "/work/app" } }] }, { key: "status.agent.piCrowded", args: { name: "Pi" } }],
+  ];
+  for (const [name, extra, why] of scenes) {
+    files = {};
+    ws = { focused: { space: "s1", tab: "s1-t", pane: "p1", terminal: "t1", shown: null, agent: null, cwd: "/work/app" }, spaces: [{ id: "s1", machine: null }], ...extra };
+    const { bar, h } = open();
+    bar.where = () => ({ folder: null, on: null, space: null });
+    ring(h, "after", 0);
+    await h.settle();
+    const shown = find(bar.render(h.cx), "status-left")[0].children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
+    assert.deepEqual(shown.map((n) => [n.calls.id[0].split("~")[0].slice("status-item-".length), textOf(n)]), [["model", name]], name);
+    const press = shown[0].calls.on_mouse_down;
+    assert.ok(press, `${name}: the model item takes a press`);
+    bar.presses = popupPress();
+    bar.bus = { wait: () => new Promise(() => {}) };
+    const before = overlays.length;
+    press[1]({ position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } }, h.cx);
+    assert.equal(overlays.length, before + 1, `${name}: the press opens the Agent popup`);
+    assert.deepEqual([overlays.at(-1).props.view, overlays.at(-1).props.target], ["agent-popup", { none: why }]);
+  }
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
 // Where a popup opened from the bar ends: 2 px above the bar's top, at zoom 1 and 0.9, from a
 // System item, the settings button or a right press on the bar (barBoxes).
 {

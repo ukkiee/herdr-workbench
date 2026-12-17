@@ -291,7 +291,7 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
 {
   const bin = join(home, "fake-bin");
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "ps"), '#!/bin/sh\nd=$(dirname "$0"); case "$2" in tty=) cat "$d/tty";; lstart=) cat "$d/lstart";; esac\n');
+  writeFileSync(join(bin, "ps"), '#!/bin/sh\nd=$(dirname "$0"); case "$*" in *tty=*) cat "$d/tty";; *lstart=*) cat "$d/lstart";; esac\n');
   chmodSync(join(bin, "ps"), 0o755);
   writeFileSync(join(bin, "lstart"), "Tue Dec  1 18:59:00 2026\n");
   writeFileSync(join(bin, "tty"), "ttys007\n");
@@ -331,7 +331,7 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   assert.deepEqual(values.model, { name: "Opus 5.5", model: "claude-opus-5-5", provider: "anthropic", effort: "high", agent: "Pi", icon: "icons/pi.svg", tint: true });
   assert.deepEqual(values.context, { used: 6000, window: windowOf("claude-opus-5-5").window, compactAt: null }, "Pi's context: the whole usage; the window from the mod's table");
   assert.deepEqual(values.cache, { idle: 60000, at: at + 1000, agent: "Pi" });
-  assert.deepEqual(values.tokens, { tokens: 6000, cost: null, since: null, asOf: values.tokens.asOf });
+  assert.deepEqual(values.tokens, { tokens: 6000, cost: null, since: null, asOf: values.tokens.asOf, noCost: true }, "no money counted: not a model without a price");
   assert.deepEqual([values.limits, values.version, limitsFailure(read)], [null, null, null]);
 
   // Another Pi in the same folder: neither record is picked, and nothing is read past the folders.
@@ -366,6 +366,18 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   assert.deepEqual(agentValues(read, omp, clock), { model: { name: "omp", model: null, effort: null, agent: null, icon: "icons/omp.svg", tint: true }, context: null, cache: null, tokens: null, limits: null, version: null });
   // With no foreground process there is no agent to name.
   assert.equal(agentValues({ ...read, pid: null }, omp, clock), null);
+  // A record read whose bytes hold no response yet (none written, or none found before them):
+  // the name alone, so the session stays one a press opens.
+  const bare = agentValues({ ...read, session: { path: ompRecord }, record: { inode: "1", offset: 9, whole: false, since: null, tokens: 0, model: null, effort: null, context: null, contextModel: null, at: null } }, omp, clock);
+  assert.deepEqual(bare, { model: { name: "omp", model: null, effort: null, agent: null, icon: "icons/omp.svg", tint: true }, context: null, cache: null, tokens: null, limits: null, version: null });
+
+  // On Windows neither is read: the name and icon alone, as an agent the table doesn't read, and
+  // no command runs.
+  const windows = { ...piPort, snapshot: () => ({ visible: true, platform: "windows" }) };
+  execs = 0;
+  read = await readAgent(windows, null, omp);
+  assert.deepEqual([read.unread, read.kind, read.name, execs], [true, "omp", "omp", 0]);
+  assert.deepEqual(agentValues(read, omp, clock).model, { name: "omp", model: null, effort: null, agent: null, icon: "icons/omp.svg", tint: true });
 }
 
 // Every entry of the reader table has its read and values here, and a read on another machine

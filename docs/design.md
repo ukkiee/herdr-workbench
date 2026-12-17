@@ -2289,18 +2289,33 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   지난 시간이고, 한도는 마지막 `rate_limits`다.
 - **omp는 터미널마다 남기는 메모로, Pi는 폴더와 시작 시각으로 찾는다**(`pi-session.js`). 둘 다 세션 하나를
   `<에이전트 폴더>/sessions/--<cwd>--/` 아래 JSONL 하나로 쓰고(표의 `dir`), 첫 메시지 전에는 쓰지 않는다. omp는 터미널(TTY)마다
-  `terminal-sessions/<tty>`에 cwd·세션 파일·(아직 안 썼으면) `fresh`를 적어 두어, foreground 프로세스의 `ps -o tty=`로 그 파일을
-  읽고 cwd가 그 터미널의 것과 같을 때만 믿는다. Pi는 그런 흔적이 없고 기록을 쓸 때마다 열고 닫아 `lsof`로도 못 찾는다. 그래서
-  터미널 폴더의 세션 폴더에서, 수정 시각이 프로세스 시작(`ps -o lstart=`, 초 단위) 이후인 가장 최근 파일을 고른다. 같은 폴더에서
-  이 컴퓨터의 Pi 에이전트가 둘 이상 돌면 어느 기록이 누구 것인지 가릴 수 없어 고르지 않고(`crowded`), This session이 그 이유를
-  말한다. 이유: 틀린 세션의 숫자를 보이는 것보다 비워 두는 편이 낫다. 컨텍스트는 각 에이전트가 자기 화면에 쓰는 정의를 그대로
+  `terminal-sessions/<터미널 id>`에 cwd·세션 파일·(아직 안 썼으면) `fresh`를 적어 두어, foreground 프로세스의 `ps -o tty=`로 그
+  파일을 읽고 cwd가 그 터미널의 것과 같을 때만 믿는다. 터미널 id는 tty 장치 경로에서 `/dev/`를 떼고 `/`를 `-`로 바꾼 것이라
+  (omp `ttyid.ts` `getTerminalId`) Linux의 `pts/3`은 `pts-3`이다. `--no-session`으로 띄운 omp는 메모를 바꾸지 않아 남은 메모가
+  앞 세션의 것이므로, 같은 `ps`의 `args`에 그 인자가 있으면 메모를 쓰지 않는다. Pi는 그런 흔적이 없고 기록을 쓸 때마다 열고 닫아
+  `lsof`로도 못 찾는다. 그래서 터미널 폴더의 세션 폴더에서, 수정 시각이 프로세스 시작(`ps -o lstart=`, 초 단위) 이후이고 첫 줄
+  (세션 머리줄)의 `cwd`가 터미널 폴더인 가장 최근 파일을 고른다: `/a-b`와 `/a/b`는 같은 세션 폴더 이름이 되기 때문이다(Pi
+  자신도 머리줄 cwd로 거른다, `session-manager.js` `sessionCwdMatches`). 파일마다 `stat`을 띄우면 기록 1,000개에 몇 초가 걸려
+  `stat` 한 번으로 모든 파일의 시각을 받고(GNU `-c`와 BSD `-f`는 폴더에 `-c`를 먼저 돌려 고른다: GNU에서 `-f`는 파일 시스템
+  정보를 찍고 실패해, 두 형식을 이어 돌리면 출력이 섞인다), 가장 새 `PI_CANDIDATES`개만 머리줄과 함께 넘긴다. `ps`가 출력 없이
+  1로 끝나면 프로세스가 끝난 것이고, 그 밖의 실패(실행 거부 등)는 읽기 실패다: 둘을 섞으면 앞 값을 지우고 기다림으로 보인다. 같은
+  폴더에서 이 컴퓨터의 Pi 에이전트가 둘 이상 돌면 어느 기록이 누구 것인지 가릴 수 없어 고르지 않고(`crowded`), This session이
+  그 이유를 말한다. 이유: 틀린 세션의 숫자를 보이는 것보다 비워 두는 편이 낫다. 프로세스는 있는데 기록을 가리지 못한 동안
+  (`waiting`)과 읽은 바이트에 응답이 아직 없는 동안에는 model 항목이 이름만 보이고, 누르면 This session이 이유를 말한다:
+  이유를 열 항목이 없으면 이유도 보이지 않는다. Windows에는 `sh`·`ps`·`stat`이 없어 Pi·omp는 읽지 않는 에이전트로 둔다. 컨텍스트는 각 에이전트가 자기 화면에 쓰는 정의를 그대로
   따른다: Pi는 마지막 응답 usage의 `totalTokens`(Pi `calculateContextTokens`), omp는 그 요청이 보낸 양(`contextSnapshot.promptTokens`,
   없으면 `contextTokens`, 없으면 입력·캐시 읽기·쓰기, 거기서 `historyRewriteTokensRemoved`를 뺌, omp `correctedPromptTokens`).
-  둘 다 압축 뒤 다음 응답까지는 모르는 값이라 비운다. 두 에이전트가 화면에서 더하는 "마지막 응답 뒤 메시지의 어림"은 더하지
-  않는다. 창은 기록에 없어 `claude-models.js`의 그 모델 창을 쓰고, 모르는 모델이면 창 없이 보인다. 토큰은 읽은 바이트 안의 모든
-  모델 호출(응답, usage 항목, 압축·갈래 요약, 도구 결과의 자체 호출)을 트리의 버려진 갈래까지 센다: 쓴 토큰이기 때문이고, Pi
-  자신의 세션 합계도 그렇게 센다(omp 자신의 합계는 지금 대화의 메시지만 센다). 두 에이전트가 적은 금액은 구독에서도 적혀
-  쓰지 않는다.
+  둘 다 압축 뒤, omp는 `/clear`가 쓰는 `reset_boundary` 뒤에도 다음 응답까지는 모르는 값이라 비운다(합계와 압축 수는 그대로).
+  컨텍스트에서는 omp가 따로 적는 orchestration 토큰을 뺀다(보낸 양이 아니다). 두 에이전트가 화면에서 더하는 "마지막 응답 뒤 메시지의 어림"은 더하지
+  않는다. 창은 기록에 없어 `claude-models.js`에서 그 컨텍스트를 낸 응답의 모델 창을 쓰고(`contextModel`: 뒤의 usage 항목이 다른
+  모델이어도 창은 그 응답의 것), 모르는 모델이면 창 없이 보인다. 토큰은 읽은 바이트 안의 모든 모델 호출(응답, usage·omp
+  `model_usage` 항목, 압축·갈래 요약, 도구 결과의 자체 호출, omp task 도구 결과의 `details.usage`)을 트리의 버려진 갈래까지 센다: 쓴
+  토큰이기 때문이고, Pi 자신의 세션 합계도 그렇게 센다(omp 자신의 합계는 지금 대화의 메시지만 센다). 호출 하나의 토큰은 에이전트가
+  적은 `totalTokens`다: omp는 일부 제공자가 따로 알리는 orchestration 토큰을 거기 넣는다. 두 에이전트가 적은 금액은 구독에서도
+  적혀 쓰지 않고, 그래서 토큰 툴팁은 "이 모델의 정가 없음"이 아니라 이 에이전트는 금액을 세지 않는다고 말한다(`noCost`). omp가
+  생각 수준을 `null`로 적으면(모델에 정한 수준이 없음) 보이던 수준을 지운다. 처음 읽은 꼬리 512 KiB에 응답이 없으면(큰 도구 결과
+  하나) `lookBackPi`가 그 앞 `LOOK_BACK`(16 MiB)에서 `grep`으로 마지막 응답 후보 `LOOK_LINES`개만 받아 모델·수준·시각을 채운다
+  (그 뒤에 압축이나 reset이 있으면 컨텍스트는 비운다. 더 새 후보를 읽지 못하면 모르는 값으로 둔다).
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
   기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾는다. 세션 파일은 모두 앞 16 KiB씩
   돌려주지만 답 후보는 `findSession`과 같은 규칙(pid가 맞고 `updatedAt`, 없으면 `startedAt`이 가장 새 것, 같으면 먼저 것)으로
@@ -2332,7 +2347,8 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   다른 기계의 세션은 그 기계에서 돌린다. 요약은 기록 읽기 표에서 `summary`인 항목만 하고, 어느 스크립트로 읽을지는
   `SUMMARY_SCRIPTS`가 표의 key로 정한다(Claude Code는 `SESSION_SCRIPT`, Codex는 `codex-summary.js` `CODEX_SCRIPT`, Pi·omp는
   `pi-summary.js`의 한 스크립트로, 다른 것은 컨텍스트 정의(`KIND`)뿐이다). Pi·omp 기록에는 창이 없어 `readSummary`가
-  `claude-models.js`의 그 모델 창을 채운다. 컨텍스트 계산은 node 쪽 사본과 `pi-session.js` `contextOf`를
+  `claude-models.js`의 그 모델 창을 채운다. 그 모델은 컨텍스트를 낸 응답의 것이라(`model`) Agent Section과 같은 창이 된다. omp
+  압축 항목의 `tokensAfter`는 압축 뒤 크기(`post`)로 쓴다. 컨텍스트 계산은 node 쪽 사본과 `pi-session.js` `contextOf`를
   `pi-summary.test.mjs`가 같은 기록에서 대조한다.
   `summaryTarget`이 대상에 kind를 실어, 표 밖의 갈래가 다른 곳에 생기지 않는다. 두 스크립트의 답은 같은 모양이라
   `takeSummary`와 탭이 하나로 그린다.
@@ -3716,7 +3732,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   Usage index는 이 컴퓨터의 기록만 센다.
 - Pi의 기록 찾기는 추정이다: 같은 폴더의 Pi가 여럿이면 비우고, 옛 기록을 이어 연(`/resume`) 세션은 파일이 프로세스보다
   오래되어 찾지 못한다. Pi·omp의 에이전트 폴더를 환경 변수나 프로필로 옮기면 따라가지 않는다(`~/.pi/agent`·`~/.omp/agent`만).
-  omp의 메모가 Linux의 `pts/N` 같은 터미널 이름에서 어떤 파일 이름이 되는지는 확인하지 않았다. 두 에이전트는 이 컴퓨터에서만
+  omp의 메모 이름(`pts-N`)은 omp 소스의 규칙대로 정했고 실제 Linux에서 돌려 보지는 않았다. 두 에이전트는 이 컴퓨터에서만, Windows가 아닐 때만
   읽고, Today·Accounts에는 들지 않는다. 컨텍스트는 각 에이전트가 화면에 더하는 마지막 응답 뒤 메시지의 어림만큼 작을 수 있고,
   트리에서 다른 갈래로 옮겨 간 뒤에는 파일의 마지막 응답 기준이라 에이전트 화면과 다를 수 있다.
 - This session은 Codex 세션의 하위 에이전트 rollout을 읽지 않아 하위 에이전트 몫을 세지 않는다. Codex rollout의 캐시 쓰기

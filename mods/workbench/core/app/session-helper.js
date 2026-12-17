@@ -263,7 +263,8 @@ export function summaryTarget(state, name = null) {
   if (!state?.session) return reader?.finds ? NO_RECORD_YET : NO_SESSION;
   if (!reader?.summary) return unreadLine(name ?? reader?.name ?? String(state.kind));
   const at = state.session.path;
-  if (typeof at !== "string" || !at.endsWith(".jsonl")) return NO_SESSION;
+  // omp opens a session file named without .jsonl too (its --session); its breadcrumb names it.
+  if (typeof at !== "string" || !(reader.finds ? at.startsWith("/") : at.endsWith(".jsonl"))) return NO_SESSION;
   return { path: at, on: state.machine ?? null, address: state.address, kind: reader.key };
 }
 
