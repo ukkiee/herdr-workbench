@@ -1566,7 +1566,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   뒤 같은 owner 사본이 돈다(`after`, `ui.js` `serveRequest`). setup은 플러그인 하나에 최대 5분이라 잠금
   안에 두면 그 저장소의 다른 쓰기가 그만큼 막힌다. 오류 띠는 `after`를 기다리기 전에 비우고, 창의 답만
   `after` 뒤에 보낸다: setup 중에 같은 저장소의 다른 쓰기가 실패하면 그 실패가 띠에 남는다
-  (`serve-request.test.mjs`). 창은 답을 기다리며 버튼을 돌린다. Esc로 창을 닫아도
+  (`ui-serve.test.mjs`). 창은 답을 기다리며 버튼을 돌린다. Esc로 창을 닫아도
   owner가 setup과 space 열기를 마친다. owner 사본(그 pane)이 닫히면 그 작업도 끊겨 space가 열리지 않는다.
 - **setup은 이 컴퓨터 space에서만 돈다.** 다른 기계 space는 setup 없이 연다: 그 기계의 Herdr 플러그인
   목록을 읽을 길이 없고, 플러그인 명령은 이 컴퓨터의 경로다.
@@ -3706,7 +3706,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `serve-request.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node

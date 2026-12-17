@@ -1,4 +1,4 @@
-// bun serve-request.test.mjs: what serveRequest (ui.js) leaves in a panel's error strip when a
+// bun ui-serve.test.mjs: what serveRequest (ui.js) leaves in a panel's error strip when a
 // write's after step (New Worktree's setup) is still running and another write on the same
 // repository fails meanwhile: that failure stays. ui.js imports Herdr's modules, which only the
 // app has: bun's module plugin puts stand-ins in their place.

@@ -20,8 +20,10 @@ const other = host === "macos" ? "linux" : "macos";
 // What the app's own environment may hold from another Herdr call: none of it reaches a command.
 const INHERITED = { HERDR_PANE_ID: "p_other", HERDR_SOCKET_PATH: "/tmp/other.sock", HERDR_PLUGIN_ACTION_ID: "other.action", HERDR_PLUGIN_CONTEXT_JSON: "{}", HERDR_ENV: "1", KEEP_ME: "kept" };
 // Herdr's exec with the environment pointing Herdr's folders under \`at\`: the exit code and
-// output, or a rejection past the timeout or when the program can't start.
-const execIn = (at, extra = {}) => (cmd, args = [], { cwd, timeout } = {}) => new Promise((resolve, reject) => {
+// output, or a rejection past the timeout or when the program can't start. It runs in the
+// throwaway folder: with XDG_STATE_HOME moved, a version manager's node shim no longer finds
+// that it trusts the repository's own config and refuses to start there.
+const execIn = (at, extra = {}) => (cmd, args = [], { cwd = base, timeout } = {}) => new Promise((resolve, reject) => {
   const env = { ...process.env, ...INHERITED, XDG_CONFIG_HOME: `${at}/config`, XDG_STATE_HOME: `${at}/state`, ...extra };
   execFile(cmd, args, { cwd, timeout, env, maxBuffer: 1 << 26 }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);
