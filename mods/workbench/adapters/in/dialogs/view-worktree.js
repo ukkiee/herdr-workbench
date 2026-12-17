@@ -7,9 +7,10 @@
 //
 // The dialog runs no git that writes: it asks the screen copy that opened it
 // (props.owner) to make the worktree under the repository's write lock
-// ("worktree-create" in serve-actions.js), and that copy opens the new space on the
-// folder, on the space's machine. Herdr closes a dialog on Esc even while it waits; the
-// opener still finishes and opens the space.
+// ("worktree-create" in serve-actions.js). Once the lock is given back that copy opens the
+// new space on the folder, on the space's machine, and answers the dialog; then, for a space on
+// this computer, it runs the setup step with nobody waiting on it. Herdr closes a dialog on Esc
+// even while it waits; the opener still finishes and opens the space.
 //
 // props: { view: "worktree", root, on, source: { name, scope } | null, owner, lang, who, overlay }.
 
@@ -17,7 +18,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, theme, run, pickFolder } from "herdr";
 import { makeGit } from "../../out/git.js";
-import { readHerdrSettings, homeOn } from "../../out/worktree-host.js";
+import { readHerdrSettings, homeOn, worktreeSetup } from "../../out/worktree-host.js";
 import { worktreeSources, worktreesRoot, worktreeFolder, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
 import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure, notify } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -32,21 +33,43 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
   openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: from, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 300 });
 }
 
-// The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js):
-// makes the worktree, then a new space on its folder on the same machine. The space gets
-// no name, as one Herdr makes for a worktree: it then follows the checkout's folder and
-// sits under the repository in the sidebar. A worktree git made and then failed on (a hook)
-// opens all the same, and git's words come as a notification: the dialog closes on it.
+// The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js),
+// under the lock: makes the worktree. A worktree git made and then failed on (a hook) counts
+// as made, and git's words come as a notification: the dialog closes on it. A made one comes
+// back with root, for the setup step: what it reads of the repository and the new checkout
+// waits until then, out of the lock.
 export async function runWorktreeCreate(git, root, args, panel) {
   const source = args.source && typeof args.source.name === "string" ? { name: args.source.name, scope: args.source.scope === "remote" ? "remote" : "local" } : null;
-  const on = typeof args.on === "string" ? args.on : null;
   const path = typeof args.path === "string" ? args.path : "";
   const r = await createWorktree(git, root, {
     source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path,
   });
-  if (r.ok) run("space.new", { folder: r.path, machine: on ?? "" });
   if (r.ok && r.msg) notify({ title: panel.t(r.msg.key, r.msg.args), body: "", level: "warning" }, panel.t);
-  return r;
+  return r.ok ? { ...r, root } : r;
+}
+
+// openWorktree(panel, args, r, deps?), once the worktree is made (r: runWorktreeCreate's,
+// with root) and the lock given back: a new space on the folder on the space's machine, then,
+// for a space on this computer, the setup step (worktree-setup.js), started only after the
+// dialog's answer (serveRequest calls what this returns then) and awaited by nobody, as Herdr's
+// terminal app sends worktree.created once the space is open. Each failure comes as a warning
+// when its command ends, the dialog long closed. Another machine's Herdr plugins can't be read from here, so
+// its space gets no setup. The space gets no name, as one Herdr makes for a worktree: it then
+// follows the checkout's folder and sits under the repository in the sidebar.
+// deps: { open(folder, machine), setup({ path, root, branch }, report), warn(notice) }, for tests.
+export function openWorktree(panel, args, r, deps = {}) {
+  const t = panel.t;
+  const {
+    open = (folder, machine) => run("space.new", { folder, machine }),
+    setup = (made, report) => worktreeSetup(made, report, panel.wait),
+    warn = (n) => notify({ title: t(n.title.key, n.title.args), body: t(n.body.key, n.body.args), level: "warning" }, t),
+  } = deps;
+  const on = typeof args.on === "string" ? args.on : null;
+  open(r.path, on ?? "");
+  if (on) return undefined;
+  return () => Promise.resolve()
+    .then(() => setup({ path: r.path, root: r.root, branch: r.branch ?? null }, warn))
+    .catch((error) => warn({ title: { key: "worktree.setupSkipped", args: {} }, body: { key: "worktree.setupError", args: { err: String(error?.message ?? error) } } }));
 }
 
 const LABEL_W = 110;

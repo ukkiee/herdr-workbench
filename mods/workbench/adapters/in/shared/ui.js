@@ -451,7 +451,13 @@ export function askOwner(screen, action, args, who, cx, done) {
 //   language, to be told on as they are rather than cut again (a cut of a long line reads it back
 //   to its start). The strip's cut shares the answer's count of the whole text in that run
 //   (git-console.js gapChars), where a cut before an await would count it again.
-export function serveRequest(screen, e, label, work, cx, failed) {
+//   after(repo, r), when given: for a write that worked, awaited once the lock is given back,
+//   the "changed" told and the strip cleared, before the answer, so the dialog waits for it
+//   while other writes on the repository may run. The strip is cleared before it, not after:
+//   a write that fails meanwhile keeps its failure there. What it throws is dropped: the write
+//   stands. A function it gives back is started once the dialog has its answer, and awaited by
+//   nobody (New Worktree's setup step).
+export function serveRequest(screen, e, label, work, cx, failed, after) {
   const args = e.args ?? {}, repo = { root: args.root ?? null, on: args.on ?? null }, tr = words(screen.t);
   // Only what the dialog shows: git's whole output would sit in the saved shared value,
   // and the msg's words too (a reset's msg holds git's).
@@ -475,6 +481,16 @@ export function serveRequest(screen, e, label, work, cx, failed) {
     // Released first: panels skip reads while a write runs.
     screen.setBusy(null, cx);
     if (r.ok || r.changed) broadcast({ type: "changed", root: repo.root, by: e.key });
+    if (r.ok && after) {
+      if (sameRepo(repo, screen.repo)) screen.writeFailed(null, cx);
+      cx.notify();
+      let later = null;
+      try { later = await after(repo, r); } catch { /* the write stands */ }
+      answer({ ok: true, moved: r.moved, err: "" });
+      cx.notify();
+      if (typeof later === "function") Promise.resolve().then(later).catch(() => { /* the write stands */ });
+      return;
+    }
     // The panel may show another repository by now: its strip is that one's, so a success
     // here leaves it alone and a failure comes with this repository's folder name.
     const err = r.ok ? null : sentence(tr, r.msg, r.err) || tr("ui.gitFailed");
