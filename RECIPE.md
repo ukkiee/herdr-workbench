@@ -1521,7 +1521,7 @@ background, text 12.8px.
   어느 것인지 추측하지 않습니다`), without `sqlite3` `sqlite3 isn't found, so this tab can't read
   the {name} database` (ko `sqlite3를 찾지 못해 이 탭이 {name} 데이터베이스를 읽지 못합니다`), with `--server` or
   `run --worktree` `{name} runs with {flag}, so its session is kept outside this computer's database or
-  this folder, and this tab doesn't guess which it is` (ko `{flag}로 실행한 {name}의 세션은 이 컴퓨터의
+  this folder, and this tab doesn't guess which it is` (ko `{flag} 옵션으로 실행한 {name}의 세션은 이 컴퓨터의
   데이터베이스나 이 폴더 밖에 있어, 이 탭은 어느 것인지 추측하지 않습니다`), a failure).
 - **Before a tab's first answer**, when no earlier popup left what the tab may show (a summary
   of the same session; sums for the same folders and day): the tab's parts at their sizes as still blocks

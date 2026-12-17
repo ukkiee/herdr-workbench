@@ -375,7 +375,7 @@ export const ko = {
   "status.agent.otherProfile": "이 {name} 세션은 {profile} 프로필로 실행 중이라 이 탭이 기록을 찾지 않습니다",
   "status.agent.crowded": "이 폴더에서 {name} 세션 {count}개가 실행 중입니다. 기록에 터미널이 없어 이 탭은 어느 것인지 추측하지 않습니다",
   "status.agent.noSqlite": "sqlite3를 찾지 못해 이 탭이 {name} 데이터베이스를 읽지 못합니다",
-  "status.agent.elsewhere": "{flag}로 실행한 {name}의 세션은 이 컴퓨터의 데이터베이스나 이 폴더 밖에 있어, 이 탭은 어느 것인지 추측하지 않습니다",
+  "status.agent.elsewhere": "{flag} 옵션으로 실행한 {name}의 세션은 이 컴퓨터의 데이터베이스나 이 폴더 밖에 있어, 이 탭은 어느 것인지 추측하지 않습니다",
   "status.agent.unread": "이 탭은 {name} 기록을 읽지 않습니다",
   "status.agent.missing": "세션 기록이 아직 없습니다",
   "status.agent.perRequest": "요청별 금액",
