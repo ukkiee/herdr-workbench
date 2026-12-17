@@ -58,15 +58,15 @@ export function procsOf(stdout) {
 
 const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
-// planGuess(procs, pid, before, { named, isNamed, continued, now, writes }) → what a guessed find
-// goes on with, from procsOf's list and the terminal's pick before (its own pid's, else null):
+// planGuess(procs, pid, before, { named, isNamed, continued, now, writes, also }) → what a guessed
+// find goes on with, from procsOf's list and the pick before of the process (else null):
 //   { gone: true }        the process is gone
 //   { fail }              lsof names no folder for it
 //   { crowded }           another process of the agent may write in its folder: crowded is the
-//                         find's answer, with the reason, the pids seen (seen) and the pick, whose
-//                         since is null (only sessions written after the overlap are new) and
-//                         neighbour true
-//   { me, seen, neighbour, since }   a session may be picked: me the process, seen the other
+//                         find's answer, with the reason, the pids seen (seen), the agent's pids
+//                         (alive) and the pick, whose since is null (only sessions written after
+//                         the overlap are new) and neighbour true
+//   { me, seen, alive, neighbour, since }   a session may be picked: me the process, seen the other
 //                         processes beside it (none while not crowded), since the oldest time (ms) a
 //                         guessed session may have been written, neighbour whether another process
 //                         was seen in the folder since this one's start, before its first session
@@ -75,21 +75,25 @@ const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 // to the crowd); isNamed(session) whether a kept session is the named one, which is told by its
 // name, not guessed, so a neighbour doesn't stop it. continued: the
 // folder's newest session is taken, older than the process too, until a neighbour comes. writes:
-// whether a neighbour whose args ps printed may write sessions. ps gives whole seconds: a second
-// more, so a session written in the second the process started counts.
-export function planGuess(procs, pid, before, { named = false, isNamed = () => false, continued = false, now, writes = () => true }) {
+// whether a neighbour whose args ps printed may write sessions. also: another folder the sessions
+// followed name (a record opened from another folder's), whose processes may write them too. alive:
+// the pids of the agent's processes, so the caller can drop the picks of those that ended. ps gives
+// whole seconds: a second more, so a session written in the second the process started counts.
+export function planGuess(procs, pid, before, { named = false, isNamed = () => false, continued = false, now, writes = () => true, also = null }) {
   const me = procs.find((one) => one.pid === pid);
   if (!me) return { gone: true };
   if (!me.cwd) return { fail: "lsof names no folder for " + pid };
   // A folder lsof doesn't name may be this one.
-  const crowd = procs.filter((one) => one.pid !== pid && (one.cwd === me.cwd || one.cwd === null) && writes(one.args));
+  const near = (one) => one.cwd === me.cwd || one.cwd === null || (also !== null && one.cwd === also);
+  const crowd = procs.filter((one) => one.pid !== pid && near(one) && writes(one.args));
   const seen = crowd.map((one) => one.pid);
+  const alive = procs.map((one) => one.pid);
   const neighbour = Boolean(before?.neighbour) || crowd.length > 0;
   const exact = named && (before?.session ? isNamed(before.session) : true);
   if (crowd.length && !exact) {
-    return { crowded: { ok: true, session: null, seen, pick: { pid, since: null, session: before?.session ?? null, neighbour: true },
+    return { crowded: { ok: true, session: null, seen, alive, pick: { pid, since: null, session: before?.session ?? null, neighbour: true },
       unrecorded: { why: "crowded", count: crowd.length + 1 } } };
   }
   const since = before ? before.since ?? now : continued ? 0 : now - (num(me.seconds) + 1) * 1000;
-  return { me, seen, neighbour, since };
+  return { me, seen, alive, neighbour, since };
 }

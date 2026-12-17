@@ -78,8 +78,9 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
 //     fail: the msg of a read that failed this time, or null; what was read before stays
-//     picks: { [address]: pick } the OpenCode sessions picked per terminal (readOpenCode), carried
-//            from agent to agent so a terminal's pick outlasts focus moving to another one
+//     picks: { [kind]: { [address]: { [pid]: pick } } } the sessions a guessed find picked per
+//            terminal and process (readGuessed), carried from agent to agent so a pick outlasts
+//            focus moving to another terminal, or another agent of the terminal in the foreground
 export async function readAgent(port, state, agent) {
   return { ...await readOnce(port, state, agent), program: programOf(agent) };
 }
@@ -204,33 +205,53 @@ async function readPiFrom(port, next, session) {
 }
 
 // readGuessed(port, next, find) → { state } when the read ends here, else { found, picks } of a
-// guessed find (the table's finds "db" or "cwd"): find(reader, terminal, pick) runs it with the
-// terminal's pick before. picks[address]: what each terminal's next read goes on from, kept from
-// the read before when this one failed; the picks of terminals Herdr no longer lists are dropped,
-// and every terminal whose foreground process, or whose pick's process, this read saw beside it
-// (seen) remembers the neighbour, from now on, with or without a session picked, so neither follows
-// the other's session whichever was read. The pick's process counts while it isn't in the
-// foreground: a suspended agent still runs beside the other.
+// guessed find (the table's finds "db" or "cwd"): find(reader, terminal, pick) runs it with the pick
+// before of the terminal's foreground process. picks[kind][address][pid]: what each process of a
+// terminal goes on from, by its kind, so two agents in one terminal (one suspended, the other in
+// the foreground) keep a pick each; kept from the read before when this one failed. The picks of
+// terminals Herdr no longer lists are dropped, and so are those of the kind's processes the find no
+// longer lists (alive), unless the process is its terminal's foreground one. Every terminal whose
+// foreground process, or the process of one of its picks, this read saw beside it (seen) remembers
+// the neighbour in that process's pick, from now on, with or without a session picked, so neither
+// follows the other's session whichever was read: the reading terminal's own suspended agent too.
 async function readGuessed(port, next, find) {
   const reader = readerByKey(next.kind);
   const terminals = port.workspace?.()?.terminals ?? [];
   const terminal = terminals.find((one) => one?.address === next.address);
+  const listed = new Set(terminals.map((one) => one?.address).filter(Boolean));
   const picks = {};
-  for (const one of terminals) if (one?.address && next.picks?.[one.address]) picks[one.address] = next.picks[one.address];
-  const withPick = (pick) => ({ ...picks, [next.address]: pick });
+  for (const kind of Object.keys(next.picks ?? {})) {
+    picks[kind] = {};
+    for (const address of Object.keys(next.picks[kind] ?? {})) if (listed.has(address)) picks[kind][address] = { ...next.picks[kind][address] };
+  }
+  const ours = picks[next.kind] ?? (picks[next.kind] = {});
+  const withPick = (pick) => {
+    const here = { ...ours[next.address] };
+    if (pick) here[next.pid] = pick;
+    else delete here[next.pid];
+    if (Object.keys(here).length) ours[next.address] = here;
+    else delete ours[next.address];
+    return picks;
+  };
   const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
-  if (next.pid === null) return { state: { ...none, picks: withPick(null) } };
-  const found = await find(reader, terminal, picks[next.address] ?? null);
+  if (next.pid === null) return { state: { ...none, picks } };
+  const found = await find(reader, terminal, ours[next.address]?.[next.pid] ?? null);
   if (!found.ok) return { state: { ...next, picks, fail: found.msg } };
   const seen = new Set(found.seen ?? []);
+  const alive = Array.isArray(found.alive) ? new Set(found.alive) : null;
   for (const one of terminals) {
-    if (!one?.address || one.address === next.address) continue;
+    if (!one?.address) continue;
     const front = pidOf(terminals, one.address);
-    const saved = picks[one.address] ?? null;
-    const pid = front !== null && seen.has(front) ? front : saved && seen.has(saved.pid) ? saved.pid : null;
-    if (pid === null) continue;
-    const pick = saved?.pid === pid ? saved : { pid, session: null };
-    picks[one.address] = { ...pick, since: null, neighbour: true };
+    const here = { ...ours[one.address] };
+    for (const key of Object.keys(here)) {
+      const pid = Number(key);
+      if (alive && pid !== front && pid !== next.pid && !alive.has(pid)) delete here[key];
+    }
+    const marked = Object.keys(here).map(Number).filter((pid) => seen.has(pid));
+    if (front !== null && seen.has(front) && !marked.includes(front)) marked.push(front);
+    for (const pid of marked) here[pid] = { ...(here[pid] ?? { pid, session: null }), since: null, neighbour: true };
+    if (Object.keys(here).length) ours[one.address] = here;
+    else delete ours[one.address];
   }
   if (!found.session) return { state: { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null } };
   return { found, picks: withPick(found.pick) };

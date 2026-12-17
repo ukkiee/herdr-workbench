@@ -314,7 +314,7 @@ export function takeRow(row) {
 }
 
 // findOpenCodeSession(port, reader, home, pid, argv, kept, now) → { ok: true, session, record?,
-// pick, unrecorded? } or { ok: false, msg } (status.recordFailed). Two execs at most: ps and lsof,
+// pick, seen?, alive?, unrecorded? } or { ok: false, msg } (status.recordFailed). Two execs at most: ps and lsof,
 // then sqlite3 once; none when the argv tells the session is elsewhere. reader: the agent reader
 // table's entry (db); argv: the foreground process's, as Herdr gives it; kept: { pick, id, stamp }
 // of the read before for this terminal; now: ms.
@@ -330,6 +330,8 @@ export function takeRow(row) {
 //               for a new session run --archived makes (unfoundOf)
 //   seen        the pids of the other OpenCode processes that crowd the folder (none: []), so the
 //               caller marks their terminals' picks too
+//   alive       the pids of this user's OpenCode processes, so the caller drops the picks of
+//               ended ones
 // A failed read gives no pick: the caller keeps the one before.
 export async function findOpenCodeSession(port, reader, home, pid, argv, kept, now) {
   if (reader?.finds !== "db") return failure(`unknown way ${reader?.finds}`);
@@ -355,7 +357,7 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   if (plan.gone) return { ok: true, session: null, pick: null };
   if (plan.fail) return failure(plan.fail);
   if (plan.crowded) return plan.crowded;
-  const { me, seen, neighbour, since } = plan;
+  const { me, seen, alive, neighbour, since } = plan;
   const db = `${home}/${reader.db}`;
   const sql = sessionSql({ id: named, source, dirs: [me.cwd], since, pinned: before?.session ?? "", follow: follows && !neighbour, known: kept?.id ? kept.stamp ?? "" : "" });
   try {
@@ -366,17 +368,17 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   if (answer.code !== 0) return failure(answer.stderr || answer.stdout || `exit ${answer.code}`);
   const out = String(answer.stdout ?? "");
   const pick = { pid, since, session: before?.session ?? null, neighbour };
-  if (out.startsWith("@@nosqlite")) return { ok: true, session: null, seen, pick, unrecorded: { why: "noSqlite" } };
-  if (out.startsWith("@@nodb")) return { ok: true, session: null, seen, pick };
+  if (out.startsWith("@@nosqlite")) return { ok: true, session: null, seen, alive, pick, unrecorded: { why: "noSqlite" } };
+  if (out.startsWith("@@nodb")) return { ok: true, session: null, seen, alive, pick };
   if (!out.startsWith("@@rows")) return failure(out);
   const line = out.split("\n").slice(1).find((one) => one.trim());
-  if (!line) return { ok: true, session: null, seen, pick };
+  if (!line) return { ok: true, session: null, seen, alive, pick };
   const row = parsed(line);
   if (!row || typeof row.id !== "string" || typeof row.stamp !== "string") return failure(line);
   const session = { path: db, id: row.id };
   const next = { pid, since, session: row.id, neighbour };
   // The stamp holds the session's id, so a known one is of the session read before.
-  if (row.same === 1) return kept?.id === row.id ? { ok: true, session, seen, pick: next } : failure(line);
+  if (row.same === 1) return kept?.id === row.id ? { ok: true, session, seen, alive, pick: next } : failure(line);
   const record = takeRow(row);
-  return record ? { ok: true, session, record, seen, pick: next } : failure(line);
+  return record ? { ok: true, session, record, seen, alive, pick: next } : failure(line);
 }

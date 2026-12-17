@@ -1234,17 +1234,20 @@ count (the last response's whole usage on the branch Pi is on, so a branch `/tre
 count; none after a compaction or a context edit until the next response). Pi's records name no terminal, so the record is a guess: of the session folder Pi keeps
 for the folder the Pi process runs in, the newest record changed since the process started whose
 header names that folder. `--session` names the first one, by path (`~/` and `file://` read as
-Pi reads them; the records Pi writes next go beside it, and are followed there) or by the id in the
+Pi reads them; the records Pi writes next go beside it, and are followed there unless another Pi
+runs in the folder that record's header names) or by the id in the
 records' headers (that id exactly first, else the newest that starts with it), `--session-id` the one
 with that whole id, and `--continue` takes what Pi continues: the newest record of the session
 folder, one older than the process too, whichever folder its header names. A
 record of that folder written later than the one picked, and after it was picked, takes its place,
 so `/new`, `/fork` and `/resume` show once Pi writes to the record; a print run (`-p`) stays on its
-first pick. Once another Pi has been seen in that folder, before the first message too, both
+first pick, and reads a record `--session` names by path alone, whatever lies beside it. Once another Pi has been seen in that folder, before the first message too, both
 terminals keep what they picked until the process ends, so a record the other one wrote is never
 taken. While another Pi runs in the same folder (unless `--session` or `--session-id` names a record
-that is found), or when Pi runs with `--no-session` or `--session-dir`, the bar picks none: it shows the name and icon alone, and a press opens This
-session on why. So it does before the first message. On Windows it isn't read.
+that is found; the record `--continue` took is no exception, and shows again once the other Pi
+ends), or when Pi runs with `--no-session` or `--session-dir`, the bar picks none: it shows the name and icon alone, and a press opens This
+session on why. So it does before the first message. Each terminal keeps its own record, and so
+does each Pi in one terminal (one suspended beside another). On Windows it isn't read.
 
 An OpenCode agent on this computer shows the same items from OpenCode's database: the model and
 its variant (OpenCode's thinking level), the context as OpenCode's sidebar counts it (the last
@@ -1263,7 +1266,7 @@ so a session the other one wrote is never taken. While another OpenCode runs in 
 session is in another database or folder), or when `run --archived` makes a new session (archived
 from the start), the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
 does before the first message and without `sqlite3`. Each terminal keeps its own session while you
-move between them. On Windows it isn't read.
+move between them, and so does each OpenCode in one terminal (one suspended beside another). On Windows it isn't read.
 
 An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, Pi, omp and OpenCode)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
@@ -1945,7 +1948,9 @@ no file is open.
   than 16 KiB in a record read fails the read. `/tree` without a summary moves Pi to another branch
   without writing: the context follows once Pi writes the next entry. Pi renames its process `pi`
   when it starts, which on macOS wipes the arguments `ps` shows; when the arguments Herdr gives
-  are wiped too, `--no-session` and `--session` aren't seen and the record is guessed.
+  are wiped too, `--no-session` and `--session` aren't seen and the record is guessed. A Pi
+  that opened a record of another folder with `--session` writes its next records there, naming
+  that folder: a Pi running in that folder doesn't see it as a neighbour, and can take them.
   `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and the `sessionDir` setting aren't
   followed (`~/.pi/agent` only). Its tokens count from where the bar started reading, as omp's,
   with no amount, limits or version, and Today and Accounts don't count them. Not on Windows.

@@ -5,7 +5,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
@@ -107,7 +107,7 @@ assert.deepEqual(piArgv(["--model", "-c", "--unknown", "--session", "s"]), { ...
 processes([[ME, cwd]]);
 let r = await find(null, T0 + 100000);
 assert.deepEqual([r.ok, r.session, r.unrecorded], [true, null, undefined]);
-assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: null, neighbour: false, from: null, named: null, cwd: null });
+assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: null, neighbour: false, from: null, named: null, continued: null, cwd: null });
 
 // The process started at T0 - 1000 (elapsed 1:40 at T0 + 100 s, less a second for ps's whole
 // seconds): of the records changed since, the newest whose header names the folder. A record of
@@ -117,7 +117,7 @@ const mine = record("2026-12-14T00-00-01-000Z_mine.jsonl", T0 + 20000);
 const twin = record("2026-12-14T00-00-02-000Z_twin.jsonl", T0 + 30000, join(base, "twin"));
 r = await find(null, T0 + 100000);
 assert.deepEqual([r.ok, r.session, r.unrecorded, r.seen], [true, { path: mine }, undefined, []]);
-assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: mine, neighbour: false, from: T0 + 100000, named: null, cwd });
+assert.deepEqual(r.pick, { pid: ME, since: T0 - 1000, session: mine, neighbour: false, from: T0 + 100000, named: null, continued: null, cwd });
 const first = r.pick;
 
 // GNU stat and BSD stat each pick the same record, with one record or more.
@@ -159,7 +159,7 @@ const followed = r.pick;
 processes([[ME, cwd], [5151, cwd]]);
 r = await find(followed, T0 + 140000);
 assert.deepEqual([r.ok, r.session, r.unrecorded, r.seen], [true, null, { why: "crowded", count: 2 }, [5151]]);
-assert.deepEqual(r.pick, { pid: ME, since: null, session: next, neighbour: true, from: T0 + 100000, named: null, cwd });
+assert.deepEqual(r.pick, { pid: ME, since: null, session: next, neighbour: true, from: T0 + 100000, named: null, continued: null, cwd });
 // One whose folder lsof doesn't name may be this one: it crowds too.
 processes([[ME, cwd], [5151, null]]);
 assert.deepEqual((await find(followed, T0 + 140000)).unrecorded, { why: "crowded", count: 2 });
@@ -341,4 +341,101 @@ chmodSync(join(base, "locked", "in"), 0o000);
 r = await find(null, S + 6000, ["pi", "--session", inLocked]);
 chmodSync(join(base, "locked", "in"), 0o755);
 assert.deepEqual([r.ok, r.msg?.key], [false, "status.recordFailed"], "an explicit record behind a closed folder");
+
+// A record of another folder opened by its path: Pi writes the next ones beside it, naming that
+// folder (SessionManager.open), so a Pi running in that folder may write them too. It is a
+// neighbour: the record opened stays, and a newer one there isn't followed.
+{
+  const other = join(base, "other");
+  const otherFolder = join(home, ".pi", "agent", "sessions", piFolder(other));
+  const opened = write(join(otherFolder, "2026-12-14T03-00-00-000Z_op.jsonl"), S + 40000, headOf("op", other));
+  processes([[ME, sub], [5151, other]]);
+  r = await find(null, S + 50000, ["pi", "--session", opened]);
+  assert.deepEqual([r.session?.path, r.unrecorded, r.pick.neighbour, r.seen], [opened, undefined, true, [5151]], "the opened folder's Pi is a neighbour");
+  write(join(otherFolder, "2026-12-14T03-01-00-000Z_on.jsonl"), S + 60000, headOf("on", other));
+  r = await find(r.pick, S + 70000, ["pi", "--session", opened]);
+  assert.equal(r.session?.path, opened, "not followed to the record the other Pi may have written");
+}
+
+// --continue's record is no record the argv names: beside another Pi none is told (crowded), and
+// alone again the record it continued stands.
+{
+  processes([[ME, sx]]);
+  r = await find(null, S + 6000, ["pi", "-c"]);
+  assert.deepEqual([r.session?.path, r.pick.named], [twinNew, null]);
+  processes([[ME, sx], [5151, sx]]);
+  const crowdedC = await find(r.pick, S + 7000, ["pi", "-c"]);
+  assert.deepEqual([crowdedC.session, crowdedC.unrecorded], [null, { why: "crowded", count: 2 }], "-c beside another Pi");
+  processes([[ME, sx]]);
+  assert.equal((await find(crowdedC.pick, S + 8000, ["pi", "-c"])).session?.path, twinNew, "the record continued, alone again");
+}
+
+// A print run with a record named by its path reads that record alone: a file beside it whose first
+// line is past HEADER_MAX doesn't fail it.
+{
+  const printDir = join(base, "print");
+  const printed = write(join(printDir, "mine.jsonl"), S, headOf("pm", printDir));
+  writeFileSync(join(printDir, "data.jsonl"), "x".repeat(HEADER_MAX + 10) + "\n");
+  processes([[ME, printDir]]);
+  const argv = ["pi", "-p", "hi", "--session", "./mine.jsonl"];
+  r = await find(null, S + 1000, argv);
+  assert.deepEqual([r.ok, r.session?.path], [true, printed], "-p --session: the file named alone");
+  assert.deepEqual([(await find(r.pick, S + 2000, argv)).session?.path], [printed]);
+}
+
+// An id is compared as the parsed header's: spaces in the header's JSON don't hide it.
+{
+  processes([[ME, sub]]);
+  const spacedId = join(subFolder, "spaced.jsonl");
+  writeFileSync(spacedId, '{"type": "session", "version": 3, "id": "target", "cwd": ' + JSON.stringify(sub) + "}\n");
+  utimesSync(spacedId, (S + 100) / 1000, (S + 100) / 1000);
+  assert.equal((await find(null, S + 6000, ["pi", "--session-id", "target"])).session?.path, spacedId, "--session-id");
+  assert.equal((await find(null, S + 6000, ["pi", "--session", "targ"])).session?.path, spacedId, "--session, the start");
+  rmSync(spacedId);
+}
+
+// A session folder that is a symlink is read through it, as Pi reads and writes through it.
+{
+  const linked = join(base, "linked");
+  const realSessions = join(base, "real-sessions");
+  const linkedFolder = join(home, ".pi", "agent", "sessions", piFolder(linked));
+  mkdirSync(realSessions, { recursive: true });
+  symlinkSync(realSessions, linkedFolder);
+  write(join(realSessions, "2026-12-14T04-00-00-000Z_lk.jsonl"), S + 1000, headOf("lk", linked));
+  processes([[ME, linked]]);
+  assert.equal((await find(null, S + 2000)).session?.path, join(linkedFolder, "2026-12-14T04-00-00-000Z_lk.jsonl"));
+}
+
+// An id is looked for in the headers of the whole session folder, read in batches of STAT_BATCH
+// with one head each: of 2,200 records, the newest's id is found in the first batch and the look
+// stops there; an id of none reads all 9 batches (2,200 / 256, rounded up), within the exec's
+// time; the exact id stands before newer ones it starts (id219 before id2190…id2199).
+{
+  const crowdDir = join(base, "crowd");
+  const crowdFolder = join(home, ".pi", "agent", "sessions", piFolder(crowdDir));
+  mkdirSync(crowdFolder, { recursive: true });
+  for (let i = 0; i < 2200; i++) {
+    const path = join(crowdFolder, "r" + i + ".jsonl");
+    writeFileSync(path, JSON.stringify({ type: "session", version: 3, id: "id" + i, timestamp: new Date(S).toISOString(), cwd: crowdDir }) + "\n");
+    utimesSync(path, (S + i * 1000) / 1000, (S + i * 1000) / 1000);
+  }
+  // head counted: a line per run, its first argument.
+  const counted = join(base, "counted");
+  mkdirSync(counted, { recursive: true });
+  const realHead = spawnSync("/bin/sh", ["-c", "command -v head"], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(counted, "head"), "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$(dirname \"$0\")/runs\"\nexec " + realHead + " \"$@\"\n");
+  chmodSync(join(counted, "head"), 0o755);
+  const lineRuns = () => readFileSync(join(counted, "runs"), "utf8").split("\n").filter((one) => one === "-n").length;
+  processes([[ME, crowdDir]]);
+  statDir = counted;
+  writeFileSync(join(counted, "runs"), "");
+  r = await find(null, S + 2300000, ["pi", "--session-id", "id2199"]);
+  assert.deepEqual([r.ok, r.session?.path, lineRuns()], [true, join(crowdFolder, "r2199.jsonl"), 1], "the newest's id: one batch");
+  writeFileSync(join(counted, "runs"), "");
+  r = await find(null, S + 2300000, ["pi", "--session-id", "none"]);
+  assert.deepEqual([r.ok, r.session, lineRuns()], [true, null, 9], "an id of none: every batch");
+  r = await find(null, S + 2300000, ["pi", "--session", "id219"]);
+  assert.deepEqual([r.ok, r.session?.path], [true, join(crowdFolder, "r219.jsonl")], "the exact id before newer ones it starts");
+  statDir = null;
+}
 console.log("ok");
