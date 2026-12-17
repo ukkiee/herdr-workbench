@@ -1225,7 +1225,8 @@ out of the window Workbench knows for the model of that response, the cache and 
 no amount (the tooltip says Workbench doesn't count amounts for the agent), limits or version.
 omp writes no record before the first message, none at all when run with `--no-session`, and
 under a profile other than the default (`--profile`) one this bar doesn't find; then the bar
-shows its name and icon alone, and a press opens This session on why. On Windows it isn't read:
+shows its name and icon alone, and a press opens This session on why. So it does, with no token
+item, while the record holds no response and no counted call yet. On Windows it isn't read:
 its name and icon alone, as an agent Workbench doesn't read.
 
 An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex and omp)
@@ -1457,9 +1458,10 @@ no file is open.
       a new rollout's first line and last `turn_context` line once with `head` and `grep`,
       then the bytes it grew by with `tail`;
     - for an omp agent, it runs `ps -o tty=` for the agent's process and reads, with `head`, the
-      note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`; then the record's
-      new bytes with `tail`, and when the first read holds no response, `tail`, `grep` and `awk`
-      over up to 16 MiB before it, once.
+      note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`, and `cd -P` and
+      `pwd -P` for the folder the note names and the terminal's; then the record's new bytes with
+      `tail`, and when the first read leaves the model, the thinking level or the context untold,
+      `tail` and `awk` over up to 16 MiB before it, once.
   - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
     repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
     when Herdr's folder watch sees a terminal's git change the repository's git folder (this
@@ -1859,8 +1861,11 @@ no file is open.
   `--profile` isn't seen, so that session's note is looked for in the default folder, and a
   folder moved elsewhere by omp's settings isn't followed (`~/.omp/agent` only). Pi shows its
   name and icon alone, as an agent Workbench doesn't read. omp's tokens count from where the bar started reading (the last 512 KiB at first;
-  when those hold no response, the model and context come from the last one in the 16 MiB
-  before), they show no amount, limits or version, and Today and Accounts don't count them.
+  the model, thinking level and context those don't tell come each from the last line that tells
+  it in the 16 MiB before), they show no amount, limits or version, and Today and Accounts don't
+  count them. The note names no process: after `fg` brings back an omp suspended while another
+  omp ran and ended in the same terminal and folder, the bar shows the later one's session until
+  omp writes that terminal's note again.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds

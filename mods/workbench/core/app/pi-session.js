@@ -31,12 +31,14 @@ const firstLine = (text) => String(text ?? "").split("\n").map((line) => line.tr
 const failure = (detail) => ({ ok: false, msg: { key: "status.recordFailed", args: { detail: firstLine(detail) } } });
 const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
-// Run as `sh -c FIND_SCRIPT sh <pid> <agent folder>`: "@@none" when the process is gone, has no
-// tty or has no breadcrumb, else "@@crumb" and the breadcrumb's lines. ps prints nothing and exits 1
-// for a process that is gone; anything else it does but print and exit 0 is a failure (exit 4),
-// not "no process".
+// Run as `sh -c FIND_SCRIPT sh <pid> <agent folder> <terminal folder>`: "@@none" when the process
+// is gone, has no tty or has no breadcrumb, else "@@crumb", the folder the breadcrumb's first line
+// resolves to, the one the terminal's resolves to (each an empty line when it doesn't resolve),
+// and the breadcrumb's lines. ps prints nothing and exits 1 for a process that is gone; anything
+// else it does but print and exit 0 is a failure (exit 4), not "no process". A breadcrumb there
+// that can't be read is a failure too (exit 3).
 export const FIND_SCRIPT = [
-  "pid=$1; dir=$2",
+  "pid=$1; dir=$2; here=$3",
   "LC_ALL=C; export LC_ALL",
   "out=$(ps -o tty= -p \"$pid\" 2>&1); r=$?",
   "if [ $r -ne 0 ]; then",
@@ -50,25 +52,44 @@ export const FIND_SCRIPT = [
   "c=\"$dir/terminal-sessions/$t\"",
   "[ -f \"$c\" ] || { echo '@@none'; exit 0; }",
   "[ -r \"$c\" ] || { echo \"cannot read $c\" >&2; exit 3; }",
-  "echo '@@crumb'; head -c 65536 \"$c\"",
+  "crumb=$(head -c 65536 \"$c\") || { echo \"cannot read $c\" >&2; exit 3; }",
+  "real() { case $1 in /*) (cd -P \"$1\" 2>/dev/null && pwd -P) || :;; esac; }",
+  "at=$(printf '%s\\n' \"$crumb\" | sed -n 1p)",
+  "printf '@@crumb\\n%s\\n%s\\n%s\\n' \"$(real \"$at\")\" \"$(real \"$here\")\" \"$crumb\"",
   "exit 0",
 ].join("\n");
 
+// The flags of omp's launch parser that take the next word whatever it is, "--" and flags
+// included: STRING_SETTERS in src/cli/flag-tables.ts of @oh-my-pi/pi-coding-agent 18.11.0, less
+// --plan, which takes only a word that isn't a flag (EXTENSION_SHADOWABLE_STRING_FLAGS there, read
+// by its flagConsumesValue). Its other flags that take a value (--resume, --session, --restore, -r,
+// an extension's) take only a word that isn't a flag either, which can't be one unrecordedBy reads.
+const TAKES_ANY_WORD = new Set(["--cwd", "--config", "--add-dir", "--mode", "--fork", "--provider", "--model", "--smol", "--slow",
+  "--goal", "--prewalk-into", "--plan-yolo-into", "--max-time", "--service-tier", "--api-key", "--system-prompt",
+  "--system-prompt-template", "--append-system-prompt", "--provider-session-id", "--prompt-cache-key", "--session-dir", "--models",
+  "--tools", "--thinking", "--export", "--hook", "--extension", "-e", "--trusted-extension", "--plugin-dir", "--skills", "--approval-mode"]);
+
 // unrecordedBy(argv) → why a run with these arguments has no breadcrumb of its own, or null:
 // { why: "off" } for --no-session, { why: "profile", profile } for a profile other than the
-// default. The words are omp's parser's: --profile takes the next word or its =value, and after
-// "--" every word is a prompt. A flag that takes a value can swallow one of these as its value
-// (--system-prompt --no-session); that run is read as having the option.
+// default. The words are read as omp's parser reads them (src/cli/args.ts parseArgs and
+// src/cli/profile-bootstrap.ts there): "--name=value" is the flag --name with its value, so
+// --no-session=<anything> is --no-session; --profile takes the next word or its =value; a flag of
+// TAKES_ANY_WORD takes the next word, so it is neither an option nor "--"; and after "--" every
+// word is a prompt.
 export function unrecordedBy(argv) {
   if (!Array.isArray(argv)) return null;
   let off = false;
   let profile = null;
   for (let i = 0; i < argv.length; i++) {
-    const word = argv[i];
+    const word = String(argv[i]);
     if (word === "--") break;
-    if (word === "--no-session") off = true;
-    else if (word === "--profile" && i + 1 < argv.length) profile = String(argv[++i]);
-    else if (typeof word === "string" && word.startsWith("--profile=")) profile = word.slice("--profile=".length);
+    const eq = word.startsWith("--") ? word.indexOf("=") : -1;
+    const flag = eq > 0 ? word.slice(0, eq) : word;
+    if (flag === "--no-session") off = true;
+    else if (flag === "--profile") {
+      if (eq > 0) profile = word.slice(eq + 1);
+      else if (i + 1 < argv.length) profile = String(argv[++i]);
+    } else if (eq < 0 && TAKES_ANY_WORD.has(word)) i++;
   }
   if (off) return { why: "off" };
   const named = profile?.trim();
@@ -87,7 +108,7 @@ export async function findPiSession(port, reader, home, pid, cwd, argv) {
   if (unrecorded) return { ok: true, session: null, unrecorded };
   let answer;
   try {
-    answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid), `${home}/${reader.dir}`], { timeout: TIMEOUT });
+    answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid), `${home}/${reader.dir}`, String(cwd ?? "")], { timeout: TIMEOUT });
   } catch (error) {
     return failure(error?.message ?? error);
   }
@@ -95,14 +116,17 @@ export async function findPiSession(port, reader, home, pid, cwd, argv) {
   const lines = String(answer.stdout ?? "").split("\n");
   if (lines[0] === "@@none") return { ok: true, session: null };
   if (lines[0] !== "@@crumb") return failure(answer.stdout);
-  return { ok: true, session: fromCrumb(lines.slice(1), cwd) };
+  return { ok: true, session: fromCrumb(lines.slice(3), cwd, { at: lines[1], cwd: lines[2] }) };
 }
 
-// fromCrumb(lines, cwd) → { path } of the session an omp breadcrumb names, or null when it is of
-// another folder, its session isn't written yet ("fresh"), or it names none.
-export function fromCrumb(lines, cwd) {
+// fromCrumb(lines, cwd, real) → { path } of the session an omp breadcrumb names, or null when it is
+// of another folder, its session isn't written yet ("fresh"), or it names none. real: the folders
+// the breadcrumb's and the terminal's folder resolve to, "" for one that doesn't: one folder can
+// have two paths (omp writes /tmp where the process may be in /private/tmp on macOS).
+export function fromCrumb(lines, cwd, real = {}) {
   const [at, file] = lines;
-  if (!at || !file || at !== cwd || lines.slice(2).includes("fresh")) return null;
+  const same = at === cwd || (Boolean(real.at) && real.at === real.cwd);
+  if (!at || !file || !same || lines.slice(2).includes("fresh")) return null;
   return { path: file.startsWith("/") ? file : `${at.replace(/\/+$/, "")}/${file}` };
 }
 
@@ -131,15 +155,16 @@ const continues = (record, chunk) => Boolean(record) && record.inode === chunk.i
 //                   a /clear (reset_boundary), which leave the context unknown until the next
 //   contextModel    the model of the response context is from, or null with it: the window's
 //   at              when the last response was written, or null
-//   leveled         a level change was read after the last response read (or with none read)
-//   cleared         a compaction or reset was read after the last response read (or with none)
+//   toldEffort      the bytes read set the level: a level change, or a response that names one
+//   toldContext     the bytes read set the context: a response that tells one, a compaction or a
+//                   reset
 //   looked          lookBackPi looked before the bytes read (set by it alone)
 export function takePiRecord(record, chunk) {
   if (!chunk) return record;
   const goesOn = continues(record, chunk);
   if (goesOn && !chunk.text) return record;
   const next = goesOn ? { ...record }
-    : { inode: chunk.inode, offset: chunk.from, start: chunk.from, whole: chunk.from === 0, since: null, tokens: 0, model: null, effort: null, context: null, contextModel: null, at: null, leveled: false, cleared: false };
+    : { inode: chunk.inode, offset: chunk.from, start: chunk.from, whole: chunk.from === 0, since: null, tokens: 0, model: null, effort: null, context: null, contextModel: null, at: null, toldEffort: false, toldContext: false };
   const lines = chunk.text.split("\n");
   const cut = lines.pop();
   // A read that jumped into the middle of the file starts inside a line unless the byte before it
@@ -161,7 +186,7 @@ function takeLine(record, line) {
     // omp writes null when the model or the choice has no level of its own.
     if (typeof one.thinkingLevel === "string" || one.thinkingLevel === null) {
       record.effort = one.thinkingLevel;
-      record.leveled = true;
+      record.toldEffort = true;
     }
     return;
   }
@@ -177,24 +202,37 @@ function takeLine(record, line) {
   if (message.role === "toolResult") return count(record, toolUsage(message), at);
   if (message.role !== "assistant") return;
   count(record, message.usage, at);
-  takeAnswer(record, message, at, true);
-  record.leveled = false;
-  record.cleared = false;
+  takeModel(record, message, at);
+  takeEffort(record, message);
+  takeContext(record, message);
 }
 
-const forget = (record) => { record.context = null; record.contextModel = null; record.cleared = true; };
+const forget = (record) => { record.context = null; record.contextModel = null; record.toldContext = true; };
 
-// The model, level, context and time a response tells; its context only when withContext (no
-// compaction or reset came after it).
-function takeAnswer(record, message, at, withContext) {
-  if (typeof message.model === "string") record.model = { model: message.model, provider: typeof message.provider === "string" ? message.provider : null };
-  if (typeof message.thinkingLevel === "string") record.effort = message.thinkingLevel;
-  const used = withContext ? contextOf(message) : null;
-  if (used !== null) {
-    record.context = used;
-    record.contextModel = typeof message.model === "string" ? message.model : null;
-  }
+// What a response tells, each on its own: the model and the time; the level when it names one;
+// the context when it tells one (a failed or aborted response tells none). Each returns whether
+// it took something.
+function takeModel(record, message, at) {
+  if (typeof message.model !== "string") return false;
+  record.model = { model: message.model, provider: typeof message.provider === "string" ? message.provider : null };
   if (Number.isFinite(at)) record.at = at;
+  return true;
+}
+
+function takeEffort(record, message) {
+  if (typeof message.thinkingLevel !== "string") return false;
+  record.effort = message.thinkingLevel;
+  record.toldEffort = true;
+  return true;
+}
+
+function takeContext(record, message) {
+  const used = contextOf(message);
+  if (used === null) return false;
+  record.context = used;
+  record.contextModel = typeof message.model === "string" ? message.model : null;
+  record.toldContext = true;
+  return true;
 }
 
 // toolUsage(message) → a tool result's own model work: the usage it carries, else the task tool's,
@@ -222,15 +260,20 @@ function count(record, usage, at) {
 }
 
 // How many of the last candidate lines before the bytes read lookBackPi takes, and the longest one
-// (bytes): a longer one is left out, which leaves the last response unknown. Together under half
+// (bytes): a longer one is left out, which leaves what it could tell unknown. Together under half
 // of Herdr's 8 MiB for an exec's output (docs/herdr-mod-platform.md).
 export const LOOK_LINES = 4;
 export const LOOK_LINE = 1024 * 1024;
 
+// The lines lookBackPi reads: a response, a level change, a compaction or a reset.
+const LOOK_MARKS = '"role":"assistant"|"type":"thinking_level_change"|"type":"compaction"|"type":"reset_boundary"';
+
 // Run as `sh -c LOOK_SCRIPT sh <path> <inode> <start> <back>`: "@@moved" when the file is another than
-// inode, else "@@look" and the last LOOK_LINES lines of the `back` bytes before `start` that may be
-// a response, a compaction or a reset ("@@long" in place of one longer than LOOK_LINE), oldest
-// first. The first can be cut by where the bytes start, the last by `start`.
+// inode, else "@@look" and the last LOOK_LINES lines of LOOK_MARKS that start in the `back` bytes
+// before `start` ("@@long" in place of one longer than LOOK_LINE), oldest first. The line that
+// `start` falls inside is read to its end, so a response the bytes read begin inside is taken whole.
+// The first line can be cut by where the bytes start. A read that fails (tail or awk) is a failure
+// (exit 4), told apart from a read that finds no line.
 const LOOK_SCRIPT = [
   "f=$1; known=$2; start=$3; back=$4",
   "LC_ALL=C; export LC_ALL",
@@ -239,21 +282,29 @@ const LOOK_SCRIPT = [
   "[ \"$1\" = \"$known\" ] || { echo '@@moved'; exit 0; }",
   "from=$((start > back ? start - back : 0))",
   "echo '@@look'",
-  `tail -c +$((from + 1)) "$f" | head -c $((start - from)) | grep -F -e '"role":"assistant"' -e '"type":"compaction"' -e '"type":"reset_boundary"' | tail -n ${LOOK_LINES} | awk -v max=${LOOK_LINE} '{ if (length($0) > max) print "@@long"; else print }'`,
+  "exec 3>&1",
+  // awk stops at the first line that starts at or past start, which ends tail by SIGPIPE: that
+  // isn't a failure, so tail's status isn't read, only what it writes to stderr.
+  `err=$( { tail -c +$((from + 1)) "$f" | awk -v upto=$((start - from)) -v max=${LOOK_LINE} -v keep=${LOOK_LINES} '`
+    + `used >= upto { exit } { used += length($0) + 1 } /${LOOK_MARKS}/ { line[n % keep] = length($0) > max ? "@@long" : $0; n++ } `
+    + `END { for (i = n > keep ? n - keep : 0; i < n; i++) print line[i % keep] }' >&3; } 2>&1 ); r=$?`,
+  "[ $r -eq 0 ] && [ -z \"$err\" ] || { echo \"$err (exit $r)\" >&2; exit 4; }",
   "exit 0",
 ].join("\n");
 
 // lookBackPi(port, path, record, { back }) → { ok: true, record } or { ok: false, msg, record }
 // (status.recordFailed). record: takePiRecord's after a first read that didn't start at the
-// record's start and found no response (one tool result can be longer than the read); it comes
-// back with the last response of the `back` bytes before that read (its model, level, time, and
-// its context unless a compaction or a reset came after it), no more tokens counted, and looked
-// set so later reads don't look again. The bytes read are newer than that response: a level they
-// change stays theirs, and a compaction or reset in them leaves the context unknown. When a newer
-// line before them can't be read (cut, or longer than LOOK_LINE) the response stays unknown. Any
-// other record comes back as it is. One exec.
+// record's start and left the model, the level or the context untold (one tool result can be
+// longer than the read). Each untold one is looked for on its own in the `back` bytes before that
+// read, newest line first: the model and time of the last response; the level of the last level
+// change or response that names one; the context of the last response that tells one, or unknown
+// when a compaction or reset is newer. What the bytes read told stays: they are newer. A line that
+// can't be read (cut, or longer than LOOK_LINE) leaves what is still looked for unknown, so an
+// older response isn't taken for the newest. No more tokens are counted, and looked is set so
+// later reads don't look again; a failed look doesn't set it. Any other record comes back as it
+// is. One exec.
 export async function lookBackPi(port, path, record, { back = LOOK_BACK } = {}) {
-  if (!record || record.model || record.whole || record.looked) return { ok: true, record };
+  if (!record || record.whole || record.looked || (record.model && record.toldEffort && record.toldContext)) return { ok: true, record };
   let answer;
   try {
     answer = await port.exec("/bin/sh", ["-c", LOOK_SCRIPT, "sh", path, String(record.inode), String(record.start ?? 0), String(back)], { timeout: TIMEOUT });
@@ -265,16 +316,31 @@ export async function lookBackPi(port, path, record, { back = LOOK_BACK } = {}) 
   const next = { ...record, looked: true };
   if (out.startsWith("@@moved")) return { ok: true, record: next };
   if (!out.startsWith("@@look")) return { ...failure(out), record };
-  let boundary = false;
+  const wants = { model: !record.model, effort: !record.toldEffort, context: !record.toldContext };
   for (const line of out.split("\n").slice(1).filter(Boolean).reverse()) {
+    if (!wants.model && !wants.effort && !wants.context) break;
     const one = line === "@@long" ? null : parsed(line);
     if (!one) break;
-    if (one.type === "compaction" || one.type === "reset_boundary") { boundary = true; continue; }
-    if (one.type !== "message" || one.message?.role !== "assistant") continue;
-    const { effort } = next;
-    takeAnswer(next, one.message, Date.parse(one.timestamp), !boundary && !record.cleared);
-    if (record.leveled) next.effort = effort;
-    break;
+    if (one.type === "thinking_level_change") {
+      if (wants.effort && (typeof one.thinkingLevel === "string" || one.thinkingLevel === null)) {
+        next.effort = one.thinkingLevel;
+        wants.effort = false;
+      }
+      continue;
+    }
+    if (one.type === "compaction" || one.type === "reset_boundary") {
+      if (wants.context) {
+        next.context = null;
+        next.contextModel = null;
+        wants.context = false;
+      }
+      continue;
+    }
+    const message = one.type === "message" ? one.message : null;
+    if (!message || typeof message !== "object" || message.role !== "assistant") continue;
+    if (wants.model && takeModel(next, message, Date.parse(one.timestamp))) wants.model = false;
+    if (wants.effort && takeEffort(next, message)) wants.effort = false;
+    if (wants.context && takeContext(next, message)) wants.context = false;
   }
   return { ok: true, record: next };
 }

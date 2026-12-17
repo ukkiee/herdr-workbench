@@ -2244,7 +2244,7 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   함수는 `status-agent.js`의 `AGENT_READS`가 키별로 쥔다. `core/domain`은 `core/app`을 가져오지 않기 때문이다. 둘의 키가
   갈리거나 항목의 `read`·`values`가 함수가 아니면 `status-agent.test.mjs`가, 표의 기록 폴더가 `ACCOUNTS_SCRIPT`가 알리는 폴더 밖이면 `agent-accounts.test.mjs`가
   실패한다. 계정 폴더(`folder`)가 없는 항목(omp)은 `ACCOUNT_READERS`에서 빠져, 계정 폴더 찾기와 Usage index(Today·Accounts)가
-  보지 않는다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex·omp)는 `readAgent`가 명령도 파일
+  보지 않는다. 그런 항목을 읽을 때 `readAgent`는 계정 폴더 목록을 만들지 않는다: 쓰지 않는 목록의 실패나 시간 초과가 그 읽기를 막으면 안 된다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex·omp)는 `readAgent`가 명령도 파일
   읽기도 없이 `unread` 상태를 돌려준다. model 항목 자리에 Herdr의 프로그램 이름과 아이콘만 흐리지 않게 보이고, 누르면
   Agent popup이 열려 This session이 "이 탭은 <이름> 기록을 읽지 않습니다" 한 줄을 보인다. Codex 세션도 같은 줄이고, 이름은
   둘 다 Herdr가 그 프로그램에 준 이름, 없을 때만 표의 이름이다. 팝업 머리줄은 이름을 한 번만 보인다(`unread` 값의 `agent`는 null).
@@ -2366,11 +2366,15 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 - **omp는 터미널마다 남기는 메모로 찾는다**(`pi-session.js`). omp는 세션 하나를 Pi의 세션 형식으로
   `<에이전트 폴더>/sessions/--<cwd>--/` 아래 JSONL 하나로 쓰고(표의 `dir`), 첫 메시지 전에는 쓰지 않는다. 터미널(TTY)마다
   `terminal-sessions/<터미널 id>`에 cwd·세션 파일·(아직 안 썼으면) `fresh`를 적어 두어, foreground 프로세스의 `ps -o tty=`로 그
-  파일을 읽고 cwd가 그 터미널의 것과 같을 때만 믿는다. 터미널 id는 tty 장치 경로에서 `/dev/`를 떼고 `/`를 `-`로 바꾼 것이라
+  파일을 읽고 cwd가 그 터미널의 것과 같을 때만 믿는다. 같은지는 적힌 그대로, 또는 둘을 `cd -P`·`pwd -P`로 푼 폴더로 본다: omp는
+  macOS의 `/private/tmp`를 `/tmp`로 적고 프로세스의 cwd는 `/private/tmp`일 수 있다. 메모가 있는데 `head`가 읽지 못하면
+  "없음"이 아니라 읽기 실패다. 터미널 id는 tty 장치 경로에서 `/dev/`를 떼고 `/`를 `-`로 바꾼 것이라
   (omp `ttyid.ts` `getTerminalId`) Linux의 `pts/3`은 `pts-3`이다. `--no-session`으로 띄운 omp는 메모를 바꾸지 않고, 기본이
   아닌 프로필(`--profile`)은 메모를 그 프로필 폴더에 써서, 기본 폴더에 남은 메모는 앞 세션의 것이다. 그래서 Herdr가 주는
-  foreground의 `argv`(인자 하나가 한 원소)를 omp 파서의 규칙대로 읽어(`unrecordedBy`: `--` 뒤는 모두 프롬프트, `--profile`은
-  다음 원소나 `=` 뒤 값, `default`는 기본) 그런 실행이면 메모를 읽지 않고 이유(`unrecorded`)를 This session까지 나른다. `ps -o
+  foreground의 `argv`(인자 하나가 한 원소)를 omp 파서의 규칙대로 읽어(`unrecordedBy`: `--` 뒤는 모두 프롬프트, `--이름=값`은
+  그 플래그라 `--no-session=<값>`도 `--no-session`, `--profile`은 다음 원소나 `=` 뒤 값, `default`는 기본, 값을 받는
+  플래그(`TAKES_ANY_WORD`, omp `flag-tables.ts`의 `STRING_SETTERS`에서 `--plan`을 뺀 것)는 다음 원소를 무엇이든 값으로 가져가
+  그 원소는 옵션도 `--`도 아니다) 그런 실행이면 메모를 읽지 않고 이유(`unrecorded`)를 This session까지 나른다. `ps -o
   args=`는 인자 경계를 잃어 프롬프트 안의 낱말을 옵션으로 읽기 때문에 쓰지 않는다. `OMP_PROFILE`로 고른 프로필은 `argv`에
   없어 기본으로 본다. `ps`가 출력 없이 1로 끝나면 프로세스가 끝난 것이고, 그 밖의 실패(실행 거부 등)는 읽기 실패다: 둘을 섞으면
   앞 값을 지우고 기다림으로 보인다. 프로세스는 있는데 기록이 없는 동안(`waiting`)과 읽은 바이트에 응답이 아직 없는 동안에는
@@ -2387,9 +2391,15 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   그래서 토큰 툴팁은 "이 모델의 정가 없음"이 아니라 이 에이전트는 금액을 세지 않는다고 말한다(`noCost`). omp가 생각 수준을
   `null`로 적으면(모델에 정한 수준이 없음) 보이던 수준을 지운다. 처음 읽은 꼬리 512 KiB는 앞 바이트가 줄바꿈이면 첫 줄부터
   온전한 줄이라 버리지 않는다(`readPiRecord`가 한 바이트 더 읽어 `lineStart`로 알린다). 그 꼬리에 응답이 없으면(큰 도구 결과
-  하나) `lookBackPi`가 그 앞 `LOOK_BACK`(16 MiB)에서 `grep`으로 마지막 응답 후보 `LOOK_LINES`개만 받아 모델·수준·시각을
-  채운다. 그 응답이 꼬리보다 오래되었으므로 꼬리의 사건이 이긴다: 꼬리에서 생각 수준이 바뀌었으면(`leveled`) 그 수준을 두고,
-  꼬리나 그 사이에 압축이나 reset이 있으면(`cleared`) 컨텍스트는 비운다. 더 새 후보를 읽지 못하면 모르는 값으로 둔다.
+  하나), 또는 꼬리가 생각 수준이나 컨텍스트를 정하지 않았으면(`toldEffort`·`toldContext`: 수준을 적지 않은 응답, 실패한 응답만
+  있는 꼬리) `lookBackPi`가 그 앞 `LOOK_BACK`(16 MiB)에서 `awk`로 응답·수준 변경·압축·reset 후보 `LOOK_LINES`개만 받아,
+  꼬리가 정하지 않은 칸만 칸마다 따로 새 줄부터 찾는다: 모델·시각은 마지막 응답, 수준은 마지막 수준 변경이나 수준을 적은 응답,
+  컨텍스트는 컨텍스트를 알리는 마지막 응답(그보다 새 압축·reset이 있으면 모름). 모델 하나가 나머지 칸까지 정하지 않는다: 그
+  응답 앞의 수준 변경이 꼬리 밖에 남을 수 있고, 실패한 응답에는 컨텍스트가 없다. 꼬리의 사건(명시적 수준 지움, 압축·reset)은 더
+  새로워 이긴다. 꼬리가 줄 가운데서 시작하면 그 줄을 끝까지 읽어 후보로 본다: 앞부분만 보면 그 응답의 표시를 못 찾고 더 앞의
+  응답을 지금 값으로 쓴다. 읽지 못하는 줄(잘림, `LOOK_LINE` 초과)을 만나면 아직 찾는 칸은 모르는 값으로 둔다. `tail`이나 `awk`가
+  stderr에 쓰거나 `awk`가 실패하면 읽기 실패로 내고 `looked`를 두지 않아 다음 읽기가 다시 본다(`awk`가 앞에서 끝내면 `tail`은
+  SIGPIPE로 끝나므로 `tail`의 종료 코드는 보지 않는다).
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
   기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾는다. 세션 파일은 모두 앞 16 KiB씩
   돌려주지만 답 후보는 `findSession`과 같은 규칙(pid가 맞고 `updatedAt`, 없으면 `startedAt`이 가장 새 것, 같으면 먼저 것)으로
@@ -3807,8 +3817,12 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   기록 읽기 표에 없는 에이전트도 어느 기계에서든 이름과 아이콘만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
   Usage index는 이 컴퓨터의 기록만 센다.
 - omp는 기본 에이전트 폴더(`~/.omp/agent`)만 읽는다: `--profile`로 고른 다른 프로필은 이유를 보이고 읽지 않으며,
-  `OMP_PROFILE`로 고른 프로필과 환경 변수로 옮긴 폴더는 알아보지 못한다. 값을 받는 다른 옵션이 `--no-session`·`--profile`을
-  값으로 삼킨 실행(`--system-prompt --no-session`)은 그 옵션이 있는 것으로 읽는다. omp의 메모 이름(`pts-N`)은 omp 소스의
+  `OMP_PROFILE`로 고른 프로필과 환경 변수로 옮긴 폴더는 알아보지 못한다. 확장이 등록한 플래그와, 확장이 불리언으로 덮은
+  `--plan`은 omp도 확장을 읽기 전에는 모르므로 값을 받지 않는 것으로 읽는다(omp `flagConsumesValue`와 같다). omp의 메모에는 프로세스가 적혀 있지 않다:
+  일시 정지(`ctrl-z`)한 omp A를 두고 같은 터미널·폴더에서 B가 돌고 끝난 뒤 `fg`로 A를 되살리면, omp는 메모를 다시 쓰지
+  않아 A가 메모를 다시 쓸 때까지 Agent Section과 This session이 B의 세션을 보인다. omp가 세션마다 쥐는 소유 잠금(macOS는
+  `~/.omp/run/session-owners/<세션 id>.lock`의 `flock`, Linux는 추상 소켓)으로 주인을 가릴 수는 있지만 플랫폼마다 방법이
+  달라 쓰지 않는다. omp의 메모 이름(`pts-N`)은 omp 소스의
   규칙대로 정했고 실제 Linux에서 돌려 보지는 않았다. omp는 이 컴퓨터에서만, Windows가 아닐 때만 읽고, Today·Accounts에는 들지
   않는다. Pi는 기록 읽기 표에 없어 이름과 아이콘만 보인다. 컨텍스트는 omp가 화면에 더하는 마지막 응답 뒤 메시지의 어림만큼 작을 수 있고,
   트리에서 다른 갈래로 옮겨 간 뒤에는 파일의 마지막 응답 기준이라 에이전트 화면과 다를 수 있다.

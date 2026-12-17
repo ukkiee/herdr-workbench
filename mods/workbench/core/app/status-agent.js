@@ -93,7 +93,9 @@ async function readOnce(port, state, agent) {
     ? { ...before, fail: null }
     : { address: agent.address, kind, accounts: before?.accounts ?? null, pid: null, session: null, record: null, limits: reader.limits === "account" ? before?.limits ?? null : null, at: null, fail: null };
   next.at = now;
-  if (!next.accounts || next.accounts.key !== key || now - next.accounts.at >= ACCOUNTS_MS) {
+  // An agent read without account folders (the table's folder null) doesn't list them, so a
+  // listing that fails or times out doesn't hold up its read.
+  if (reader.folder && (!next.accounts || next.accounts.key !== key || now - next.accounts.at >= ACCOUNTS_MS)) {
     const read = await readAccounts(port, port.home(), saved);
     if (!read.ok) return { ...next, fail: read.msg };
     next.accounts = { key, at: now, list: read.accounts };
@@ -288,7 +290,8 @@ function codexValues(state, agent, now) {
 }
 
 // An omp session's values, in agentValues' shapes: the model item has the provider too, and is
-// the name alone while no response is read (the session stays one a press opens); the cache is
+// the name alone while no response is read (the session stays one a press opens), with no token
+// item while nothing is counted either, a record read from its start included; the cache is
 // codexValues' (omp records no cache lifetime); the context's window is the mod's table's
 // for the model of the response it is from (claude-models.js), as the record names none; the
 // tokens count no money (noCost: the model may well have a list price); no limits, no version.
@@ -305,7 +308,7 @@ function piValues(state, agent, now) {
     model: model ? { name: modelName(model.model), model: model.model, provider: model.provider, effort: record.effort, agent: who, icon: program.icon ?? null, tint: program.tint !== false } : named,
     context: record.context === null ? null : { used: record.context, window: windowFrom ? windowOf(windowFrom)?.window ?? null : null, compactAt: null },
     cache: record.at === null ? null : { idle: Math.max(0, now - record.at), at: record.at, agent: who },
-    tokens: record.whole || record.since !== null ? { tokens: record.tokens, cost: null, since: record.whole ? null : record.since, asOf: PRICES_AS_OF, noCost: true } : null,
+    tokens: (record.whole && (model || record.tokens > 0)) || record.since !== null ? { tokens: record.tokens, cost: null, since: record.whole ? null : record.since, asOf: PRICES_AS_OF, noCost: true } : null,
     limits: null,
     version: null,
   };

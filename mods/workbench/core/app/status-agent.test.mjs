@@ -12,6 +12,7 @@ import { AGENT_READERS } from "../domain/agent-readers.js";
 import { LIMITS_MS } from "./claude-limits.js";
 import { RECORD_MAX } from "./claude-session.js";
 import { summaryTarget } from "./session-helper.js";
+import { ACCOUNTS_SCRIPT } from "./agent-accounts.js";
 
 const home = realpathSync(tempDir("status-agent-"));
 mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
@@ -326,7 +327,15 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   execs = 0;
   let read = await readAgent(piPort, null, omp);
   assert.deepEqual([read.kind, read.session?.path, read.unrecorded, read.fail], ["omp", ompRecord, null, null], "two omp in one folder are told apart by their tty");
-  assert.equal(execs, 3, "the account folders, the find, the record");
+  assert.equal(execs, 2, "the find, the record: omp has no account folders to list");
+  // A listing of Claude Code's or Codex's account folders that fails or times out doesn't hold up
+  // an omp read, which never lists them.
+  const listingFails = { ...piPort, exec: async (command, args, options) => {
+    if (args?.[1] === ACCOUNTS_SCRIPT) throw new Error("timed out after 10000 ms");
+    return faked(command, args, options);
+  } };
+  const unblocked = await readAgent(listingFails, null, omp);
+  assert.deepEqual([unblocked.session?.path, unblocked.fail], [ompRecord, null], "an omp read goes on without the account folders");
   const ompValues = agentValues(read, omp, clock);
   assert.deepEqual(ompValues.model, { name: "gpt-test-1", model: "gpt-test-1", provider: "anthropic", effort: "high", agent: "omp", icon: "icons/omp.svg", tint: true });
   assert.deepEqual(ompValues.context, { used: 5910, window: null, compactAt: null }, "what the request sent; no window in the record or the table");
@@ -359,6 +368,10 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   // the name alone, so the session stays one a press opens.
   const bare = agentValues({ ...read, session: { path: ompRecord }, record: { inode: "1", offset: 9, whole: false, since: null, tokens: 0, model: null, effort: null, context: null, contextModel: null, at: null } }, omp, clock);
   assert.deepEqual(bare, { model: { name: "omp", model: null, effort: null, agent: null, icon: "icons/omp.svg", tint: true }, context: null, cache: null, tokens: null, limits: null, version: null });
+  // The same for a record read from its start that holds only its header and setup entries: no
+  // response and nothing counted is no token item either.
+  const setupOnly = agentValues({ ...read, session: { path: ompRecord }, record: { inode: "1", offset: 400, whole: true, since: null, tokens: 0, model: null, effort: "high", context: null, contextModel: null, at: null } }, omp, clock);
+  assert.deepEqual(setupOnly, bare, "a whole record with no response: the name alone");
 
   // On Windows it isn't read: the name and icon alone, as an agent the table doesn't read, and
   // no command runs.

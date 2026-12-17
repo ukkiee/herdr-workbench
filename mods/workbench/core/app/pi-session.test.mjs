@@ -6,10 +6,10 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { findPiSession, readPiRecord, takePiRecord, contextOf, lookBackPi, usageTokens } from "./pi-session.js";
+import { findPiSession, readPiRecord, takePiRecord, contextOf, lookBackPi, usageTokens, LOOK_LINE } from "./pi-session.js";
 import { readerByKey } from "../domain/agent-readers.js";
 
 const base = realpathSync(tempDir("pi-session-"));
@@ -22,9 +22,18 @@ mkdirSync(bin, { recursive: true });
 writeFileSync(join(bin, "ps"), '#!/bin/sh\nd=$(dirname "$0"); [ -f "$d/gone" ] && exit 1; [ -f "$d/denied" ] && { echo "sh: ps: Operation not permitted" >&2; exit 126; }; cat "$d/tty"\n');
 chmodSync(join(bin, "ps"), 0o755);
 const fake = (field, text) => writeFileSync(join(bin, field), text);
+// head and awk stand in for the real ones too: each runs the real one, and fails as a read error
+// does while the file "<name>fail" is there.
+for (const name of ["head", "awk"]) {
+  const real = spawnSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, name), `#!/bin/sh\n[ -f "$(dirname "$0")/${name}fail" ] && { echo "${name}: Input/output error" >&2; exit 1; }\nexec ${real} "$@"\n`);
+  chmodSync(join(bin, name), 0o755);
+}
+const failing = (name, on) => (on ? writeFileSync(join(bin, `${name}fail`), "") : rmSync(join(bin, `${name}fail`), { force: true }));
 const psGone = (gone) => (gone ? writeFileSync(join(bin, "gone"), "") : rmSync(join(bin, "gone"), { force: true }));
 const execWith = (PATH) => async (command, args, options) => {
-  const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...process.env, PATH } });
+  // Herdr's exec takes up to 8 MiB of output (docs/herdr-mod-platform.md), more than spawnSync's default.
+  const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...process.env, PATH }, maxBuffer: 8 * 1024 * 1024 });
   if (r.error) throw r.error;
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
@@ -64,6 +73,17 @@ const iso = (ms) => new Date(ms).toISOString();
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--model", "x", "--no-session", "hi"]), off);
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "explain --no-session to me"]), { ok: true, session: { path: file } });
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--", "--no-session"]), { ok: true, session: { path: file } });
+  // omp's parser: --no-session=<anything> is --no-session; a flag that takes a value takes the next
+  // word whatever it is, "--" and --no-session included (but --plan and --resume only a word that
+  // isn't a flag).
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--no-session=true"]), off);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--no-session=false"]), off);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--system-prompt", "--", "--no-session"]), off);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--system-prompt", "--no-session"]), { ok: true, session: { path: file } });
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--system-prompt=be brief", "--no-session"]), off);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--plan", "--no-session"]), off);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--resume", "--no-session"]), off);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "-e", "--no-session"]), { ok: true, session: { path: file } });
   // A profile other than the default writes its breadcrumbs under the profile: the default's one here
   // is another session's. "default" (or an empty name) is the default profile.
   const work = { ok: true, session: null, unrecorded: { why: "profile", profile: "work" } };
@@ -71,6 +91,21 @@ const iso = (ms) => new Date(ms).toISOString();
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--profile=work", "hi"]), work);
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--profile", "default"]), { ok: true, session: { path: file } });
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--", "--profile", "work"]), { ok: true, session: { path: file } });
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--system-prompt", "--profile", "work"]), { ok: true, session: { path: file } });
+  // One folder by two paths (as /tmp and /private/tmp on macOS): the breadcrumb's and the
+  // terminal's folder are compared as the folders they resolve to.
+  mkdirSync(cwd, { recursive: true });
+  const linked = join(base, "repo-link");
+  symlinkSync(cwd, linked);
+  writeFileSync(join(crumbs, "ttys012"), `${linked}\n${file}\n`);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, OMP), { ok: true, session: { path: file } });
+  writeFileSync(join(crumbs, "ttys012"), `${cwd}\n${file}\n`);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, linked, OMP), { ok: true, session: { path: file } });
+  // A breadcrumb that is there and readable but whose read fails is a failure, not "no record".
+  failing("head", true);
+  const headFailed = await findPiSession(port, omp, home, 4242, cwd, OMP);
+  failing("head", false);
+  assert.deepEqual([headFailed.ok, headFailed.msg?.key], [false, "status.recordFailed"]);
   // Linux: ps names the tty pts/3, omp's breadcrumb pts-3 (its terminal id: /dev/ dropped, every / a dash).
   writeFileSync(join(crumbs, "pts-3"), `${cwd}\n${file}\n`);
   fake("tty", "pts/3\n");
@@ -250,4 +285,74 @@ assert.equal(contextOf({ role: "assistant" }), null);
   assert.deepEqual([whole.whole, whole.tokens, whole.model?.model, whole.context, whole.since], [false, 3130, "claude-test-1", 3110, T0 + 2000]);
   const cut = takePiRecord(null, (await readPiRecord(realPort, path, null, { max: Buffer.byteLength(a2) + 3 })).chunk);
   assert.deepEqual([cut.tokens, cut.model?.model], [3130, "claude-test-1"], "the end of a1's line alone is dropped");
+}
+
+// lookBackPi finds each of the model, the level and the context on its own: the newest line before
+// the bytes read that tells it, unless the bytes read already did. Records here: a1 on claude-test-1
+// (context 3,100, level "low"), then what each case adds, read from where the last lines start.
+//   a2  claude-test-2, 10 in, 20 out, 3,000 read, 100 written: 3,130, context 3,110
+//   a2x claude-test-2, failed (stopReason "error"), 5 in: no context
+{
+  const a1 = assistant("a1", null, T0 + 1000, usage(100, 50, 1000, 2000), { stopReason: "toolUse", thinkingLevel: "low" });
+  const a2 = assistant("a2", "a1", T0 + 2000, usage(10, 20, 3000, 100), { model: "claude-test-2" });
+  const a2x = assistant("a2", "a1", T0 + 2000, usage(5, 0, 0, 0), { model: "claude-test-2", stopReason: "error" });
+  const write = (name, lines) => {
+    const path = join(base, name);
+    writeFileSync(path, [JSON.stringify({ type: "session", version: 3, id: "f", timestamp: iso(T0), cwd: "/w" }), ...lines].join("\n") + "\n");
+    return path;
+  };
+  // The tail: the last lines given, from their start.
+  const tailOf = async (path, last) => takePiRecord(null, (await readPiRecord(realPort, path, null, { max: last.reduce((n, line) => n + Buffer.byteLength(line) + 1, 0) })).chunk);
+  const fields = (r) => [r.model?.model ?? null, r.effort, r.context, r.contextModel];
+
+  // A level change just before a tail that holds a response naming no level.
+  let path = write("level.jsonl", [a1, entry("k1", "a1", T0 + 1500, { type: "thinking_level_change", thinkingLevel: "high" }), a2]);
+  let taken = await tailOf(path, [a2]);
+  assert.deepEqual([taken.whole, taken.tokens, ...fields(taken)], [false, 3130, "claude-test-2", null, 3110, "claude-test-2"]);
+  let looked = await lookBackPi(realPort, path, taken);
+  assert.deepEqual([looked.ok, ...fields(looked.record), looked.record.tokens], [true, "claude-test-2", "high", 3110, "claude-test-2", 3130], "the level from before, the rest from the tail");
+
+  // A tail with a failed response alone: its model, and the context of the last response that told one.
+  path = write("failed.jsonl", [a1, a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", "low", 3100, "claude-test-1"]);
+  // ... unless a reset came between them: the context stays unknown.
+  path = write("reset.jsonl", [a1, entry("rb", "a1", T0 + 1500, { type: "reset_boundary" }), a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", "low", null, null]);
+  // A level unset in the tail stays unset.
+  const unset = entry("k1", "a1", T0 + 1500, { type: "thinking_level_change", thinkingLevel: null });
+  path = write("unset.jsonl", [a1, unset, a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [unset, a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", null, 3100, "claude-test-1"]);
+}
+
+// A tail that starts inside the newest response: the look before it reads that line to its end,
+// and takes it, not the response before it. When that line can't be taken whole (longer than
+// LOOK_LINE) the response stays unknown.
+{
+  const a1 = assistant("a1", null, T0 + 1000, usage(100, 50, 1000, 2000), { stopReason: "toolUse", thinkingLevel: "low" });
+  const r1 = entry("r1", "a2", T0 + 2500, { type: "message", message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "ok" }], isError: false, timestamp: T0 + 2500 } });
+  const across = async (name, a2) => {
+    const path = join(base, name);
+    writeFileSync(path, [JSON.stringify({ type: "session", version: 3, id: "x", timestamp: iso(T0), cwd: "/w" }), a1, a2, r1].join("\n") + "\n");
+    // Ten bytes into a2's line.
+    const taken = takePiRecord(null, (await readPiRecord(realPort, path, null, { max: Buffer.byteLength(a2) - 10 + 1 + Buffer.byteLength(r1) + 1 })).chunk);
+    assert.deepEqual([taken.whole, taken.model, taken.tokens], [false, null, 0], "a2's part is dropped");
+    return { path, taken };
+  };
+  const a2 = assistant("a2", "a1", T0 + 2000, usage(10, 20, 3000, 100), { model: "claude-test-2", thinkingLevel: "high" });
+  const { path, taken } = await across("across.jsonl", a2);
+  // A failed read (awk here) is a failure, and isn't kept as looked: the next read looks again.
+  failing("awk", true);
+  const failed = await lookBackPi(port, path, taken);
+  failing("awk", false);
+  assert.deepEqual([failed.ok, failed.msg?.key, failed.record.looked, failed.record.model], [false, "status.recordFailed", undefined, null]);
+  const looked = await lookBackPi(realPort, path, failed.record);
+  assert.deepEqual([looked.ok, looked.record.looked, looked.record.model?.model, looked.record.effort, looked.record.context, looked.record.at],
+    [true, true, "claude-test-2", "high", 3110, T0 + 2000]);
+  const long = assistant("a2", "a1", T0 + 2000, usage(10, 20, 3000, 100), { model: "claude-test-2", content: [{ type: "text", text: "w".repeat(LOOK_LINE) }] });
+  const big = await across("across-long.jsonl", long);
+  const unknown = (await lookBackPi(realPort, big.path, big.taken)).record;
+  assert.deepEqual([unknown.model, unknown.effort, unknown.context, unknown.looked], [null, null, null, true], "not a1's");
 }
