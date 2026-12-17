@@ -1142,7 +1142,7 @@ are UTF-8 with no NUL byte.
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
 whole width, under the sidebar too. Its left side shows the agent you work with (the Agent
-Section: what Claude Code and Codex record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
+Section: what Claude Code, Codex, Pi and omp record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
 Section); on macOS its right side shows this Mac (the System Section).
 
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
@@ -1184,8 +1184,8 @@ the agent's.
   context window, known from the model's name; for Claude Code it turns yellow from 90% of the
   point where Claude Code compacts on its own.
 - **Cache**: for Claude Code, how long the prompt cache stays warm (`4m`), from the last
-  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex records
-  no cache lifetime, so for Codex it is how long ago the last response came (`2m ago`).
+  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex, Pi and
+  omp record no cache lifetime, so for them it is how long ago the last response came (`2m ago`).
 - **Tokens**: the session's tokens and, for Claude Code, what they would cost at the API list
   prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
   price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
@@ -1206,10 +1206,17 @@ the agent's.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
 cache and version show; tokens and usage limits don't, since the one line read there can't
-tell a whole session's tokens or which account's limits apply. A Codex agent there shows its
-name and icon alone.
+tell a whole session's tokens or which account's limits apply. A Codex, Pi or omp agent there
+shows its name and icon alone.
 
-An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code and Codex)
+A Pi or omp agent on this computer shows the model and its thinking level, the context as the
+agent counts it (Pi the last response's whole usage, omp what the last request sent; none after a
+compaction until the next response) out of the window Workbench knows for that model, the cache
+and the tokens, with no amount, limits or version. Neither writes a record before the first
+message; until then, and for a Pi whose folder another Pi runs in, the bar shows its name and
+icon alone and This session says why.
+
+An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, Pi and omp)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
 read for it. Pressing it opens the Agent popup, its header the name once; This session says
 `This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
@@ -1241,7 +1248,11 @@ Claude Code agent after it, the tokens count on from where they were.
     lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
     compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
-    say (the header has no amount for a Codex session).
+    say (the header has no amount for a Codex session). For a Pi or omp session on this computer,
+    the same in tokens from its whole record: every model call it records counts, a branch left
+    behind in its session tree too, the context now as the Agent Section shows it, no cache gone
+    cold and no sub-agents. Until the agent writes its record the tab says there is none yet, and
+    with more than one Pi in the folder it says it can't tell which record is this one's.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
@@ -1430,7 +1441,11 @@ no file is open.
       account's `.claude.json` (`~/.claude.json` for `~/.claude`);
     - for a Codex agent, it runs `lsof -p <pid>` to find the rollout the agent holds open, reads
       a new rollout's first line and last `turn_context` line once with `head` and `grep`,
-      then the bytes it grew by with `tail`.
+      then the bytes it grew by with `tail`;
+    - for an omp agent, it runs `ps -o tty=` for the agent's process and reads, with `head`, the
+      note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`; for a Pi agent,
+      `ps -o lstart=` and `stat` over its folder's records under `~/.pi/agent/sessions/`; then
+      the record's new bytes with `tail`.
   - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
     repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
     when Herdr's folder watch sees a terminal's git change the repository's git folder (this
@@ -1825,6 +1840,13 @@ no file is open.
   counts a Codex session in tokens, with no cache gone cold, as Codex records no cache lifetime,
   and without its sub-agents, whose rollouts it doesn't read. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
+- **Pi's record is a guess.** Pi leaves no trace of the record a terminal writes, so the bar
+  takes the newest record of the terminal's folder changed since Pi started. With more than one
+  Pi in one folder it takes none and This session says so, and a session resumed from an older
+  record isn't found. omp is found exactly, by the note it keeps per terminal. Both are read on
+  this computer only, from `~/.pi/agent` and `~/.omp/agent` (a folder moved elsewhere by the
+  agent's settings isn't followed). Their tokens count from where the bar started reading, they
+  show no amount, limits or version, and Today and Accounts don't count them.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds

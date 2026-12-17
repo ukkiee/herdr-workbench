@@ -66,7 +66,8 @@ assert.deepEqual(followAgent(memory, { focused: focus("s1", "p1"), agents: [a], 
 assert.equal(agentKind(a), "claude");
 assert.equal(agentKind(agent("t", "p", "s", null, claude)), "claude");
 assert.equal(agentKind(agent("t", "p", "s", "codex", { key: "codex", agent: true })), "codex");
-assert.equal(agentKind(agent("t", "p", "s", "pi", { key: "agent", agent: true })), null);
+assert.equal(agentKind(agent("t", "p", "s", "opencode", { key: "agent", agent: true })), null);
+assert.equal(agentKind(agent("t", "p", "s", "pi", { key: "agent", agent: true })), "pi");
 assert.equal(agentKind(agent("t", "p", "s", null, shell)), null);
 assert.equal(agentKind(null), null);
 console.log("ok");

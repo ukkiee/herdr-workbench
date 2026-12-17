@@ -11,6 +11,8 @@ import { readAgent, agentValues, activeAgent, machineOf, noteFocus, limitsFailur
 import { AGENT_READERS } from "../domain/agent-readers.js";
 import { LIMITS_MS } from "./claude-limits.js";
 import { RECORD_MAX } from "./claude-session.js";
+import { piFolder } from "./pi-session.js";
+import { windowOf } from "../domain/claude-models.js";
 
 const home = realpathSync(tempDir("status-agent-"));
 mkdirSync(join(home, ".claude", "sessions"), { recursive: true });
@@ -244,21 +246,21 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   }
 }
 
-// An agent Herdr knows that the table doesn't read (Pi): followed, and its read runs no command and
+// An agent Herdr knows that the table doesn't read (OpenCode): followed, and its read runs no command and
 // reads no file, the Claude Code path above included. Its values are Herdr's name and icon for the
 // program on the model item alone. Back on the Claude Code agent, that one is read as before.
 {
-  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
-  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "pi", program: pi })], spaces,
-    terminals: [{ address: "t8", foreground: { pid: 8080, name: "pi" } }] };
+  const pi = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "opencode", program: pi })], spaces,
+    terminals: [{ address: "t8", foreground: { pid: 8080, name: "opencode" } }] };
   const one = activeAgent(noteFocus({}, port), port);
   assert.equal(one?.address, "t8");
   const calls = [];
   const quiet = { ...port, exec: async (...args) => { calls.push(args); return { code: 1, stdout: "", stderr: "" }; }, readFile: async (path) => { calls.push([path]); return null; } };
   const read = await readAgent(quiet, state, one);
   assert.deepEqual(calls, [], "no account folders, session file or record read");
-  assert.deepEqual([read.unread, read.kind, read.name, read.pid, read.session, read.fail], [true, null, "Pi", 8080, null, null]);
-  assert.deepEqual(agentValues(read, one, clock), { model: { name: "Pi", model: null, effort: null, agent: null, icon: "icons/pi.svg", tint: true },
+  assert.deepEqual([read.unread, read.kind, read.name, read.pid, read.session, read.fail], [true, null, "OpenCode", 8080, null, null]);
+  assert.deepEqual(agentValues(read, one, clock), { model: { name: "OpenCode", model: null, effort: null, agent: null, icon: "icons/opencode.svg", tint: true },
     context: null, cache: null, tokens: null, limits: null, version: null });
   assert.equal(limitsFailure(read), null);
   assert.equal(readsNow(read, one, quiet), true);
@@ -269,17 +271,101 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   assert.deepEqual([again.unread, again.kind, again.session?.sessionId, again.fail, again.accounts], [undefined, "claude", "1111-2222", null, state.accounts]);
 }
 
-// Pi, then Gemini in the same terminal, with no foreground pid from Herdr for either: neither is
-// read and the pid is the same, but the read of Pi isn't Gemini's.
+// OpenCode, then Gemini in the same terminal, with no foreground pid from Herdr for either: neither
+// is read and the pid is the same, but the read of OpenCode isn't Gemini's.
 {
-  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  const pi = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
   const gemini = { key: "gemini", name: "Gemini", icon: "icons/gemini.svg", tint: true, agent: true };
-  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "pi", program: pi })], spaces, terminals: [{ address: "t8" }] };
+  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "opencode", program: pi })], spaces, terminals: [{ address: "t8" }] };
   const first = activeAgent(noteFocus({}, port), port);
   const read = await readAgent(port, null, first);
   assert.deepEqual([read.kind, read.pid, readsNow(read, first, port)], [null, null, true]);
   ws = { ...ws, agents: [agent("t8", "p8", "s1", { app: "gemini", program: gemini })] };
-  assert.equal(readsNow(read, activeAgent(noteFocus({}, port), port), port), false, "Gemini in place of Pi");
+  assert.equal(readsNow(read, activeAgent(noteFocus({}, port), port), port), false, "Gemini in place of OpenCode");
+}
+
+// Pi and omp of this computer: the terminal's folder and the process lead to the record (pi-session.js),
+// whose last response gives the model, its thinking level and the context, with the window the
+// mod's table has for the model; the tokens are every call's, with no money; the cache item says how
+// long ago the last response came. No limits and no version: neither record carries them.
+{
+  const bin = join(home, "fake-bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "ps"), '#!/bin/sh\nd=$(dirname "$0"); case "$2" in tty=) cat "$d/tty";; lstart=) cat "$d/lstart";; esac\n');
+  chmodSync(join(bin, "ps"), 0o755);
+  writeFileSync(join(bin, "lstart"), "Tue Dec  1 18:59:00 2026\n");
+  writeFileSync(join(bin, "tty"), "ttys007\n");
+  const faked = async (command, args, options) => {
+    execs++;
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const piPort = { ...port, exec: faked };
+  const cwd = join(home, "pi-work");
+  const started = Date.parse("2026-12-01T18:59:00");
+  const at = started + 60000;
+  const write = (agentDir, name, model) => {
+    const dir = join(home, agentDir, "sessions", piFolder(cwd));
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, name);
+    writeFileSync(path, [
+      JSON.stringify({ type: "session", version: 3, id: "s", timestamp: iso(at), cwd }),
+      JSON.stringify({ type: "thinking_level_change", id: "k", parentId: null, timestamp: iso(at), thinkingLevel: "high" }),
+      JSON.stringify({ type: "message", id: "a", parentId: "k", timestamp: iso(at + 1000), message: { role: "assistant", content: [], provider: "anthropic", model,
+        usage: { input: 10, output: 90, cacheRead: 5000, cacheWrite: 900, totalTokens: 6000, cost: { total: 1 } }, stopReason: "stop", timestamp: at + 1000 } }),
+    ].join("\n") + "\n");
+    return path;
+  };
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  const ompProgram = { key: "omp", name: "omp", icon: "icons/omp.svg", tint: true, agent: true };
+  const record = write(".pi/agent", "2026-12-01T10-00-00-000Z_s.jsonl", "claude-opus-5-5");
+  ws = { focused: { space: "s1", pane: "p9", terminal: "t9" }, agents: [agent("t9", "p9", "s1", { app: "pi", program: pi })], spaces,
+    terminals: [{ address: "t9", cwd: "/elsewhere", foreground: { pid: 9090, name: "node", cwd } }] };
+  const one = activeAgent(noteFocus({}, port), port);
+  clock = at + 61000;
+  execs = 0;
+  let read = await readAgent(piPort, null, one);
+  assert.deepEqual([read.kind, read.session?.path, read.crowded, read.fail], ["pi", record, false, null]);
+  assert.equal(execs, 3, "the account folders, the find, the record");
+  const values = agentValues(read, one, clock);
+  assert.deepEqual(values.model, { name: "Opus 5.5", model: "claude-opus-5-5", provider: "anthropic", effort: "high", agent: "Pi", icon: "icons/pi.svg", tint: true });
+  assert.deepEqual(values.context, { used: 6000, window: windowOf("claude-opus-5-5").window, compactAt: null }, "Pi's context: the whole usage; the window from the mod's table");
+  assert.deepEqual(values.cache, { idle: 60000, at: at + 1000, agent: "Pi" });
+  assert.deepEqual(values.tokens, { tokens: 6000, cost: null, since: null, asOf: values.tokens.asOf });
+  assert.deepEqual([values.limits, values.version, limitsFailure(read)], [null, null, null]);
+
+  // Another Pi in the same folder: neither record is picked, and nothing is read past the folders.
+  ws = { ...ws, agents: [...ws.agents, agent("t10", "p10", "s2", { app: "pi", program: pi })],
+    terminals: [...ws.terminals, { address: "t10", foreground: { pid: 9191, name: "node", cwd } }] };
+  execs = 0;
+  read = await readAgent(piPort, read, one);
+  assert.deepEqual([read.kind, read.session, read.record, read.crowded, read.fail, execs], ["pi", null, null, true, null, 0]);
+  // The model item alone, Herdr's name for the program, so a press can open This session's reason.
+  assert.deepEqual(agentValues(read, one, clock), { model: { name: "Pi", model: null, effort: null, agent: null, icon: "icons/pi.svg", tint: true }, context: null, cache: null, tokens: null, limits: null, version: null });
+  // One in another folder doesn't count.
+  ws = { ...ws, terminals: [ws.terminals[0], { address: "t10", foreground: { pid: 9191, name: "node", cwd: "/elsewhere" } }] };
+  read = await readAgent(piPort, read, one);
+  assert.deepEqual([read.session?.path, read.crowded], [record, false]);
+
+  // omp: by the breadcrumb of the process's tty; its context is what the request sent.
+  const ompRecord = write(".omp/agent", "2026-12-01T10-00-00-000Z_o.jsonl", "gpt-test-1");
+  mkdirSync(join(home, ".omp", "agent", "terminal-sessions"), { recursive: true });
+  writeFileSync(join(home, ".omp", "agent", "terminal-sessions", "ttys007"), `${cwd}\n${ompRecord}\n`);
+  ws = { focused: { space: "s1", pane: "p11", terminal: "t11" }, agents: [agent("t11", "p11", "s1", { app: "omp", program: ompProgram }), agent("t12", "p12", "s1", { app: "omp", program: ompProgram })], spaces,
+    terminals: [{ address: "t11", foreground: { pid: 9292, name: "bun", cwd } }, { address: "t12", foreground: { pid: 9393, name: "bun", cwd } }] };
+  const omp = activeAgent(noteFocus({}, port), port);
+  read = await readAgent(piPort, null, omp);
+  assert.deepEqual([read.kind, read.session?.path, read.crowded, read.fail], ["omp", ompRecord, false, null], "two omp in one folder are told apart by their tty");
+  const ompValues = agentValues(read, omp, clock);
+  assert.deepEqual(ompValues.context, { used: 5910, window: null, compactAt: null }, "no window in the record or the table");
+  assert.equal(ompValues.model.agent, "omp");
+  // Not written yet.
+  writeFileSync(join(home, ".omp", "agent", "terminal-sessions", "ttys007"), `${cwd}\n${ompRecord}.new\nfresh\n`);
+  read = await readAgent(piPort, read, omp);
+  assert.deepEqual([read.session, read.record, read.fail], [null, null, null]);
+  assert.deepEqual(agentValues(read, omp, clock), { model: { name: "omp", model: null, effort: null, agent: null, icon: "icons/omp.svg", tint: true }, context: null, cache: null, tokens: null, limits: null, version: null });
+  // With no foreground process there is no agent to name.
+  assert.equal(agentValues({ ...read, pid: null }, omp, clock), null);
 }
 
 // Every entry of the reader table has its read and values here, and a read on another machine
@@ -357,12 +443,12 @@ for (const one of AGENT_READERS) {
   const both = await readAgent(port, first, one);
   // Two responses of 121302 tokens each, counted from the record's start.
   assert.deepEqual([agentValues(both, one, clock).tokens.tokens, agentValues(both, one, clock).tokens.since], [242604, null]);
-  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
-  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "pi", program: pi })], spaces,
-    terminals: [{ address: "t8", foreground: { pid: 8080, name: "pi" } }] };
+  const other = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: "opencode", program: other })], spaces,
+    terminals: [{ address: "t8", foreground: { pid: 8080, name: "opencode" } }] };
   const piAgent = activeAgent(noteFocus({}, port), port);
   const away = await readAgent(port, both, piAgent);
-  assert.deepEqual(agentValues(away, piAgent, clock), { model: { name: "Pi", model: null, effort: null, agent: null, icon: "icons/pi.svg", tint: true },
+  assert.deepEqual(agentValues(away, piAgent, clock), { model: { name: "OpenCode", model: null, effort: null, agent: null, icon: "icons/opencode.svg", tint: true },
     context: null, cache: null, tokens: null, limits: null, version: null });
   assert.deepEqual([away.session, away.record, limitsFailure(away)], [null, null, null]);
   ws = near;

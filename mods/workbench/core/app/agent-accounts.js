@@ -11,7 +11,7 @@
 //   first one's, a second Codex account's sessions/ the first one's. Each account carries the
 //   real paths of those folders, so a reader of records counts a shared folder once.
 
-import { AGENT_READERS } from "../domain/agent-readers.js";
+import { ACCOUNT_READERS } from "../domain/agent-readers.js";
 
 // Run as `sh -c ACCOUNTS_SCRIPT sh <home> [+<added>|-<removed>]...`. One line a folder, its fields
 // split by tabs: "found" or "added", the path, its real path, and the real paths of its
@@ -22,7 +22,7 @@ export const ACCOUNTS_SCRIPT = [
   "show() { real=$(cd \"$2\" 2>/dev/null && pwd -P) || return 0; s=-; p=-;"
     + " [ -d \"$2/sessions\" ] && s=$(cd \"$2/sessions\" && pwd -P); [ -d \"$2/projects\" ] && p=$(cd \"$2/projects\" && pwd -P);"
     + " printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$real\" \"$s\" \"$p\"; }",
-  `for d in ${AGENT_READERS.map((one) => `"$home"/${one.folder}*`).join(" ")}; do [ -d "$d" ] && show found "$d"; done`,
+  `for d in ${ACCOUNT_READERS.map((one) => `"$home"/${one.folder}*`).join(" ")}; do [ -d "$d" ] && show found "$d"; done`,
   "for a; do case $a in",
   "  +/*) [ -d \"${a#+}\" ] && show added \"${a#+}\";;",
   "  -/*) r=$(cd \"${a#-}\" 2>/dev/null && pwd -P) || r=-; printf 'removed\\t%s\\t%s\\n' \"${a#-}\" \"$r\";;",
@@ -150,6 +150,6 @@ export function folderRows(stdout, saved) {
 function kindOf(tag, path, _real, sessionsAt, projectsAt) {
   const has = { sessions: Boolean(sessionsAt) && sessionsAt !== "-", projects: Boolean(projectsAt) && projectsAt !== "-" };
   const name = path.slice(path.lastIndexOf("/") + 1);
-  const reader = tag === "found" ? AGENT_READERS.find((one) => name.startsWith(one.folder)) : AGENT_READERS.find((one) => has[one.holds[0]]);
+  const reader = tag === "found" ? ACCOUNT_READERS.find((one) => name.startsWith(one.folder)) : ACCOUNT_READERS.find((one) => has[one.holds[0]]);
   return reader && reader.holds.some((folder) => has[folder]) ? reader.key : null;
 }

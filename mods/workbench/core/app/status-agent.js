@@ -1,8 +1,8 @@
 // The Agent Section's read: which agent it follows (the Active session, active-session.js), and
 // what that agent's records say, as values for the model, context, cache, tokens, limits and
 // version items: a Claude Code agent's session record (claude-session.js) and its account's
-// subscription limits (claude-limits.js), or a Codex agent's rollout (codex-session.js), which
-// holds its limits too. A Claude Code agent in a space of another machine is read there
+// subscription limits (claude-limits.js), a Codex agent's rollout (codex-session.js), which
+// holds its limits too, or a Pi or omp agent's session record (pi-session.js). A Claude Code agent in a space of another machine is read there
 // (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
 // agent reader table's (agent-readers.js); AGENT_READS holds the reads of each entry. An agent the
 // table doesn't read, or doesn't read on that machine, is followed but runs no command: its model
@@ -17,6 +17,7 @@ import { pidOf, findSession, readRecord, takeRecord, lookBack } from "./claude-s
 import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 import { findRollout, readRollout, takeRollout, limitsOf as codexLimits } from "./codex-session.js";
 import { readRemoteAgent } from "./claude-remote.js";
+import { findPiSession, readPiRecord, takePiRecord } from "./pi-session.js";
 
 // The account folders are listed again this often, or at once when the person's choices change.
 export const ACCOUNTS_MS = 10 * 60 * 1000;
@@ -157,6 +158,41 @@ async function readCodex(port, next) {
   return { ...next, record: read.chunk ? takeRollout(record, read.chunk) : null };
 }
 
+// readPi(port, next) → a Pi or omp agent's state after the account folders and the pid: one exec
+// that finds the record from the terminal (pi-session.js findPiSession) and one of its new bytes.
+// A Pi agent whose folder another Pi agent of this computer runs in too is read no further: the
+// record is found by the folder, so it can't tell which is whose (crowded).
+async function readPi(port, next) {
+  const reader = readerByKey(next.kind);
+  const ws = port.workspace?.();
+  const cwd = cwdOf(ws?.terminals, next.address);
+  const none = { ...next, session: null, record: null, crowded: false };
+  if (next.pid === null || !cwd) return none;
+  if (reader.finds === "cwd" && sharesFolder(ws, reader.key, next.address, cwd)) return { ...none, crowded: true };
+  const found = await findPiSession(port, reader, port.home(), next.pid, cwd);
+  if (!found.ok) return { ...next, fail: found.msg };
+  if (!found.session) return none;
+  const record = found.session.path === next.session?.path ? next.record : null;
+  next.session = found.session;
+  next.crowded = false;
+  const read = await readPiRecord(port, found.session.path, record);
+  if (!read.ok) return { ...next, record, fail: read.msg };
+  return { ...next, record: read.chunk ? takePiRecord(record, read.chunk, reader.key) : null };
+}
+
+// The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.
+function cwdOf(terminals, address) {
+  const one = (terminals ?? []).find((terminal) => terminal?.address === address);
+  const cwd = one?.foreground?.cwd ?? one?.cwd;
+  return typeof cwd === "string" && cwd ? cwd : null;
+}
+
+// Whether another agent of this computer read by the same entry runs in the folder cwd.
+function sharesFolder(ws, key, address, cwd) {
+  return (ws?.agents ?? []).some((other) => other.address !== address && readerOf(other)?.key === key
+    && !spaceOf(ws, other)?.machine && cwdOf(ws.terminals, other.address) === cwd);
+}
+
 // The limits of an account are read again after LIMITS_MS, at once for another account.
 const limitsDue = (kept, account, now) => !kept || kept.account !== account || now - kept.at >= LIMITS_MS;
 
@@ -182,8 +218,18 @@ async function accountLimits(port, kept, account, now) {
 // A remote state (machine set) has no tokens and no limits: its read is the last answer alone.
 export function agentValues(state, agent, now) {
   if (state?.unread) return unreadValues(state, agent);
-  if (!state?.session) return null;
+  if (!state?.session) return waitingValues(state, agent);
   return AGENT_READS[state.kind]?.values(state, agent, now) ?? null;
+}
+
+// A Pi or omp agent with a process but no record told (none written yet, or its folder shared):
+// the model item alone with Herdr's name for the program, so a press opens the Agent popup, whose
+// This session says why (session-helper.js summaryTarget). Else no values. A failed read shows as
+// any failure does.
+function waitingValues(state, agent) {
+  const reader = readerByKey(state?.kind);
+  if (!reader?.finds || state.pid === null || state.pid === undefined || state.fail) return null;
+  return unreadValues({ name: agent?.program?.name ?? reader.name }, agent);
 }
 
 function unreadValues(state, agent) {
@@ -241,6 +287,26 @@ function codexValues(state, agent, now) {
   };
 }
 
+// A Pi or omp session's values, in agentValues' shapes: the model item has the provider too; the
+// cache is codexValues' (neither agent records a cache lifetime); the context's window is the mod's
+// table's for the model (claude-models.js), as the record names none; no money, no limits, no
+// version. The context is null while it is unknown after a compaction.
+function piValues(state, agent, now) {
+  const program = agent?.program ?? {};
+  const who = program.name ?? readerByKey(state.kind).name;
+  const record = state.record;
+  if (!record) return { model: null, context: null, cache: null, tokens: null, limits: null, version: null };
+  const model = record.model;
+  return {
+    model: model ? { name: modelName(model.model), model: model.model, provider: model.provider, effort: record.effort, agent: who, icon: program.icon ?? null, tint: program.tint !== false } : null,
+    context: record.context === null ? null : { used: record.context, window: model ? windowOf(model.model)?.window ?? null : null, compactAt: null },
+    cache: record.at === null ? null : { idle: Math.max(0, now - record.at), at: record.at, agent: who },
+    tokens: record.whole || record.since !== null ? { tokens: record.tokens, cost: null, since: record.whole ? null : record.since, asOf: PRICES_AS_OF } : null,
+    limits: null,
+    version: null,
+  };
+}
+
 // The limits read for the session's account folder, or null.
 function limitsValue(state, who, now) {
   const kept = state.limits;
@@ -251,7 +317,9 @@ function limitsValue(state, who, now) {
 // limitsFailure(state) → the msg of the last read of the session's account limits when it
 // failed, else null. Limits a record carries (a Codex rollout) fail with that record's read.
 export function limitsFailure(state) {
-  if (readerByKey(state?.kind)?.limits === "record") return state.session ? state.fail : null;
+  const where = readerByKey(state?.kind)?.limits;
+  if (where === "record") return state.session ? state.fail : null;
+  if (where !== "account") return null;
   const kept = state?.limits;
   return state?.session && kept?.account === state.session.account ? kept.fail : null;
 }
@@ -261,4 +329,6 @@ export function limitsFailure(state) {
 export const AGENT_READS = Object.freeze({
   claude: { read: readClaude, remote: readRemoteAgent, values: claudeValues },
   codex: { read: readCodex, values: codexValues },
+  pi: { read: readPi, values: piValues },
+  omp: { read: readPi, values: piValues },
 });

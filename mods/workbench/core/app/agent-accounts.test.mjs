@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAccounts, accountsFrom, listFolders, folderRows, checkFolder, isFolderPath } from "./agent-accounts.js";
-import { AGENT_READERS } from "../domain/agent-readers.js";
+import { ACCOUNT_READERS } from "../domain/agent-readers.js";
 
 const home = realpathSync(tempDir("agent-accounts-"));
 const dir = (...parts) => { const path = join(home, ...parts); mkdirSync(path, { recursive: true }); return path; };
@@ -112,18 +112,20 @@ const port = { exec };
 }
 
 // ACCOUNTS_SCRIPT reports a folder's sessions/ and projects/ alone: every folder an entry of the
-// agent reader table holds its records in is one of them. A home with one folder per entry, named
-// as the entry's folder starts and holding only its first records folder: each is found, of that
-// entry's kind.
+// agent reader table with account folders holds its records in is one of them. A home with one
+// folder per entry, named as the entry's folder starts and holding only its first records folder:
+// each is found, of that entry's kind. Pi's and omp's agent folders, read without account folders,
+// are none.
 {
-  for (const one of AGENT_READERS) {
+  for (const one of ACCOUNT_READERS) {
     assert.ok(one.holds.length > 0 && one.holds.every((folder) => ["sessions", "projects"].includes(folder)), one.key);
   }
   const each = realpathSync(tempDir("agent-accounts-each-"));
-  for (const one of AGENT_READERS) mkdirSync(join(each, `${one.folder}-one`, one.holds[0]), { recursive: true });
+  for (const one of ACCOUNT_READERS) mkdirSync(join(each, `${one.folder}-one`, one.holds[0]), { recursive: true });
+  for (const dir of [".pi/agent/sessions", ".omp/agent/sessions", ".pi/sessions"]) mkdirSync(join(each, dir), { recursive: true });
   const read = await readAccounts(port, each, null);
   assert.equal(read.ok, true);
-  assert.deepEqual(read.accounts.map((a) => [a.kind, a.path]).sort(), AGENT_READERS.map((one) => [one.key, join(each, `${one.folder}-one`)]).sort());
+  assert.deepEqual(read.accounts.map((a) => [a.kind, a.path]).sort(), ACCOUNT_READERS.map((one) => [one.key, join(each, `${one.folder}-one`)]).sort());
 }
 
 // The parse alone: a line it doesn't know is skipped.
