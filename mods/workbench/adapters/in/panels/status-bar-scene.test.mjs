@@ -1032,23 +1032,22 @@ const ghAnswer = async (cmd, args) => {
   ws = { focused: null, agents: [], spaces: [], terminals: [] };
 }
 
-// A Pi or omp agent with no record told yet: omp's breadcrumb isn't there before the first
-// message, and a Pi agent shares its folder with another Pi agent. The model item shows Herdr's
-// name and icon for the program, and a press opens the Agent popup on the reason.
+// An omp agent with no record told: its breadcrumb isn't there before the first message, and one
+// run with --no-session writes none at all. The model item shows Herdr's name and icon for the
+// program, and a press opens the Agent popup on the reason.
 {
-  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
   const omp = { key: "omp", name: "omp", icon: "icons/omp.svg", tint: true, agent: true };
   answer = async (command, args) => {
     const script = args[1];
     if (script.startsWith("home=")) return { code: 0, stdout: "", stderr: "" };
-    if (script.startsWith("how=")) return { code: 0, stdout: "@@none\n", stderr: "" };
+    if (script.startsWith("pid=")) return { code: 0, stdout: "@@none\n", stderr: "" };
     return { code: 0, stdout: BUNDLE, stderr: "" };
   };
   const scenes = [
     ["omp", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "omp", program: omp, status: "idle" }],
       terminals: [{ address: "t1", foreground: { pid: 7171, cwd: "/work/app" } }] }, { key: "status.agent.noRecordYet", args: {} }],
-    ["Pi", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "pi", program: pi, status: "idle" }, { address: "t2", pane: "p2", space: "s1", app: "pi", program: pi, status: "idle" }],
-      terminals: [{ address: "t1", foreground: { pid: 7272, cwd: "/work/app" } }, { address: "t2", foreground: { pid: 7373, cwd: "/work/app" } }] }, { key: "status.agent.piCrowded", args: { name: "Pi" } }],
+    ["omp", { agents: [{ address: "t1", pane: "p1", space: "s1", app: "omp", program: omp, status: "idle" }],
+      terminals: [{ address: "t1", foreground: { pid: 7272, cwd: "/work/app", argv: ["omp", "--no-session"] } }] }, { key: "status.agent.recordOff", args: { name: "omp" } }],
   ];
   for (const [name, extra, why] of scenes) {
     files = {};

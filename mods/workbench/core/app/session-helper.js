@@ -2,7 +2,8 @@
 // went, read by a node helper (node-helper.js) that prints only a summary. The record is the
 // Active session's (status-agent.js readAgent): a Claude Code session's, on this computer or on
 // the machine of its space, summed up by SESSION_SCRIPT, a Codex session's rollout, by
-// codex-summary.js CODEX_SCRIPT, or a Pi or omp session's record, by pi-summary.js, in the same shape. Pure but for the port: tested by
+// codex-summary.js CODEX_SCRIPT, or an omp session's record, by pi-summary.js, in the same
+// shape. Pure but for the port: tested by
 // session-helper.test.mjs, which runs SESSION_SCRIPT with node on records made in a temporary
 // folder.
 //
@@ -21,7 +22,7 @@
 
 import { runHelper } from "./node-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
-import { PI_SCRIPT, OMP_SCRIPT } from "./pi-summary.js";
+import { OMP_SCRIPT } from "./pi-summary.js";
 import { priceRules, windowOf } from "../domain/claude-models.js";
 import { readerByKey } from "../domain/agent-readers.js";
 
@@ -247,19 +248,22 @@ run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); },
 // The helper script of each entry of the agent reader table with summary, by key: the record's
 // kind picks the script that reads it. session-helper.test.mjs fails when these and the table's
 // entries differ.
-export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT, pi: PI_SCRIPT, omp: OMP_SCRIPT });
+export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT, omp: OMP_SCRIPT });
 
 // summaryTarget(state, name?) → the record to sum up for the Agent Section's read state
 // (status-agent.js readAgent): { path, on, address, kind } with on the machine of the agent's
 // space (null for this computer) and kind the table's key (SUMMARY_SCRIPTS), or { none: msg } when
 // there is none to read (msg: why, for the tab). Only an entry of the agent reader table with
 // summary is summed up; the tab names an agent by Herdr's name for its program, else the table's.
-// An agent found by its terminal's folder and process (the table's finds) has written no record
-// yet when none is found, or shares its folder with another of its kind (crowded).
+// An agent found from its terminal (the table's finds) has written no record yet when none is
+// found, unless its arguments tell that none of its own will be (status-agent.js readPi's
+// unrecorded): run with --no-session, or under another profile.
 export function summaryTarget(state, name = null) {
   if (state?.unread) return unreadLine(state.name);
   const reader = readerByKey(state?.kind);
-  if (state?.crowded && reader) return { none: { key: "status.agent.piCrowded", args: { name: name ?? reader.name } } };
+  const why = reader ? state?.unrecorded?.why : null;
+  if (why === "off") return { none: { key: "status.agent.recordOff", args: { name: name ?? reader.name } } };
+  if (why === "profile") return { none: { key: "status.agent.otherProfile", args: { name: name ?? reader.name, profile: String(state.unrecorded.profile) } } };
   if (!state?.session) return reader?.finds ? NO_RECORD_YET : NO_SESSION;
   if (!reader?.summary) return unreadLine(name ?? reader?.name ?? String(state.kind));
   const at = state.session.path;
@@ -306,7 +310,7 @@ export async function readSummary(port, target, kept) {
   if (ran.value.same === true && before?.summary) return base;
   const summary = takeSummary(ran.value);
   if (!summary) return { ...base, fail: { key: "status.agent.failed", args: { machine: target.on ?? "", detail: "unexpected answer" } }, why: "failed" };
-  // A Pi or omp record names no window: the one the Agent Section shows with the context, the
+  // An omp record names no window: the one the Agent Section shows with the context, the
   // mod's table's for the model (status-agent.js piValues).
   const window = summary.window ?? (readerByKey(target.kind)?.finds && summary.model ? windowOf(summary.model)?.window ?? null : null);
   return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary: { ...summary, window, recent: { ...summary.recent, at } } };

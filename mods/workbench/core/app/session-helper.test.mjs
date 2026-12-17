@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { SESSION_SCRIPT, SUMMARY_RULES, SUMMARY_SCRIPTS, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
-import { PI_SCRIPT, OMP_SCRIPT } from "./pi-summary.js";
+import { OMP_SCRIPT } from "./pi-summary.js";
 import { windowOf } from "../domain/claude-models.js";
 import { AGENT_READERS } from "../domain/agent-readers.js";
 import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
@@ -264,14 +264,15 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", machine: "far", session }), { path: record, on: "far", address: "t1", kind: "claude" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session: rollout }), { path: rollout.path, on: null, address: "t1", kind: "codex" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: null, unread: true, name: "OpenCode", session: null }), { none: { key: "status.agent.unread", args: { name: "OpenCode" } } });
-  // Pi and omp: the record found, none written yet, or Pi's folder shared by another Pi.
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "pi", session: { path: "/h/.pi/agent/sessions/--w--/a.jsonl" } }), { path: "/h/.pi/agent/sessions/--w--/a.jsonl", on: null, address: "t1", kind: "pi" });
+  // omp: the record found, none written yet, none kept (--no-session), or one under another profile.
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: { path: "/h/.omp/agent/sessions/--w--/a.jsonl" } }), { path: "/h/.omp/agent/sessions/--w--/a.jsonl", on: null, address: "t1", kind: "omp" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null }), { none: { key: "status.agent.noRecordYet", args: {} } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "off" } }), { none: { key: "status.agent.recordOff", args: { name: "omp" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "off" } }, "My omp"), { none: { key: "status.agent.recordOff", args: { name: "My omp" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "profile", profile: "work" } }), { none: { key: "status.agent.otherProfile", args: { name: "omp", profile: "work" } } });
   // omp takes a session file named without .jsonl (its --session): the breadcrumb names it.
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: { path: "/w/.omp-sessions/work" } }), { path: "/w/.omp-sessions/work", on: null, address: "t1", kind: "omp" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session: { path: "/w/work" } }), { none: { key: "status.agent.noSession", args: {} } });
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "pi", session: null, crowded: true }), { none: { key: "status.agent.piCrowded", args: { name: "Pi" } } });
-  assert.deepEqual(summaryTarget({ address: "t1", kind: "pi", session: null, crowded: true }, "My Pi"), { none: { key: "status.agent.piCrowded", args: { name: "My Pi" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", machine: "far", unread: true, name: "Codex", session: null }), { none: { key: "status.agent.unread", args: { name: "Codex" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session: null }), { none: { key: "status.agent.noSession", args: {} } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "codex", session: null }), { none: { key: "status.agent.noSession", args: {} } });
@@ -286,7 +287,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(Object.keys(SUMMARY_SCRIPTS).sort(), AGENT_READERS.filter((one) => one.summary).map((one) => one.key).sort());
   assert.equal(SUMMARY_SCRIPTS.claude, SESSION_SCRIPT);
   assert.equal(SUMMARY_SCRIPTS.codex, CODEX_SCRIPT);
-  assert.deepEqual([SUMMARY_SCRIPTS.pi, SUMMARY_SCRIPTS.omp], [PI_SCRIPT, OMP_SCRIPT]);
+  assert.equal(SUMMARY_SCRIPTS.omp, OMP_SCRIPT);
 }
 
 // readSummary runs the target's kind's script: a Codex rollout summed up in tokens; a target of a
@@ -301,15 +302,15 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   let ran = 0;
   const none = await readSummary({ ...port, exec: async () => { ran++; return { code: 0, stdout: "{}\n", stderr: "" }; } }, { path: rollout, on: null, address: "t2", kind: "opencode" }, null);
   assert.deepEqual([ran, none.why, none.fail.key, none.summary], [0, "failed", "status.agent.failed", null]);
-  // A Pi record names no window: the mod's table gives one for a model it has, none for another.
-  const piRecord = (name, model) => write(join(base, name), [
+  // An omp record names no window: the mod's table gives one for a model it has, none for another.
+  const ompRecord = (name, model) => write(join(base, name), [
     JSON.stringify({ type: "session", version: 3, id: "p", timestamp: iso(T0), cwd: "/w" }),
     JSON.stringify({ type: "message", id: "a", parentId: null, timestamp: iso(T0), message: { role: "assistant", content: [], provider: "x", model,
       usage: { input: 10, output: 5, cacheRead: 100, cacheWrite: 0, totalTokens: 115, cost: { total: 0 } }, stopReason: "stop", timestamp: T0 } }),
   ]);
-  const pi = await readSummary(port, { path: piRecord("pi-a.jsonl", "claude-opus-5-5"), on: null, address: "t3", kind: "pi" }, null);
-  assert.deepEqual([pi.fail, pi.summary.context, pi.summary.window], [null, 115, windowOf("claude-opus-5-5").window]);
-  const omp = await readSummary(port, { path: piRecord("omp-a.jsonl", "gpt-test-1"), on: null, address: "t3", kind: "omp" }, null);
+  const known = await readSummary(port, { path: ompRecord("omp-k.jsonl", "claude-opus-5-5"), on: null, address: "t3", kind: "omp" }, null);
+  assert.deepEqual([known.fail, known.summary.context, known.summary.window], [null, 110, windowOf("claude-opus-5-5").window]);
+  const omp = await readSummary(port, { path: ompRecord("omp-a.jsonl", "gpt-test-1"), on: null, address: "t3", kind: "omp" }, null);
   assert.deepEqual([omp.fail, omp.summary.context, omp.summary.window], [null, 110, null]);
 }
 

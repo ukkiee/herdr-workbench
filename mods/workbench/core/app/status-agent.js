@@ -2,8 +2,8 @@
 // what that agent's records say, as values for the model, context, cache, tokens, limits and
 // version items: a Claude Code agent's session record (claude-session.js) and its account's
 // subscription limits (claude-limits.js), a Codex agent's rollout (codex-session.js), which
-// holds its limits too, or a Pi or omp agent's session record (pi-session.js). A Claude Code agent in a space of another machine is read there
-// (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
+// holds its limits too, or an omp agent's session record (pi-session.js). A Claude Code agent in
+// a space of another machine is read there (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
 // agent reader table's (agent-readers.js); AGENT_READS holds the reads of each entry. An agent the
 // table doesn't read, or doesn't read on that machine, is followed but runs no command: its model
 // item shows Herdr's name and icon for its program. Pure but for the port (status-port.js): tested
@@ -102,7 +102,7 @@ async function readOnce(port, state, agent) {
   return AGENT_READS[kind].read(port, next, now);
 }
 
-// An agent found from its terminal (the table's finds) is found by sh, ps and stat, which Windows
+// An agent found from its terminal (the table's finds) is found by sh and ps, which Windows
 // doesn't have: there it is followed unread, as before it was read anywhere.
 const onWindows = (port) => port.snapshot?.()?.platform === "windows";
 
@@ -162,45 +162,36 @@ async function readCodex(port, next) {
   return { ...next, record: read.chunk ? takeRollout(record, read.chunk) : null };
 }
 
-// readPi(port, next) → a Pi or omp agent's state after the account folders and the pid: one exec
-// that finds the record from the terminal (pi-session.js findPiSession), one of its new bytes and,
-// when a first read past the record's start finds no response, one that looks before them
-// (lookBackPi). A Pi agent whose folder another Pi agent of this computer runs in too is read no
-// further: the record is found by the folder, so it can't tell which is whose (crowded).
-// waiting: a process runs but no record is told (none written yet, or crowded), so the model item
-// shows the name alone and a press opens This session on the reason.
+// readPi(port, next) → an omp agent's state after the account folders and the pid: one exec that
+// finds the record from the terminal (pi-session.js findPiSession), one of its new bytes and, when
+// a first read past the record's start finds no response, one that looks before them (lookBackPi).
+// waiting: a process runs but no record is told, so the model item shows the name alone and a
+// press opens This session on the reason. unrecorded: findPiSession's, when the process's argv
+// tells that no record of its own will be found (--no-session, another profile), else null.
 async function readPi(port, next) {
   const reader = readerByKey(next.kind);
-  const ws = port.workspace?.();
-  const cwd = cwdOf(ws?.terminals, next.address);
-  const none = { ...next, session: null, record: null, crowded: false, waiting: next.pid !== null };
+  const terminal = (port.workspace?.()?.terminals ?? []).find((one) => one?.address === next.address);
+  const cwd = folderOf(terminal);
+  const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
   if (next.pid === null || !cwd) return none;
-  if (reader.finds === "cwd" && sharesFolder(ws, reader.key, next.address, cwd)) return { ...none, crowded: true };
-  const found = await findPiSession(port, reader, port.home(), next.pid, cwd);
+  const found = await findPiSession(port, reader, port.home(), next.pid, cwd, terminal?.foreground?.argv);
   if (!found.ok) return { ...next, fail: found.msg };
-  if (!found.session) return none;
+  if (!found.session) return { ...none, unrecorded: found.unrecorded ?? null };
   const record = found.session.path === next.session?.path ? next.record : null;
   next.session = found.session;
-  next.crowded = false;
+  next.unrecorded = null;
   next.waiting = false;
   const read = await readPiRecord(port, found.session.path, record);
   if (!read.ok) return { ...next, record, fail: read.msg };
-  const taken = read.chunk ? takePiRecord(record, read.chunk, reader.key) : null;
-  const looked = await lookBackPi(port, found.session.path, taken, reader.key);
+  const taken = read.chunk ? takePiRecord(record, read.chunk) : null;
+  const looked = await lookBackPi(port, found.session.path, taken);
   return { ...next, record: looked.record, fail: looked.ok ? null : looked.msg };
 }
 
 // The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.
-function cwdOf(terminals, address) {
-  const one = (terminals ?? []).find((terminal) => terminal?.address === address);
-  const cwd = one?.foreground?.cwd ?? one?.cwd;
+function folderOf(terminal) {
+  const cwd = terminal?.foreground?.cwd ?? terminal?.cwd;
   return typeof cwd === "string" && cwd ? cwd : null;
-}
-
-// Whether another agent of this computer read by the same entry runs in the folder cwd.
-function sharesFolder(ws, key, address, cwd) {
-  return (ws?.agents ?? []).some((other) => other.address !== address && readerOf(other)?.key === key
-    && !spaceOf(ws, other)?.machine && cwdOf(ws.terminals, other.address) === cwd);
 }
 
 // The limits of an account are read again after LIMITS_MS, at once for another account.
@@ -232,7 +223,7 @@ export function agentValues(state, agent, now) {
   return AGENT_READS[state.kind]?.values(state, agent, now) ?? null;
 }
 
-// A Pi or omp agent with a process but no record told (readPi's waiting): the model item alone
+// An omp agent with a process but no record told (readPi's waiting): the model item alone
 // with Herdr's name for the program, so a press opens the Agent popup, whose This session says why
 // (session-helper.js summaryTarget). Else no values. A failed read shows as any failure does.
 function waitingValues(state, agent) {
@@ -296,9 +287,9 @@ function codexValues(state, agent, now) {
   };
 }
 
-// A Pi or omp session's values, in agentValues' shapes: the model item has the provider too, and
-// is the name alone while no response is read (the session stays one a press opens); the cache is
-// codexValues' (neither agent records a cache lifetime); the context's window is the mod's table's
+// An omp session's values, in agentValues' shapes: the model item has the provider too, and is
+// the name alone while no response is read (the session stays one a press opens); the cache is
+// codexValues' (omp records no cache lifetime); the context's window is the mod's table's
 // for the model of the response it is from (claude-models.js), as the record names none; the
 // tokens count no money (noCost: the model may well have a list price); no limits, no version.
 // The context is null while it is unknown after a compaction or a reset.
@@ -342,6 +333,5 @@ export function limitsFailure(state) {
 export const AGENT_READS = Object.freeze({
   claude: { read: readClaude, remote: readRemoteAgent, values: claudeValues },
   codex: { read: readCodex, values: codexValues },
-  pi: { read: readPi, values: piValues },
   omp: { read: readPi, values: piValues },
 });

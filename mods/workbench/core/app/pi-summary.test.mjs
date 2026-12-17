@@ -1,14 +1,15 @@
-// bun pi-summary.test.mjs: the Agent popup's This session for a Pi or omp session. The script runs
-// in node on a record made under a temporary folder, with Pi's line types and keys and made-up
-// values, and the mod takes its answer as it takes a Claude Code summary. The Agent Section's
-// context (pi-session.js) is compared with the summary's on the same record.
+// bun pi-summary.test.mjs: the Agent popup's This session for an omp session. The script runs in
+// node on a record made under a temporary folder, with the line types and keys of Pi's session
+// format (which omp writes) and made-up values, and the mod takes its answer as it takes a Claude
+// Code summary. The Agent Section's context (pi-session.js) is compared with the summary's on the
+// same record.
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { PI_SCRIPT, OMP_SCRIPT } from "./pi-summary.js";
+import { OMP_SCRIPT } from "./pi-summary.js";
 import { SUMMARY_RULES, takeSummary } from "./session-helper.js";
 import { takePiRecord } from "./pi-session.js";
 
@@ -58,7 +59,7 @@ writeFileSync(record, [
 const NOW = T0 + 2 * HOUR + 30000;
 
 {
-  const s = summarize(PI_SCRIPT, record, "", NOW);
+  const s = summarize(OMP_SCRIPT, record, "", NOW);
   assert.equal(s.ok, true);
   assert.equal(s.requests, 7, "every call with usage, the abandoned branch's too");
   assert.deepEqual([s.priced, s.unit, s.costs, s.totals.cost, s.main.cost], [false, "tokens", null, null, null], "no money: the agents' own amounts aren't used");
@@ -70,39 +71,37 @@ const NOW = T0 + 2 * HOUR + 30000;
   assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n]), [["bash", 30000, 2], ["bash", 30000, 4], ["read", 12000, 7]]);
   assert.deepEqual(s.hints, { cold: null, repeated: [{ name: "bash", chars: 30000, count: 2 }] });
   assert.deepEqual([s.compacted, s.compactions], [1, [{ at: T0 + 2 * HOUR, n: 5, trigger: null, pre: 3130, post: 0 }]]);
-  assert.deepEqual([s.model, s.context, s.window], ["claude-opus-5-5", 560, null], "Pi's context: a4's whole usage");
+  assert.deepEqual([s.model, s.context, s.window], ["claude-opus-5-5", 550, null], "omp's context: what a4 sent");
   assert.equal(s.recent.minutes[0], 870, "the compaction, a4 and the tool's call in the last minute");
   assert.equal(s.recent.minutes.reduce((a, b) => a + b, 0), 870, "the rest is two hours old");
   assert.deepEqual([s.sub.files, s.sub.requests, s.main.tokens], [0, 0, 7655]);
   assert.ok(takeSummary(s), "the mod takes the answer");
-  // omp counts what the request sent.
-  assert.equal(summarize(OMP_SCRIPT, record, "", NOW).context, 550);
   // Unchanged since the stamp, and a record not there.
-  assert.deepEqual(summarize(PI_SCRIPT, record, s.stamp), { ok: true, same: true, stamp: s.stamp });
-  assert.deepEqual(summarize(PI_SCRIPT, join(base, "none.jsonl")), { ok: true, missing: true });
+  assert.deepEqual(summarize(OMP_SCRIPT, record, s.stamp), { ok: true, same: true, stamp: s.stamp });
+  assert.deepEqual(summarize(OMP_SCRIPT, join(base, "none.jsonl")), { ok: true, missing: true });
 }
 
-// The context right after a compaction is unknown until the next response, as Pi shows it.
+// The context right after a compaction is unknown until the next response, as omp shows it.
 {
   const cut = join(base, "cut.jsonl");
   const lines = readFileSync(record, "utf8").trim().split("\n");
   writeFileSync(cut, lines.slice(0, 10).join("\n") + "\n");
-  assert.equal(summarize(PI_SCRIPT, cut).context, null);
+  assert.equal(summarize(OMP_SCRIPT, cut).context, null);
 }
 
-// The Agent Section's context and the summary's are the same on the same record, for both agents.
+// The Agent Section's context and the summary's are the same on the same record.
 {
   const text = readFileSync(record, "utf8");
   const chunk = { inode: "1", size: Buffer.byteLength(text), from: 0, text };
-  for (const [kind, script] of [["pi", PI_SCRIPT], ["omp", OMP_SCRIPT]]) {
-    assert.equal(takePiRecord(null, chunk, kind).context, summarize(script, record).context, kind);
-  }
+  assert.equal(takePiRecord(null, chunk).context, summarize(OMP_SCRIPT, record).context);
 }
 
-// omp's calls in the popup as on the bar (pi-session.test.mjs has the same record): an assistant
-// response whose usage carries orchestration (100 in, 20 out, plus 25 in and 5 out: 150, as omp's
-// totalTokens), a model_usage entry (50), a task result's usage under details (360), a second
-// response (215). 775 tokens, 4 requests; /clear's reset_boundary empties the context and is no
+// omp's calls in the popup (pi-session.test.mjs has the same record): an assistant response whose
+// usage carries orchestration (100 in, 20 out, plus 25 in and 5 out: 150, as omp's totalTokens), a
+// model_usage entry (50), a task result whose usage under details sums its sub-agents' 4 + 3
+// requests (360), a second response (215). 775 tokens in the session; the task's 360 are the
+// sub-agents' 7 requests, not one request of the session's own: 3 requests, 415 tokens, so no bar,
+// costliest request or average holds them. /clear's reset_boundary empties the context and is no
 // compaction. A compaction that records tokensAfter keeps it.
 {
   const u = (input, output, cacheRead, more = {}) => ({ input, output, cacheRead, cacheWrite: 0, totalTokens: input + output + cacheRead, cost: { total: 0 }, ...more });
@@ -112,18 +111,29 @@ const NOW = T0 + 2 * HOUR + 30000;
     JSON.stringify({ type: "session", version: 3, id: "o", timestamp: iso(T0), cwd: "/w" }),
     ompAssistant("o1", null, T0 + 1000, "gpt-test-1", u(100, 20, 0, { orchestration: { input: 25, output: 5 }, totalTokens: 150 })),
     entry("mu", "o1", T0 + 1100, { type: "model_usage", purpose: "title", api: "openai-responses", provider: "openai", model: "tiny-1", usage: u(40, 10, 0), stopReason: "stop" }),
-    entry("tr", "o1", T0 + 1200, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [{ type: "text", text: "done" }], details: { usage: u(300, 60, 0) }, isError: false, timestamp: T0 + 1200 } }),
+    entry("tr", "o1", T0 + 1200, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [{ type: "text", text: "done" }], details: { usage: u(300, 60, 0), results: [{ requests: 4, usage: u(200, 40, 0) }, { requests: 3, usage: u(100, 20, 0) }] }, isError: false, timestamp: T0 + 1200 } }),
     ompAssistant("o2", "tr", T0 + 2000, "gpt-test-2", u(10, 5, 200)),
   ];
   writeFileSync(o, lines.join("\n") + "\n");
   let s = summarize(OMP_SCRIPT, o, "", T0 + 3000);
-  assert.deepEqual([s.requests, s.totals.tokens, s.bars, s.context, s.model], [4, 775, [150, 50, 360, 215], 210, "gpt-test-2"]);
+  assert.deepEqual([s.requests, s.totals.tokens, s.bars, s.context, s.model], [3, 775, [150, 50, 215], 210, "gpt-test-2"]);
   assert.deepEqual([s.totals.input, s.totals.output, s.totals.read], [475, 100, 200], "orchestration's tokens in their kinds");
+  assert.deepEqual([s.main.tokens, s.sub], [415, { files: 0, requests: 7, tokens: 360, cost: null }]);
+  assert.deepEqual(s.top.map((one) => one.tokens), [215, 150, 50], "the task's total is no costliest request");
+  assert.ok(takeSummary(s), "the mod takes the answer");
+  // A task result that names no request counts: its sub-agent runs, at least one.
+  const counted = (details) => {
+    const task = entry("tr", null, T0 + 1200, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [], details, isError: false, timestamp: T0 + 1200 } });
+    writeFileSync(o, [lines[0], task].join("\n") + "\n");
+    return summarize(OMP_SCRIPT, o, "", T0 + 3000);
+  };
+  assert.deepEqual([counted({ usage: u(300, 60, 0), results: [{}, {}] }).sub.requests, counted({ usage: u(300, 60, 0) }).sub.requests], [2, 1]);
+  assert.deepEqual([counted({ usage: u(300, 60, 0) }).requests, counted({ usage: u(300, 60, 0) }).totals.tokens], [0, 360]);
   writeFileSync(o, [...lines, entry("rb", "o2", T0 + 2500, { type: "reset_boundary" })].join("\n") + "\n");
   s = summarize(OMP_SCRIPT, o, "", T0 + 3000);
   assert.deepEqual([s.totals.tokens, s.context, s.compacted], [775, null, 0]);
   writeFileSync(o, [...lines, entry("c", "o2", T0 + 2500, { type: "compaction", summary: "s", firstKeptEntryId: "o2", tokensBefore: 9000, tokensAfter: 1200 })].join("\n") + "\n");
-  assert.deepEqual(summarize(OMP_SCRIPT, o, "", T0 + 3000).compactions, [{ at: T0 + 2500, n: 4, trigger: null, pre: 9000, post: 1200 }]);
+  assert.deepEqual(summarize(OMP_SCRIPT, o, "", T0 + 3000).compactions, [{ at: T0 + 2500, n: 3, trigger: null, pre: 9000, post: 1200 }]);
 }
 
 // The model the popup's window goes by is the response's whose context it shows, not a later
@@ -135,6 +145,6 @@ const NOW = T0 + 2 * HOUR + 30000;
     assistant("a1", null, T0 + 1000, usage(10, 20, 3000, 100)),
     entry("x", "a1", T0 + 2000, { type: "usage", kind: "side", provider: "openai", model: "gpt-side-1", usage: usage(5, 5, 0, 0) }),
   ].join("\n") + "\n");
-  const s = summarize(PI_SCRIPT, w, "", T0 + 3000);
-  assert.deepEqual([s.model, s.context, s.top.find((one) => one.n === 2)?.model], ["claude-opus-5-5", 3130, "gpt-side-1"]);
+  const s = summarize(OMP_SCRIPT, w, "", T0 + 3000);
+  assert.deepEqual([s.model, s.context, s.top.find((one) => one.n === 2)?.model], ["claude-opus-5-5", 3110, "gpt-side-1"]);
 }

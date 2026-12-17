@@ -114,8 +114,8 @@ const port = { exec };
 // ACCOUNTS_SCRIPT reports a folder's sessions/ and projects/ alone: every folder an entry of the
 // agent reader table with account folders holds its records in is one of them. A home with one
 // folder per entry, named as the entry's folder starts and holding only its first records folder:
-// each is found, of that entry's kind. Pi's and omp's agent folders, read without account folders,
-// are none.
+// each is found, of that entry's kind. omp's agent folder, read without account folders, is none,
+// and so is Pi's, which no entry reads.
 {
   for (const one of ACCOUNT_READERS) {
     assert.ok(one.holds.length > 0 && one.holds.every((folder) => ["sessions", "projects"].includes(folder)), one.key);

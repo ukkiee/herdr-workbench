@@ -18,9 +18,8 @@
 //            whose holds[0] it has. Each is one ACCOUNTS_SCRIPT reports (agent-accounts.js).
 //   dir      for an agent that writes Pi's session format (pi-session.js), its agent folder under
 //            the home, which holds sessions/; else absent
-//   finds    for such an agent, how its terminal leads to its record: "tty" by the breadcrumb
-//            the agent writes per terminal, "cwd" by the terminal's folder and the process's
-//            start (a guess); else absent
+//   finds    for such an agent, how its terminal leads to its record: "tty", by the breadcrumb
+//            the agent writes per terminal; else absent
 //   remote   whether an agent in a space of another machine is read there
 //   limits   where its plan limits are: "account" (claude-limits.js, beside the account folder),
 //            "record" (the session record carries them), or null when none are read
@@ -32,8 +31,6 @@ export const AGENT_READERS = Object.freeze([
     remote: true, limits: "account", summary: true, tagged: false }),
   Object.freeze({ key: "codex", app: "codex", name: "Codex", short: "Codex", folder: ".codex", holds: Object.freeze(["sessions"]),
     remote: false, limits: "record", summary: true, tagged: true }),
-  Object.freeze({ key: "pi", app: "pi", name: "Pi", short: "Pi", folder: null, holds: Object.freeze([]), dir: ".pi/agent", finds: "cwd",
-    remote: false, limits: null, summary: true, tagged: false }),
   Object.freeze({ key: "omp", app: "omp", name: "omp", short: "omp", folder: null, holds: Object.freeze([]), dir: ".omp/agent", finds: "tty",
     remote: false, limits: null, summary: true, tagged: false }),
 ]);

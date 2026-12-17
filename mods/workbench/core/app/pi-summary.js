@@ -1,32 +1,35 @@
-// The Agent popup's This session for a Pi or omp session: a node helper script that reads the whole
-// record and prints the summary session-helper.js takeSummary takes, in tokens. session-helper.js
-// runs it for the agent reader table's pi and omp entries (SUMMARY_SCRIPTS): one script, the
-// context its one difference (KIND). Tested by pi-summary.test.mjs, which runs it with node on
-// records made in a temporary folder.
+// The Agent popup's This session for an omp session: a node helper script that reads the whole
+// record (Pi's session format, which omp writes) and prints the summary session-helper.js
+// takeSummary takes, in tokens. session-helper.js runs it for the agent reader table's omp entry
+// (SUMMARY_SCRIPTS). Tested by pi-summary.test.mjs, which runs it with node on records made in a
+// temporary folder.
 //
 // Gotchas:
 // - A request is every model call the record names with usage: an assistant message (an aborted or
-//   failed one too, when it used tokens), a usage entry (omp's model_usage too), a compaction's or
-//   branch summary's usage, and a tool result's own model work (omp's task tool keeps it under
-//   details). Entries form a tree (id, parentId); the branches left by
-//   going back in it count as well, as their tokens were spent, as Pi's own session totals count
-//   them. omp's own totals count the active messages only, so its numbers can be lower.
+//   failed one too, when it used tokens), a usage or model_usage entry, a compaction's or branch
+//   summary's usage, and a tool result's own usage. Entries form a tree (id, parentId); the
+//   branches left by going back in it count as well, as their tokens were spent. omp's own totals
+//   count the active messages only, so its numbers can be lower.
+// - A task tool's result keeps under details.usage the sum of its sub-agents' calls: those count in
+//   the session's totals and as sub-agent requests (sub), not as one request of the session's own,
+//   so no bar, costliest request or average holds them. Their number is the sum of the requests
+//   each of details.results[] names, else one for each result, else one.
 // - A call's tokens are the totalTokens the agent wrote, else its input, output (reasoning
 //   inside), cache read and cache write. omp puts orchestration tokens some providers report apart
 //   into totalTokens; they are added to their kinds here, so the kinds add up to it. cacheWrite1h
 //   is part of cacheWrite.
-// - The context is the agent's own count (pi-session.js contextOf, of which this holds a copy for
-//   node; pi-summary.test.mjs compares the two). After a compaction or omp's /clear
+// - The context is omp's own count (pi-session.js contextOf, of which this holds a copy for
+//   node; pi-summary.test.mjs compares the two). After a compaction or a /clear
 //   (reset_boundary) it is unknown (null) until the next response. The record names no window: the
 //   mod adds its table's for model, the model of the response the context is from
 //   (session-helper.js).
-// - Both agents write an amount of money per call, subscriptions included; it isn't used.
-// - Neither agent records a cache lifetime, so no cache goes cold here.
+// - omp writes an amount of money per call, subscriptions included; it isn't used.
+// - omp records no cache lifetime, so no cache goes cold here.
 
-// Run as `node -e PI_SCRIPT <record> <rules> <stamp or ""> [<now ms>]` (OMP_SCRIPT the same), rules
+// Run as `node -e OMP_SCRIPT <record> <rules> <stamp or ""> [<now ms>]`, rules
 // session-helper.js SUMMARY_RULES (the lists' sizes; its prices aren't used). Prints one JSON line,
 // as session-helper.js SESSION_SCRIPT does, with window null.
-const BODY = String.raw`
+export const OMP_SCRIPT = String.raw`
 const fs = require("fs");
 const readline = require("readline");
 const crypto = require("crypto");
@@ -54,7 +57,6 @@ function contextOf(m) {
   const u = m && m.usage;
   if (!u || typeof u !== "object" || m.stopReason === "aborted" || m.stopReason === "error") return null;
   const total = n(u.totalTokens) || n(u.input) + n(u.output) + n(u.cacheRead) + n(u.cacheWrite);
-  if (KIND !== "omp") return total > 0 ? total : null;
   const own = Number.isFinite(u.contextTokens) ? Math.max(0, u.contextTokens) : null;
   const o = u.orchestration;
   const whole = own !== null ? own : Math.max(0, total - (o ? n(o.input) + n(o.output) + n(o.cacheRead) : 0));
@@ -65,16 +67,30 @@ function contextOf(m) {
   return Math.max(0, sent - n(s && s.historyRewriteTokensRemoved));
 }
 const main = [], tools = [], compactions = [], breaks = [], repeats = new Map();
+const sub = { requests: 0, tokens: 0, t: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 } };
 let model = null, context = null, contextModel = null, compacted = 0;
 const place = () => main.length;
-function request(at, u, from) {
-  if (!u || typeof u !== "object") return;
+function kinds(u) {
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
   const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
   const t = { input: n(u.input) + n(o.input), write5m: write - w1, write1h: w1, read: n(u.cacheRead) + n(o.cacheRead), output: n(u.output) + n(o.output) };
-  const tokens = n(u.totalTokens) || t.input + t.write5m + t.write1h + t.read + t.output;
+  return { t, tokens: n(u.totalTokens) || t.input + t.write5m + t.write1h + t.read + t.output };
+}
+function request(at, u, from) {
+  if (!u || typeof u !== "object") return;
+  const { t, tokens } = kinds(u);
   if (!tokens) return;
   main.push({ at: Number.isFinite(at) ? at : null, model: String(from || model || "?").slice(0, 60), t, tokens });
+}
+function subRequests(details) {
+  const u = details.usage;
+  const { t, tokens } = kinds(u);
+  if (!tokens) return;
+  const results = Array.isArray(details.results) ? details.results : [];
+  const named = results.filter((one) => one && Number.isFinite(one.requests) && one.requests >= 0);
+  sub.requests += named.length ? named.reduce((s, one) => s + one.requests, 0) : Math.max(1, results.length);
+  sub.tokens += tokens;
+  for (const k in t) sub.t[k] += t[k];
 }
 function result(at, m) {
   const text = textOf(m.content);
@@ -88,11 +104,7 @@ function result(at, m) {
   else repeats.set(h, { name: name.slice(0, 80), chars: text.length, count: 1 });
 }
 const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"'];
-function toolUsage(m) {
-  if (m.usage && typeof m.usage === "object") return m.usage;
-  const inner = m.toolName === "task" && m.details ? m.details.usage : null;
-  return inner && typeof inner === "object" ? inner : null;
-}
+
 function take(line) {
   if (!MARKS.some((m) => line.includes(m))) return;
   const o = parse(line);
@@ -118,7 +130,8 @@ function take(line) {
   if (!m || typeof m !== "object") return;
   if (m.role === "toolResult") {
     result(at, m);
-    request(at, toolUsage(m), null);
+    if (m.usage && typeof m.usage === "object") request(at, m.usage, null);
+    else if (m.toolName === "task" && m.details && m.details.usage && typeof m.details.usage === "object") subRequests(m.details);
     return;
   }
   if (m.role !== "assistant") return;
@@ -160,7 +173,8 @@ async function run() {
     if (slot >= 0 && slot < R.slots) minutes[slot] += one.tokens;
   }
   const totals = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0, tokens: 0, cost: null };
-  for (const one of main) { for (const k of ["input", "write5m", "write1h", "read", "output"]) totals[k] += one.t[k]; totals.tokens += one.tokens; }
+  for (const one of [...main, sub]) { for (const k of ["input", "write5m", "write1h", "read", "output"]) totals[k] += one.t[k]; totals.tokens += one.tokens; }
+  const mainTokens = main.reduce((s, one) => s + one.tokens, 0);
   const top = main.map((one, i) => ({ one, i })).sort((a, b) => b.one.tokens - a.one.tokens || a.i - b.i).slice(0, R.top)
     .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: null, parts: null, after: every.has(i), cold: false,
       tokens: one.tokens, input: one.t.input, write: one.t.write5m + one.t.write1h, read: one.t.read, output: one.t.output }));
@@ -168,14 +182,10 @@ async function run() {
   const repeated = [...repeats.values()].filter((one) => one.count > 1).sort((a, b) => b.chars * b.count - a.chars * a.count).slice(0, R.repeats);
   return {
     ok: true, stamp, requests: main.length, priced: false, unit: "tokens", per, bars, spans, marks, first: timeOf(main[0]), last: timeOf(last),
-    totals, costs: null, main: { tokens: totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+    totals, costs: null, main: { tokens: mainTokens, cost: null }, sub: { files: 0, requests: sub.requests, tokens: sub.tokens, cost: null },
     top, tools, compactions, compacted, hints: { cold: null, repeated }, model: contextModel || model || (last ? last.model : null), context, window: null,
     recent: { at: NOW, minutes },
   };
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
 `;
-
-const scriptFor = (kind) => `const KIND = ${JSON.stringify(kind)};\n${BODY}`;
-export const PI_SCRIPT = scriptFor("pi");
-export const OMP_SCRIPT = scriptFor("omp");

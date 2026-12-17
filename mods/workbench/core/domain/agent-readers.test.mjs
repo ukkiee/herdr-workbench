@@ -12,17 +12,17 @@ assert.equal(readerOf(agent("codex", { key: "codex", name: "Codex" }))?.key, "co
 assert.equal(readerOf(agent(null, { key: "codex" }))?.key, "codex");
 // A program the person added to Herdr's table under another key runs Claude Code: its report says so.
 assert.equal(readerOf(agent("claude-code", { key: "claude-alt", name: "Claude Alt" }))?.key, "claude");
-// Pi and omp, by their program's key or by what they report.
-assert.equal(readerOf(agent("pi", { key: "pi", name: "Pi" }))?.key, "pi");
+// omp, by its program's key or by what it reports.
+assert.equal(readerOf(agent("omp", { key: "omp", name: "omp" }))?.key, "omp");
 assert.equal(readerOf(agent("omp", { key: "agent", name: "Agent" }))?.key, "omp");
 // An agent Herdr knows that the table doesn't read, and a fallback program with an unknown report.
-assert.equal(readerOf(agent("opencode", { key: "opencode", name: "OpenCode" })), null);
-assert.equal(readerOf(agent("opencode", { key: "agent", name: "Agent" })), null);
+assert.equal(readerOf(agent("pi", { key: "pi", name: "Pi" })), null);
+assert.equal(readerOf(agent("pi", { key: "agent", name: "Agent" })), null);
 assert.equal(readerOf(agent(null, null)), null);
 assert.equal(readerOf(null), null);
 
 assert.equal(readerByKey("codex"), readerOf(agent("codex", { key: "codex" })));
-assert.equal(readerByKey("opencode"), null);
+assert.equal(readerByKey("pi"), null);
 assert.equal(readerByKey(null), null);
 
 // Each entry is found by its own key and report, and no two share one: the first entry would
@@ -37,9 +37,9 @@ for (const [field, list] of [["key", AGENT_READERS], ["app", AGENT_READERS], ["f
 }
 // No account folder name starts with another's: a .codex-2 folder would be read as both.
 for (const a of ACCOUNT_READERS) for (const b of ACCOUNT_READERS) if (a !== b) assert.ok(!a.folder.startsWith(b.folder), `${a.folder} starts with ${b.folder}`);
-// An entry is read with account folders, or from its own agent folder by one of the two ways.
+// An entry is read with account folders, or from its own agent folder by its terminal's tty.
 for (const one of AGENT_READERS) {
   if (one.folder) assert.ok(one.holds.length > 0 && one.dir === undefined && one.finds === undefined, one.key);
-  else assert.ok(typeof one.dir === "string" && ["tty", "cwd"].includes(one.finds) && one.limits === null, one.key);
+  else assert.ok(typeof one.dir === "string" && one.finds === "tty" && one.limits === null, one.key);
 }
 assert.deepEqual(ACCOUNT_READERS.map((one) => one.key), ["claude", "codex"]);
