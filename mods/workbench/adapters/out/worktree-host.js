@@ -5,6 +5,8 @@
 import { exec, readTextFile, appHome, home, window as hostWindow } from "herdr";
 import { accessOf } from "./file-access.js";
 import { hideCredentials } from "./git-console.js";
+import { makeGit } from "./git.js";
+import { setupFacts } from "../../core/app/git-worktree.js";
 import { runWorktreeSetup } from "../../core/app/worktree-setup.js";
 
 // readHerdrSettings() → { state: "missing" | "ok" | "error", file, text?, err? }: Herdr's
@@ -23,11 +25,14 @@ export async function readHerdrSettings() {
 // null when it can't be read.
 export const homeOn = (on) => accessOf(on).home().catch(() => null);
 
-// worktreeSetup(worktree, label) → worktree-setup.js runWorktreeSetup's answer, on this
-// computer: { ran, notices }. worktree: { path, branch }; label: the repository's name.
-export function worktreeSetup(worktree, label) {
+// worktreeSetup({ path, root, branch }, report, clock) → worktree-setup.js runWorktreeSetup's
+// answer, on this computer: { ran, notices }, each notice also given to report as it comes. The
+// checkout's branch and the repository's name are read here first (git-worktree.js setupFacts),
+// with the serving copy's clock (clock: its wait) so a git that never answers is given up on.
+export async function worktreeSetup(made, report, clock) {
+  const { worktree, label } = await setupFacts(makeGit(exec, null, { wait: clock }), made);
   return runWorktreeSetup({
-    exec, read: readTextFile, hide: hideCredentials, worktree, label,
+    exec, read: readTextFile, hide: hideCredentials, worktree, label, report,
     windows: hostWindow()?.platform === "windows", home: home(),
   });
 }

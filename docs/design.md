@@ -1567,8 +1567,9 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   add만 저장소 쓰기 잠금 안에서 돈다(`serve-actions.js` `worktree-create`의 `run`). 잠금을 돌려주고
   "changed"를 알린 뒤 같은 owner 사본이 `after`(`ui.js` `serveRequest`)에서 `space.new`를 부르고
   (`view-worktree.js` `openWorktree`), 창에 답한 다음 `after`가 돌려준 함수로 setup을 시작한다. 창과 space
-  열기는 setup을 기다리지 않는다(`ui-serve.test.mjs`). setup의 실패는 끝난 뒤 플러그인 이름을 단 경고
-  알림이라 창이 닫힌 뒤에도 보인다. 오류 띠는 `after` 전에 비운다: 그동안 같은 저장소의 다른 쓰기가
+  열기는 setup을 기다리지 않는다(`ui-serve.test.mjs`). setup의 실패는 그 훅이 끝나는 대로 플러그인 이름을
+  단 경고 알림이라 창이 닫힌 뒤에도 보인다. setup에만 쓰는 저장소 이름(`label`)과 새 checkout의 HEAD도
+  잠금·창의 답·space 열기 뒤 setup 단계에서 읽는다(`git-worktree.js` `setupFacts`). 오류 띠는 `after` 전에 비운다: 그동안 같은 저장소의 다른 쓰기가
   실패하면 그 실패가 띠에 남는다. Esc로 창을 닫아도 owner가 space 열기와 setup을 마친다. owner 사본(그
   pane)이 닫히면 남은 setup의 알림은 오지 않는다.
 - **setup은 이 컴퓨터 space에서만 돈다.** 다른 기계 space는 setup 없이 연다: 그 기계의 Herdr 플러그인
@@ -1576,7 +1577,7 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **명령마다 Herdr `exec` 한 번이다.** `/bin/sh -c`가 상태 폴더를 만든 뒤 `exec`로
   `env -u <호출별 변수>… <플러그인 변수>… <명령>`이 되므로, `exec`가 띄운 프로세스가 곧 그 명령이고 `exec`의
   `timeout`(5분)이 그 명령을 끝낸다. node나 감독 프로세스가 필요 없다. 켜진 훅은 모두 함께 띄우고 각자
-  시한을 둔다: 하나가 오래 걸려도 다른 훅을 막지 않는다. 알림은 `plugins.json` 순서다.
+  시한을 둔다: 하나가 오래 걸려도 다른 훅을 막지 않는다. 알림은 훅마다 끝나는 대로 나가므로 끝난 순서다.
 
 #### setup 단계의 계약
 
@@ -1597,7 +1598,8 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `plugin_root`가 없는 항목은 건너뛴다. 고른 명령은 모두 함께 시작한다. 플랫폼은
   Herdr의 `effective_platforms`·`ensure_platform_supported`(`src/app/api/plugins/manifest.rs`)대로, 훅의
   `platforms`가 있으면 그것, 없으면 플러그인의 `platforms`가 이 시스템(`uname -s`가 `Linux`면 `linux`,
-  `Darwin`이면 `macos`, 그 밖은 Herdr처럼 `windows`)을 담을 때만 돈다. 둘 다 없으면 돈다. 둘 다
+  `Darwin`이면 `macos`, 그 밖은 Herdr처럼 `windows`)을 담을 때만 돈다. 둘 다 없으면(`null` 포함) 돈다.
+  있는데 문자열 배열이 아니면 그 훅은 돌지 않는다: 없는 것으로 읽으면 모든 시스템으로 넓어진다. 둘 다
   `plugins.json`에 실린다(`InstalledPluginInfo.platforms`, `PluginManifestEventHook.platforms`).
 - **폴더**: 작업 폴더는 `plugin_root`(`exec`의 `cwd`). 상대 경로 명령(`./run`)은 그 폴더에서, 이름만
   있는 명령은 `PATH`에서 찾는다(Herdr `src/plugin_command.rs` `program_for_cwd`와 같다). 상태 폴더
@@ -1616,7 +1618,9 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `HERDR_PLUGIN_EVENT`는 선택자인 점 이름 `worktree.created`(`EventKind::dot_name`), 봉투의 `event`는
   직렬화한 이름 `worktree_created`(`EventKind`의 snake_case)다. 봉투:
   `{"event":"worktree_created","data":{"type":"worktree_created","worktree":{"path","branch","is_bare","is_detached","is_prunable","is_linked_worktree","label"}}}`
-  (`EventEnvelope`, `WorktreeInfo`의 칸 순서). 분리된 HEAD면 `branch`가 없고 `is_detached`가 참이다.
+  (`EventEnvelope`, `WorktreeInfo`의 칸 순서). `branch`는 git에 청한 브랜치가 아니라 새 checkout에서
+  읽은 HEAD다(`post-checkout` 훅이 HEAD를 분리하거나 옮길 수 있다). 분리된 HEAD면 `branch`가 없고
+  `is_detached`가 참이다. HEAD를 읽지 못하면 청한 브랜치를 쓴다.
   `label`은 저장소 이름: git common dir에서 얻은 주 저장소 폴더 이름(`git-worktree.js` `repositoryName`,
   `worktreeFolder`와 같은 규칙)이라, 링크된 worktree에서 열어도 그 checkout 폴더가 아니라 저장소 이름이다.
 - **Herdr와 다른 점**: Herdr 서버가 없으므로 `HERDR_SOCKET_PATH`, `HERDR_ENV`, `HERDR_BIN_PATH`,
@@ -1629,8 +1633,11 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 - **시간과 실패**: 명령 하나에 5분. 0이 아닌 종료 코드(`env`가 명령을 찾지 못한 127 포함)는
   `Worktree setup failed: <plugin>` 경고 알림(종료 코드와 마지막 출력 세 줄)이고, 시간 초과와 시작 실패는
   같은 제목에 그 이유다. `exec`는 시한과 시작 실패 둘 다 거절로 답하므로, 거절까지 걸린 시간이 시한에
-  닿았으면 시간 초과로 본다. 출력은 URL 자격 증명을 `git-console.js` `hideCredentials`로 가린 뒤에
-  자른다: 자른 뒤 가리면 잘린 URL의 사용자·비밀번호가 scheme 없이 남아 찾지 못한다. 어느 경우에도
+  닿았으면 시간 초과로 본다. 보이는 출력은 stderr, 비었으면 stdout이다. 가리기는 글 길이를 따라 비싸므로
+  그 끝 4,096자만 떼어 내고, 떼어 낸 자리가 줄 가운데면 그 줄을 버린 뒤(잘린 자리가 URL의 사용자 부분
+  안일 수 있다) URL 자격 증명을 `git-console.js` `hideCredentials`로 가리고, 그다음 마지막 세 줄을
+  400자로 자른다. 그 줄기가 Herdr `exec`의 출력 한도(8 MiB, UTF-8 바이트로 셈)에 닿았으면 글은 보이지
+  않고 출력이 너무 길어 잘렸다고만 적는다: 진짜 끝은 사라졌고, 잘린 자리가 URL 자격 증명 안일 수 있다. 어느 경우에도
   worktree와 space는 남는다. `<plugin>`은 플러그인의 `name`, 없으면 id다.
 
 ### 비교와 보기 탭
@@ -4062,7 +4069,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   옛 자리가 아니라 새 자리에 열린다.
 - 떨어진 여러 커밋의 패치는 사이의 고르지 않은 커밋도 담는다.
 - 새 워크트리의 위치는 전체 경로만 받는다(`~`와 상대 경로는 거절). 새 space가 열리지 않아도 따로
-  알리지 않는다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
+  알리지 않고, space를 열지 못해도 setup은 돈다: `run("space.new")`는 열렸다는 답을 주지 않아 확인할 수 없다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
   읽는다)는 Unix로 보여 설정의 드라이브 경로를 기본 위치로 제안하지 않는다(쳐 넣은 드라이브 경로는 받는다).
   Unix 기계에서 친 `C:/…`는 git이 상대 경로로 읽어 저장소 안에 worktree를 만든다.
 - 새 워크트리의 setup은 `plugins.json`만 읽고 플러그인 매니페스트(`herdr-plugin.toml`)는 읽지 않는다.
@@ -4078,7 +4085,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 새 워크트리의 setup은 space를 연 뒤 뒤에서 돌므로, 새 space에서 바로 띄운 에이전트가 setup보다 먼저
   시작할 수 있다(Herdr 터미널판도 같다). setup의 `exec`는 시한이 지나면 그 명령만 끝내고, 명령이 띄운
   자식이 출력을 쥐고 있으면 그 `exec`가 끝나지 않을 수 있다. 그때 그 훅의 알림만 늦거나 오지 않고, 창·space·
-  다른 훅은 막지 않는다. 설정 폴더가 아직 없으면 만들지 않는다(Herdr의 옛 폴더 이관을 막지 않으려고).
+  다른 훅과 그 알림은 막지 않는다. 설정 폴더가 아직 없으면 만들지 않는다(Herdr의 옛 폴더 이관을 막지 않으려고).
   명령의 첫 인자에 `=`가 있으면 `env`가 그것을 변수로 읽는다.
 - Git console은 쓰기 흐름 안에서 `READ` 없이 부르는 읽기도 기록한다. 쓰기 명령마다 기록 파일(최대
   512 KiB)을 다시 쓰고 창을 다시 그리므로, 명령이 많은 동작(Rollback 등)은 한 번에 십수 번 다시 그린다.

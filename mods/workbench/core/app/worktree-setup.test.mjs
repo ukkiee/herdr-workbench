@@ -142,6 +142,12 @@ for (const lookup of [() => Promise.reject(new Error("exec refused")), async () 
     entry("other-event", step("other-event"), { events: [{ on: "pane.focused", command: ["./run"] }] }),
     entry("empty-command", step("empty-command"), { events: [{ on: "worktree.created", command: [] }] }),
     entry("plugin-elsewhere", step("plugin-elsewhere"), { platforms: [other] }),
+    // platforms that are there but not a list of strings run nowhere: read as absent they would
+    // run everywhere.
+    entry("plugin-text-platforms", step("plugin-text-platforms"), { platforms: host }),
+    entry("hook-mixed-platforms", step("hook-mixed-platforms"), { platforms: [host], ...hook([host, 1]) }),
+    entry("hook-text-platforms", step("hook-text-platforms"), hook(host)),
+    entry("null-platforms", step("null-platforms"), { platforms: null }),
     entry("hook-elsewhere", step("hook-elsewhere"), { platforms: [host], ...hook([other]) }),
     entry("hook-here", step("hook-here"), { platforms: [other], ...hook([host]) }),
     { plugin_id: "no-root", enabled: true, events: [{ on: "worktree.created", command: ["./run"] }] },
@@ -149,21 +155,44 @@ for (const lookup of [() => Promise.reject(new Error("exec refused")), async () 
     entry("a", step("a"), { platforms: [host, other], events: [{ on: "pane.focused", command: ["./other"] }, { on: "worktree.created", command: ["./run"] }] }),
   ]);
   const r = await runWorktreeSetup({ exec: s.exec, read, hide, worktree });
-  assert.deepEqual(r, { ran: ["b", "hook-here", "a"], notices: [] });
-  assert.deepEqual(logged(s.log).trim().split("\n").sort(), ["a", "b", "hook-here"]);
+  assert.deepEqual(r, { ran: ["b", "null-platforms", "hook-here", "a"], notices: [] });
+  assert.deepEqual(logged(s.log).trim().split("\n").sort(), ["a", "b", "hook-here", "null-platforms"]);
 }
 
 // The commands start together, as Herdr's terminal app starts each on a thread of its own: a
-// slow one holds no other back. The notices still come in the list's order.
+// slow one holds no other back. Each notice goes to report as its command ends.
 {
   const s = setup(undefined);
   const slow = pluginAt(s.at, "slow", `sleep 1.5; echo "slow end" >> "${s.log}"; exit 4`);
   const quick = pluginAt(s.at, "quick", `echo "quick end" >> "${s.log}"; exit 5`);
   list(s, [entry("slow", slow), entry("quick", quick)]);
-  const r = await runWorktreeSetup({ exec: s.exec, read, hide, worktree });
+  const reported = [];
+  const r = await runWorktreeSetup({ exec: s.exec, read, hide, worktree, report: (n) => reported.push(n) });
   assert.equal(logged(s.log), "quick end\nslow end\n", "the quick command ends while the slow one still runs");
   assert.deepEqual(r.ran, ["slow", "quick"]);
-  assert.deepEqual(r.notices.map((n) => [n.title.args.plugin, n.body.args.code]), [["Plugin slow", 4], ["Plugin quick", 5]]);
+  assert.deepEqual(r.notices.map((n) => [n.title.args.plugin, n.body.args.code]), [["Plugin quick", 5], ["Plugin slow", 4]]);
+  assert.deepEqual(reported, r.notices);
+}
+
+// A command whose exec never ends (a child holding its output open) holds back no other
+// command's notice: that one is reported when its own command ends.
+{
+  const s = setup(undefined);
+  const hung = pluginAt(s.at, "hung", "exit 0");
+  const quick = pluginAt(s.at, "quick", "exit 5");
+  list(s, [entry("hung", hung), entry("quick", quick)]);
+  const exec = (cmd, args, opts = {}) => (opts.cwd === hung ? new Promise(() => {}) : s.exec(cmd, args, opts));
+  const reported = [];
+  runWorktreeSetup({ exec, read, hide, worktree, report: (n) => reported.push(n) });
+  for (let i = 0; i < 100 && reported.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(reported.map((n) => [n.title.args.plugin, n.body.args.code]), [["Plugin quick", 5]]);
+}
+
+// The notices before any command (here Windows) go to report too.
+{
+  const reported = [];
+  const r = await runWorktreeSetup({ exec: () => Promise.reject(new Error("no")), read, hide, worktree, windows: true, report: (n) => reported.push(n) });
+  assert.deepEqual(reported, r.notices);
 }
 
 // What a command gets, as Herdr's terminal app gives an event command: the plugin's folder as
@@ -258,7 +287,8 @@ for (const lookup of [() => Promise.reject(new Error("exec refused")), async () 
   ]);
   const r = await runWorktreeSetup({ exec: s.exec, read, hide, worktree });
   assert.equal(r.notices.length, 3);
-  const [exit, gone, nowhere] = r.notices;
+  const named = (id) => r.notices.find((n) => n.title.args.plugin === `Plugin ${id}`);
+  const [exit, gone, nowhere] = ["bad", "gone", "nowhere"].map(named);
   worded(exit, "worktree.setupFailed", "worktree.setupExit");
   assert.equal(exit.body.args.code, 3);
   assert.match(exit.body.args.said, /example\.com/);
@@ -268,6 +298,47 @@ for (const lookup of [() => Promise.reject(new Error("exec refused")), async () 
   assert.match(gone.body.args.said, /missing/);
   worded(nowhere, "worktree.setupFailed", "worktree.setupStart");
   assert.equal(nowhere.title.args.plugin, "Plugin nowhere");
+}
+
+// Only the end of a long output is hidden: hiding costs with the text's length, and a hook's
+// output may be megabytes.
+{
+  const s = setup(undefined);
+  const bad = pluginAt(s.at, "long", `i=0; while [ $i -lt 6000 ]; do echo "line $i https://example.com/?a=b" >&2; i=$((i+1)); done\nexit 2`);
+  list(s, [entry("long", bad)]);
+  const seen = [];
+  const r = await runWorktreeSetup({ exec: s.exec, read, hide: (text) => { seen.push(text.length); return hide(text); }, worktree });
+  worded(r.notices[0], "worktree.setupFailed", "worktree.setupExit");
+  assert.match(r.notices[0].body.args.said, /line 5999 /);
+  assert.ok(Math.max(...seen) < 20000, `hid at most ${Math.max(...seen)} characters of about 200,000`);
+}
+
+// Herdr's exec keeps the first 8 MiB of each stream. A stream that reached it shows none of its
+// words: its real end is gone, and the cut may fall inside a URL's credentials. Bytes count, not
+// characters.
+{
+  const s = setup(undefined);
+  const CAP = 8 * 1024 * 1024;
+  const cutUrl = "https://user:SECRETTO";
+  const filler = (bytes) => "early line\n".repeat(Math.floor(bytes / 11)) + "x".repeat(bytes % 11);
+  const cases = {
+    "cut-err": { stderr: filler(CAP - cutUrl.length) + cutUrl, stdout: "" },
+    "cut-out": { stderr: "", stdout: filler(CAP - cutUrl.length) + cutUrl },
+    "cut-wide": { stderr: "가".repeat(Math.ceil(CAP / 3)), stdout: "" },
+    "long-ascii": { stderr: filler(3 * 1024 * 1024) + "\nthe real end", stdout: "" },
+  };
+  const roots = Object.fromEntries(Object.keys(cases).map((id) => [pluginAt(s.at, id, "exit 0"), id]));
+  list(s, Object.keys(cases).map((id) => entry(id, Object.keys(roots).find((root) => roots[root] === id))));
+  const exec = async (cmd, args, opts = {}) => (roots[opts.cwd] ? { code: 9, ...cases[roots[opts.cwd]] } : s.exec(cmd, args, opts));
+  const r = await runWorktreeSetup({ exec, read, hide, worktree });
+  const by = Object.fromEntries(r.notices.map((n) => [n.title.args.plugin.replace("Plugin ", ""), n]));
+  for (const id of ["cut-err", "cut-out", "cut-wide"]) {
+    worded(by[id], "worktree.setupFailed", "worktree.setupExitCut");
+    assert.equal(by[id].body.args.code, 9);
+    assert.doesNotMatch(JSON.stringify(by[id]), /SECRET|early line|가/, id);
+  }
+  worded(by["long-ascii"], "worktree.setupFailed", "worktree.setupExit");
+  assert.match(by["long-ascii"].body.args.said, /the real end/);
 }
 
 // A plugin without a name is named by its id.

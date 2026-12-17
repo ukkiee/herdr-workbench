@@ -83,18 +83,20 @@ const { openWorktree } = await import("../dialogs/view-worktree.js");
   const ended = new Promise((resolve) => { finish = resolve; });
   const deps = {
     open: (folder, machine) => seen.push(["open", folder, machine, answers.length]),
-    setup: (worktree, label) => { seen.push(["setup", worktree.path, label, answers.length]); return ended; },
+    setup: (made, report) => { seen.push(["setup", made.path, made.root, made.branch, answers.length]); report(notice); return ended; },
     warn: (n) => seen.push(["warn", n.title.key]),
   };
-  const made = { ok: true, path: "/work/wt/app/topic", branch: "topic", label: "app" };
+  const notice = { title: { key: "worktree.setupFailed", args: { plugin: "P" } }, body: { key: "worktree.setupTimeout", args: { minutes: 5 } } };
+  const made = { ok: true, path: "/work/wt/app/topic", branch: "topic", root: "/work/app" };
   serveRequest(panel, { key: "wt", args: repo }, { key: "x" }, async () => made, cx, undefined, (_on, r) => openWorktree(panel, {}, r, deps));
   await tasks.at(-1);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(answers.map((a) => [a.key, a.value.ok]), [["wt", true]], "the dialog's answer doesn't wait for the setup");
-  assert.deepEqual(seen, [["open", "/work/wt/app/topic", "", 0], ["setup", "/work/wt/app/topic", "app", 1]], "the space opens before the answer, the setup starts after it");
-  finish({ ran: ["p"], notices: [{ title: { key: "worktree.setupFailed", args: { plugin: "P" } }, body: { key: "worktree.setupTimeout", args: { minutes: 5 } } }] });
+  // The setup reports each notice as its command ends, without waiting for the others.
+  assert.deepEqual(seen, [["open", "/work/wt/app/topic", "", 0], ["setup", "/work/wt/app/topic", "/work/app", "topic", 1], ["warn", "worktree.setupFailed"]], "the space opens before the answer, the setup starts after it");
+  finish({ ran: ["p"], notices: [notice] });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(seen.at(-1), ["warn", "worktree.setupFailed"]);
+  assert.equal(seen.length, 3, "a notice already reported isn't shown again when the setup ends");
 
   // A space on another machine opens there, with no setup.
   seen.length = 0;
@@ -102,6 +104,20 @@ const { openWorktree } = await import("../dialogs/view-worktree.js");
   await tasks.at(-1);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(seen, [["open", "/work/wt/app/topic", "box", 1]]);
+}
+
+// Under the write lock New Worktree runs only what makes the worktree: the setup's label and the
+// checkout's HEAD are read later, in the setup step, so a slow git there holds no lock.
+{
+  const { runWorktreeCreate } = await import("../dialogs/view-worktree.js");
+  const calls = [];
+  const ok = { ok: true, code: 0, out: "", err: "" };
+  const fake = async (_root, args) => { calls.push(args.join(" ")); return ok; };
+  fake.read = async (_root, args) => { calls.push(args.join(" ")); return ok; };
+  const r = await runWorktreeCreate(fake, "/work/app", { source: { name: "main", scope: "local" }, path: "/work/wt/app/main" }, panel);
+  assert.equal(r.ok, true);
+  assert.equal(r.root, "/work/app", "the setup step reads from the repository's root");
+  assert.deepEqual(calls.filter((c) => !c.startsWith("worktree ")), [], "no git but the worktree's own");
 }
 
 console.log("ok");

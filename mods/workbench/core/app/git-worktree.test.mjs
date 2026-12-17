@@ -8,7 +8,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { createWorktree, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
+import { createWorktree, setupFacts, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
 import { translator } from "../i18n/i18n.js";
 
 // The user's own git settings stay out of every git these tests start.
@@ -228,6 +228,29 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   const again = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "other", path: `${base}/hook-feature` });
   assert.equal(again.ok, false);
   assert.notEqual(again.msg?.key, "worktree.madeWithError");
+}
+
+// The setup's event tells what the new checkout has, read once the worktree is made: a
+// post-checkout hook that detaches HEAD leaves no branch. The label is the repository's name.
+{
+  const { repo } = setup("facts");
+  const plain = `${base}/facts-plain`;
+  assert.equal((await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: plain })).ok, true);
+  assert.deepEqual(await setupFacts(git, { root: repo, path: plain, branch: "feature" }), { worktree: { path: plain, branch: "feature" }, label: "facts" });
+  const hook = `${repo}/.git/hooks/post-checkout`;
+  writeFileSync(hook, '#!/bin/sh\ngit update-ref --no-deref HEAD "$(git rev-parse HEAD)"\n');
+  chmodSync(hook, 0o755);
+  const detached = `${base}/facts-detached`;
+  const made = await createWorktree(git, repo, { source: { name: "main", scope: "local" }, newBranch: "topic", path: detached });
+  assert.equal(made.ok, true, made.err);
+  assert.equal(made.branch, "topic", "git was asked for topic");
+  assert.equal(branchAt(detached), "", "the hook detached HEAD");
+  assert.deepEqual(await setupFacts(git, { root: repo, path: detached, branch: made.branch }), { worktree: { path: detached, branch: null }, label: "facts" });
+  // A checkout whose HEAD git can't read keeps the branch asked for; a root git can't read is
+  // named by its folder.
+  const none = `${base}/facts-none`;
+  mkdirSync(none);
+  assert.deepEqual(await setupFacts(git, { root: `${none}/`, path: none, branch: "topic" }), { worktree: { path: none, branch: "topic" }, label: "facts-none" });
 }
 
 // The folder name a branch gets, as Herdr names it when it makes a worktree: Unicode

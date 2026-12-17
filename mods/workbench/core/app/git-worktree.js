@@ -5,6 +5,7 @@
 //   worktreesRoot(settings, home)                   where worktrees go (Herdr's setting)
 //   worktreeFolder(git, root, base)                 the repository's folder there
 //   repositoryName(git, root)                       the main repository's folder name
+//   setupFacts(git, { root, path, branch })         the setup event's checkout and label
 //   worktreePath(folder, branch)                    the location the dialog suggests
 //   createWorktree(git, root, { source, newBranch?, path })
 //   checkoutRef(git, root, text)                    a detached HEAD at a tag, branch or hash
@@ -137,6 +138,22 @@ export function worktreesRoot(settings, home) {
     if (kind !== "windows") return refused(`worktrees.directory in Herdr's settings (${file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.`, { key: "worktree.settingsNotWindows", args: { file } });
   }
   return { ok: true, root: trimEnd(path) };
+}
+
+// setupFacts(git, { root, path, branch }) → { worktree: { path, branch }, label }: what the setup
+// step's event tells of a worktree just made, read in that step, outside the write lock. branch
+// is what the checkout at `path` has now (a post-checkout hook may have detached or moved it),
+// null when detached; when git can't read its HEAD, the `branch` asked for. label: the
+// repository's name (repositoryName), the root folder's name when git can't say.
+export async function setupFacts(git, { root, path, branch = null }) {
+  const [name, head] = await Promise.all([
+    repositoryName(git, root),
+    git.read(path, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+  ]);
+  // symbolic-ref --quiet ends 1 on a detached HEAD and 128 when it can't read one.
+  const now = head.ok ? head.out.trim() || null : head.code === 1 ? null : branch;
+  const label = name.ok ? name.name : String(root ?? "").replace(/\/+$/, "").split("/").pop() ?? "";
+  return { worktree: { path, branch: now }, label };
 }
 
 // repositoryName(git, root) → { ok: true, name } or git's failure: the main repository's

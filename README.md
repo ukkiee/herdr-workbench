@@ -486,7 +486,8 @@ their license.
   a worktree (copying `.env` files, say). The dialog and the space don't wait for them, so an
   agent started in the new space right away may start before the setup is done. One that
   fails, runs out of time or can't start shows a warning with its name and the end of what it
-  said, with passwords and tokens in URLs shown as `***`; the worktree and its space stay. On
+  said, with passwords and tokens in URLs shown as `***`, as soon as that plugin ends; output so
+  long that Herdr cut it isn't shown, the warning only says so. The worktree and its space stay. On
   Windows, or when Herdr's folders can't be read, one warning says the setup didn't run. A
   space on another machine opens with no plugin run.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every

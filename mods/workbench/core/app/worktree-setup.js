@@ -5,7 +5,7 @@
 // has the variables and what differs from Herdr.
 //
 //   herdrFolders({ xdgConfig, xdgState, home })   Herdr's config and state folders
-//   runWorktreeSetup({ exec, read, hide, worktree, label, windows?, home?, timeout? })
+//   runWorktreeSetup({ exec, read, hide, worktree, label, windows?, home?, timeout?, report? })
 //     → { ran, notices }
 //
 // Each command is one exec of `/bin/sh`, which makes the state folder and then becomes
@@ -31,7 +31,6 @@ const trim = (path) => path.replace(/\/+$/, "");
 const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const goodCommand = (c) => Array.isArray(c) && c.length > 0 && c.every((arg) => typeof arg === "string" && arg !== "");
 const msg = (key, args = {}) => ({ key, args });
-const skipped = (body) => ({ ran: [], notices: [{ title: msg("worktree.setupSkipped"), body }] });
 
 // herdrFolders({ xdgConfig, xdgState, home }) → { config, state }, or null without a home
 // folder: $XDG_CONFIG_HOME/herdr and $XDG_STATE_HOME/herdr when set, else ~/.config/herdr
@@ -58,6 +57,10 @@ const NO_STATE = "@@no-state-folder";
 const RUN = `e=$(mkdir -p -- "$0" 2>&1) || { printf '%s\\n%s\\n' '${NO_STATE}' "$e"; exit 0; }
 exec "$@"`;
 
+// A platforms value: null when absent (none, or null), the list when it is a list of strings,
+// else false. A malformed one runs nowhere: read as absent it would run everywhere.
+const platformsOf = (v) => (v == null ? null : Array.isArray(v) && v.every((p) => typeof p === "string") ? v : false);
+
 // The commands to run: one per worktree.created command of each enabled plugin, in the
 // list's order. enabled must be true itself, as Herdr writes it. A hook's own platforms, else
 // the plugin's, must name this system when there are any.
@@ -67,8 +70,9 @@ function hooksOf(list, platform) {
     if (!isObject(plugin) || plugin.enabled !== true || typeof plugin.plugin_id !== "string" || typeof plugin.plugin_root !== "string" || !plugin.plugin_root) continue;
     for (const hook of Array.isArray(plugin.events) ? plugin.events : []) {
       if (!isObject(hook) || hook.on !== SETUP_EVENT || !goodCommand(hook.command)) continue;
-      const platforms = Array.isArray(hook.platforms) ? hook.platforms : Array.isArray(plugin.platforms) ? plugin.platforms : null;
-      if (platforms && !platforms.includes(platform)) continue;
+      const own = platformsOf(hook.platforms);
+      const platforms = own === null ? platformsOf(plugin.platforms) : own;
+      if (platforms === false || (platforms && !platforms.includes(platform))) continue;
       const id = plugin.plugin_id;
       hooks.push({ id, name: typeof plugin.name === "string" && plugin.name ? plugin.name : id, root: plugin.plugin_root, command: hook.command });
     }
@@ -161,10 +165,48 @@ export function eventJson({ path, branch }, label) {
   return JSON.stringify({ event: "worktree_created", data: { type: "worktree_created", worktree } });
 }
 
-// The last lines of what a command said, its URL credentials hidden before the cut: a cut can
-// leave a URL's user and password without its scheme, where no hider finds them.
-function tail(text, hide) {
-  return hide(String(text ?? "")).trim().split("\n").slice(-3).join(" ").slice(-400);
+// Herdr's exec keeps the first 8 MiB of each stream (docs/herdr-mod-platform.md).
+const OUTPUT_CAP = 8 * 1024 * 1024;
+// How much of a stream's end a notice is made from. Hiding costs with the text's length and in
+// the app's engine a task step is cut short (docs/design.md), while a hook may print megabytes.
+const TAIL_WINDOW = 4096;
+
+// Whether exec may have cut this stream at its cap: its UTF-8 bytes come within 3 of the cap (a
+// character cut at the end may be dropped or replaced). Bytes are counted only when the length
+// leaves it open, so a short output costs nothing.
+function atCap(text) {
+  const limit = OUTPUT_CAP - 3;
+  if (text.length >= limit) return true;
+  if (text.length * 3 < limit) return false;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // A surrogate pair is 4 bytes: 4 for its first half, none for its second.
+    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c < 0xdc00 ? 4 : c >= 0xdc00 && c < 0xe000 ? 0 : 3;
+    if (bytes >= limit) return true;
+  }
+  return false;
+}
+
+// The index past a text's last character that isn't a space or a control character; 0 when
+// it has none.
+function contentEnd(s) {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) <= 32) end--;
+  return end;
+}
+
+// The last lines of what a command said, at most 400 characters, from the window at its end,
+// URL credentials hidden before the cut to 400. A window that starts inside a line leaves that
+// line out: the cut may fall inside a URL's user part, where no hider finds it.
+function tail(s, hide) {
+  const end = contentEnd(s);
+  let start = Math.max(0, end - TAIL_WINDOW);
+  if (start > 0 && s.charCodeAt(start - 1) !== 10) {
+    const line = s.indexOf("\n", start);
+    start = line < 0 || line >= end ? end : line + 1;
+  }
+  return hide(s.slice(start, end)).trim().split("\n").slice(-3).join(" ").slice(-400);
 }
 
 // runWorktreeSetup({ exec, read, hide, worktree, label, windows, home, timeout })
@@ -174,12 +216,18 @@ function tail(text, hide) {
 //   hidden; worktree: { path, branch } (branch null for a detached HEAD); label: the
 //   repository's name; windows: this computer runs Windows; home: Herdr's home folder, for an
 //   environment without HOME.
-//   ran: the plugin ids whose command was started, in the list's order. notices: the warnings to
-//   show, each { title, body } as { key, args }: one when the setup can't run here (Windows, the
-//   environment can't be read, the plugin list can't be read or isn't a list), else one per
-//   command that failed, ran past `timeout` or couldn't start, in the list's order. The commands
-//   run together, each with its own time. No plugins.json: nothing at all.
-export async function runWorktreeSetup({ exec, read, hide, worktree, label = "", windows = false, home = "", timeout = SETUP_TIMEOUT }) {
+//   report(notice): called with each notice as soon as it is known, so one command that never
+//   ends holds back no other's notice.
+//   ran: the plugin ids whose command was started, in the list's order. notices: the warnings
+//   reported, each { title, body } as { key, args }: one when the setup can't run here (Windows,
+//   the environment can't be read, the plugin list can't be read or isn't a list), else one per
+//   command that failed, ran past `timeout` or couldn't start, in the order they ended. The
+//   commands run together, each with its own time. No plugins.json: nothing at all. The answer
+//   comes once every command has ended.
+export async function runWorktreeSetup({ exec, read, hide, worktree, label = "", windows = false, home = "", timeout = SETUP_TIMEOUT, report = () => {} }) {
+  const notices = [];
+  const tell = (title, body) => { const n = { title, body }; notices.push(n); report(n); };
+  const skipped = (body) => { tell(msg("worktree.setupSkipped"), body); return { ran: [], notices }; };
   if (windows) return skipped(msg("worktree.setupWindows"));
   let said;
   try {
@@ -202,9 +250,10 @@ export async function runWorktreeSetup({ exec, read, hide, worktree, label = "",
   if (!Array.isArray(list)) return skipped(msg("worktree.setupBroken", { file }));
   const event = eventJson(worktree, label);
   const hooks = hooksOf(list, platformOf(uname.trim()));
-  const bodies = await Promise.all(hooks.map((hook) => runHook(exec, hook, { config, state, event, timeout, hide })));
-  const notices = [];
-  hooks.forEach((hook, i) => { if (bodies[i]) notices.push({ title: msg("worktree.setupFailed", { plugin: hook.name }), body: bodies[i] }); });
+  await Promise.all(hooks.map(async (hook) => {
+    const body = await runHook(exec, hook, { config, state, event, timeout, hide });
+    if (body) tell(msg("worktree.setupFailed", { plugin: hook.name }), body);
+  }));
   return { ran: hooks.map((hook) => hook.id), notices };
 }
 
@@ -233,8 +282,12 @@ async function runHook(exec, hook, { config, state, event, timeout, hide }) {
     if (Date.now() - started >= timeout) return msg("worktree.setupTimeout", { minutes: Math.round(timeout / 60000) || 1 });
     return msg("worktree.setupStart", { err: hide(String(error?.message ?? error)) });
   }
-  const out = String(r.stdout ?? "");
-  if (out.split("\n")[0] === NO_STATE) return msg("worktree.setupStart", { err: tail(out.slice(NO_STATE.length), hide) });
+  const out = String(r.stdout ?? ""), err = String(r.stderr ?? "");
+  if (out.startsWith(`${NO_STATE}\n`)) return msg("worktree.setupStart", { err: tail(out.slice(NO_STATE.length + 1), hide) });
   if (r.code === 0) return null;
-  return msg("worktree.setupExit", { code: r.code ?? "?", said: tail(r.stderr, hide) || tail(out, hide) });
+  // stderr when it says anything, else stdout. A stream exec cut shows none of its words: its
+  // real end is gone, and the cut may fall inside a URL's credentials.
+  const said = contentEnd(err) > 0 ? err : out;
+  if (atCap(said)) return msg("worktree.setupExitCut", { code: r.code ?? "?" });
+  return msg("worktree.setupExit", { code: r.code ?? "?", said: tail(said, hide) });
 }
