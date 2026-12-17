@@ -29,7 +29,7 @@ export const OUTPUT_MAX = 64 * 1024;
 export const NO_NODE = "@@no-node";
 
 // Run as `sh -c LAUNCH <script> <args…>`: $0 is the script, the rest its arguments.
-export const LAUNCH = [
+const LAUNCH = [
   "command -v node >/dev/null 2>&1 || { echo " + NO_NODE + "; exit 0; }",
   "exec node -e \"$0\" \"$@\"",
 ].join("\n");

@@ -4,6 +4,7 @@
 //   worktreeSources(git, root)                      the New Worktree dialog's source list
 //   worktreesRoot(settings, home)                   where worktrees go (Herdr's setting)
 //   worktreeFolder(git, root, base)                 the repository's folder there
+//   repositoryName(git, root)                       the main repository's folder name
 //   worktreePath(folder, branch)                    the location the dialog suggests
 //   createWorktree(git, root, { source, newBranch?, path })
 //   checkoutRef(git, root, text)                    a detached HEAD at a tag, branch or hash
@@ -138,18 +139,26 @@ export function worktreesRoot(settings, home) {
   return { ok: true, root: trimEnd(path) };
 }
 
-// worktreeFolder(git, root, base) → { ok: true, folder } or git's failure: the folder this
-// repository's worktrees go in under `base` (worktreesRoot), named after the main
-// repository's folder (git's common dir, the same from a linked worktree; for a repository
-// kept bare as <project>/.bare, the project's).
-export async function worktreeFolder(git, root, base) {
+// repositoryName(git, root) → { ok: true, name } or git's failure: the main repository's
+// folder name (git's common dir, the same from a linked worktree; for a repository kept bare as
+// <project>/.bare, the project's).
+export async function repositoryName(git, root) {
   const common = await git.read(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const dir = common.ok ? common.out.trim().replace(/\/+$/, "") : "";
   if (!dir) return { ok: false, code: common.code, out: "", err: common.err || "git rev-parse failed." };
   const main = dir.endsWith("/.git") ? dir.slice(0, -5) : dir;
   const parts = main.split("/");
   const name = parts.at(-1) === ".bare" && parts.length > 2 ? parts.at(-2) : parts.at(-1);
-  return { ok: true, code: 0, out: "", err: "", folder: `${String(base).replace(/\/+$/, "")}/${name}` };
+  return { ok: true, code: 0, out: "", err: "", name };
+}
+
+// worktreeFolder(git, root, base) → { ok: true, folder } or git's failure: the folder this
+// repository's worktrees go in under `base` (worktreesRoot), named after the repository
+// (repositoryName).
+export async function worktreeFolder(git, root, base) {
+  const r = await repositoryName(git, root);
+  if (!r.ok) return r;
+  return { ok: true, code: 0, out: "", err: "", folder: `${String(base).replace(/\/+$/, "")}/${r.name}` };
 }
 
 // worktreePath(folder, branch) → <folder>/<slug>, or "" without a folder or a branch. Worked

@@ -455,7 +455,8 @@ export function askOwner(screen, action, args, who, cx, done) {
 //   the "changed" told and the strip cleared, before the answer, so the dialog waits for it
 //   while other writes on the repository may run. The strip is cleared before it, not after:
 //   a write that fails meanwhile keeps its failure there. What it throws is dropped: the write
-//   stands.
+//   stands. A function it gives back is started once the dialog has its answer, and awaited by
+//   nobody (New Worktree's setup step).
 export function serveRequest(screen, e, label, work, cx, failed, after) {
   const args = e.args ?? {}, repo = { root: args.root ?? null, on: args.on ?? null }, tr = words(screen.t);
   // Only what the dialog shows: git's whole output would sit in the saved shared value,
@@ -483,9 +484,11 @@ export function serveRequest(screen, e, label, work, cx, failed, after) {
     if (r.ok && after) {
       if (sameRepo(repo, screen.repo)) screen.writeFailed(null, cx);
       cx.notify();
-      try { await after(repo, r); } catch { /* the write stands */ }
+      let later = null;
+      try { later = await after(repo, r); } catch { /* the write stands */ }
       answer({ ok: true, moved: r.moved, err: "" });
       cx.notify();
+      if (typeof later === "function") Promise.resolve().then(later).catch(() => { /* the write stands */ });
       return;
     }
     // The panel may show another repository by now: its strip is that one's, so a success

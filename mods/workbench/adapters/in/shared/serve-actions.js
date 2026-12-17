@@ -81,7 +81,7 @@ export const SERVE_ACTIONS = {
   "merge-start": { work: "merge.merging", run: (git, root, args, panel) => serveOperation(git, root, args, panel) },
   "rebase-start": { work: "merge.rebasing", run: (git, root, args, panel) => serveOperation(git, root, args, panel) },
   "rebase-interactive": { work: "interactive.rebasing", run: (git, root, args, panel) => serveInteractive(git, root, args, panel) },
-  "worktree-create": { work: "worktree.creating", run: (git, root, args, panel) => runWorktreeCreate(git, root, args, panel), after: (repo, r, args, panel) => openWorktree(panel, args, r, repo) },
+  "worktree-create": { work: "worktree.creating", run: (git, root, args, panel) => runWorktreeCreate(git, root, args, panel), after: (_repo, r, args, panel) => openWorktree(panel, args, r) },
   "patch-local": { work: "patch.preparing", run: (git, root, args, panel) => runPatchLocal(git, root, args, panel) },
   "patch-apply": { work: "patch.applying", run: (git, root, args, panel) => runPatchApply(git, root, args, panel) },
 };

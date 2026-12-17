@@ -479,17 +479,16 @@ their license.
   make the worktree, the branch stays, and the error says so, with the upstream git saved
   for it if any. When git reports an error after it made the worktree (a `post-checkout`
   hook that fails), the space opens all the same and a notification shows git's words. For a
-  space on this computer, every enabled Herdr plugin that listens for `worktree.created` in
-  Herdr's `plugins.json` (`$XDG_CONFIG_HOME/herdr`, else `~/.config/herdr`) and supports
-  this system runs first, one at a time in the file's order, in its own folder, each for up
-  to 5 minutes, as Herdr's terminal app runs it after it makes a worktree (copying `.env`
-  files, say). Past that time the command and everything it started are stopped. The dialog
-  waits for each command, not for what it leaves running. One that fails, runs out of time
-  or can't start shows a warning with its name and the end of what it said, with passwords
-  and tokens in URLs shown as `***`; the worktree and its space stay. The plugins run
-  through Node.js: without it on this computer, on Windows, or when Herdr's folders can't be
-  read, one warning says the setup didn't run and the space opens. A space on another
-  machine opens with no plugin run.
+  space on this computer, once the space is open, every enabled Herdr plugin that listens for
+  `worktree.created` in Herdr's `plugins.json` (`$XDG_CONFIG_HOME/herdr`, else
+  `~/.config/herdr`) and supports this system runs in the background, all of them at once,
+  each in its own folder for up to 5 minutes, as Herdr's terminal app runs it after it makes
+  a worktree (copying `.env` files, say). The dialog and the space don't wait for them, so an
+  agent started in the new space right away may start before the setup is done. One that
+  fails, runs out of time or can't start shows a warning with its name and the end of what it
+  said, with passwords and tokens in URLs shown as `***`; the worktree and its space stay. On
+  Windows, or when Herdr's folders can't be read, one warning says the setup didn't run. A
+  space on another machine opens with no plugin run.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
   git command Workbench ran that may change the repository and its output (the start and
   the end of a long one), under a row for each day, with passwords and tokens in URLs

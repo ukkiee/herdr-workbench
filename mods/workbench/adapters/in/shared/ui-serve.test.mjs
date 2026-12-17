@@ -1,6 +1,7 @@
 // bun ui-serve.test.mjs: what serveRequest (ui.js) leaves in a panel's error strip when a
-// write's after step (New Worktree's setup) is still running and another write on the same
-// repository fails meanwhile: that failure stays. ui.js imports Herdr's modules, which only the
+// write's after step is still running and another write on the same repository fails meanwhile:
+// that failure stays. Then New Worktree's after step: the order of the new space, the dialog's
+// answer and the setup. ui.js imports Herdr's modules, which only the
 // app has: bun's module plugin puts stand-ins in their place.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -69,5 +70,38 @@ release();
 await tasks[0];
 assert.deepEqual(answers.map((a) => [a.key, a.value.ok]), [["other", false], ["make", true]]);
 assert.equal(panel.strip, failed, "a write that worked earlier doesn't clear a later failure");
+
+// New Worktree's after step (view-worktree.js openWorktree): the new space opens first, the
+// dialog gets its answer without waiting for the setup, and the setup starts after both, as
+// Herdr's terminal app sends worktree.created once the space is open. Its warnings come when
+// it ends.
+const { openWorktree } = await import("../dialogs/view-worktree.js");
+{
+  answers.length = 0;
+  const seen = [];
+  let finish;
+  const ended = new Promise((resolve) => { finish = resolve; });
+  const deps = {
+    open: (folder, machine) => seen.push(["open", folder, machine, answers.length]),
+    setup: (worktree, label) => { seen.push(["setup", worktree.path, label, answers.length]); return ended; },
+    warn: (n) => seen.push(["warn", n.title.key]),
+  };
+  const made = { ok: true, path: "/work/wt/app/topic", branch: "topic", label: "app" };
+  serveRequest(panel, { key: "wt", args: repo }, { key: "x" }, async () => made, cx, undefined, (_on, r) => openWorktree(panel, {}, r, deps));
+  await tasks.at(-1);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(answers.map((a) => [a.key, a.value.ok]), [["wt", true]], "the dialog's answer doesn't wait for the setup");
+  assert.deepEqual(seen, [["open", "/work/wt/app/topic", "", 0], ["setup", "/work/wt/app/topic", "app", 1]], "the space opens before the answer, the setup starts after it");
+  finish({ ran: ["p"], notices: [{ title: { key: "worktree.setupFailed", args: { plugin: "P" } }, body: { key: "worktree.setupTimeout", args: { minutes: 5 } } }] });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(seen.at(-1), ["warn", "worktree.setupFailed"]);
+
+  // A space on another machine opens there, with no setup.
+  seen.length = 0;
+  serveRequest(panel, { key: "wt2", args: repo }, { key: "x" }, async () => made, cx, undefined, (_on, r) => openWorktree(panel, { on: "box" }, r, deps));
+  await tasks.at(-1);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(seen, [["open", "/work/wt/app/topic", "box", 1]]);
+}
 
 console.log("ok");

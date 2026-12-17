@@ -8,7 +8,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { createWorktree, worktreeSources, worktreePath, worktreeFolder, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
+import { createWorktree, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
 import { translator } from "../i18n/i18n.js";
 
 // The user's own git settings stay out of every git these tests start.
@@ -331,14 +331,20 @@ assert.equal(pathSlug("a.b"), "a.b");
   // From a linked worktree: still the main repository's name.
   sh(repo, `git worktree add -q ${base}/place-linked main~1`);
   assert.equal((await worktreeFolder(git, `${base}/place-linked`, `${root}/`)).folder, `${root}/place`);
+  // The name the setup's event carries as Herdr's label: the main repository's too, not the
+  // linked worktree's folder.
+  assert.deepEqual(await repositoryName(git, `${base}/place-linked`), { ok: true, code: 0, out: "", err: "", name: "place" });
+  assert.equal((await repositoryName(git, repo)).name, "place");
 
   // A repository kept bare beside its worktrees (<project>/.bare) is named after the project.
   const project = `${base}/bare-project`;
   sh(base, `git clone -q --bare ${repo} ${project}/.bare && git -C ${project}/.bare worktree add -q ${project}/main main`);
   assert.equal((await worktreeFolder(git, `${project}/main`, root)).folder, `${root}/bare-project`);
+  assert.equal((await repositoryName(git, `${project}/main`)).name, "bare-project");
 
   // Outside a repository: git's failure, no folder.
   assert.equal((await worktreeFolder(git, base, root)).ok, false);
+  assert.equal((await repositoryName(git, base)).ok, false);
 }
 
 // The source list: local branches, then remote ones (no remote HEAD), each with the
