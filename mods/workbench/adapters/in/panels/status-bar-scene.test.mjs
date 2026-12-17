@@ -998,6 +998,13 @@ const ghAnswer = async (cmd, args) => {
   // The 7-day window first; the 5-hour one's 82% warns, in the color of the week's meter (41% lights two cells).
   assert.match(agentItems[4].calls.tooltip[0], /^7d limit 41% used, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 82% used, resets (tomorrow )?\d\d:\d\d · pro plan · Fetched by Codex 1 minute ago$/);
   assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.ansi3).length, 2);
+  // A press on the model item opens the Agent popup on the rollout, summed up as a Codex session's.
+  bar.presses = popupPress();
+  bar.bus = { wait: () => new Promise(() => {}) };
+  const opened = overlays.length;
+  agentItems[0].calls.on_mouse_down[1]({ position: { x: 120, y: 880 }, local_position: { x: 20, y: 6 }, bounds: { width: 60, height: 26 } }, h.cx);
+  assert.equal(overlays.length, opened + 1);
+  assert.deepEqual(overlays.at(-1).props.target, { path, on: null, address: "t1", kind: "codex" });
 
   // The same agent seen in a space of another machine, then Pi in this computer's space: the model
   // item alone with Herdr's name and icon for the program, not dim, and no command run for the

@@ -126,6 +126,7 @@ const { accountsModel, todayModel, agentTabs, popupHead, forgetPopupMemory, reca
 const { textWidth } = await import("../logic/ui-size.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
+const { CODEX_SCRIPT } = await import("../../../core/app/codex-summary.js");
 const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
 
 function busStandIn() {
@@ -185,7 +186,7 @@ const SUMMARY = {
   tools: [{ name: "Read", chars: 45000, at: T0, n: 12, sub: false }, { name: "Grep", chars: 12000, at: T0, n: null, sub: true }],
   compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 2,
   hints: { cold: { count: 2, tokens: 250000, cost: 2, priced: true, largest: { n: 21, tokens: 200000, gap: 4000000 } }, repeated: [{ name: "Read", chars: 45000, count: 3 }] },
-  model: "claude-opus-5-5", context: 300000, recent: { at: clock, minutes: [0.5, ...Array(59).fill(0)] },
+  model: "claude-opus-5-5", context: 300000, window: null, recent: { at: clock, minutes: [0.5, ...Array(59).fill(0)] },
   spans: Array.from({ length: 45 }, (_, i) => [T0 + i * 400, T0 + i * 400 + 200, 2]), marks: Array.from({ length: 45 }, (_, i) => i === 10),
 };
 
@@ -224,7 +225,7 @@ let spec;
   assert.equal(overlays.length, 1);
   spec = overlays[0];
   assert.deepEqual([spec.kind, spec.width, spec.height, spec.props.view], ["popup", 560, 470, "agent-popup"]);
-  assert.deepEqual(spec.props.target, { path: RECORD_PATH, on: null, address: "t1" });
+  assert.deepEqual(spec.props.target, { path: RECORD_PATH, on: null, address: "t1", kind: "claude" });
   assert.deepEqual(spec.props.head, { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false, version: "2.1.300", tokens: 121302, cost: spec.props.head.cost });
   assert.ok(spec.props.head.cost > 0);
   press(itemOf("version"), h);
@@ -502,17 +503,37 @@ let spec;
   popup.close();
 }
 
-// A Codex session: no record to sum up; one run only learns whether node runs here, and the tab
-// says it doesn't read Codex records.
+// A Codex session: its rollout is summed up by the Codex helper, and the tab draws it in tokens,
+// the context out of the window the rollout names.
 {
   runs = [];
-  const { popup, h } = openPopup({ props: { ...spec.props, target: { none: { key: "status.agent.unread", args: { name: "Codex" } } } } });
+  const target = { path: "/home/someone/.codex/sessions/2026/12/01/rollout-2026-12-01T10-00-00-x.jsonl", on: null, address: "t1", kind: "codex" };
+  const { popup, h } = openPopup({ props: { ...spec.props, target } });
+  await h.after0();
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].args[2], CODEX_SCRIPT);
+  assert.equal(runs[0].args[3], target.path);
+  runs[0].done(sayJson({ ...SUMMARY, priced: false, unit: "tokens", bars: SUMMARY.bars.map(() => 1000), totals: { ...SUMMARY.totals, cost: null }, costs: null,
+    main: { tokens: 900000, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null }, top: SUMMARY.top.map((row) => ({ ...row, cost: null, parts: null })),
+    hints: { cold: null, repeated: [] }, model: "gpt-test-1", context: 129200, window: 258400 }));
+  await h.settle();
+  const drawn = popup.render(h.cx);
+  assert.equal(textOf(one(drawn, "agent-stat-0")), "1Mtotal tokens");
+  assert.equal(textOf(one(drawn, "agent-stat-3")), "129K/258Kcontext now · " + SUMMARY.compacted + " compactions");
+  popup.close();
+}
+
+// An agent whose records aren't read: no record to sum up; one run only learns whether node runs
+// here, and the tab says it doesn't read that agent's records.
+{
+  runs = [];
+  const { popup, h } = openPopup({ props: { ...spec.props, target: { none: { key: "status.agent.unread", args: { name: "Pi" } } } } });
   await h.after0();
   assert.equal(runs.length, 1);
   assert.notEqual(runs[0].args[2], SESSION_SCRIPT);
   runs[0].done(sayJson({}));
   await h.settle();
-  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "This tab doesn't read Codex records");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-popup-line")), "This tab doesn't read Pi records");
   clock += 2 * REREAD_MS;
   await h.tick();
   assert.equal(runs.length, 1);

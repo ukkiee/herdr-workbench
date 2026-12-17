@@ -46,7 +46,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
 // What runs next: the summary while This session shows and its record is due; first a node check
 // when the tab has no record of this computer to run on; nothing while a run goes or without node.
 {
-  const target = { path: "/r.jsonl", on: null, address: "t1" };
+  const target = { path: "/r.jsonl", on: null, address: "t1", kind: "claude" };
   const base = { tab: "session", target, kept: null, noNode: null, nodeKnown: false, running: false };
   assert.equal(nextRun(base, 0), "summary");
   assert.equal(nextRun({ ...base, running: true }, 0), null);
@@ -158,7 +158,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
 {
   const line = (view) => sessionModel(view, t);
   assert.deepEqual(line({ noNode: { key: "status.agent.noNode", args: {} } }), { kind: "line", text: t("status.agent.noNode"), dim: true });
-  assert.equal(line({ none: { key: "status.agent.noSession", args: {} } }).text, "No Claude Code session record for this agent");
+  assert.equal(line({ none: { key: "status.agent.noSession", args: {} } }).text, "No session record for this agent");
   assert.equal(line({ kept: { summary: null, fail: { key: "status.agent.slow", args: { seconds: 20 } } } }).text, "The session summary took over 20 s");
   assert.equal(line({ kept: { summary: null, fail: null, missing: true } }).text, "The session has no record yet");
   assert.deepEqual(line({ kept: null }), { kind: "skeleton", shape: "session" }, "nothing kept: the summary's places, faint, with no words");
@@ -195,6 +195,8 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   // The total is a count of tokens here, and its name says so.
   assert.deepEqual(m.stats, [{ value: "100", label: "total tokens" }, { value: "50/h", label: "last hour" }, { value: "50%", label: "cache hits" }, { value: "35", label: "context now" }]);
   assert.equal(sessionModel({ kept: { summary, fail: null } }, translator("ko"), now).stats[0].label, "총 토큰");
+  // A record that names its model's context window (a Codex rollout's): the context out of it.
+  assert.equal(sessionModel({ kept: { summary: { ...summary, window: 258400 }, fail: null } }, t, now).stats[3].value, "35/258K");
   assert.equal(m.line, "2 requests · 50 tokens a request on average");
   assert.equal(m.chart.title, "Tokens per request");
   assert.deepEqual(m.chart.bars, [{ share: 0.25, marked: false, on: false }, { share: 1, marked: false, on: false }]);
@@ -227,7 +229,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
     const r = spawnSync(command, [...args, String(there)], { encoding: "utf8" });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   };
-  const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1" }, null);
+  const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1", kind: "claude" }, null);
   assert.equal(kept.fail, null);
   assert.equal(sessionModel({ kept }, t, here + 60000).stats[1].value, "$1.00/h");
 }
@@ -546,7 +548,7 @@ for (const lang of ["en", "ko"]) {
 // summary without the failure.
 {
   forgetPopupMemory();
-  const target = { path: "/r.jsonl", on: null, address: "t1" };
+  const target = { path: "/r.jsonl", on: null, address: "t1", kind: "claude" };
   rememberSession({ target, at: 1, stamp: "s1", summary: { n: 1 }, missing: false, fail: null, why: null });
   const late = { key: "status.agent.slow", args: {} };
   rememberSession({ target, at: 2, stamp: "s1", summary: { n: 1 }, missing: false, fail: late, why: "timeout" });
@@ -561,7 +563,7 @@ for (const lang of ["en", "ko"]) {
 
 // What a popup opened again runs first: the summary it recalled, once, even before it is due.
 {
-  const target = { path: "/r.jsonl", on: null, address: "t1" };
+  const target = { path: "/r.jsonl", on: null, address: "t1", kind: "claude" };
   const base = { tab: "session", target, kept: { target, at: 0, why: null }, noNode: null, nodeKnown: true, running: false };
   assert.equal(nextRun(base, 1), null);
   assert.equal(nextRun({ ...base, recheck: { summary: true } }, 1), "summary");

@@ -25,7 +25,7 @@ export const AGENT_READERS = Object.freeze([
   Object.freeze({ key: "claude", app: "claude-code", name: "Claude Code", short: "Claude", folder: ".claude", holds: Object.freeze(["projects", "sessions"]),
     remote: true, limits: "account", summary: true, tagged: false }),
   Object.freeze({ key: "codex", app: "codex", name: "Codex", short: "Codex", folder: ".codex", holds: Object.freeze(["sessions"]),
-    remote: false, limits: "record", summary: false, tagged: true }),
+    remote: false, limits: "record", summary: true, tagged: true }),
 ]);
 
 // readerByKey(key) → the entry of that key, or null.
