@@ -1564,13 +1564,21 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **순서는 worktree add → setup 단계 → `space.new`다.** add만 저장소 쓰기 잠금 안에서 돈다
   (`serve-actions.js` `worktree-create`의 `run`). setup과 `space.new`는 잠금을 돌려주고 "changed"를 알린
   뒤 같은 owner 사본이 돈다(`after`, `ui.js` `serveRequest`). setup은 플러그인 하나에 최대 5분이라 잠금
-  안에 두면 그 저장소의 다른 쓰기가 그만큼 막힌다. 창은 답을 기다리며 버튼을 돌린다. Esc로 창을 닫아도
+  안에 두면 그 저장소의 다른 쓰기가 그만큼 막힌다. 오류 띠는 `after`를 기다리기 전에 비우고, 창의 답만
+  `after` 뒤에 보낸다: setup 중에 같은 저장소의 다른 쓰기가 실패하면 그 실패가 띠에 남는다
+  (`serve-request.test.mjs`). 창은 답을 기다리며 버튼을 돌린다. Esc로 창을 닫아도
   owner가 setup과 space 열기를 마친다. owner 사본(그 pane)이 닫히면 그 작업도 끊겨 space가 열리지 않는다.
 - **setup은 이 컴퓨터 space에서만 돈다.** 다른 기계 space는 setup 없이 연다: 그 기계의 Herdr 플러그인
   목록을 읽을 길이 없고, 플러그인 명령은 이 컴퓨터의 경로다.
-- **분리 실행 없이 Herdr `exec` 한 번으로 기다린다.** `exec`의 `timeout`은 최대 10분이라 명령마다 5분
-  (`SETUP_TIMEOUT`)이 그 안에 든다. 창이 닫혀도 owner가 이어 가므로 백그라운드 마무리 프로세스와 그
-  오류 파일이 필요 없다.
+- **명령마다 node 감독 스크립트(`SETUP_SCRIPT`)를 Herdr `exec` 한 번으로 돌린다.** Herdr App의 `exec`는
+  시한이 지나면 바로 띄운 프로세스만 죽이고, 그 프로세스가 끝나도 출력을 쥔 자손이 있으면 기한 없이
+  기다린다. 감독 스크립트는 명령을 새 프로세스 그룹으로 띄우고, 출력은 파이프가 아니라 지운(unlink)
+  임시 파일 두 개로 받는다. 명령 자신이 끝나면 남은 자손을 기다리지 않고 답하고(자손은 Herdr 터미널판처럼
+  그대로 둔다. 파일이라 읽는 쪽이 없어도 쓰기가 막히거나 SIGPIPE로 죽지 않는다), 시한이 지나면 그룹 전체에
+  SIGTERM, 그룹이 남아 있으면 `KILL_AFTER`(3초) 뒤 SIGKILL을 보낸다. 각 출력은 끝 `OUTPUT_KEEP`(8 KiB)만
+  읽는다. node를 찾는 방식은 `node-helper.js`의 `LAUNCH`를 함께 쓴다. `exec`의 `timeout`은 감독이
+  멈추는 시각보다 15초 늦게 두어, 감독 자신이 멈췄을 때만 쓰인다. 창이 닫혀도 owner가 이어 가므로
+  백그라운드 마무리 프로세스와 그 오류 파일이 필요 없다.
 
 #### setup 단계의 계약
 
@@ -1578,31 +1586,49 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 부른다. 특정 플러그인을 이름으로 고르지 않는다. 코드는 `core/app/worktree-setup.js`
 (`runWorktreeSetup`), 실행은 `adapters/out/worktree-host.js` `worktreeSetup`.
 
-- **목록**: `$XDG_CONFIG_HOME/herdr/plugins.json`, 없으면 `~/.config/herdr/plugins.json`(환경 변수는
-  `exec`의 `sh`에서 읽고, `sh`가 없으면 Herdr `home()`). 파일이 없으면 조용히 아무 일도 없다. 읽기
+- **먼저 거르는 것**: Windows(`window().platform`)면 `Worktree setup didn't run` 경고 하나로 끝난다.
+  `XDG_CONFIG_HOME`·`XDG_STATE_HOME`·`HOME`과 `uname -s`는 `exec`의 `/bin/sh`로 읽고, 그 `exec`가
+  거절되거나 0이 아닌 코드로 끝나면 `~/.config`로 넘어가지 않고 같은 제목의 경고 하나로 끝난다(없음과
+  못 읽음을 가른다). `HOME`이 비면 Herdr `home()`을 쓴다. node가 없으면 첫 명령 앞에서 경고 하나로
+  끝난다.
+- **목록**: `$XDG_CONFIG_HOME/herdr/plugins.json`, 없으면 `~/.config/herdr/plugins.json`. 파일이 없으면 조용히 아무 일도 없다. 읽기
   실패, JSON이 아닌 파일, 배열이 아닌 JSON은 경고 알림 하나(`Worktree setup didn't run`)이고 setup만
   건너뛴다. 없음과 실패를 가르는 것은 플러그인을 안 쓰는 사람에게 매번 경고를 띄우지 않으면서, 깨진
   목록 때문에 setup이 몰래 빠지는 일은 알리기 위해서다.
 - **고르기**: `enabled`가 `true`(불리언 그 자체)인 플러그인의 `events` 가운데 `on`이
   `worktree.created`이고 `command`가 빈 인자 없는 비지 않은 배열인 것마다. `plugin_id`나
-  `plugin_root`가 없는 항목은 건너뛴다. 파일 순서대로, 앞 명령이 끝난 뒤 다음 명령이 돈다.
-  `platforms`로는 거르지 않는다: 값의 규칙을 확인하지 못했고, 잘못 거르면 setup이 알림 없이 빠진다.
-- **폴더**: 작업 폴더는 `plugin_root`. 실행 전에 설정 폴더 `<config>/plugins/config/<id>`와 상태 폴더
-  `<state>/plugins/<id>`를 `mkdir -p`로 만든다. `<config>`는 `plugins.json`이 있는 폴더, `<state>`는
-  `$XDG_STATE_HOME/herdr`, 없으면 `~/.local/state/herdr`다. `<id>`는 플러그인 id에서 소문자 ASCII
-  글자·숫자·`.`·`_`·`-` 밖의 바이트를 `%XX`로, 끝의 `.`을 `%2E`로 바꾼 것이다.
-- **환경**: Herdr `exec`에 환경 인자가 없어 `env`로 넘긴다. `HERDR_PLUGIN_ROOT`,
-  `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_EVENT=worktree.created`, 그리고
-  `HERDR_PLUGIN_EVENT_JSON`:
-  `{"event":"worktree.created","data":{"type":"worktree_created","worktree":{"path","branch"}}}`.
-  분리된 HEAD면 `branch`가 없다. 변수와 봉투는 플러그인 문서가 적은 Herdr 터미널판의 것을 따르고,
-  거기 적힌 것만 넣는다.
-- **Herdr와 다른 점**: Herdr 서버가 없으므로 `HERDR_SOCKET_PATH`, `HERDR_BIN_PATH`,
-  `HERDR_WORKSPACE_ID`·`HERDR_TAB_ID`·`HERDR_PANE_ID`가 없고, `data.workspace`도 없다(space는 setup
-  뒤에 열린다). id가 120자를 넘는 플러그인의 폴더 이름(Herdr는 해시를 붙인다)은 맞추지 않는다.
+  `plugin_root`가 없는 항목은 건너뛴다. 파일 순서대로, 앞 명령이 끝난 뒤 다음 명령이 돈다. 플랫폼은
+  Herdr의 `effective_platforms`·`ensure_platform_supported`(`src/app/api/plugins/manifest.rs`)대로, 훅의
+  `platforms`가 있으면 그것, 없으면 플러그인의 `platforms`가 이 시스템(`uname -s`가 `Linux`면 `linux`,
+  `Darwin`이면 `macos`, 그 밖은 Herdr처럼 `windows`)을 담을 때만 돈다. 둘 다 없으면 돈다. 둘 다
+  `plugins.json`에 실린다(`InstalledPluginInfo.platforms`, `PluginManifestEventHook.platforms`).
+- **폴더**: 작업 폴더는 `plugin_root`. 감독 스크립트가 실행 전에 Herdr의 `src/plugin_paths.rs`대로 설정
+  폴더 `<config>/plugins/config/<id>`와 상태 폴더 `<state>/plugins/<id>`를 만든다. 설정 폴더가 없고
+  옛 설정 폴더(`<config>/plugins/<plugin id>`나 `<config>/plugins/<slug>-<해시>`)가 있으면 Herdr처럼 그것을
+  복사해 만든다. 만들지 못하면 명령을 시작하지 않는다. `<config>`는 `plugins.json`이 있는 폴더,
+  `<state>`는 `$XDG_STATE_HOME/herdr`, 없으면 `~/.local/state/herdr`다. `<id>`는 플러그인 id의 UTF-8
+  바이트 가운데 소문자 ASCII 글자·숫자·`.`·`_`·`-` 밖의 것을 `%XX`로, 끝의 `.`을 `%2E`로 바꾸고,
+  빈 이름은 `%plugin`, Windows 예약 이름(`con` 등)은 앞에 `%`, 120자를 넘으면 앞 107자와 `-`와
+  id의 SHA-256 앞 12자리다.
+- **환경**: 감독 스크립트가 앱에서 물려받은 환경에서 Herdr 터미널판이 호출마다 넣는 변수
+  (`HERDR_CALL_VARS`: `src/app/api/plugins/runtime.rs`·`env.rs`·`panes.rs`의 것, 다른 호출의 소켓·
+  작업공간·탭·pane id·플러그인 변수)를 지우고 `HERDR_PLUGIN_ROOT`, `HERDR_PLUGIN_CONFIG_DIR`,
+  `HERDR_PLUGIN_STATE_DIR`, `HERDR_PLUGIN_ID`, `HERDR_PLUGIN_EVENT`, `HERDR_PLUGIN_EVENT_JSON`을 넣는다.
+  `HERDR_PLUGIN_EVENT`는 선택자인 점 이름 `worktree.created`(`EventKind::dot_name`), 봉투의 `event`는
+  직렬화한 이름 `worktree_created`(`EventKind`의 snake_case)다. 봉투:
+  `{"event":"worktree_created","data":{"type":"worktree_created","worktree":{"path","branch","is_bare","is_detached","is_prunable","is_linked_worktree","label"}}}`
+  (`EventEnvelope`, `WorktreeInfo`의 칸 순서). 분리된 HEAD면 `branch`가 없고 `is_detached`가 참,
+  `label`은 저장소 폴더 이름이다.
+- **Herdr와 다른 점**: Herdr 서버가 없으므로 `HERDR_SOCKET_PATH`, `HERDR_ENV`, `HERDR_BIN_PATH`,
+  `HERDR_PLUGIN_CONTEXT_JSON`, `HERDR_WORKSPACE_ID`·`HERDR_TAB_ID`·`HERDR_PANE_ID`를 주지 않는다
+  (`HERDR_ENV=1`만 주면 플러그인이 없는 소켓으로 `herdr`를 부른다). 봉투에는 `data.workspace`와
+  `worktree.open_workspace_id`가 없다(space는 setup 뒤에 열린다). Herdr는 플러그인 명령을 동시에 띄우고
+  기한 없이 기다리지만 여기서는 하나씩, 5분까지다. 매니페스트를 다시 읽지 않는 것은 "알려진 한계"에 있다.
 - **시간과 실패**: 명령 하나에 5분. 0이 아닌 종료 코드는 `Worktree setup failed: <plugin>` 경고
-  알림(종료 코드와 마지막 출력 세 줄)이고, 시간 초과와 시작 실패는 같은 제목에 그 이유다. Herdr `exec`는
-  둘 다 거절로 알리므로, 걸린 시간이 한도에 닿았으면 시간 초과로 가른다. 어느 경우에도 worktree는
+  알림(종료 코드나 신호와 마지막 출력 세 줄)이고, 시간 초과와 시작 실패는 같은 제목에 그 이유다. 감독이
+  답에 셋을 갈라 적는다. 출력은 URL 자격 증명을 `git-console.js` `hideCredentials`로 가린 뒤에 자른다:
+  자른 뒤 가리면 잘린 URL의 사용자·비밀번호가 scheme 없이 남아 찾지 못한다. 감독이 끝만 남긴 출력은 첫
+  줄(앞이 잘렸을 수 있는 줄)을 버린다. 어느 경우에도 worktree는
   남기고 다음 플러그인과 `space.new`로 간다. `<plugin>`은 플러그인의 `name`, 없으면 id다.
 
 ### 비교와 보기 탭
@@ -3680,7 +3706,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `serve-request.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node
@@ -4015,6 +4041,16 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   알리지 않는다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
   읽는다)는 Unix로 보여 설정의 드라이브 경로를 기본 위치로 제안하지 않는다(쳐 넣은 드라이브 경로는 받는다).
   Unix 기계에서 친 `C:/…`는 git이 상대 경로로 읽어 저장소 안에 worktree를 만든다.
+- 새 워크트리의 setup은 `plugins.json`만 읽고 플러그인 매니페스트(`herdr-plugin.toml`)는 읽지 않는다.
+  Herdr 터미널판은 이벤트마다 등록 목록을 읽은 뒤 각 항목의 `manifest_path`를 다시 파싱해 훅을 정하지만
+  (Herdr `src/app/api/plugins/runtime.rs` `run_plugin_event_hooks` → `mod.rs` `refresh_installed_plugins`
+  → `src/persist/plugin_registry.rs` `reload_manifests`), 그 결과를 `plugins.json`에 다시 쓰지 않는다.
+  `plugins.json`은 등록 목록이 바뀔 때(link, unlink, 켜고 끄기: `plugin_registry.rs` `update`)만 쓰인다.
+  그래서 연결(link)한 플러그인의 매니페스트를 고친 뒤 다시 연결하지 않았으면 여기서는 옛 명령·옛
+  플랫폼으로 돌 수 있고, 매니페스트 파일이 없어진 플러그인도 돈다(Herdr는 건너뛴다). mod에 TOML
+  파서를 두지 않으려고 이렇게 둔다. 또 Herdr 서버가 없어 `HERDR_SOCKET_PATH`·`HERDR_ENV`·
+  `HERDR_BIN_PATH`·`HERDR_PLUGIN_CONTEXT_JSON`·작업공간·탭·pane id와 봉투의 `workspace`를 주지 않으므로,
+  이것에 기대는 플러그인은 터미널판과 다르게 동작할 수 있다.
 - Git console은 쓰기 흐름 안에서 `READ` 없이 부르는 읽기도 기록한다. 쓰기 명령마다 기록 파일(최대
   512 KiB)을 다시 쓰고 창을 다시 그리므로, 명령이 많은 동작(Rollback 등)은 한 번에 십수 번 다시 그린다.
 - "콘솔에서 보기"는 글로 맞춘다. 띠가 git의 오류를 담지 않은 우리 문장만 보이면 콘솔에 기록이 있어도

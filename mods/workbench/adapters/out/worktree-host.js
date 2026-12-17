@@ -2,9 +2,10 @@
 // home folder of the space's machine (file-access.js), and the setup step's Herdr plugins
 // on this computer (worktree-setup.js). Herdr's files are only read.
 
-import { exec, readTextFile, appHome, home } from "herdr";
+import { exec, readTextFile, appHome, home, window as hostWindow } from "herdr";
 import { accessOf } from "./file-access.js";
-import { herdrFolders, runWorktreeSetup } from "../../core/app/worktree-setup.js";
+import { hideCredentials } from "./git-console.js";
+import { runWorktreeSetup } from "../../core/app/worktree-setup.js";
 
 // readHerdrSettings() → { state: "missing" | "ok" | "error", file, text?, err? }: Herdr's
 // settings.json in the app's home, for git-worktree.js worktreesRoot to parse.
@@ -22,17 +23,11 @@ export async function readHerdrSettings() {
 // null when it can't be read.
 export const homeOn = (on) => accessOf(on).home().catch(() => null);
 
-// Herdr's folders follow the person's environment, which exec runs in.
-const FOLDERS = 'printf "%s\\n%s\\n%s" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$HOME"';
-
-// worktreeSetup(worktree) → worktree-setup.js runWorktreeSetup's answer, on this computer:
-// { ran, notices }. worktree: { path, branch }. Without sh the home folder comes from Herdr.
-export async function worktreeSetup(worktree) {
-  let said = [];
-  try {
-    const r = await exec("sh", ["-c", FOLDERS]);
-    if (r.code === 0) said = r.stdout.split("\n");
-  } catch { /* Herdr's home() below */ }
-  const [xdgConfig = "", xdgState = "", own = ""] = said;
-  return runWorktreeSetup({ exec, read: readTextFile, folders: herdrFolders({ xdgConfig, xdgState, home: own || home() }), worktree });
+// worktreeSetup(worktree, label) → worktree-setup.js runWorktreeSetup's answer, on this
+// computer: { ran, notices }. worktree: { path, branch }; label: the repository's name.
+export function worktreeSetup(worktree, label) {
+  return runWorktreeSetup({
+    exec, read: readTextFile, hide: hideCredentials, worktree, label,
+    windows: hostWindow()?.platform === "windows", home: home(),
+  });
 }

@@ -46,19 +46,20 @@ export async function runWorktreeCreate(git, root, args, panel) {
   return r;
 }
 
-// openWorktree(panel, args, r), once the worktree is made (r: runWorktreeCreate's) and the
-// lock given back: for a space on this computer, the setup step (worktree-setup.js: each
+// openWorktree(panel, args, r, repo), once the worktree is made (r: runWorktreeCreate's) and the
+// lock given back (repo: the repository it was made from, whose folder name the setup's event
+// carries as Herdr's label): for a space on this computer, the setup step (worktree-setup.js: each
 // enabled Herdr plugin's worktree.created command, one after another), its failures as
 // warnings; then a new space on the folder on the space's machine, whatever the setup did.
 // Another machine's Herdr plugins can't be read from here, so its space gets no setup. The
 // space gets no name, as one Herdr makes for a worktree: it then follows the checkout's
 // folder and sits under the repository in the sidebar.
-export async function openWorktree(panel, args, r) {
+export async function openWorktree(panel, args, r, repo) {
   const on = typeof args.on === "string" ? args.on : null;
   if (!on) {
     const t = panel.t;
     try {
-      const { notices } = await worktreeSetup({ path: r.path, branch: r.branch ?? null });
+      const { notices } = await worktreeSetup({ path: r.path, branch: r.branch ?? null }, String(repo?.root ?? "").replace(/\/+$/, "").split("/").pop() ?? "");
       for (const n of notices) notify({ title: t(n.title.key, n.title.args), body: t(n.body.key, n.body.args), level: "warning" }, t);
     } catch (error) {
       notify({ title: t("worktree.setupSkipped"), body: String(error?.message ?? error), level: "warning" }, t);
