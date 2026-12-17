@@ -2,7 +2,8 @@
 // what that agent's records say, as values for the model, context, cache, tokens, limits and
 // version items: a Claude Code agent's session record (claude-session.js) and its account's
 // subscription limits (claude-limits.js), a Codex agent's rollout (codex-session.js), which
-// holds its limits too, or an omp agent's session record (pi-session.js). A Claude Code agent in
+// holds its limits too, an omp agent's session record (pi-session.js), or an OpenCode agent's
+// session in its database (opencode-session.js). A Claude Code agent in
 // a space of another machine is read there (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
 // agent reader table's (agent-readers.js); AGENT_READS holds the reads of each entry. An agent the
 // table doesn't read, or doesn't read on that machine, is followed but runs no command: its model
@@ -18,6 +19,7 @@ import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 import { findRollout, readRollout, takeRollout, limitsOf as codexLimits } from "./codex-session.js";
 import { readRemoteAgent } from "./claude-remote.js";
 import { findPiSession, readPiRecord, takePiRecord, lookBackPi } from "./pi-session.js";
+import { findOpenCodeSession } from "./opencode-session.js";
 
 // The account folders are listed again this often, or at once when the person's choices change.
 export const ACCOUNTS_MS = 10 * 60 * 1000;
@@ -75,6 +77,8 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
 //     fail: the msg of a read that failed this time, or null; what was read before stays
+//     picks: { [address]: pick } the OpenCode sessions picked per terminal (readOpenCode), carried
+//            from agent to agent so a terminal's pick outlasts focus moving to another one
 export async function readAgent(port, state, agent) {
   return { ...await readOnce(port, state, agent), program: programOf(agent) };
 }
@@ -85,13 +89,14 @@ async function readOnce(port, state, agent) {
   if (!reader || (machine && !reader.remote) || (reader.finds && onWindows(port))) return unreadState(port, state, agent, reader, machine);
   const kind = reader.key;
   const before = state?.unread ? resumed(state, agent) : state;
-  if (machine) return AGENT_READS[kind].remote(port, before, agent, machine);
+  if (machine) return { ...await AGENT_READS[kind].remote(port, before, agent, machine), picks: before?.picks ?? null };
   const now = port.now();
   const saved = port.settings()?.accounts ?? null;
   const key = JSON.stringify(saved);
   const next = before?.address === agent.address && before.kind === kind && !before.machine
     ? { ...before, fail: null }
-    : { address: agent.address, kind, accounts: before?.accounts ?? null, pid: null, session: null, record: null, limits: reader.limits === "account" ? before?.limits ?? null : null, at: null, fail: null };
+    : { address: agent.address, kind, accounts: before?.accounts ?? null, pid: null, session: null, record: null, limits: reader.limits === "account" ? before?.limits ?? null : null, at: null, fail: null,
+      picks: before?.picks ?? null };
   next.at = now;
   // An agent read without account folders (the table's folder null) doesn't list them, so a
   // listing that fails or times out doesn't hold up its read.
@@ -114,7 +119,7 @@ const onWindows = (port) => port.snapshot?.()?.platform === "windows";
 // last read state before it (resumed), which no value, press or failure of this state shows.
 function unreadState(port, state, agent, reader, machine) {
   const name = agent.program?.name ?? reader?.name ?? agent.app ?? agent.program?.key ?? "";
-  return { address: agent.address, kind: reader?.key ?? null, unread: true, name, machine, accounts: state?.accounts ?? null,
+  return { address: agent.address, kind: reader?.key ?? null, unread: true, name, machine, accounts: state?.accounts ?? null, picks: state?.picks ?? null,
     pid: pidOf(port.workspace?.()?.terminals, agent.address), session: null, record: null, limits: state?.limits ?? null, at: port.now(), fail: null,
     last: (state?.unread ? state.last : state) ?? null };
 }
@@ -125,7 +130,7 @@ function unreadState(port, state, agent, reader, machine) {
 // alone. The read checks the process and the record again before it uses what that state holds:
 // another kind starts afresh, another pid finds another session, another record isn't read on.
 function resumed(state, agent) {
-  const carried = { accounts: state.accounts, limits: state.limits };
+  const carried = { accounts: state.accounts, limits: state.limits, picks: state.picks ?? null };
   return state.last?.address === agent.address ? { ...state.last, ...carried } : carried;
 }
 
@@ -190,6 +195,33 @@ async function readPi(port, next) {
   return { ...next, record: looked.record, fail: looked.ok ? null : looked.msg };
 }
 
+// readOpenCode(port, next) → an OpenCode agent's state after the pid: an exec of ps and lsof and,
+// unless the process is gone, one of sqlite3 that picks the session and reads its values when they
+// changed (opencode-session.js findOpenCodeSession). picks[address]: what this terminal's next read
+// goes on from, kept from the read before when this one failed; the picks of terminals Herdr no
+// longer lists are dropped, and those of the OpenCode processes this read saw beside it (seen)
+// remember the neighbour, so neither terminal follows the other's session whichever was read.
+// waiting and unrecorded: readPi's (unrecorded: another OpenCode in the folder, no sqlite3, the
+// session kept elsewhere, or archived by run --archived).
+async function readOpenCode(port, next) {
+  const reader = readerByKey(next.kind);
+  const terminals = port.workspace?.()?.terminals ?? [];
+  const terminal = terminals.find((one) => one?.address === next.address);
+  const picks = {};
+  for (const one of terminals) if (one?.address && next.picks?.[one.address]) picks[one.address] = next.picks[one.address];
+  const withPick = (pick) => ({ ...picks, [next.address]: pick });
+  const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
+  if (next.pid === null) return { ...none, picks: withPick(null) };
+  const kept = { pick: picks[next.address] ?? null, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null };
+  const found = await findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv, kept, port.now());
+  if (!found.ok) return { ...next, picks, fail: found.msg };
+  const seen = new Set(found.seen ?? []);
+  for (const [address, pick] of Object.entries(picks)) if (pick?.session && seen.has(pick.pid)) picks[address] = { ...pick, neighbour: true };
+  if (!found.session) return { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null };
+  const record = found.record ?? (found.session.id === next.session?.id ? next.record : null);
+  return { ...next, session: found.session, record, picks: withPick(found.pick), unrecorded: null, waiting: false };
+}
+
 // The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.
 function folderOf(terminal) {
   const cwd = terminal?.foreground?.cwd ?? terminal?.cwd;
@@ -225,7 +257,7 @@ export function agentValues(state, agent, now) {
   return AGENT_READS[state.kind]?.values(state, agent, now) ?? null;
 }
 
-// An omp agent with a process but no record told (readPi's waiting): the model item alone
+// An omp or OpenCode agent with a process but no record told (waiting): the model item alone
 // with Herdr's name for the program, so a press opens the Agent popup, whose This session says why
 // (session-helper.js summaryTarget). Else no values. A failed read shows as any failure does.
 function waitingValues(state, agent) {
@@ -314,6 +346,29 @@ function piValues(state, agent, now) {
   };
 }
 
+// An OpenCode session's values, in piValues' shapes: the model item is the name alone until a
+// response or the session names a model; the effort is the model's variant; the context and its
+// window as piValues'; the cache the time since the last response; the tokens what OpenCode
+// counted for the session and its sub-agents' sessions, no money; no limits, no version (the
+// session's version is the one that made it).
+function openCodeValues(state, agent, now) {
+  const program = agent?.program ?? {};
+  const who = program.name ?? readerByKey(state.kind).name;
+  const record = state.record;
+  const named = unreadValues({ name: who }, agent).model;
+  if (!record) return { model: named, context: null, cache: null, tokens: null, limits: null, version: null };
+  const model = record.model;
+  const windowFrom = record.contextModel ?? model?.model ?? null;
+  return {
+    model: model ? { name: modelName(model.model), model: model.model, provider: model.provider, effort: record.effort, agent: who, icon: program.icon ?? null, tint: program.tint !== false } : named,
+    context: record.context === null ? null : { used: record.context, window: windowFrom ? windowOf(windowFrom)?.window ?? null : null, compactAt: null },
+    cache: record.at === null ? null : { idle: Math.max(0, now - record.at), at: record.at, agent: who },
+    tokens: record.tokens > 0 ? { tokens: record.tokens, cost: null, since: null, asOf: PRICES_AS_OF, noCost: true } : null,
+    limits: null,
+    version: null,
+  };
+}
+
 // The limits read for the session's account folder, or null.
 function limitsValue(state, who, now) {
   const kept = state.limits;
@@ -337,4 +392,5 @@ export const AGENT_READS = Object.freeze({
   claude: { read: readClaude, remote: readRemoteAgent, values: claudeValues },
   codex: { read: readCodex, values: codexValues },
   omp: { read: readPi, values: piValues },
+  opencode: { read: readOpenCode, values: openCodeValues },
 });

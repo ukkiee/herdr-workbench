@@ -2,8 +2,8 @@
 // went, read by a node helper (node-helper.js) that prints only a summary. The record is the
 // Active session's (status-agent.js readAgent): a Claude Code session's, on this computer or on
 // the machine of its space, summed up by SESSION_SCRIPT, a Codex session's rollout, by
-// codex-summary.js CODEX_SCRIPT, or an omp session's record, by pi-summary.js, in the same
-// shape. Pure but for the port: tested by
+// codex-summary.js CODEX_SCRIPT, an omp session's record, by pi-summary.js, or an OpenCode
+// session's rows of its database, by opencode-summary.js, in the same shape. Pure but for the port: tested by
 // session-helper.test.mjs, which runs SESSION_SCRIPT with node on records made in a temporary
 // folder.
 //
@@ -23,6 +23,7 @@
 import { runHelper } from "./node-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
 import { OMP_SCRIPT } from "./pi-summary.js";
+import { OPENCODE_SCRIPT } from "./opencode-summary.js";
 import { priceRules, windowOf } from "../domain/claude-models.js";
 import { readerByKey } from "../domain/agent-readers.js";
 
@@ -248,36 +249,46 @@ run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); },
 // The helper script of each entry of the agent reader table with summary, by key: the record's
 // kind picks the script that reads it. session-helper.test.mjs fails when these and the table's
 // entries differ.
-export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT, omp: OMP_SCRIPT });
+export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT, omp: OMP_SCRIPT, opencode: OPENCODE_SCRIPT });
 
 // summaryTarget(state, name?) → the record to sum up for the Agent Section's read state
 // (status-agent.js readAgent): { path, on, address, kind } with on the machine of the agent's
-// space (null for this computer) and kind the table's key (SUMMARY_SCRIPTS), or { none: msg } when
+// space (null for this computer) and kind the table's key (SUMMARY_SCRIPTS), and id the session's
+// for a record that holds many (an OpenCode database), or { none: msg } when
 // there is none to read (msg: why, for the tab). Only an entry of the agent reader table with
 // summary is summed up; the tab names an agent by Herdr's name for its program, else the table's.
 // An agent found from its terminal (the table's finds) has written no record yet when none is
 // found, unless its arguments tell that none of its own will be (status-agent.js readPi's
-// unrecorded): run with --no-session, or under another profile.
+// unrecorded): run with --no-session, or under another profile; an OpenCode one, beside another
+// OpenCode in its folder, without sqlite3, with its session kept elsewhere (--server, run's
+// --worktree), or archived from the start (run --archived).
 export function summaryTarget(state, name = null) {
   if (state?.unread) return unreadLine(state.name);
   const reader = readerByKey(state?.kind);
   const why = reader ? state?.unrecorded?.why : null;
   if (why === "off") return { none: { key: "status.agent.recordOff", args: { name: name ?? reader.name } } };
   if (why === "profile") return { none: { key: "status.agent.otherProfile", args: { name: name ?? reader.name, profile: String(state.unrecorded.profile) } } };
+  if (why === "crowded") return { none: { key: "status.agent.crowded", args: { name: name ?? reader.name, count: Number(state.unrecorded.count) || 2 } } };
+  if (why === "noSqlite") return { none: { key: "status.agent.noSqlite", args: { name: name ?? reader.name } } };
+  if (why === "elsewhere") return { none: { key: "status.agent.elsewhere", args: { name: name ?? reader.name, flag: String(state.unrecorded.flag) } } };
+  if (why === "archived") return { none: { key: "status.agent.archived", args: { name: name ?? reader.name } } };
   if (!state?.session) return reader?.finds ? NO_RECORD_YET : NO_SESSION;
   if (!reader?.summary) return unreadLine(name ?? reader?.name ?? String(state.kind));
   const at = state.session.path;
   // omp opens a session file named without .jsonl too (its --session); its breadcrumb names it.
   if (typeof at !== "string" || !(reader.finds ? at.startsWith("/") : at.endsWith(".jsonl"))) return NO_SESSION;
-  return { path: at, on: state.machine ?? null, address: state.address, kind: reader.key };
+  const target = { path: at, on: state.machine ?? null, address: state.address, kind: reader.key };
+  return reader.db && typeof state.session.id === "string" ? { ...target, id: state.session.id } : target;
 }
 
 const unreadLine = (name) => ({ none: { key: "status.agent.unread", args: { name } } });
 const NO_SESSION = Object.freeze({ none: { key: "status.agent.noSession", args: {} } });
 const NO_RECORD_YET = Object.freeze({ none: { key: "status.agent.noRecordYet", args: {} } });
 
-// sameTarget(a, b) → whether two targets name the same record of the same kind on the same machine.
-export const sameTarget = (a, b) => Boolean(a && b) && a.path === b.path && (a.on ?? null) === (b.on ?? null) && (a.kind ?? null) === (b.kind ?? null);
+// sameTarget(a, b) → whether two targets name the same record (and session in it) of the same kind
+// on the same machine.
+export const sameTarget = (a, b) => Boolean(a && b) && a.path === b.path && (a.on ?? null) === (b.on ?? null) && (a.kind ?? null) === (b.kind ?? null)
+  && (a.id ?? null) === (b.id ?? null);
 
 // summaryDue(kept, target, now) → whether to sum the target up now: never summed up, another
 // target, or REREAD_MS since the last run ended (BUSY_MS when it found another run out).
@@ -302,7 +313,9 @@ export async function readSummary(port, target, kept) {
     const fail = { key: "status.agent.failed", args: { machine: target.on ?? "", detail: "no summary for " + String(target.kind) } };
     return { target, at: port.now(), stamp: null, summary: null, missing: false, fail, why: "failed" };
   }
-  const ran = await runHelper(port, script, [target.path, JSON.stringify(SUMMARY_RULES), before?.stamp ?? ""], { on: target.on ?? null, ms: SUMMARY_MS });
+  // A record of many sessions takes the session's id after the clock's place, left empty.
+  const args = [target.path, JSON.stringify(SUMMARY_RULES), before?.stamp ?? "", ...(target.id ? ["", target.id] : [])];
+  const ran = await runHelper(port, script, args, { on: target.on ?? null, ms: SUMMARY_MS });
   const at = port.now();
   const base = { target, at, stamp: before?.stamp ?? null, summary: before?.summary ?? null, missing: false, fail: null, why: null };
   if (!ran.ok) return { ...base, fail: ran.msg, why: ran.why };

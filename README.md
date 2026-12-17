@@ -1152,7 +1152,7 @@ are UTF-8 with no NUL byte.
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
 whole width, under the sidebar too. Its left side shows the agent you work with (the Agent
-Section: what Claude Code, Codex and omp record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
+Section: what Claude Code, Codex, omp and OpenCode record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
 Section); on macOS its right side shows this Mac (the System Section).
 
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
@@ -1194,8 +1194,8 @@ the agent's.
   context window, known from the model's name; for Claude Code it turns yellow from 90% of the
   point where Claude Code compacts on its own.
 - **Cache**: for Claude Code, how long the prompt cache stays warm (`4m`), from the last
-  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex and
-  omp record no cache lifetime, so for them it is how long ago the last response came (`2m ago`).
+  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex, omp
+  and OpenCode record no cache lifetime, so for them it is how long ago the last response came (`2m ago`).
 - **Tokens**: the session's tokens and, for Claude Code, what they would cost at the API list
   prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
   price here shows tokens alone. Claude Code's count starts at most 512 KiB before the end of the
@@ -1216,8 +1216,8 @@ the agent's.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
 cache and version show; tokens and usage limits don't, since the one line read there can't
-tell a whole session's tokens or which account's limits apply. A Codex or omp agent there
-shows its name and icon alone.
+tell a whole session's tokens or which account's limits apply. A Codex, omp or OpenCode agent
+there shows its name and icon alone.
 
 An omp agent on this computer shows the model and its thinking level, the context as omp counts
 it (what the last request sent; none after a compaction or a `/clear` until the next response)
@@ -1229,7 +1229,26 @@ shows its name and icon alone, and a press opens This session on why. So it does
 item, while the record holds no response and no counted call yet. On Windows it isn't read:
 its name and icon alone, as an agent Workbench doesn't read.
 
-An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex and omp)
+An OpenCode agent on this computer shows the same items from OpenCode's database: the model and
+its variant (OpenCode's thinking level), the context as OpenCode's sidebar counts it (the last
+response's tokens after the last compaction) out of the window Workbench knows for that model, the
+time since the last response, and the tokens OpenCode counted for the session and its sub-agents'
+sessions, with no amount, limits or version. OpenCode's records name no terminal, so the session
+is a guess: the newest session of the folder the OpenCode process runs in that changed since the
+process started. `--session` names the first one; `--continue` takes the folder's newest session,
+one older than the process too; `run --session <id> --fork` takes the fork made from `<id>`,
+wherever it is. A session of that folder written later than the one picked takes its place, so a
+new session in the TUI, or one it switches to, shows once it is written to; `opencode run` doesn't
+switch, so the bar stays on its first pick. Once another OpenCode has run in that folder, the bar
+keeps the session picked until the process ends, in both terminals whichever you were looking at,
+so a session the other one wrote is never taken. While another OpenCode runs in the same folder
+(or one whose folder can't be read), when OpenCode runs with `--server` or `run --worktree` (its
+session is in another database or folder), or when `run --archived` makes a new session (archived
+from the start), the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
+does before the first message and without `sqlite3`. Each terminal keeps its own session while you
+move between them. On Windows it isn't read.
+
+An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, omp and OpenCode)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
 read for it. Pressing it opens the Agent popup, its header the name once; This session says
 `This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
@@ -1267,7 +1286,15 @@ Claude Code agent after it, the tokens count on from where they were.
     task tool's sub-agent usage counts in the totals and as sub-agent requests, not as one request
     of its own. The context is the Agent Section's, and no cache goes cold. Until omp writes its
     record the tab says there is none yet; for a run with `--no-session` it says the session keeps
-    none, and for one under another profile that it doesn't find that profile's records.
+    none, and for one under another profile that it doesn't find that profile's records. For an
+    OpenCode session on this computer, the same in tokens from its rows of OpenCode's database:
+    its responses and its compactions' own calls with tokens are the requests, by the same rule in
+    its sub-agents' sessions, which count in the totals and as sub-agent requests; a fork's messages
+    copied from its parent count for its context, not as its requests or tool results; the totals are what OpenCode
+    counted for each session, and the largest tool results are measured in the database (no text
+    leaves it), with no repeated results and no cache gone cold. Beside another OpenCode in the
+    folder, with `--server`, `run --worktree` or a new `run --archived` session, or without
+    `sqlite3`, the tab says why.
   - **Today**: a bar a day for the last 30 days with today's lit, and today's amount beside
     yesterday's and the average of the 7 days before today (the pointer on a bar reads its day and
     amount). A day whose tokens had no list price reads `no list price`, or `$1.20+` beside priced
@@ -1461,7 +1488,13 @@ no file is open.
       note omp keeps for that terminal under `~/.omp/agent/terminal-sessions/`, and `cd -P` and
       `pwd -P` for the folder the note names and the terminal's; then the record's new bytes with
       `tail`, and when the first read leaves the model, the thinking level or the context untold,
-      `tail` and `awk` over up to 16 MiB before it, once.
+      `tail` and `awk` over up to 16 MiB before it, once;
+    - for an OpenCode agent, it runs `ps` for this user's OpenCode processes and `lsof -d cwd` for
+      their folders, then `sqlite3 -readonly` once on `~/.local/share/opencode/opencode.db`, which
+      reads only the session columns it needs and, when the session or its messages changed
+      (recorded usage and a finished compaction too), the last response's model, tokens and time and
+      the sessions' token counts (no message text, no account). A database in a folder it can't
+      enter fails the read; it isn't taken for no database.
   - The Status bar's Git Section runs the VCS widget's git reads in the focused pane's
     repository, on the space's machine: every 10 seconds while the Herdr window shows, at once
     when Herdr's folder watch sees a terminal's git change the repository's git folder (this
@@ -1866,6 +1899,18 @@ no file is open.
   count them. The note names no process: after `fg` brings back an omp suspended while another
   omp ran and ended in the same terminal and folder, the bar shows the later one's session until
   omp writes that terminal's note again.
+- **OpenCode's session is a guess, on this computer only.** OpenCode's records name no terminal
+  or process, so the bar takes the newest session of the folder the process runs in that changed
+  since it started. It picks none while another OpenCode runs in that folder; one that wrote there
+  and ended before the bar first read the terminal can't be seen, and its session can be taken.
+  So can the session of one that started, wrote there and ended between two reads. A session the
+  TUI switches to shows only once it is written to. After another OpenCode has run in the folder,
+  the bar stays on the session it picked until the process ends, so a new session in the TUI isn't
+  followed then. A `--session` the TUI has switched away from is a guess like any other then. With
+  `--server` or `run --worktree` nothing is read, nor a new session of `run --archived`. The database is read
+  at its default place only: `OPENCODE_DB`, `XDG_DATA_HOME` or another release channel aren't
+  followed. Its tokens show no amount, limits or version, and Today and Accounts don't count them.
+  Not on Windows.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds

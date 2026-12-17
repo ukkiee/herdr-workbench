@@ -11,6 +11,7 @@ import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { SESSION_SCRIPT, SUMMARY_RULES, SUMMARY_SCRIPTS, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
 import { OMP_SCRIPT } from "./pi-summary.js";
+import { OPENCODE_SCRIPT } from "./opencode-summary.js";
 import { windowOf } from "../domain/claude-models.js";
 import { AGENT_READERS } from "../domain/agent-readers.js";
 import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
@@ -270,6 +271,15 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "off" } }), { none: { key: "status.agent.recordOff", args: { name: "omp" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "off" } }, "My omp"), { none: { key: "status.agent.recordOff", args: { name: "My omp" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "profile", profile: "work" } }), { none: { key: "status.agent.otherProfile", args: { name: "omp", profile: "work" } } });
+  // OpenCode: the database with the session's id; beside another OpenCode in its folder, or without
+  // sqlite3, the reason.
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: { path: "/h/.local/share/opencode/opencode.db", id: "ses_1" } }),
+    { path: "/h/.local/share/opencode/opencode.db", on: null, address: "t1", kind: "opencode", id: "ses_1" });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null }), { none: { key: "status.agent.noRecordYet", args: {} } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "crowded", count: 3 } }), { none: { key: "status.agent.crowded", args: { name: "OpenCode", count: 3 } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "noSqlite" } }, "My OpenCode"), { none: { key: "status.agent.noSqlite", args: { name: "My OpenCode" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "elsewhere", flag: "--server" } }), { none: { key: "status.agent.elsewhere", args: { name: "OpenCode", flag: "--server" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "archived" } }), { none: { key: "status.agent.archived", args: { name: "OpenCode" } } });
   // omp takes a session file named without .jsonl (its --session): the breadcrumb names it.
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: { path: "/w/.omp-sessions/work" } }), { path: "/w/.omp-sessions/work", on: null, address: "t1", kind: "omp" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session: { path: "/w/work" } }), { none: { key: "status.agent.noSession", args: {} } });
@@ -288,6 +298,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(SUMMARY_SCRIPTS.claude, SESSION_SCRIPT);
   assert.equal(SUMMARY_SCRIPTS.codex, CODEX_SCRIPT);
   assert.equal(SUMMARY_SCRIPTS.omp, OMP_SCRIPT);
+  assert.equal(SUMMARY_SCRIPTS.opencode, OPENCODE_SCRIPT);
 }
 
 // readSummary runs the target's kind's script: a Codex rollout summed up in tokens; a target of a
@@ -300,7 +311,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   const codex = await readSummary(port, { path: rollout, on: null, address: "t2", kind: "codex" }, null);
   assert.deepEqual([codex.fail, codex.summary.unit, codex.summary.requests, codex.summary.totals.read], [null, "tokens", 1, 60]);
   let ran = 0;
-  const none = await readSummary({ ...port, exec: async () => { ran++; return { code: 0, stdout: "{}\n", stderr: "" }; } }, { path: rollout, on: null, address: "t2", kind: "opencode" }, null);
+  const none = await readSummary({ ...port, exec: async () => { ran++; return { code: 0, stdout: "{}\n", stderr: "" }; } }, { path: rollout, on: null, address: "t2", kind: "pi" }, null);
   assert.deepEqual([ran, none.why, none.fail.key, none.summary], [0, "failed", "status.agent.failed", null]);
   // An omp record names no window: the mod's table gives one for a model it has, none for another.
   const ompRecord = (name, model) => write(join(base, name), [

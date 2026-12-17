@@ -18,8 +18,11 @@
 //            whose holds[0] it has. Each is one ACCOUNTS_SCRIPT reports (agent-accounts.js).
 //   dir      for an agent that writes Pi's session format (pi-session.js), its agent folder under
 //            the home, which holds sessions/; else absent
-//   finds    for such an agent, how its terminal leads to its record: "tty", by the breadcrumb
-//            the agent writes per terminal; else absent
+//   db       for an agent that keeps its sessions in one SQLite database (opencode-session.js),
+//            that database's path under the home; else absent
+//   finds    for an agent read without account folders, how its terminal leads to its record:
+//            "tty", by the breadcrumb the agent writes per terminal (dir); "db", by the folder
+//            and the start of the terminal's process, a guess (db); else absent
 //   remote   whether an agent in a space of another machine is read there
 //   limits   where its plan limits are: "account" (claude-limits.js, beside the account folder),
 //            "record" (the session record carries them), or null when none are read
@@ -32,6 +35,8 @@ export const AGENT_READERS = Object.freeze([
   Object.freeze({ key: "codex", app: "codex", name: "Codex", short: "Codex", folder: ".codex", holds: Object.freeze(["sessions"]),
     remote: false, limits: "record", summary: true, tagged: true }),
   Object.freeze({ key: "omp", app: "omp", name: "omp", short: "omp", folder: null, holds: Object.freeze([]), dir: ".omp/agent", finds: "tty",
+    remote: false, limits: null, summary: true, tagged: false }),
+  Object.freeze({ key: "opencode", app: "opencode", name: "OpenCode", short: "OpenCode", folder: null, holds: Object.freeze([]), db: ".local/share/opencode/opencode.db", finds: "db",
     remote: false, limits: null, summary: true, tagged: false }),
 ]);
 
