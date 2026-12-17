@@ -6,10 +6,11 @@
 // Herdr's folders at. The expected values are copied from Herdr's source (v0.9.5).
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { dirname } from "node:path";
 import { herdrFolders, runWorktreeSetup, SETUP_EVENT, SETUP_TIMEOUT } from "./worktree-setup.js";
 import { hideCredentials } from "../../adapters/out/git-console.js";
 import { translator } from "../i18n/i18n.js";
@@ -19,12 +20,14 @@ const host = process.platform === "darwin" ? "macos" : "linux";
 const other = host === "macos" ? "linux" : "macos";
 // What the app's own environment may hold from another Herdr call: none of it reaches a command.
 const INHERITED = { HERDR_PANE_ID: "p_other", HERDR_SOCKET_PATH: "/tmp/other.sock", HERDR_PLUGIN_ACTION_ID: "other.action", HERDR_PLUGIN_CONTEXT_JSON: "{}", HERDR_ENV: "1", KEEP_ME: "kept" };
-// Herdr's exec with the environment pointing Herdr's folders under \`at\`: the exit code and
-// output, or a rejection past the timeout or when the program can't start. It runs in the
-// throwaway folder: with XDG_STATE_HOME moved, a version manager's node shim no longer finds
-// that it trusts the repository's own config and refuses to start there.
+// The node binary itself, found before the folders move: a version manager's node shim reads its
+// settings from XDG_CONFIG_HOME and XDG_STATE_HOME, so under the moved folders it finds no node
+// or no longer trusts the repository's own config.
+const nodeDir = dirname(execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim());
+// Herdr's exec with the environment pointing Herdr's folders under `at`: the exit code and
+// output, or a rejection past the timeout or when the program can't start.
 const execIn = (at, extra = {}) => (cmd, args = [], { cwd = base, timeout } = {}) => new Promise((resolve, reject) => {
-  const env = { ...process.env, ...INHERITED, XDG_CONFIG_HOME: `${at}/config`, XDG_STATE_HOME: `${at}/state`, ...extra };
+  const env = { ...process.env, PATH: `${nodeDir}:${process.env.PATH ?? ""}`, ...INHERITED, XDG_CONFIG_HOME: `${at}/config`, XDG_STATE_HOME: `${at}/state`, ...extra };
   execFile(cmd, args, { cwd, timeout, env, maxBuffer: 1 << 26 }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);
     resolve({ code: err ? err.code : 0, stdout, stderr });
