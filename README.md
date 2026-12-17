@@ -1234,8 +1234,10 @@ Claude Code agent after it, the tokens count on from where they were.
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
     30 seconds while the tab shows. For a Codex session on this computer, the same from its whole
     rollout in tokens, as Codex models have no list price here: the context now (the last
-    request's tokens, its answer included, the same number as the Agent Section's context item) out
-    of the model's context window the rollout names, no cache gone cold (Codex records no cache
+    request's tokens, its answer included, or after a compaction Codex's estimate of what is left;
+    the same number as the Agent Section's context item, though the two can differ for a moment
+    until Codex writes token_count after the last request) out of the context window the
+    rollout names for that request's model (none when it names none), no cache gone cold (Codex records no cache
     lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
     compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings

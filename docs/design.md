@@ -2320,14 +2320,21 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `takeSummary`와 탭이 하나로 그린다.
 - **Codex 요약은 요청을 `token_usage_record`로 센다**(`codex-summary.js`). `token_count`의 `last_token_usage`도 요청마다의
   사용량이지만, Codex는 같은 누계의 `token_count`를 거듭 쓰고 몇몇 요청 뒤에는 쓰지 않는다. 이 컴퓨터의 rollout을 세었을 때
-  둘 다 있는 파일은 모두 `token_usage_record`가 같거나 많았고, 짝이 맞는 줄의 사용량은 모두 같았다. `token_usage_record`가
-  하나도 없는 rollout(그 줄을 쓰기 전의 Codex)만 누계가 늘어난 `token_count`마다 요청 하나로 센다. `input_tokens`는 캐시 읽기와
+  둘 다 있는 파일은 모두 `token_usage_record`가 같거나 많았고, 짝이 맞는 줄의 사용량은 모두 같았다. 첫 `token_usage_record`
+  앞(그 줄을 쓰기 전의 Codex가 쓴 rollout 전체, 또는 Codex를 올리기 전에 쓴 앞부분)에서만 누계가 늘어난 `token_count`마다 요청
+  하나로 센다. Codex는 요청의 record를 그 `token_count`보다 먼저 쓰므로, 첫 record 뒤의 `token_count`는 이미 센 요청이다.
+  누계가 줄면(옛 Codex가 누계를 새로 시작) 새 기준점이지 요청이 아니고, 입력·출력이 모두 0인 `token_count`(Codex가 누계를 창까지
+  채울 때)도 요청이 아니다. `input_tokens`는 캐시 읽기와
   캐시 쓰기를 품고 `total_tokens`는 입력과 출력의 합이라, 입력에서 두 캐시를 빼야 구성 띠의 합이 `total_tokens`와 같다.
   Codex 모델의 정가가 없어 토큰 기준이고, 기록에 캐시 수명이 없어 식은 캐시 판정(`cold`)을 하지 않는다. 지금 컨텍스트는
-  마지막 요청의 `total_tokens`(출력 포함)로 Agent Section의 context 항목(`codex-session.js` `takeRollout`)과 같은 정의이고,
-  rollout의 `model_context_window`와 함께 `사용/창`으로 보인다. 두 정의는 node 스크립트와 mod 코드에 따로 있어
-  `codex-summary.test.mjs`가 같은 rollout에서 두 값을 견준다. Agent Section은 `token_count`만 읽어서, 마지막
-  `token_usage_record` 뒤에 `token_count`가 오지 않은 동안에는 그 앞 요청의 값을 보인다. 하위 에이전트는 rollout을 따로 써서 세지 않는다. Codex가
+  요청 셈과 따로, record와 `token_count` 가운데 `total_tokens`가 있는 가장 나중 줄의 값이다: 압축 뒤 Codex는 새 요청 없이
+  어림한 남은 양을 `token_count`로 쓰고(막대는 늘지 않는다), Agent Section의 context 항목(`codex-session.js` `takeRollout`)도
+  같은 `token_count`를 읽는다. 분모인 창은 그 값을 낸 줄의 것이다: `token_count`면 그 줄의 `model_context_window`, record면
+  그 턴의 `task_started`가 적은 창, 모르면 창 없이 보인다. 다른 모델의 `task_started`는 그 모델의 첫 요청보다 앞서 오므로 그것만으로
+  창을 바꾸지 않는다. 두 정의는 node 스크립트와 mod 코드에 따로 있어
+  `codex-summary.test.mjs`가 같은 rollout에서 두 값(압축 뒤 포함)을 견준다. Agent Section은 `token_count`만 읽어서, 마지막
+  `token_usage_record` 뒤에 `token_count`가 오지 않은 동안에는 그 앞 요청의 값을 보인다. 같은 도구 결과 되풀이는 `namespace`까지
+  붙인 온전한 이름으로 묶고, 보이는 이름만 줄인다. 하위 에이전트는 rollout을 따로 써서 세지 않는다. Codex가
   압축한 `.jsonl.zst`는 사용량 색인과 같이 node의 zstd로 읽고, 못 읽으면 이유와 함께 실패로 보인다(빈 요약으로 두지 않는다).
 - **This session 탭은 금액을 기준으로 그린다**(`agent-popup-model.js` `sessionModel`). 캐시 읽기는 토큰당 가장 싸서, 토큰
   비중으로는 돈이 어디로 갔는지 보이지 않는다. 그래서 구성 띠와 범례는 종류별 금액이고, 정가가 없는 요청이 하나라도 있으면

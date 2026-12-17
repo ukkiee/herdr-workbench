@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { zstdCompressSync } from "node:zlib";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { CODEX_SCRIPT } from "./codex-summary.js";
 import { SUMMARY_RULES, takeSummary } from "./session-helper.js";
@@ -29,11 +28,11 @@ const line = (at, type, payload) => JSON.stringify({ timestamp: iso(at), type, p
 // total_tokens is input plus output, and output holds the reasoning.
 const usage = ({ input, cached = 0, written = 0, output, reasoning = 0 }) => ({ input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: written,
   output_tokens: output, reasoning_output_tokens: reasoning, total_tokens: input + output });
-const record = (at, u, model = "gpt-test-1") => line(at, "token_usage_record", { thread_id: "s-1", turn_id: "t", session_id: "s-1", root_turn_id: "t", response_id: "r",
+const record = (at, u, model = "gpt-test-1", turn = "t") => line(at, "token_usage_record", { thread_id: "s-1", turn_id: turn, session_id: "s-1", root_turn_id: turn, response_id: "r",
   model, usage: u, turn_token_usage: u, thread_token_usage: u });
 const count = (at, last, total, window = 258400) => line(at, "event_msg", { type: "token_count", info: { total_token_usage: { ...last, total_tokens: total }, last_token_usage: last,
   last_usage_includes_reasoning: true, model_context_window: window }, rate_limits: null });
-const call = (at, type, id, name) => line(at, "response_item", { type, call_id: id, name, id: "i-" + id, status: "completed" });
+const call = (at, type, id, name, namespace) => line(at, "response_item", { type, call_id: id, name, ...(namespace ? { namespace } : {}), id: "i-" + id, status: "completed" });
 const output = (at, type, id, value) => line(at, "response_item", { type, call_id: id, id: "o-" + id, output: value });
 const BIG = "a".repeat(30000);
 
@@ -89,13 +88,13 @@ write(rollout, lines);
     "request 3 comes right after the compaction; no cache goes cold without a cache lifetime");
   assert.deepEqual([s.compacted, s.compactions.map((one) => one.n), s.marks], [1, [2], [false, false, true, false]]);
   assert.equal(s.context, 6100, "the last request's total_tokens: its input, cache reads and writes, and its output");
-  assert.equal(s.window, 258400, "the context window of the last token_count");
+  assert.equal(s.window, 200000, "the last line is request 4's record: the window of its turn's task_started, not of the token_count before it");
   assert.equal(s.model, "gpt-test-1");
   assert.deepEqual([s.first, s.last], [T0, T0 + 2 * HOUR + 1000]);
   assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n, one.sub]), [["apply_patch", 30000, 2, false], ["apply_patch", 30000, 3, false], ["exec_command", 12000, 3, false]]);
   assert.deepEqual(s.hints, { cold: null, repeated: [{ name: "apply_patch", chars: 30000, count: 2 }] });
   assert.ok(takeSummary(s), "the mod takes the answer");
-  assert.equal(takeSummary(s).window, 258400);
+  assert.equal(takeSummary(s).window, 200000);
 
   // The last hour: requests 3 and 4, ten minutes before the run.
   const late = summarize(rollout, "", T0 + 2 * HOUR + 10 * 60000 + 30000);
@@ -119,10 +118,88 @@ write(rollout, lines);
   assert.deepEqual([s.requests, s.bars, s.model, s.window, s.context], [2, [10500, 41000], "gpt-test-0", 128000, 41000]);
 }
 
+// A rollout begun before Codex wrote token_usage_record and gone on after an update: requests of
+// 100, 200 and 300 tokens, the first two known by token_count alone, the third by its record and
+// then its token_count, which counts no second time.
+{
+  const a = usage({ input: 90, output: 10 }), b = usage({ input: 180, output: 20 }), c = usage({ input: 270, output: 30 });
+  const s = summarize(write(join(base, "rollout-mixed.jsonl"), [
+    line(T0, "turn_context", { model: "gpt-test-0" }),
+    count(T0, a, 100),
+    count(T0 + 1000, b, 300),
+    record(T0 + 2000, c),
+    count(T0 + 2000, c, 600),
+  ]));
+  assert.deepEqual([s.requests, s.bars, s.totals.tokens, s.context], [3, [100, 200, 300], 600, 300]);
+}
+
+// An old rollout whose running totals start at 0 and go back: the first token_count (totals 0)
+// and the one that drops from 5,000 to 4,000 are new starting points, not requests; the next one,
+// grown by 1,000, is a request. A token_count whose totals grow with no input or output in its
+// last usage (Codex filling the totals up to the window) is no request either.
+{
+  const zero = usage({ input: 0, output: 0 });
+  const s = summarize(write(join(base, "rollout-reset.jsonl"), [
+    line(T0, "turn_context", { model: "gpt-test-0" }),
+    count(T0, zero, 0),
+    count(T0 + 1000, usage({ input: 4800, output: 200 }), 5000),
+    count(T0 + 2000, usage({ input: 3900, output: 100 }), 4000),
+    count(T0 + 3000, usage({ input: 950, output: 50 }), 5000),
+    count(T0 + 4000, { ...zero, total_tokens: 253400 }, 258400),
+  ]));
+  assert.deepEqual([s.requests, s.bars, s.totals.tokens], [2, [5000, 1000], 6000]);
+}
+
+// The context window goes with the line the context now comes from. A task_started of another
+// model before that model's first request leaves the window of the last request's token_count; a
+// record takes the window of its turn's task_started; a record of a turn with no task_started
+// read has no window.
+{
+  const head = [
+    line(T0, "event_msg", { type: "task_started", turn_id: "a", model_context_window: 200000 }),
+    line(T0, "turn_context", { model: "gpt-test-1", turn_id: "a" }),
+    record(T0 + 1000, u1, "gpt-test-1", "a"),
+    count(T0 + 1000, u1, 10500, 200000),
+    line(T0 + 2000, "event_msg", { type: "task_started", turn_id: "b", model_context_window: 400000 }),
+    line(T0 + 2000, "turn_context", { model: "gpt-test-2", turn_id: "b" }),
+  ];
+  const before = summarize(write(join(base, "rollout-window-before.jsonl"), head));
+  assert.deepEqual([before.context, before.window], [10500, 200000]);
+  const after = summarize(write(join(base, "rollout-window-after.jsonl"), [...head, record(T0 + 3000, u2, "gpt-test-2", "b")]));
+  assert.deepEqual([after.context, after.window, after.model], [41000, 400000, "gpt-test-2"]);
+  const unknown = summarize(write(join(base, "rollout-window-unknown.jsonl"), [...head, record(T0 + 3000, u2, "gpt-test-2", "z")]));
+  assert.deepEqual([unknown.context, unknown.window], [41000, null]);
+}
+
+// The same result again is told apart by the tool's whole name, its namespace included: run in
+// namespace a twice is a repeat, run in namespace b is another tool; two names alike in their first
+// 80 characters, the part shown, are two tools.
+{
+  const long = "t".repeat(85);
+  const s = summarize(write(join(base, "rollout-namespace.jsonl"), [
+    line(T0, "turn_context", { model: "gpt-test-1" }),
+    record(T0, u1),
+    call(T0, "function_call", "n1", "run", "a"),
+    output(T0, "function_call_output", "n1", BIG),
+    call(T0, "function_call", "n2", "run", "b"),
+    output(T0, "function_call_output", "n2", BIG),
+    call(T0, "function_call", "n3", "run", "a"),
+    output(T0, "function_call_output", "n3", BIG),
+    call(T0, "function_call", "n4", long + "1"),
+    output(T0, "function_call_output", "n4", BIG),
+    call(T0, "function_call", "n5", long + "2"),
+    output(T0, "function_call_output", "n5", BIG),
+  ]));
+  assert.deepEqual(s.hints.repeated, [{ name: "a.run", chars: 30000, count: 2 }]);
+  assert.deepEqual(s.tools.map((one) => one.name).slice(0, 3), ["a.run", "b.run", "a.run"]);
+  assert.equal(s.tools[3].name, "t".repeat(80), "the name shown is cut");
+}
+
 // The context now is the Agent Section's context item (codex-session.js takeRollout) read from the
 // same rollout: the two are written apart, one for node and one for the mod, so this ties them.
 {
   const agentContext = (text) => takeRollout(null, { inode: 1, from: 0, size: Buffer.byteLength(text), text }).usage.context;
+  const agentWindow = (text) => takeRollout(null, { inode: 1, from: 0, size: Buffer.byteLength(text), text }).usage.window;
   const both = (name, rows) => {
     const text = rows.join("\n") + "\n";
     return [summarize(write(join(base, name), rows)).context, agentContext(text)];
@@ -131,6 +208,18 @@ write(rollout, lines);
   assert.equal(summary, agent, "a rollout with token_usage_record lines");
   const [oldSummary, oldAgent] = both("rollout-same-old.jsonl", [line(T0, "turn_context", { model: "gpt-test-0" }), count(T0, u1, 10500), count(T0 + 1000, u2, 51500)]);
   assert.equal(oldSummary, oldAgent, "a rollout with token_count lines alone");
+
+  // After a compaction Codex writes a token_count with no new request: last_token_usage holds only
+  // its estimate of what is left (total_tokens 3,000) and the running totals stay. The context now
+  // drops to it; the requests and bars stay as they were.
+  const zero = usage({ input: 0, output: 0 });
+  const compactedRows = [...lines, count(T0 + 2 * HOUR + 1000, u4, 62800),
+    line(T0 + 2 * HOUR + 2000, "compacted", { message: "", window_number: 3 }),
+    count(T0 + 2 * HOUR + 2000, { ...zero, total_tokens: 3000 }, 62800, 300000)];
+  const after = summarize(write(join(base, "rollout-same-compacted.jsonl"), compactedRows));
+  assert.deepEqual([after.requests, after.bars, after.context, after.window], [4, [10500, 41000, 5200, 6100], 3000, 300000]);
+  const compactedText = compactedRows.join("\n") + "\n";
+  assert.deepEqual([after.context, after.window], [agentContext(compactedText), agentWindow(compactedText)], "the context now after a compaction");
 }
 
 // No rollout at the path: missing. A rollout Codex compressed after the session (.jsonl.zst
@@ -139,9 +228,22 @@ write(rollout, lines);
 {
   assert.deepEqual(summarize(join(base, "rollout-none.jsonl")), { ok: true, missing: true });
   const moved = join(base, "rollout-moved.jsonl");
-  writeFileSync(moved + ".zst", zstdCompressSync(readFileSync(rollout)));
-  const s = summarize(moved);
-  assert.deepEqual([s.requests, s.totals.tokens, s.window], [4, 62800, 258400]);
+  // The node that runs CODEX_SCRIPT, not this test's runtime, decides whether zstd can be read, and
+  // it also makes the compressed copy, so the test leans on no export of its own runtime.
+  const zstd = spawnSync("node", ["-e", "process.stdout.write(typeof require('zlib').createZstdDecompress)"], { encoding: "utf8" }).stdout === "function";
+  if (zstd) {
+    const made = spawnSync("node", ["-e", "process.stdout.write(require('zlib').zstdCompressSync(require('fs').readFileSync(process.argv[1])))", rollout]);
+    assert.equal(made.status, 0, String(made.stderr));
+    writeFileSync(moved + ".zst", made.stdout);
+    const s = summarize(moved);
+    assert.deepEqual([s.requests, s.totals.tokens, s.window], [4, 62800, 200000]);
+  } else {
+    writeFileSync(moved + ".zst", readFileSync(rollout));
+    const r = spawnSync("node", ["-e", CODEX_SCRIPT, moved, JSON.stringify(SUMMARY_RULES), "", ""], { encoding: "utf8" });
+    assert.notEqual(r.status, 0, "a node without zstd can't read the compressed copy");
+    assert.match(r.stderr, /zstd/, "and says why");
+  }
+  rmSync(moved + ".zst");
   const broken = join(base, "rollout-broken.jsonl");
   writeFileSync(broken + ".zst", "not zstd");
   const r = spawnSync("node", ["-e", CODEX_SCRIPT, broken, JSON.stringify(SUMMARY_RULES), "", ""], { encoding: "utf8" });
