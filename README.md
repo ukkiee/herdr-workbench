@@ -1233,8 +1233,9 @@ Claude Code agent after it, the tokens count on from where they were.
     that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
     30 seconds while the tab shows. For a Codex session on this computer, the same from its whole
-    rollout in tokens, as Codex models have no list price here: the context now out of the
-    model's context window the rollout names, no cache gone cold (Codex records no cache
+    rollout in tokens, as Codex models have no list price here: the context now (the last
+    request's tokens, its answer included, the same number as the Agent Section's context item) out
+    of the model's context window the rollout names, no cache gone cold (Codex records no cache
     lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
     compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
     prices, as the tooltips of the header's amount, Today's line and Accounts' column headings

@@ -10,6 +10,7 @@ import { zstdCompressSync } from "node:zlib";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { CODEX_SCRIPT } from "./codex-summary.js";
 import { SUMMARY_RULES, takeSummary } from "./session-helper.js";
+import { takeRollout } from "./codex-session.js";
 
 const base = realpathSync(tempDir("codex-summary-"));
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -50,7 +51,7 @@ const u1 = usage({ input: 10000, written: 2000, output: 500, reasoning: 100 });
 const u2 = usage({ input: 40000, cached: 30000, output: 1000 });
 const u3 = usage({ input: 5000, cached: 4000, output: 200 });
 const u4 = usage({ input: 6000, cached: 5800, output: 100 });
-write(rollout, [
+const lines = [
   line(T0, "session_meta", { id: "s-1", source: "cli", cli_version: "0.0.1", timestamp: iso(T0) }),
   line(T0, "turn_context", { model: "gpt-test-1", effort: "high", turn_id: "t" }),
   line(T0, "event_msg", { type: "task_started", model_context_window: 200000, turn_id: "t" }),
@@ -69,7 +70,8 @@ write(rollout, [
   record(T0 + 2 * HOUR, u3),
   count(T0 + 2 * HOUR, u3, 56700),
   record(T0 + 2 * HOUR + 1000, u4),
-]);
+];
+write(rollout, lines);
 
 {
   const s = summarize(rollout);
@@ -86,7 +88,7 @@ write(rollout, [
   assert.deepEqual(s.top.map((one) => [one.after, one.cold, one.cost, one.parts]), [[false, false, null, null], [false, false, null, null], [false, false, null, null], [true, false, null, null]],
     "request 3 comes right after the compaction; no cache goes cold without a cache lifetime");
   assert.deepEqual([s.compacted, s.compactions.map((one) => one.n), s.marks], [1, [2], [false, false, true, false]]);
-  assert.equal(s.context, 6000, "the last request's input, cache reads and writes included");
+  assert.equal(s.context, 6100, "the last request's total_tokens: its input, cache reads and writes, and its output");
   assert.equal(s.window, 258400, "the context window of the last token_count");
   assert.equal(s.model, "gpt-test-1");
   assert.deepEqual([s.first, s.last], [T0, T0 + 2 * HOUR + 1000]);
@@ -114,7 +116,21 @@ write(rollout, [
     count(T0, u1, 10500, 128000),
     count(T0 + 1000, u2, 51500, 128000),
   ]));
-  assert.deepEqual([s.requests, s.bars, s.model, s.window, s.context], [2, [10500, 41000], "gpt-test-0", 128000, 40000]);
+  assert.deepEqual([s.requests, s.bars, s.model, s.window, s.context], [2, [10500, 41000], "gpt-test-0", 128000, 41000]);
+}
+
+// The context now is the Agent Section's context item (codex-session.js takeRollout) read from the
+// same rollout: the two are written apart, one for node and one for the mod, so this ties them.
+{
+  const agentContext = (text) => takeRollout(null, { inode: 1, from: 0, size: Buffer.byteLength(text), text }).usage.context;
+  const both = (name, rows) => {
+    const text = rows.join("\n") + "\n";
+    return [summarize(write(join(base, name), rows)).context, agentContext(text)];
+  };
+  const [summary, agent] = both("rollout-same.jsonl", [...lines, count(T0 + 2 * HOUR + 1000, u4, 62800)]);
+  assert.equal(summary, agent, "a rollout with token_usage_record lines");
+  const [oldSummary, oldAgent] = both("rollout-same-old.jsonl", [line(T0, "turn_context", { model: "gpt-test-0" }), count(T0, u1, 10500), count(T0 + 1000, u2, 51500)]);
+  assert.equal(oldSummary, oldAgent, "a rollout with token_count lines alone");
 }
 
 // No rollout at the path: missing. A rollout Codex compressed after the session (.jsonl.zst

@@ -2324,7 +2324,10 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   하나도 없는 rollout(그 줄을 쓰기 전의 Codex)만 누계가 늘어난 `token_count`마다 요청 하나로 센다. `input_tokens`는 캐시 읽기와
   캐시 쓰기를 품고 `total_tokens`는 입력과 출력의 합이라, 입력에서 두 캐시를 빼야 구성 띠의 합이 `total_tokens`와 같다.
   Codex 모델의 정가가 없어 토큰 기준이고, 기록에 캐시 수명이 없어 식은 캐시 판정(`cold`)을 하지 않는다. 지금 컨텍스트는
-  rollout의 `model_context_window`와 함께 `사용/창`으로 보인다. 하위 에이전트는 rollout을 따로 써서 세지 않는다. Codex가
+  마지막 요청의 `total_tokens`(출력 포함)로 Agent Section의 context 항목(`codex-session.js` `takeRollout`)과 같은 정의이고,
+  rollout의 `model_context_window`와 함께 `사용/창`으로 보인다. 두 정의는 node 스크립트와 mod 코드에 따로 있어
+  `codex-summary.test.mjs`가 같은 rollout에서 두 값을 견준다. Agent Section은 `token_count`만 읽어서, 마지막
+  `token_usage_record` 뒤에 `token_count`가 오지 않은 동안에는 그 앞 요청의 값을 보인다. 하위 에이전트는 rollout을 따로 써서 세지 않는다. Codex가
   압축한 `.jsonl.zst`는 사용량 색인과 같이 node의 zstd로 읽고, 못 읽으면 이유와 함께 실패로 보인다(빈 요약으로 두지 않는다).
 - **This session 탭은 금액을 기준으로 그린다**(`agent-popup-model.js` `sessionModel`). 캐시 읽기는 토큰당 가장 싸서, 토큰
   비중으로는 돈이 어디로 갔는지 보이지 않는다. 그래서 구성 띠와 범례는 종류별 금액이고, 정가가 없는 요청이 하나라도 있으면

@@ -13,6 +13,9 @@
 // - input_tokens holds the cached and the cache-written tokens, total_tokens is input plus
 //   output, and output holds the reasoning: the kinds are taken apart so they add up to
 //   total_tokens.
+// - The context now is the last request's total_tokens, its output included, as the Agent
+//   Section's context item takes it (codex-session.js takeRollout); codex-summary.test.mjs
+//   compares the two on the same rollout.
 // - Codex records no cache lifetime, so no cache goes cold here, and no list prices are known
 //   for its models, so the answer is in tokens with no money. The written tokens go in write5m;
 //   the tab shows only both lifetimes' sum.
@@ -62,7 +65,8 @@ const names = new Map(), repeats = new Map(), tools = [], compactions = [], brea
 let model = null, window = null, lastTotal = null, compacted = 0;
 function request(k, at, u, from) {
   const t = tokensOf(u);
-  lists[k].push({ at, model: String(from || model || "?").slice(0, 60), t, tokens: t.input + t.write + t.read + t.output });
+  lists[k].push({ at, model: String(from || model || "?").slice(0, 60), t, tokens: t.input + t.write + t.read + t.output,
+    context: Number.isFinite(u.total_tokens) ? u.total_tokens : null });
 }
 function result(o, p) {
   const text = textOf(p.output);
@@ -157,7 +161,7 @@ async function run() {
     ok: true, stamp, requests: main.length, priced: false, unit: "tokens", per, bars, spans, marks, first: timeOf(main[0]), last: timeOf(last),
     totals, costs: null, main: { tokens: totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
     top, tools: tools.map((one) => ({ ...one, n: one.n[k] + 1 })), compactions: compactions.map((one) => ({ ...one, n: one.n[k] })), compacted,
-    hints: { cold: null, repeated }, model: last ? last.model : model, context: last ? last.t.input + last.t.write + last.t.read : null, window,
+    hints: { cold: null, repeated }, model: last ? last.model : model, context: last ? last.context : null, window,
     recent: { at: NOW, minutes },
   };
 }
