@@ -311,7 +311,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   const codex = await readSummary(port, { path: rollout, on: null, address: "t2", kind: "codex" }, null);
   assert.deepEqual([codex.fail, codex.summary.unit, codex.summary.requests, codex.summary.totals.read], [null, "tokens", 1, 60]);
   let ran = 0;
-  const none = await readSummary({ ...port, exec: async () => { ran++; return { code: 0, stdout: "{}\n", stderr: "" }; } }, { path: rollout, on: null, address: "t2", kind: "pi" }, null);
+  const none = await readSummary({ ...port, exec: async () => { ran++; return { code: 0, stdout: "{}\n", stderr: "" }; } }, { path: rollout, on: null, address: "t2", kind: "amp" }, null);
   assert.deepEqual([ran, none.why, none.fail.key, none.summary], [0, "failed", "status.agent.failed", null]);
   // An omp record names no window: the mod's table gives one for a model it has, none for another.
   const ompRecord = (name, model) => write(join(base, name), [

@@ -202,21 +202,21 @@ assert.deepEqual([r.session?.id, r.pick.since], ["ses_b", T0 + 200000 - 1000]);
   f = await find({ pick: f.pick, id: "ses_f1", stamp: "x" }, T0 + 580000);
   assert.equal(f.session?.id, "ses_f1");
 }
-// A neighbour seen before anything was picked: once it ends, the first pick is a session changed
-// since then, and a later one is followed.
+// A neighbour seen before anything was picked is remembered: once it ends, the first pick is a
+// session changed since then, and a later one isn't followed, as it may be the neighbour's.
 {
   const dir = join(base, "follow-late");
   processes([[ME, dir, "opencode"], [5006, dir, "opencode"]], "00:10");
   session(db, { id: "ses_l0", directory: dir, updated: T0 + 495000 });
   const busy = await find(null, T0 + 500000);
-  assert.deepEqual([busy.session, busy.pick], [null, { pid: ME, since: null, session: null, neighbour: false }]);
+  assert.deepEqual([busy.session, busy.pick], [null, { pid: ME, since: null, session: null, neighbour: true }]);
   processes([[ME, dir, "opencode"]], "00:10");
   session(db, { id: "ses_l1", directory: dir, updated: T0 + 515000 });
   let f = await find({ pick: busy.pick, id: null, stamp: null }, T0 + 510000);
-  assert.deepEqual([f.session?.id, f.pick], ["ses_l1", { pid: ME, since: T0 + 510000, session: "ses_l1", neighbour: false }]);
+  assert.deepEqual([f.session?.id, f.pick], ["ses_l1", { pid: ME, since: T0 + 510000, session: "ses_l1", neighbour: true }]);
   session(db, { id: "ses_l2", directory: dir, updated: T0 + 525000 });
   f = await find({ pick: f.pick, id: "ses_l1", stamp: "x" }, T0 + 530000);
-  assert.equal(f.session?.id, "ses_l2");
+  assert.equal(f.session?.id, "ses_l1");
 }
 // The session --session names, or --continue takes, is the first pick; a session of the folder
 // written later than it, and since the start, is followed as well. One older than the start isn't.

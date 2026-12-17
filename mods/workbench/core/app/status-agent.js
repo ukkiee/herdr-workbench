@@ -2,8 +2,8 @@
 // what that agent's records say, as values for the model, context, cache, tokens, limits and
 // version items: a Claude Code agent's session record (claude-session.js) and its account's
 // subscription limits (claude-limits.js), a Codex agent's rollout (codex-session.js), which
-// holds its limits too, an omp agent's session record (pi-session.js), or an OpenCode agent's
-// session in its database (opencode-session.js). A Claude Code agent in
+// holds its limits too, a Pi or omp agent's session record (pi-session.js; a Pi one guessed by
+// pi-guess.js), or an OpenCode agent's session in its database (opencode-session.js). A Claude Code agent in
 // a space of another machine is read there (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
 // agent reader table's (agent-readers.js); AGENT_READS holds the reads of each entry. An agent the
 // table doesn't read, or doesn't read on that machine, is followed but runs no command: its model
@@ -20,6 +20,7 @@ import { findRollout, readRollout, takeRollout, limitsOf as codexLimits } from "
 import { readRemoteAgent } from "./claude-remote.js";
 import { findPiSession, readPiRecord, takePiRecord, lookBackPi } from "./pi-session.js";
 import { findOpenCodeSession } from "./opencode-session.js";
+import { findPiGuess } from "./pi-guess.js";
 
 // The account folders are listed again this often, or at once when the person's choices change.
 export const ACCOUNTS_MS = 10 * 60 * 1000;
@@ -77,8 +78,9 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
 //     fail: the msg of a read that failed this time, or null; what was read before stays
-//     picks: { [address]: pick } the OpenCode sessions picked per terminal (readOpenCode), carried
-//            from agent to agent so a terminal's pick outlasts focus moving to another one
+//     picks: { [kind]: { [address]: { [pid]: pick } } } the sessions a guessed find picked per
+//            terminal and process (readGuessed), carried from agent to agent so a pick outlasts
+//            focus moving to another terminal, or another agent of the terminal in the foreground
 export async function readAgent(port, state, agent) {
   return { ...await readOnce(port, state, agent), program: programOf(agent) };
 }
@@ -184,42 +186,100 @@ async function readPi(port, next) {
   const found = await findPiSession(port, reader, port.home(), next.pid, cwd, terminal?.foreground?.argv);
   if (!found.ok) return { ...next, fail: found.msg };
   if (!found.session) return { ...none, unrecorded: found.unrecorded ?? null };
-  const record = found.session.path === next.session?.path ? next.record : null;
-  next.session = found.session;
+  return readPiFrom(port, next, found.session);
+}
+
+// readPiFrom(port, next, session) → the state after a Pi or omp record was found: one exec of its
+// new bytes and, when a first read past the record's start finds no response, one that looks
+// before them (lookBackPi). The context is counted as the agent of next.kind counts it.
+async function readPiFrom(port, next, session) {
+  const record = session.path === next.session?.path ? next.record : null;
+  next.session = session;
   next.unrecorded = null;
   next.waiting = false;
-  const read = await readPiRecord(port, found.session.path, record);
+  const read = await readPiRecord(port, session.path, record);
   if (!read.ok) return { ...next, record, fail: read.msg };
-  const taken = read.chunk ? takePiRecord(record, read.chunk) : null;
-  const looked = await lookBackPi(port, found.session.path, taken);
+  const taken = read.chunk ? takePiRecord(record, read.chunk, next.kind) : null;
+  const looked = await lookBackPi(port, session.path, taken, { kind: next.kind });
   return { ...next, record: looked.record, fail: looked.ok ? null : looked.msg };
+}
+
+// readGuessed(port, next, find) → { state } when the read ends here, else { found, picks } of a
+// guessed find (the table's finds "db" or "cwd"): find(reader, terminal, pick) runs it with the pick
+// before of the terminal's foreground process. picks[kind][address][pid]: what each process of a
+// terminal goes on from, by its kind, so two agents in one terminal (one suspended, the other in
+// the foreground) keep a pick each; kept from the read before when this one failed. The picks of
+// terminals Herdr no longer lists are dropped, and so are those of the kind's processes the find no
+// longer lists (alive), unless the process is its terminal's foreground one. Every terminal whose
+// foreground process, or the process of one of its picks, this read saw beside it (seen) remembers
+// the neighbour in that process's pick, from now on, with or without a session picked, so neither
+// follows the other's session whichever was read: the reading terminal's own suspended agent too.
+async function readGuessed(port, next, find) {
+  const reader = readerByKey(next.kind);
+  const terminals = port.workspace?.()?.terminals ?? [];
+  const terminal = terminals.find((one) => one?.address === next.address);
+  const listed = new Set(terminals.map((one) => one?.address).filter(Boolean));
+  const picks = {};
+  for (const kind of Object.keys(next.picks ?? {})) {
+    picks[kind] = {};
+    for (const address of Object.keys(next.picks[kind] ?? {})) if (listed.has(address)) picks[kind][address] = { ...next.picks[kind][address] };
+  }
+  const ours = picks[next.kind] ?? (picks[next.kind] = {});
+  const withPick = (pick) => {
+    const here = { ...ours[next.address] };
+    if (pick) here[next.pid] = pick;
+    else delete here[next.pid];
+    if (Object.keys(here).length) ours[next.address] = here;
+    else delete ours[next.address];
+    return picks;
+  };
+  const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
+  if (next.pid === null) return { state: { ...none, picks } };
+  const found = await find(reader, terminal, ours[next.address]?.[next.pid] ?? null);
+  if (!found.ok) return { state: { ...next, picks, fail: found.msg } };
+  const seen = new Set(found.seen ?? []);
+  const alive = Array.isArray(found.alive) ? new Set(found.alive) : null;
+  for (const one of terminals) {
+    if (!one?.address) continue;
+    const front = pidOf(terminals, one.address);
+    const here = { ...ours[one.address] };
+    for (const key of Object.keys(here)) {
+      const pid = Number(key);
+      if (alive && pid !== front && pid !== next.pid && !alive.has(pid)) delete here[key];
+    }
+    const marked = Object.keys(here).map(Number).filter((pid) => seen.has(pid));
+    if (front !== null && seen.has(front) && !marked.includes(front)) marked.push(front);
+    for (const pid of marked) here[pid] = { ...(here[pid] ?? { pid, session: null }), since: null, neighbour: true };
+    if (Object.keys(here).length) ours[one.address] = here;
+    else delete ours[one.address];
+  }
+  if (!found.session) return { state: { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null } };
+  return { found, picks: withPick(found.pick) };
+}
+
+// readPiGuess(port, next) → a Pi agent's state after the pid: an exec of ps and lsof and, unless
+// the process is gone or keeps no record of its folder, one that lists the session folder's
+// records (pi-guess.js findPiGuess); then readPiFrom's. waiting and unrecorded: readPi's
+// (unrecorded: --no-session, --session-dir, or another Pi in the folder).
+async function readPiGuess(port, next) {
+  const got = await readGuessed(port, next, (reader, terminal, pick) =>
+    findPiGuess(port, reader, port.home(), next.pid, terminal?.foreground?.argv, { pick }, port.now()));
+  if (got.state) return got.state;
+  return readPiFrom(port, { ...next, picks: got.picks }, got.found.session);
 }
 
 // readOpenCode(port, next) → an OpenCode agent's state after the pid: an exec of ps and lsof and,
 // unless the process is gone, one of sqlite3 that picks the session and reads its values when they
-// changed (opencode-session.js findOpenCodeSession). picks[address]: what this terminal's next read
-// goes on from, kept from the read before when this one failed; the picks of terminals Herdr no
-// longer lists are dropped, and those of the OpenCode processes this read saw beside it (seen)
-// remember the neighbour, so neither terminal follows the other's session whichever was read.
+// changed (opencode-session.js findOpenCodeSession); picks as readGuessed keeps them.
 // waiting and unrecorded: readPi's (unrecorded: another OpenCode in the folder, no sqlite3, the
 // session kept elsewhere, or archived by run --archived).
 async function readOpenCode(port, next) {
-  const reader = readerByKey(next.kind);
-  const terminals = port.workspace?.()?.terminals ?? [];
-  const terminal = terminals.find((one) => one?.address === next.address);
-  const picks = {};
-  for (const one of terminals) if (one?.address && next.picks?.[one.address]) picks[one.address] = next.picks[one.address];
-  const withPick = (pick) => ({ ...picks, [next.address]: pick });
-  const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
-  if (next.pid === null) return { ...none, picks: withPick(null) };
-  const kept = { pick: picks[next.address] ?? null, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null };
-  const found = await findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv, kept, port.now());
-  if (!found.ok) return { ...next, picks, fail: found.msg };
-  const seen = new Set(found.seen ?? []);
-  for (const [address, pick] of Object.entries(picks)) if (pick?.session && seen.has(pick.pid)) picks[address] = { ...pick, neighbour: true };
-  if (!found.session) return { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null };
+  const got = await readGuessed(port, next, (reader, terminal, pick) => findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv,
+    { pick, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null }, port.now()));
+  if (got.state) return got.state;
+  const { found, picks } = got;
   const record = found.record ?? (found.session.id === next.session?.id ? next.record : null);
-  return { ...next, session: found.session, record, picks: withPick(found.pick), unrecorded: null, waiting: false };
+  return { ...next, session: found.session, record, picks, unrecorded: null, waiting: false };
 }
 
 // The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.
@@ -391,6 +451,7 @@ export function limitsFailure(state) {
 export const AGENT_READS = Object.freeze({
   claude: { read: readClaude, remote: readRemoteAgent, values: claudeValues },
   codex: { read: readCodex, values: codexValues },
+  pi: { read: readPiGuess, values: piValues },
   omp: { read: readPi, values: piValues },
   opencode: { read: readOpenCode, values: openCodeValues },
 });

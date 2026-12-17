@@ -356,3 +356,19 @@ assert.equal(contextOf({ role: "assistant" }), null);
   const unknown = (await lookBackPi(realPort, big.path, big.taken)).record;
   assert.deepEqual([unknown.model, unknown.effort, unknown.context, unknown.looked], [null, null, null, true], "not a1's");
 }
+
+// Pi: a tail that holds no whole entry (one tool result longer than the read) leaves the active
+// branch unknown, not one without a response: the look before it takes the context of the last
+// response there, 100 + 50 + 1000 + 2000 = 3150 (Pi's totalTokens).
+{
+  const path = join(base, "pi-big.jsonl");
+  writeFileSync(path, [
+    JSON.stringify({ type: "session", version: 3, id: "pb", timestamp: iso(T0), cwd: "/w" }),
+    assistant("a1", null, T0 + 1000, usage(100, 50, 1000, 2000), { stopReason: "toolUse" }),
+    entry("r1", "a1", T0 + 1500, { type: "message", message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "z".repeat(600 * 1024) }], isError: false, timestamp: T0 + 1500 } }),
+  ].join("\n") + "\n");
+  const taken = takePiRecord(null, (await readPiRecord(realPort, path, null)).chunk, "pi");
+  assert.deepEqual([taken.whole, taken.toldContext], [false, false]);
+  const looked = (await lookBackPi(realPort, path, taken, { kind: "pi" })).record;
+  assert.deepEqual([looked.model?.model, looked.context], ["claude-test-1", 3150]);
+}

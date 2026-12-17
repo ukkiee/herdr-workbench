@@ -26,10 +26,11 @@
 // - omp writes an amount of money per call, subscriptions included; it isn't used.
 // - omp records no cache lifetime, so no cache goes cold here.
 
-// Run as `node -e OMP_SCRIPT <record> <rules> <stamp or ""> [<now ms>]`, rules
+// Run as `node -e OMP_SCRIPT <record> <rules> <stamp or ""> [<now ms>]` (PI_SCRIPT for a Pi record), rules
 // session-helper.js SUMMARY_RULES (the lists' sizes; its prices aren't used). Prints one JSON line,
-// as session-helper.js SESSION_SCRIPT does, with window null.
-export const OMP_SCRIPT = String.raw`
+// as session-helper.js SESSION_SCRIPT does, with window null. KIND, which the two set, is the
+// agent reader table's key: the context is that agent's (pi-session.js contextOf).
+const SCRIPT = String.raw`
 const fs = require("fs");
 const readline = require("readline");
 const crypto = require("crypto");
@@ -56,6 +57,10 @@ function textOf(c) {
 function contextOf(m) {
   const u = m && m.usage;
   if (!u || typeof u !== "object" || m.stopReason === "aborted" || m.stopReason === "error") return null;
+  if (KIND === "pi") {
+    const used = n(u.totalTokens) || n(u.input) + n(u.output) + n(u.cacheRead) + n(u.cacheWrite);
+    return used > 0 ? used : null;
+  }
   const total = n(u.totalTokens) || n(u.input) + n(u.output) + n(u.cacheRead) + n(u.cacheWrite);
   const own = Number.isFinite(u.contextTokens) ? Math.max(0, u.contextTokens) : null;
   const o = u.orchestration;
@@ -69,6 +74,33 @@ function contextOf(m) {
 const main = [], tools = [], compactions = [], breaks = [], repeats = new Map();
 const sub = { requests: 0, tokens: 0, t: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 } };
 let model = null, context = null, contextModel = null, compacted = 0;
+// Pi's context is the active branch's (see pi-session.js takeBranch): id → its parent and what it
+// tells of the context; the leaf is the last entry written.
+const tree = new Map();
+let leaf = null;
+function grow(o) {
+  if (typeof o.id !== "string" || o.type === "session") return;
+  const m = o.type === "message" && o.message && typeof o.message === "object" && o.message.role === "assistant" ? o.message : null;
+  tree.set(o.id, { parent: typeof o.parentId === "string" ? o.parentId : null, reset: o.type === "compaction" || o.type === "context_edit",
+    context: m ? contextOf(m) : null, model: m && typeof m.model === "string" ? m.model : null });
+  leaf = o.id;
+}
+function onBranch() {
+  const seen = new Set();
+  for (let id = leaf; id !== null && !seen.has(id);) {
+    seen.add(id);
+    const e = tree.get(id);
+    if (!e) return;
+    if (e.reset || e.context !== null) {
+      context = e.reset ? null : e.context;
+      contextModel = e.reset ? null : e.model;
+      return;
+    }
+    id = e.parent;
+  }
+  context = null;
+  contextModel = null;
+}
 const place = () => main.length;
 function kinds(u) {
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
@@ -103,12 +135,13 @@ function result(at, m) {
   if (one) one.count++;
   else repeats.set(h, { name: name.slice(0, 80), chars: text.length, count: 1 });
 }
-const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"'];
+const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"', '"context_edit"'];
 
 function take(line) {
-  if (!MARKS.some((m) => line.includes(m))) return;
+  if (KIND !== "pi" && !MARKS.some((m) => line.includes(m))) return;
   const o = parse(line);
   if (!o || typeof o !== "object") return;
+  if (KIND === "pi") grow(o);
   const at = Date.parse(o.timestamp);
   if (o.type === "compaction") {
     request(at, o.usage, null);
@@ -120,7 +153,7 @@ function take(line) {
     contextModel = null;
     return;
   }
-  if (o.type === "reset_boundary") {
+  if (o.type === "reset_boundary" || (KIND === "pi" && o.type === "context_edit")) {
     context = null;
     contextModel = null;
     return;
@@ -154,6 +187,7 @@ async function run() {
   if (stamp === known) return { ok: true, same: true, stamp };
   const lines = readline.createInterface({ input: fs.createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
   for await (const line of lines) take(line);
+  if (KIND === "pi") onBranch();
   // Every compaction marks the request after it, not only the last ones listed.
   const every = new Set(breaks);
   const per = Math.max(1, Math.ceil(main.length / R.bars));
@@ -189,3 +223,6 @@ async function run() {
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
 `;
+
+export const OMP_SCRIPT = 'const KIND = "omp";' + SCRIPT;
+export const PI_SCRIPT = 'const KIND = "pi";' + SCRIPT;

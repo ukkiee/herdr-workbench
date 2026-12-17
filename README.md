@@ -1152,7 +1152,7 @@ are UTF-8 with no NUL byte.
 
 The `workbench` layout ends in a 26px Status bar along the bottom of the window, across its
 whole width, under the sidebar too. Its left side shows the agent you work with (the Agent
-Section: what Claude Code, Codex, omp and OpenCode record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
+Section: what Claude Code, Codex, Pi, omp and OpenCode record, the name and icon of any other agent), then the focused pane's branch and its pull request (the Git
 Section); on macOS its right side shows this Mac (the System Section).
 
 Each item is an icon, the value and, for some, a meter of 6 cells; point at it for its words. A
@@ -1194,7 +1194,7 @@ the agent's.
   context window, known from the model's name; for Claude Code it turns yellow from 90% of the
   point where Claude Code compacts on its own.
 - **Cache**: for Claude Code, how long the prompt cache stays warm (`4m`), from the last
-  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex, omp
+  request's start and the cache lifetime it asked for, yellow in the last 1/5 of it. Codex, Pi, omp
   and OpenCode record no cache lifetime, so for them it is how long ago the last response came (`2m ago`).
 - **Tokens**: the session's tokens and, for Claude Code, what they would cost at the API list
   prices (`1.2M · $3.40`); the tooltip gives the date of the prices. A model without a list
@@ -1216,7 +1216,7 @@ the agent's.
 
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
 cache and version show; tokens and usage limits don't, since the one line read there can't
-tell a whole session's tokens or which account's limits apply. A Codex, omp or OpenCode agent
+tell a whole session's tokens or which account's limits apply. A Codex, Pi, omp or OpenCode agent
 there shows its name and icon alone.
 
 An omp agent on this computer shows the model and its thinking level, the context as omp counts
@@ -1229,6 +1229,26 @@ shows its name and icon alone, and a press opens This session on why. So it does
 item, while the record holds no response and no counted call yet. On Windows it isn't read:
 its name and icon alone, as an agent Workbench doesn't read.
 
+A Pi agent on this computer shows the same items as an omp agent, but the context is Pi's own
+count (the last response's whole usage on the branch Pi is on, so a branch `/tree` left doesn't
+count; none after a compaction or a context edit until the next response). Pi's records name no terminal, so the record is a guess: of the session folder Pi keeps
+for the folder the Pi process runs in, the newest record changed since the process started whose
+header names that folder. `--session` names the first one, by path (`~/` and `file://` read as
+Pi reads them; the records Pi writes next go beside it, and are followed there unless another Pi
+runs in the folder that record's header names) or by the id in the
+records' headers (that id exactly first, else the newest that starts with it), `--session-id` the one
+with that whole id, and `--continue` takes what Pi continues: the newest record of the session
+folder, one older than the process too, whichever folder its header names. A
+record of that folder written later than the one picked, and after it was picked, takes its place,
+so `/new`, `/fork` and `/resume` show once Pi writes to the record; a print run (`-p`) stays on its
+first pick, and reads a record `--session` names by path alone, whatever lies beside it. Once another Pi has been seen in that folder, before the first message too, both
+terminals keep what they picked until the process ends, so a record the other one wrote is never
+taken. While another Pi runs in the same folder (unless `--session` or `--session-id` names a record
+that is found; the record `--continue` took is no exception, and shows again once the other Pi
+ends), or when Pi runs with `--no-session` or `--session-dir`, the bar picks none: it shows the name and icon alone, and a press opens This
+session on why. So it does before the first message. Each terminal keeps its own record, and so
+does each Pi in one terminal (one suspended beside another). On Windows it isn't read.
+
 An OpenCode agent on this computer shows the same items from OpenCode's database: the model and
 its variant (OpenCode's thinking level), the context as OpenCode's sidebar counts it (the last
 response's tokens after the last compaction) out of the window Workbench knows for that model, the
@@ -1239,16 +1259,16 @@ process started. `--session` names the first one; `--continue` takes the folder'
 one older than the process too; `run --session <id> --fork` takes the fork made from `<id>`,
 wherever it is. A session of that folder written later than the one picked takes its place, so a
 new session in the TUI, or one it switches to, shows once it is written to; `opencode run` doesn't
-switch, so the bar stays on its first pick. Once another OpenCode has run in that folder, the bar
+switch, so the bar stays on its first pick. Once another OpenCode has been seen in that folder, before the first message too, the bar
 keeps the session picked until the process ends, in both terminals whichever you were looking at,
 so a session the other one wrote is never taken. While another OpenCode runs in the same folder
 (or one whose folder can't be read), when OpenCode runs with `--server` or `run --worktree` (its
 session is in another database or folder), or when `run --archived` makes a new session (archived
 from the start), the bar picks none: it shows the name and icon alone, and a press opens This session on why. So it
 does before the first message and without `sqlite3`. Each terminal keeps its own session while you
-move between them. On Windows it isn't read.
+move between them, and so does each OpenCode in one terminal (one suspended beside another). On Windows it isn't read.
 
-An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, omp and OpenCode)
+An agent whose records Workbench doesn't read (any agent Herdr knows but Claude Code, Codex, Pi, omp and OpenCode)
 shows the name and icon Herdr gives its program, not dim, with no other item, and nothing is
 read for it. Pressing it opens the Agent popup, its header the name once; This session says
 `This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
@@ -1286,7 +1306,9 @@ Claude Code agent after it, the tokens count on from where they were.
     task tool's sub-agent usage counts in the totals and as sub-agent requests, not as one request
     of its own. The context is the Agent Section's, and no cache goes cold. Until omp writes its
     record the tab says there is none yet; for a run with `--no-session` it says the session keeps
-    none, and for one under another profile that it doesn't find that profile's records. For an
+    none, and for one under another profile that it doesn't find that profile's records. For a Pi
+    session on this computer, the same as omp's with Pi's context; beside another Pi in the folder,
+    with `--no-session` or with `--session-dir`, the tab says why. For an
     OpenCode session on this computer, the same in tokens from its rows of OpenCode's database:
     its responses and its compactions' own calls with tokens are the requests, by the same rule in
     its sub-agents' sessions, which count in the totals and as sub-agent requests; a fork's messages
@@ -1489,6 +1511,10 @@ no file is open.
       `pwd -P` for the folder the note names and the terminal's; then the record's new bytes with
       `tail`, and when the first read leaves the model, the thinking level or the context untold,
       `tail` and `awk` over up to 16 MiB before it, once;
+    - for a Pi agent, it runs `ps` for this user's Pi processes and `lsof -d cwd` for their
+      folders, then `find`, `stat` (a batch of records at a time) and `head` in the session folder
+      under `~/.pi/agent/sessions/` for the newest records' first lines; then the record as for omp.
+      A session folder or a first line it can't read fails the read; it isn't taken for no record;
     - for an OpenCode agent, it runs `ps` for this user's OpenCode processes and `lsof -d cwd` for
       their folders, then `sqlite3 -readonly` once on `~/.local/share/opencode/opencode.db`, which
       reads only the session columns it needs and, when the session or its messages changed
@@ -1892,8 +1918,7 @@ no file is open.
 - **omp is read on this computer only, from its default folder.** It is found by the note omp
   keeps per terminal, and not on Windows. A profile chosen with `OMP_PROFILE` instead of
   `--profile` isn't seen, so that session's note is looked for in the default folder, and a
-  folder moved elsewhere by omp's settings isn't followed (`~/.omp/agent` only). Pi shows its
-  name and icon alone, as an agent Workbench doesn't read. omp's tokens count from where the bar started reading (the last 512 KiB at first;
+  folder moved elsewhere by omp's settings isn't followed (`~/.omp/agent` only). omp's tokens count from where the bar started reading (the last 512 KiB at first;
   the model, thinking level and context those don't tell come each from the last line that tells
   it in the 16 MiB before), they show no amount, limits or version, and Today and Accounts don't
   count them. The note names no process: after `fg` brings back an omp suspended while another
@@ -1911,6 +1936,24 @@ no file is open.
   at its default place only: `OPENCODE_DB`, `XDG_DATA_HOME` or another release channel aren't
   followed. Its tokens show no amount, limits or version, and Today and Accounts don't count them.
   Not on Windows.
+- **Pi's record is a guess, on this computer only.** Pi's records name no terminal or process, so
+  the bar takes, of the 8 newest records in the session folder of the folder the process runs in,
+  the newest that changed since the process started. A folder with the same session folder name
+  (`/a-b` beside `/a/b`) that writes more often can push this one's records past them. It picks
+  none while another Pi runs in that folder; one that wrote there and ended before the bar first
+  read the terminal, or started, wrote and ended between two reads, can't be seen, and its record
+  can be taken. A record `/resume` opens shows once Pi writes to it. A record's time is compared to
+  the fraction of a second where `stat` tells it; where it tells whole seconds, a record of the
+  same second as the time it must follow isn't taken until it is written again. A first line longer
+  than 16 KiB in a record read fails the read. `/tree` without a summary moves Pi to another branch
+  without writing: the context follows once Pi writes the next entry. Pi renames its process `pi`
+  when it starts, which on macOS wipes the arguments `ps` shows; when the arguments Herdr gives
+  are wiped too, `--no-session` and `--session` aren't seen and the record is guessed. A Pi
+  that opened a record of another folder with `--session` writes its next records there, naming
+  that folder: a Pi running in that folder doesn't see it as a neighbour, and can take them.
+  `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and the `sessionDir` setting aren't
+  followed (`~/.pi/agent` only). Its tokens count from where the bar started reading, as omp's,
+  with no amount, limits or version, and Today and Accounts don't count them. Not on Windows.
 - **Claude Code's tokens count from where the bar started reading**: at most the last 512 KiB
   of the record when it first follows the session, then each addition. When more than 512 KiB
   is added between two reads, the count starts again from the last 512 KiB, or, when that holds

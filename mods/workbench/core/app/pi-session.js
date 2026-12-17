@@ -1,7 +1,8 @@
-// An omp session's record and what the Agent Section shows from it. omp writes a session in Pi's
-// session format: one JSONL record under <agent folder>/sessions/--<cwd>--/ (the agent folder: the
-// agent reader table's dir under the home), its entries a tree joined by id and parentId. The record
-// is found from the agent's terminal (the table's finds, "tty"): omp writes, per terminal,
+// A Pi or omp session's record and what the Agent Section shows from it. Both write a session in
+// Pi's session format: one JSONL record under <agent folder>/sessions/--<cwd>--/ (the agent folder:
+// the agent reader table's dir under the home), its entries a tree joined by id and parentId. A Pi
+// record is guessed from the terminal's folder (pi-guess.js); an omp record is found from the
+// agent's terminal (the table's finds, "tty"): omp writes, per terminal,
 // <agent folder>/terminal-sessions/<terminal id>: its cwd, the session file, then "fresh" while that
 // file isn't written yet. The terminal id is the tty's device path without /dev/, every / a dash
 // (pts/3 is pts-3; getTerminalId in omp's ttyid.ts). The foreground process's tty names the file,
@@ -9,7 +10,9 @@
 // Pure but for the exec the port hands in: tested by pi-session.test.mjs against real files.
 //
 // Gotchas:
-// - omp writes no record before the first message: until then there is none to read.
+// - Neither writes a record before the first message: until then there is none to read.
+// - The context is the agent's own (contextOf, by the table's key): see there. The rest is read
+//   alike.
 // - The foreground process's argv (Herdr's, one word an argument) tells two runs whose breadcrumb
 //   isn't theirs: --no-session writes none, and a profile other than the default writes it under
 //   the profile. The breadcrumb there is an earlier session's, so neither is read, and the reason
@@ -159,28 +162,82 @@ const continues = (record, chunk) => Boolean(record) && record.inode === chunk.i
 //   toldContext     the bytes read set the context: a response that tells one, a compaction or a
 //                   reset
 //   looked          lookBackPi looked before the bytes read (set by it alone)
-export function takePiRecord(record, chunk) {
+//   tree, leaf      Pi's alone: every entry read, id → { parent, reset, context, model }, and the
+//                   last one's id, which is the active branch's end (takeBranch)
+export function takePiRecord(record, chunk, kind = "omp") {
   if (!chunk) return record;
   const goesOn = continues(record, chunk);
   if (goesOn && !chunk.text) return record;
   const next = goesOn ? { ...record }
     : { inode: chunk.inode, offset: chunk.from, start: chunk.from, whole: chunk.from === 0, since: null, tokens: 0, model: null, effort: null, context: null, contextModel: null, at: null, toldEffort: false, toldContext: false };
+  if (kind === "pi") {
+    next.tree = new Map(goesOn ? record.tree ?? [] : []);
+    next.leaf = goesOn ? record.leaf ?? null : null;
+  }
   const lines = chunk.text.split("\n");
   const cut = lines.pop();
   // A read that jumped into the middle of the file starts inside a line unless the byte before it
   // ends one (readPiRecord).
   if (!goesOn && chunk.from > 0 && chunk.lineStart !== true) lines.shift();
-  for (const line of lines) takeLine(next, line);
+  for (const line of lines) takeLine(next, line, kind);
+  if (kind === "pi") takeBranch(next);
   next.offset = chunk.size - utf8Length(cut);
   return next;
 }
 
-const MARKS = ['"role":"assistant"', '"thinking_level_change"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"'];
+// takeBranch(record) → Pi's context from the active branch: Pi takes it from the last response on
+// the path from the leaf, the last entry written, up its parents (buildSessionPath in Pi's
+// core/session-manager.js), so a response of a branch left by /tree isn't it. A compaction or a
+// context edit on that path leaves it unknown; a path with no response, none. A path that leaves
+// the bytes read (a read that started past the record's start) keeps what the lines in file order
+// told, which lookBackPi may fill; so does a read past the record's start that holds no whole
+// entry (one longer than the read): its leaf is unknown, not a path without a response. Pi's /tree
+// without a summary moves the leaf without writing an entry: the branch shows from the next entry
+// written.
+function takeBranch(record) {
+  if (record.leaf === null && !record.whole) return;
+  const seen = new Set();
+  for (let id = record.leaf; id !== null && !seen.has(id);) {
+    seen.add(id);
+    const entry = record.tree.get(id);
+    if (!entry) return;
+    if (entry.reset || entry.context !== null) {
+      record.context = entry.reset ? null : entry.context;
+      record.contextModel = entry.reset ? null : entry.model;
+      record.toldContext = true;
+      return;
+    }
+    id = entry.parent;
+  }
+  record.context = null;
+  record.contextModel = null;
+  record.toldContext = true;
+}
 
-function takeLine(record, line) {
-  if (!MARKS.some((mark) => line.includes(mark))) return;
+// grow(record, one) → Pi's tree with an entry read: its parent, whether it leaves the context
+// unknown, and the context and model of a response that tells one.
+function grow(record, one) {
+  if (typeof one.id !== "string" || one.type === "session") return;
+  const message = one.type === "message" && one.message && typeof one.message === "object" && one.message.role === "assistant" ? one.message : null;
+  record.tree.set(one.id, { parent: typeof one.parentId === "string" ? one.parentId : null, reset: one.type === "compaction" || one.type === "context_edit",
+    context: message ? contextOf(message, "pi") : null, model: message && typeof message.model === "string" ? message.model : null });
+  record.leaf = one.id;
+}
+
+const MARKS = ['"role":"assistant"', '"thinking_level_change"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"', '"context_edit"'];
+
+// resets(kind, type) → whether an entry of this type leaves the context unknown until the next
+// response, besides a compaction: omp's /clear (reset_boundary), and Pi's context edits, after
+// which Pi estimates the context instead of taking the last response's (estimateProjectedContextTokens
+// in Pi's core/compaction/compaction.js).
+const resets = (kind, type) => type === "reset_boundary" || (kind === "pi" && type === "context_edit");
+
+function takeLine(record, line, kind) {
+  // Pi's branch needs every entry's parent, so each of its lines is parsed.
+  if (kind !== "pi" && !MARKS.some((mark) => line.includes(mark))) return;
   const one = parsed(line);
   if (!one || typeof one !== "object") return;
+  if (kind === "pi") grow(record, one);
   const at = Date.parse(one.timestamp);
   if (one.type === "thinking_level_change") {
     // omp writes null when the model or the choice has no level of its own.
@@ -190,7 +247,7 @@ function takeLine(record, line) {
     }
     return;
   }
-  if (one.type === "reset_boundary") return forget(record);
+  if (resets(kind, one.type)) return forget(record);
   if (one.type === "compaction") {
     count(record, one.usage, at);
     forget(record);
@@ -204,7 +261,7 @@ function takeLine(record, line) {
   count(record, message.usage, at);
   takeModel(record, message, at);
   takeEffort(record, message);
-  takeContext(record, message);
+  takeContext(record, message, kind);
 }
 
 const forget = (record) => { record.context = null; record.contextModel = null; record.toldContext = true; };
@@ -226,8 +283,8 @@ function takeEffort(record, message) {
   return true;
 }
 
-function takeContext(record, message) {
-  const used = contextOf(message);
+function takeContext(record, message, kind) {
+  const used = contextOf(message, kind);
   if (used === null) return false;
   record.context = used;
   record.contextModel = typeof message.model === "string" ? message.model : null;
@@ -266,7 +323,7 @@ export const LOOK_LINES = 4;
 export const LOOK_LINE = 1024 * 1024;
 
 // The lines lookBackPi reads: a response, a level change, a compaction or a reset.
-const LOOK_MARKS = '"role":"assistant"|"type":"thinking_level_change"|"type":"compaction"|"type":"reset_boundary"';
+const LOOK_MARKS = '"role":"assistant"|"type":"thinking_level_change"|"type":"compaction"|"type":"reset_boundary"|"type":"context_edit"';
 
 // Run as `sh -c LOOK_SCRIPT sh <path> <inode> <start> <back>`: "@@moved" when the file is another than
 // inode, else "@@look" and the last LOOK_LINES lines of LOOK_MARKS that start in the `back` bytes
@@ -303,7 +360,7 @@ const LOOK_SCRIPT = [
 // older response isn't taken for the newest. No more tokens are counted, and looked is set so
 // later reads don't look again; a failed look doesn't set it. Any other record comes back as it
 // is. One exec.
-export async function lookBackPi(port, path, record, { back = LOOK_BACK } = {}) {
+export async function lookBackPi(port, path, record, { back = LOOK_BACK, kind = "omp" } = {}) {
   if (!record || record.whole || record.looked || (record.model && record.toldEffort && record.toldContext)) return { ok: true, record };
   let answer;
   try {
@@ -328,7 +385,7 @@ export async function lookBackPi(port, path, record, { back = LOOK_BACK } = {}) 
       }
       continue;
     }
-    if (one.type === "compaction" || one.type === "reset_boundary") {
+    if (one.type === "compaction" || resets(kind, one.type)) {
       if (wants.context) {
         next.context = null;
         next.contextModel = null;
@@ -340,20 +397,22 @@ export async function lookBackPi(port, path, record, { back = LOOK_BACK } = {}) 
     if (!message || typeof message !== "object" || message.role !== "assistant") continue;
     if (wants.model && takeModel(next, message, Date.parse(one.timestamp))) wants.model = false;
     if (wants.effort && takeEffort(next, message)) wants.effort = false;
-    if (wants.context && takeContext(next, message)) wants.context = false;
+    if (wants.context && takeContext(next, message, kind)) wants.context = false;
   }
   return { ok: true, record: next };
 }
 
-// contextOf(message) → the context an assistant message tells, as omp counts it for its context
-// meter, or null for one that tells none (aborted, failed, no usage): what the request sent, its
+// contextOf(message, kind) → the context an assistant message tells, as the agent of kind (the
+// table's key) counts it for its context meter, or null for one that tells none (aborted, failed,
+// no usage). Pi's is piContext's; omp's what the request sent, its
 // snapshot's promptTokens, else usage.contextTokens, else input and cache read and write, else the
 // whole usage without orchestration tokens; less the tokens its history rewrites removed
 // (correctedPromptTokens in omp's session stats). pi-summary.js holds a copy for the node helper;
 // pi-summary.test.mjs compares the two.
-export function contextOf(message) {
+export function contextOf(message, kind = "omp") {
   const usage = message?.usage;
   if (!usage || typeof usage !== "object" || message.stopReason === "aborted" || message.stopReason === "error") return null;
+  if (kind === "pi") return piContext(usage);
   const total = num(usage.totalTokens) || num(usage.input) + num(usage.output) + num(usage.cacheRead) + num(usage.cacheWrite);
   const own = Number.isFinite(usage.contextTokens) ? Math.max(0, usage.contextTokens) : null;
   const orchestration = usage.orchestration ? num(usage.orchestration.input) + num(usage.orchestration.output) + num(usage.orchestration.cacheRead) : 0;
@@ -363,6 +422,14 @@ export function contextOf(message) {
   const snapshot = message.contextSnapshot;
   const sent = Number.isFinite(snapshot?.promptTokens) ? snapshot.promptTokens : own ?? (prompt > 0 ? prompt : whole);
   return Math.max(0, sent - num(snapshot?.historyRewriteTokensRemoved));
+}
+
+// piContext(usage) → Pi's context for a response that tells one: its totalTokens, else input,
+// output, cache read and cache write (calculateContextTokens in Pi's core/compaction/compaction.js),
+// or null for 0 (getAssistantUsage there skips it).
+function piContext(usage) {
+  const used = num(usage.totalTokens) || num(usage.input) + num(usage.output) + num(usage.cacheRead) + num(usage.cacheWrite);
+  return used > 0 ? used : null;
 }
 
 function parsed(text) {
