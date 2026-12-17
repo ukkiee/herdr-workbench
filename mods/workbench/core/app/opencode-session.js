@@ -10,12 +10,12 @@
 // Gotchas:
 // - Two OpenCode processes in one folder can't be told apart: while another one of this user's runs
 //   there (or one whose folder lsof doesn't name), none is picked and the reason is kept (unrecorded
-//   "crowded"). One that ended before this terminal was first read, after writing to a session of
-//   the folder, can't be seen.
+//   "crowded"; session-guess.js planGuess, which Pi's find shares). One that ended before this
+//   terminal was first read, after writing to a session of the folder, can't be seen.
 // - A session picked for a process is kept while that process runs, even when no newer one comes:
 //   after a time with another OpenCode in the folder, only sessions updated since it left are new
 //   candidates, so the neighbour's last session isn't taken.
-// - Until another OpenCode is seen in the folder after the pick, a session of the folder written
+// - Until another OpenCode is seen in the folder, before the first pick too, a session of the folder written
 //   later than the one picked (and since the process started) takes its place: that is how the
 //   TUI's new session, or one it switched to, shows. Once one is seen, the pick stays for the
 //   process, as a session the neighbour wrote can't be told from one this process wrote. So a
@@ -34,10 +34,9 @@
 //   in a new worktree, not the process's folder) are told as the reason, not guessed.
 // - ps prints a neighbour's args as one text, so its words can't be told apart for sure: only a
 //   command that writes no session right after the program word clears it (writesSessions).
-// - lsof prints a folder name's bytes outside ASCII as \xNN unless its locale is UTF-8, also with
-//   no locale set, as an app may run: it runs under C.UTF-8, so the name matches OpenCode's.
-// - The folder is the process's own (lsof), not the terminal's: the TUI moves into the directory
-//   its first word names.
+// - The processes and their folders are session-guess.js PROCS_SCRIPT's: lsof's folder, the
+//   process's own, not the terminal's (the TUI moves into the directory its first word names), with
+//   its name's bytes outside ASCII as OpenCode writes them.
 // - The database is found under HOME/.local/share/opencode, OpenCode's default. OPENCODE_DB,
 //   XDG_DATA_HOME and a release channel other than OpenCode's default ones move it (databasePath in
 //   packages/cli/src/database-path.ts and Paths.from_vars in packages/cli-rs/crates/local/src/paths.rs
@@ -45,6 +44,8 @@
 // - sqlite3 runs with -readonly and a short busy timeout, and without the person's .sqliterc, whose
 //   output settings would change what it prints. Only the columns needed are read: no message text,
 //   no tool output (their length alone, in opencode-summary.js), nothing of the account tables.
+
+import { PROCS_SCRIPT, procsOf, planGuess } from "./session-guess.js";
 
 const TIMEOUT = 10000;
 // How long sqlite3 waits for a lock, ms.
@@ -203,49 +204,6 @@ function elsewhereOf(asked) {
   return asked.worktree !== null ? "--worktree" : null;
 }
 
-// Run as `sh -c FIND_SCRIPT sh <pid>`: "@@none" when the process is gone, else "@@procs" and a line per
-// OpenCode process of this user (pid among them): "pid<TAB>elapsed seconds<TAB>folder<TAB>args", the
-// folder lsof's, "" when lsof names none. A process is OpenCode's when its program's name is
-// opencode. ps failing otherwise is a failure (exit 4), lsof missing too (exit 3).
-export const FIND_SCRIPT = [
-  "pid=$1",
-  "LC_ALL=C; export LC_ALL",
-  "out=$(ps -o etime= -p \"$pid\" 2>&1); r=$?",
-  "if [ $r -ne 0 ]; then",
-  "  if [ $r -eq 1 ] && [ -z \"$out\" ]; then echo '@@none'; exit 0; fi",
-  "  echo \"ps: $out (exit $r)\" >&2; exit 4",
-  "fi",
-  "command -v lsof >/dev/null 2>&1 || { echo 'lsof is not found' >&2; exit 3; }",
-  "all=$(ps -U \"$(id -u)\" -o pid=,comm= 2>&1) || { echo \"ps: $all\" >&2; exit 4; }",
-  "pids=$(printf '%s\\n' \"$all\" | awk -v me=\"$pid\" '{ p = $1; $1 = \"\"; sub(/^ +/, \"\"); n = $0; sub(/.*\\//, \"\", n); if (n == \"opencode\" || p == me) print p }' | sort -u | paste -sd, -)",
-  "[ -n \"$pids\" ] || pids=$pid",
-  // lsof exits 1 when one of the processes ended meanwhile: what it prints is still read, and a
-  // process it names no folder for gets an empty one.
-  "cwds=$(LC_ALL=C.UTF-8 lsof -a -d cwd -p \"$pids\" -Fpn 2>/dev/null)",
-  "list=$(ps -o pid=,etime=,args= -p \"$pids\" 2>&1); r=$?",
-  "if [ $r -ne 0 ] && [ -n \"$list\" ]; then echo \"ps: $list (exit $r)\" >&2; exit 4; fi",
-  "echo '@@procs'",
-  "printf '%s\\n' \"$list\" | while read -r p t a; do",
-  "  [ -n \"$p\" ] || continue",
-  "  d=$(printf '%s\\n' \"$cwds\" | awk -v p=\"p$p\" '$0 == p { on = 1; next } /^p/ { on = 0 } on && /^n/ { print substr($0, 2); exit }')",
-  "  s=$(printf '%s' \"$t\" | awk -F'[-:]' '{ n = NF; s = $n + 60 * $(n - 1); if (n > 2) s += 3600 * $(n - 2); if (n > 3) s += 86400 * $(n - 3); print s }')",
-  "  printf '%s\\t%s\\t%s\\t%s\\n' \"$p\" \"$s\" \"$d\" \"$a\"",
-  "done",
-  "exit 0",
-].join("\n");
-
-// procsOf(stdout) → [{ pid, seconds, cwd, args }] of FIND_SCRIPT's lines, null for "@@none",
-// undefined for anything else. args: the text ps prints (writesSessions).
-export function procsOf(stdout) {
-  const lines = String(stdout ?? "").split("\n");
-  if (lines[0] === "@@none") return null;
-  if (lines[0] !== "@@procs") return undefined;
-  return lines.slice(1).filter(Boolean).map((line) => {
-    const [pid, seconds, cwd, args = ""] = line.split("\t");
-    return { pid: Number(pid), seconds: Number(seconds), cwd: cwd || null, args };
-  });
-}
-
 // Run as `sh -c QUERY_SCRIPT sh <db> <sql>`: "@@nosqlite" when sqlite3 isn't found, "@@nodb" when the
 // database isn't there, else "@@rows" and what the query prints (one JSON line, or nothing). A
 // database in a folder that can't be searched fails (exit 5): test -e says no for it too, so the
@@ -382,31 +340,22 @@ export async function findOpenCodeSession(port, reader, home, pid, argv, kept, n
   if (unfound) return { ok: true, session: null, pick: null, unrecorded: unfound };
   let answer;
   try {
-    answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid)], { timeout: TIMEOUT });
+    answer = await port.exec("/bin/sh", ["-c", PROCS_SCRIPT, "sh", String(pid), reader.app], { timeout: TIMEOUT });
   } catch (error) {
     return failure(error?.message ?? error);
   }
   if (answer.code !== 0) return failure(answer.stderr || answer.stdout || `exit ${answer.code}`);
   const procs = procsOf(answer.stdout);
   if (procs === undefined) return failure(answer.stdout);
-  const me = procs?.find((one) => one.pid === pid);
-  if (!me) return { ok: true, session: null, pick: null };
-  if (!me.cwd) return failure(`lsof names no folder for ${pid}`);
+  if (procs === null) return { ok: true, session: null, pick: null };
   const before = kept?.pick?.pid === pid ? kept.pick : null;
   const { named, continued, source, follows } = targetOf(asked);
-  // A folder lsof doesn't name may be this one.
-  const crowd = procs.filter((one) => one.pid !== pid && (one.cwd === me.cwd || one.cwd === null) && writesSessions(one.args));
-  const seen = crowd.map((one) => one.pid);
-  // The named session is the first pick, so a neighbour beside it counts from the first read.
-  const neighbour = Boolean(before?.neighbour) || (crowd.length > 0 && Boolean(before?.session || named));
   // A named session is told by its id, not guessed, but only while it is the one picked.
-  const exact = Boolean(named) && (before?.session ?? named) === named;
-  if (crowd.length && !exact) {
-    return { ok: true, session: null, seen, pick: { pid, since: null, session: before?.session ?? null, neighbour }, unrecorded: { why: "crowded", count: crowd.length + 1 } };
-  }
-  // ps gives whole seconds: a second more, so a session written in the second the process started
-  // counts. A continued session may be older than the process: any time, until a neighbour came.
-  const since = before ? before.since ?? now : continued ? 0 : now - (num(me.seconds) + 1) * 1000;
+  const plan = planGuess(procs, pid, before, { named: Boolean(named), isNamed: (id) => id === named, continued, now, writes: writesSessions });
+  if (plan.gone) return { ok: true, session: null, pick: null };
+  if (plan.fail) return failure(plan.fail);
+  if (plan.crowded) return plan.crowded;
+  const { me, seen, neighbour, since } = plan;
   const db = `${home}/${reader.db}`;
   const sql = sessionSql({ id: named, source, dirs: [me.cwd], since, pinned: before?.session ?? "", follow: follows && !neighbour, known: kept?.id ? kept.stamp ?? "" : "" });
   try {

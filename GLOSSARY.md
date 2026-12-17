@@ -260,7 +260,7 @@ Agent Section이 따르는 에이전트 하나. 포커스된 pane의 에이전�
 _Avoid_: 현재 세션, 포커스된 에이전트(pane이 아니어도 남으므로)
 
 **Agent reader table**(기록 읽기 표):
-기록을 읽는 에이전트마다 한 항목을 두는 표(`agent-readers.js`의 `AGENT_READERS`). Herdr 프로그램 표의 키(`Program.key`)로 찾고, 없으면 에이전트가 알린 이름(`AgentInfo.app`)으로 찾는다. 종류 판정, 계정 폴더(계정 폴더 없이 읽는 omp는 에이전트 폴더와 터미널에서, OpenCode는 데이터베이스에서 폴더와 시각으로 기록을 찾는 방법), 다른 기계에서 읽는지, 한도의 자리, This session 요약, 화면의 에이전트 이름이 모두 여기서 나온다. 표에 없는 에이전트는 따르되 읽지 않는다: model 항목에 Herdr의 이름과 아이콘만 보인다.
+기록을 읽는 에이전트마다 한 항목을 두는 표(`agent-readers.js`의 `AGENT_READERS`). Herdr 프로그램 표의 키(`Program.key`)로 찾고, 없으면 에이전트가 알린 이름(`AgentInfo.app`)으로 찾는다. 종류 판정, 계정 폴더(계정 폴더 없이 읽는 omp는 에이전트 폴더와 터미널에서, Pi는 세션 폴더에서, OpenCode는 데이터베이스에서 폴더와 시각으로 기록을 찾는 방법), 다른 기계에서 읽는지, 한도의 자리, This session 요약, 화면의 에이전트 이름이 모두 여기서 나온다. 표에 없는 에이전트는 따르되 읽지 않는다: model 항목에 Herdr의 이름과 아이콘만 보인다.
 _Avoid_: 에이전트 목록, 지원 에이전트(Herdr가 아는 에이전트 목록과 헷갈림)
 
 **Account folder**(계정 폴더):

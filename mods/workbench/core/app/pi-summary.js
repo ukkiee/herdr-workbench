@@ -26,10 +26,11 @@
 // - omp writes an amount of money per call, subscriptions included; it isn't used.
 // - omp records no cache lifetime, so no cache goes cold here.
 
-// Run as `node -e OMP_SCRIPT <record> <rules> <stamp or ""> [<now ms>]`, rules
+// Run as `node -e OMP_SCRIPT <record> <rules> <stamp or ""> [<now ms>]` (PI_SCRIPT for a Pi record), rules
 // session-helper.js SUMMARY_RULES (the lists' sizes; its prices aren't used). Prints one JSON line,
-// as session-helper.js SESSION_SCRIPT does, with window null.
-export const OMP_SCRIPT = String.raw`
+// as session-helper.js SESSION_SCRIPT does, with window null. KIND, which the two set, is the
+// agent reader table's key: the context is that agent's (pi-session.js contextOf).
+const SCRIPT = String.raw`
 const fs = require("fs");
 const readline = require("readline");
 const crypto = require("crypto");
@@ -56,6 +57,10 @@ function textOf(c) {
 function contextOf(m) {
   const u = m && m.usage;
   if (!u || typeof u !== "object" || m.stopReason === "aborted" || m.stopReason === "error") return null;
+  if (KIND === "pi") {
+    const used = n(u.totalTokens) || n(u.input) + n(u.output) + n(u.cacheRead) + n(u.cacheWrite);
+    return used > 0 ? used : null;
+  }
   const total = n(u.totalTokens) || n(u.input) + n(u.output) + n(u.cacheRead) + n(u.cacheWrite);
   const own = Number.isFinite(u.contextTokens) ? Math.max(0, u.contextTokens) : null;
   const o = u.orchestration;
@@ -103,7 +108,7 @@ function result(at, m) {
   if (one) one.count++;
   else repeats.set(h, { name: name.slice(0, 80), chars: text.length, count: 1 });
 }
-const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"'];
+const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"', '"context_edit"'];
 
 function take(line) {
   if (!MARKS.some((m) => line.includes(m))) return;
@@ -120,7 +125,7 @@ function take(line) {
     contextModel = null;
     return;
   }
-  if (o.type === "reset_boundary") {
+  if (o.type === "reset_boundary" || (KIND === "pi" && o.type === "context_edit")) {
     context = null;
     contextModel = null;
     return;
@@ -189,3 +194,6 @@ async function run() {
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
 `;
+
+export const OMP_SCRIPT = 'const KIND = "omp";' + SCRIPT;
+export const PI_SCRIPT = 'const KIND = "pi";' + SCRIPT;

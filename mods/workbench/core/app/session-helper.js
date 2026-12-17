@@ -22,7 +22,7 @@
 
 import { runHelper } from "./node-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
-import { OMP_SCRIPT } from "./pi-summary.js";
+import { OMP_SCRIPT, PI_SCRIPT } from "./pi-summary.js";
 import { OPENCODE_SCRIPT } from "./opencode-summary.js";
 import { priceRules, windowOf } from "../domain/claude-models.js";
 import { readerByKey } from "../domain/agent-readers.js";
@@ -249,7 +249,7 @@ run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); },
 // The helper script of each entry of the agent reader table with summary, by key: the record's
 // kind picks the script that reads it. session-helper.test.mjs fails when these and the table's
 // entries differ.
-export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT, omp: OMP_SCRIPT, opencode: OPENCODE_SCRIPT });
+export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CODEX_SCRIPT, pi: PI_SCRIPT, omp: OMP_SCRIPT, opencode: OPENCODE_SCRIPT });
 
 // summaryTarget(state, name?) → the record to sum up for the Agent Section's read state
 // (status-agent.js readAgent): { path, on, address, kind } with on the machine of the agent's

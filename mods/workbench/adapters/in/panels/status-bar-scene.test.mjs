@@ -1006,11 +1006,11 @@ const ghAnswer = async (cmd, args) => {
   assert.equal(overlays.length, opened + 1);
   assert.deepEqual(overlays.at(-1).props.target, { path, on: null, address: "t1", kind: "codex" });
 
-  // The same agent seen in a space of another machine, then Pi in this computer's space: the model
+  // The same agent seen in a space of another machine, then Amp in this computer's space: the model
   // item alone with Herdr's name and icon for the program, not dim, and no command run for the
   // agent. A press opens the Agent popup on a target that says the tab doesn't read its records.
-  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
-  for (const [address, space, extra, name] of [["far/t2", "far/s2", { app: "codex", program }, "Codex"], ["t3", "s1", { app: "pi", program: pi }, "Pi"]]) {
+  const amp = { key: "amp", name: "Amp", icon: "icons/amp.svg", tint: true, agent: true };
+  for (const [address, space, extra, name] of [["far/t2", "far/s2", { app: "codex", program }, "Codex"], ["t3", "s1", { app: "amp", program: amp }, "Amp"]]) {
     const pane = address.replace("t", "p");
     ws = { ...ws, focused: { ...ws.focused, space, pane, terminal: address }, agents: [{ address, pane, space, status: "idle", ...extra }],
       terminals: [{ address: "t1", foreground: { pid: 5151 } }, { address, foreground: { pid: 6161 } }] };

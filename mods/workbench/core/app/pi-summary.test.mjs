@@ -9,9 +9,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { OMP_SCRIPT } from "./pi-summary.js";
+import { OMP_SCRIPT, PI_SCRIPT } from "./pi-summary.js";
 import { SUMMARY_RULES, takeSummary } from "./session-helper.js";
-import { takePiRecord } from "./pi-session.js";
+import { takePiRecord, contextOf } from "./pi-session.js";
 
 const base = realpathSync(tempDir("pi-summary-"));
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -147,4 +147,30 @@ const NOW = T0 + 2 * HOUR + 30000;
   ].join("\n") + "\n");
   const s = summarize(OMP_SCRIPT, w, "", T0 + 3000);
   assert.deepEqual([s.model, s.context, s.top.find((one) => one.n === 2)?.model], ["claude-opus-5-5", 3110, "gpt-side-1"]);
+}
+
+// Pi's context is the last response's whole usage: totalTokens, else input, output, cache read and
+// cache write (calculateContextTokens in Pi's core/compaction/compaction.js), none for 0 or an
+// aborted response; a context edit after it leaves it unknown, as a compaction does
+// (estimateProjectedContextTokens there). omp counts what the request sent, past a context edit too.
+// The Agent Section and the summary agree.
+{
+  const pi = join(base, "2026-12-01T11-00-00-000Z_p.jsonl");
+  const head = [
+    JSON.stringify({ type: "session", version: 3, id: "p", timestamp: iso(T0), cwd: "/w" }),
+    entry("u", null, T0, { type: "message", message: { role: "user", content: "go", timestamp: T0 } }),
+    // 40 in, 12 out, 900 read, 30 written: 982 as Pi's totalTokens, 970 sent.
+    assistant("a1", "u", T0 + 1000, usage(40, 12, 900, 30)),
+    // totalTokens 0: Pi adds the four up, 982 again.
+    assistant("a2", "a1", T0 + 2000, usage(40, 12, 900, 30, { totalTokens: 0 })),
+  ];
+  writeFileSync(pi, head.join("\n") + "\n");
+  const chunk = () => { const text = readFileSync(pi, "utf8"); return { inode: "1", size: Buffer.byteLength(text), from: 0, text }; };
+  assert.deepEqual([summarize(PI_SCRIPT, pi).context, takePiRecord(null, chunk(), "pi").context], [982, 982]);
+  assert.deepEqual([summarize(OMP_SCRIPT, pi).context, takePiRecord(null, chunk(), "omp").context], [970, 970]);
+  assert.equal(contextOf({ role: "assistant", usage: usage(1, 1, 0, 0), stopReason: "aborted" }, "pi"), null);
+  assert.equal(contextOf({ role: "assistant", usage: usage(0, 0, 0, 0), stopReason: "stop" }, "pi"), null);
+  writeFileSync(pi, [...head, entry("e", "a2", T0 + 3000, { type: "context_edit", targetId: "a1" })].join("\n") + "\n");
+  assert.deepEqual([summarize(PI_SCRIPT, pi).context, takePiRecord(null, chunk(), "pi").context], [null, null]);
+  assert.deepEqual([summarize(OMP_SCRIPT, pi).context, takePiRecord(null, chunk(), "omp").context], [970, 970]);
 }
