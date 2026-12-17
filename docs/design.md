@@ -11,7 +11,7 @@ Commit, Reset과 지난 커밋 고치기, 충돌 해결, 비교 화면도 이 �
 cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 새 탭의 편집기 pane, 또는 파일 팝업에
 보여 주고, 편집기 pane의 파일 탭에서 마크다운·svg 원문과 코드를 고쳐 저장한다. 의존성과 빌드 단계가 없는 JS 파일 묶음이다. Git
 화면은 `workbench` 레이아웃 안에서 돌고, 뷰어는 `link_handlers`가 이 mod를 부르는 레이아웃이면 어디서든
-돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `workbench` 레이아웃 맨 아래의 Status bar는 함께 일하는 에이전트(Claude Code, Codex, omp)의 모델·컨텍스트·캐시·토큰·한도·버전, 포커스된 저장소의 브랜치·앞선·뒤진 커밋·진행 중인 작업·풀 리퀘스트, 이 Mac의 CPU, 메모리, 메모리 압력, 디스크를 보인다. `cmd-k`가 여는 작은 두
+돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `workbench` 레이아웃 맨 아래의 Status bar는 함께 일하는 에이전트(Claude Code, Codex, omp, OpenCode)의 모델·컨텍스트·캐시·토큰·한도·버전, 포커스된 저장소의 브랜치·앞선·뒤진 커밋·진행 중인 작업·풀 리퀘스트, 이 Mac의 CPU, 메모리, 메모리 압력, 디스크를 보인다. `cmd-k`가 여는 작은 두
 번째 mod `workbench-commit`(Launcher)이 함께 깔린다.
 
 ## 2. 화면 구성
@@ -79,7 +79,7 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   세 Section을 다 그려 왼쪽 Agent, 오른쪽 Git과 System 두 단이다. 켜 두었는데 숨은 풀 리퀘스트 항목은 그 줄 아래에 이유
   한 줄을 보인다. Agent Section 아래에 계정 폴더 목록과 추가 단추가 있다.
 - **Agent popup** (`view-agent-popup.js`, 내용은 `agent-popup-model.js`): Agent 항목을 누르면 그 위에 뜨는 560×470 팝업.
-  머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`와 Codex의 `codex-summary.js`, omp의 `pi-summary.js`, `usage-index.js`)가
+  머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`와 Codex의 `codex-summary.js`, omp의 `pi-summary.js`, OpenCode의 `opencode-summary.js`, `usage-index.js`)가
   돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다. Accounts 탭은 한도 줄, 머리 줄, 계정 줄, 발 줄을 스크롤 막대를 겹친
   스크롤 영역 하나에 두고, 한도를 금액 위에 둔다(구독에서 먼저 닿는 제약이 한도라서). 한도 창의 속도 판정 문턱은
   `agent-popup-model.js`의 `PACE` 한 곳이고, 지난 비율은 쓴 비율을 받은 시각(`fetchedAt`)으로 재어 같은 순간의 두 비율을
@@ -247,7 +247,7 @@ mods/workbench/
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `worktree-setup.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리와 그 뒤의 setup 단계, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
-| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, omp 세션 기록, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
+| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
@@ -2243,8 +2243,8 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   에이전트가 조용히 Claude Code 경로로 떨어진다(Claude 기록 찾기를 돌리거나 Claude 문구를 보인다). 표는 데이터만 두고, 읽는
   함수는 `status-agent.js`의 `AGENT_READS`가 키별로 쥔다. `core/domain`은 `core/app`을 가져오지 않기 때문이다. 둘의 키가
   갈리거나 항목의 `read`·`values`가 함수가 아니면 `status-agent.test.mjs`가, 표의 기록 폴더가 `ACCOUNTS_SCRIPT`가 알리는 폴더 밖이면 `agent-accounts.test.mjs`가
-  실패한다. 계정 폴더(`folder`)가 없는 항목(omp)은 `ACCOUNT_READERS`에서 빠져, 계정 폴더 찾기와 Usage index(Today·Accounts)가
-  보지 않는다. 그런 항목을 읽을 때 `readAgent`는 계정 폴더 목록을 만들지 않는다: 쓰지 않는 목록의 실패나 시간 초과가 그 읽기를 막으면 안 된다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex·omp)는 `readAgent`가 명령도 파일
+  실패한다. 계정 폴더(`folder`)가 없는 항목(omp, OpenCode)은 `ACCOUNT_READERS`에서 빠져, 계정 폴더 찾기와 Usage index(Today·Accounts)가
+  보지 않는다. 그런 항목을 읽을 때 `readAgent`는 계정 폴더 목록을 만들지 않는다: 쓰지 않는 목록의 실패나 시간 초과가 그 읽기를 막으면 안 된다. 표에 없는 에이전트와, 표에 있어도 그 기계에서 읽지 않는 에이전트(다른 기계의 Codex·omp·OpenCode)는 `readAgent`가 명령도 파일
   읽기도 없이 `unread` 상태를 돌려준다. model 항목 자리에 Herdr의 프로그램 이름과 아이콘만 흐리지 않게 보이고, 누르면
   Agent popup이 열려 This session이 "이 탭은 <이름> 기록을 읽지 않습니다" 한 줄을 보인다. Codex 세션도 같은 줄이고, 이름은
   둘 다 Herdr가 그 프로그램에 준 이름, 없을 때만 표의 이름이다. 팝업 머리줄은 이름을 한 번만 보인다(`unread` 값의 `agent`는 null).
@@ -2400,6 +2400,26 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   응답을 지금 값으로 쓴다. 읽지 못하는 줄(잘림, `LOOK_LINE` 초과)을 만나면 아직 찾는 칸은 모르는 값으로 둔다. `tail`이나 `awk`가
   stderr에 쓰거나 `awk`가 실패하면 읽기 실패로 내고 `looked`를 두지 않아 다음 읽기가 다시 본다(`awk`가 앞에서 끝내면 `tail`은
   SIGPIPE로 끝나므로 `tail`의 종료 코드는 보지 않는다).
+- **OpenCode는 폴더와 시각으로 세션을 추정한다**(`opencode-session.js`). OpenCode는 세션을 SQLite 데이터베이스
+  (`~/.local/share/opencode/opencode.db`, 표의 `db`, `finds` `db`)의 `session_v2` 행으로 두고, 메시지는 `session_message`·
+  `session_part`에 둔다. 데이터베이스를 여는 것은 TUI가 아니라 따로 뜨는 `opencode serve` 서버이고, 어디에도 pid나 터미널이
+  적혀 있지 않다. 그래서 foreground 프로세스의 실제 폴더(`lsof -d cwd`)와 시작 시각으로 고른다: `argv`의 `--session`/`-s`가 있으면
+  그 세션(`--fork`면 OpenCode가 새 세션을 만들므로 쓰지 않음), 없으면 그 폴더(`directory`)의 최상위(`parent_id` 없음)·보관되지 않은
+  세션 가운데 프로세스 시작(`etime`에서 1초를 더 뺀 시각) 뒤에 바뀐(`time_updated`) 가장 새 것. 첫 메시지 전에는 행이 없어 고르지
+  않는다. 고른 세션은 `pick`(pid, 기준 시각, 세션)으로 상태에 실어 같은 pid가 도는 동안 유지한다: 그 폴더에 나중에 생긴 세션이
+  가져가지 않고, 읽기 실패에도 버리지 않는다. 같은 사용자의 OpenCode 프로세스(`serve` 등 세션을 쓰지 않는 하위 명령은 뺌)가 같은
+  폴더에 둘 이상이면 고르지 않고 `unrecorded` `{ why: "crowded", count }`로 This session까지 이유를 나르며, 기준 시각을 그 순간으로
+  옮긴다. 그러면 이웃이 끝난 뒤에도 이웃의 세션을 가져가지 않고, 그 뒤 이 프로세스가 쓴 세션만 고른다. 실패는 셋으로 가른다:
+  `sqlite3`가 없으면 이유(`noSqlite`), 데이터베이스 파일이 없으면 기록 없음, ps 실패·lsof 없음·잠긴 데이터베이스·읽기 오류는
+  `status.recordFailed`이고 앞 값과 `pick`을 그대로 둔다. 실패를 "찾음"으로 기억하지 않는다. 읽기는 `sqlite3 -init /dev/null
+  -readonly -bail -batch`에 busy timeout `BUSY_MS`(300 ms)다: `-init /dev/null`은 사용자의 `~/.sqliterc`가 출력 모양을 바꾸지 않게
+  하고, `-readonly`는 OpenCode 서버의 데이터베이스에 쓰지 않으며, 짧은 timeout은 서버가 쓰는 동안 읽기가 render 주기를 붙잡지
+  않게 한다. 한 읽기에 sqlite3는 한 번이고, 그 질의가 세션과 하위 세션들의 `time_updated`·수로 만든 stamp가 앞과 같으면 stamp만
+  돌려준다. 바뀌었을 때만 값을 읽는다: 모델(`model` JSON의 id·provider·variant, `default` variant는 생각 수준 없음), 컨텍스트, 토큰.
+  컨텍스트는 OpenCode 사이드바의 정의(`sidebar_context.rs` `usage()`)를 따른다: 마지막 완료된 압축 뒤, revert가 가리키는 메시지 앞의
+  토큰 있는 마지막 응답의 input+output+reasoning+cache read+cache write이고, revert의 메시지를 찾지 못하면 없다. 창은 기록에 없어
+  `claude-models.js`에서 그 응답의 모델 창을 쓴다. 토큰은 그 세션과 `parent_id`로 이어진 모든 하위 세션의 토큰 칸 합이다. 필요한
+  칸만 SELECT하고 `account` 표와 메시지 글은 읽지 않는다. 약 250 MB 데이터베이스에서 찾기 질의는 약 10 ms였다.
 - **다른 기계의 Claude Code는 그 기계에서 `exec` 한 번으로, 한 번에 하나만 읽는다**(`claude-remote.js`). `REMOTE_SCRIPT`가 그
   기계의 `~/.claude*`에서 `sessions/<pid>.json`을 찾고 세션 id로 `projects/*/<id>.jsonl`을 찾는다. 세션 파일은 모두 앞 16 KiB씩
   돌려주지만 답 후보는 `findSession`과 같은 규칙(pid가 맞고 `updatedAt`, 없으면 `startedAt`이 가장 새 것, 같으면 먼저 것)으로
@@ -2435,7 +2455,14 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   항목의 `tokensAfter`는 압축 뒤 크기(`post`)로 쓴다. task 도구 결과의 `details.usage`는 하위 에이전트 호출 여럿의 합이라
   세션 합계와 하위 에이전트 몫(`sub`, 요청 수는 `details.results[].requests`의 합, 없으면 결과 수, 그것도 없으면 하나)에만 넣고,
   요청별 막대·비싼 요청·평균의 요청 하나로 넣지 않는다. 컨텍스트 계산은 node 쪽 사본과 `pi-session.js` `contextOf`를
-  `pi-summary.test.mjs`가 같은 기록에서 대조한다.
+  `pi-summary.test.mjs`가 같은 기록에서 대조한다. OpenCode는 `opencode-summary.js` `OPENCODE_SCRIPT`가 node에서
+  `sqlite3 -readonly`를 두 번까지 돌린다: 먼저 stamp만, 다르면 세션의 응답·압축 행. 요청은 토큰 있는 응답과 압축 자체의
+  호출이고, 완료된 압축 다음 요청의 막대에 표시를 단다. 합계는 OpenCode가 세션마다 센 토큰 칸이고, 하위 세션은 합계와 `sub`에만
+  든다(요청별 막대에는 넣지 않음). 큰 도구 결과는 메시지 `content`와 `session_part`(새 응답은 내용을 여기 둔다)에서 SQL의 `length()`로
+  길이만 재어, 글이 데이터베이스 밖으로 나오지 않는다. 그래서 반복 결과는 가리지 않는다. 컨텍스트 계산은 `opencode-summary.test.mjs`가
+  같은 데이터베이스에서 `takeRow`와 대조한다. 약 250 MB 데이터베이스에서 요청 313개짜리 세션 요약이 87 ms, 바뀌지 않은 stamp는
+  36 ms였다. 대상에는 데이터베이스 경로와 세션 id가 함께 실려(`sameTarget`이 id도 본다) 같은 파일의 다른 세션을 같은 대상으로 보지
+  않는다.
   `summaryTarget`이 대상에 kind를 실어, 표 밖의 갈래가 다른 곳에 생기지 않는다. 두 스크립트의 답은 같은 모양이라
   `takeSummary`와 탭이 하나로 그린다.
 - **Codex 요약은 요청을 `token_usage_record`로 센다**(`codex-summary.js`). `token_count`의 `last_token_usage`도 요청마다의
@@ -3826,6 +3853,13 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   규칙대로 정했고 실제 Linux에서 돌려 보지는 않았다. omp는 이 컴퓨터에서만, Windows가 아닐 때만 읽고, Today·Accounts에는 들지
   않는다. Pi는 기록 읽기 표에 없어 이름과 아이콘만 보인다. 컨텍스트는 omp가 화면에 더하는 마지막 응답 뒤 메시지의 어림만큼 작을 수 있고,
   트리에서 다른 갈래로 옮겨 간 뒤에는 파일의 마지막 응답 기준이라 에이전트 화면과 다를 수 있다.
+- OpenCode 세션은 추정이다. 기록에 터미널도 프로세스도 없어 폴더와 시각으로 고르고, 같은 폴더에 OpenCode가 둘 이상 돌면 고르지
+  않는다. 같은 폴더에 쓰고 bar가 그 터미널을 처음 읽기 전에 끝난 OpenCode의 세션은 가려낼 수 없어 고를 수 있다. `--session`으로
+  띄운 TUI가 나중에 다른 세션으로 옮겨 가도 bar는 인자의 세션을 본다. 폴더는 `lsof`가 준 실제 경로와 `directory`를 그대로
+  비교해, OpenCode가 심볼릭 링크 경로를 적는 경우(예: `/tmp`)는 실제 OpenCode로 확인하지 않았다. 데이터베이스는 기본 자리만
+  읽는다: `OPENCODE_DB`, `XDG_DATA_HOME`, `OPENCODE_CHANNEL`·`OPENCODE_DISABLE_CHANNEL_DB`로 옮긴 데이터베이스는 따라가지 않는다.
+  OpenCode는 이 컴퓨터에서만, Windows가 아닐 때만 읽고, Today·Accounts에는 들지 않는다. 표의 키는 Herdr 프로그램 키가 `opencode`라고
+  보고 정했고(없으면 `app`으로 찾음), 실제 Herdr에서 확인하지 않았다.
 - This session은 Codex 세션의 하위 에이전트 rollout을 읽지 않아 하위 에이전트 몫을 세지 않는다. Codex rollout의 캐시 쓰기
   (`cache_write_input_tokens`)가 `input_tokens`에 든다는 것은 이 컴퓨터의 rollout에서 값이 모두 0이라 확인하지 못했다.
 - Codex 프로세스가 세션 rollout(`source` "cli") 두 개를 함께 열어 두면 Codex Active session은 빈칸이다. 실제 codex 프로세스가

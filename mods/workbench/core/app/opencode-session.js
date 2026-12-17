@@ -1,0 +1,253 @@
+// An OpenCode session's record and what the Agent Section shows from it. OpenCode keeps every
+// session in one SQLite database (the agent reader table's db under the home): a row of session_v2
+// per session, its messages in session_message and, for newer messages, their content in
+// session_part. The TUI doesn't open the database: a shared background server does, and no row
+// names the TUI's process or terminal. So the session is a guess, by folder and time (the table's
+// finds, "db"): the newest top-level, unarchived session of the folder the TUI runs in that was
+// updated since the TUI started. Pure but for the exec the port hands in: tested by
+// opencode-session.test.mjs against real databases made with sqlite3.
+//
+// Gotchas:
+// - Two OpenCode processes in one folder can't be told apart: while another one of this user's runs
+//   there, none is picked and the reason is kept (unrecorded "crowded"). One that ended before this
+//   terminal was first read, after writing to a session of the folder, can't be seen.
+// - A session picked for a process is kept while that process runs, even when no newer one comes:
+//   after a time with another OpenCode in the folder, only sessions updated since it left are new
+//   candidates, so the neighbour's last session isn't taken.
+// - --session (-s) names the session, unless --fork asks for a new one made from it. The TUI can
+//   switch sessions after it starts; the named one is still read then.
+// - The folder is the process's own (lsof), not the terminal's: the TUI moves into the directory
+//   its first word names.
+// - The database is found under HOME/.local/share/opencode, OpenCode's default. OPENCODE_DB,
+//   XDG_DATA_HOME and a release channel other than OpenCode's default ones move it (databasePath in
+//   packages/cli/src/database-path.ts and Paths.from_vars in packages/cli-rs/crates/local/src/paths.rs
+//   of OpenCode 2.5.1); the mod doesn't see the server's environment, so those aren't followed.
+// - sqlite3 runs with -readonly and a short busy timeout, and without the person's .sqliterc, whose
+//   output settings would change what it prints. Only the columns needed are read: no message text,
+//   no tool output (their length alone, in opencode-summary.js), nothing of the account tables.
+
+const TIMEOUT = 10000;
+// How long sqlite3 waits for a lock, ms.
+export const BUSY_MS = 300;
+const firstLine = (text) => String(text ?? "").split("\n").map((line) => line.trim()).find(Boolean)?.slice(0, 200) ?? "";
+const failure = (detail) => ({ ok: false, msg: { key: "status.recordFailed", args: { detail: firstLine(detail) } } });
+
+// The subcommands of OpenCode's command line (ROOT in packages/cli-rs/crates/cli/src/args.rs of
+// OpenCode 2.5.1). A first word that isn't one of them is the root command's directory.
+const COMMANDS = new Set(["upgrade", "update", "uninstall", "acp", "api", "debug", "auth", "login", "mcp", "plugin", "models", "stats", "mini", "run",
+  "session", "service", "reload", "machine", "pair", "serve"]);
+// The commands that write sessions of their folder: the TUI (no command), mini, run and acp.
+const WRITES = new Set([null, "mini", "run", "acp"]);
+// The flags of those commands that take the next word (same file): --worktree (-w) takes one only
+// as --worktree=name, so it isn't here.
+const TAKES_WORD = new Set(["--server", "--session", "-s", "--prompt", "-p", "--log-level", "--completions", "--model", "-m", "--agent",
+  "--replay-limit", "--format", "--file", "-f", "--title"]);
+
+// argvOf(words) → { command, session, fork } of an OpenCode argv without its program word:
+// command the subcommand or null (the TUI), session the --session (-s) value or null, fork
+// whether --fork is set. "--flag=value" is the flag with its value; after "--" no flag is read.
+export function argvOf(words) {
+  let command = null, session = null, fork = false, seen = false;
+  const list = Array.isArray(words) ? words.map(String) : [];
+  for (let i = 0; i < list.length; i++) {
+    const word = list[i];
+    if (word === "--") break;
+    if (word.startsWith("-") && word.length > 1) {
+      const eq = word.startsWith("--") ? word.indexOf("=") : -1;
+      const flag = eq > 0 ? word.slice(0, eq) : word;
+      const value = eq > 0 ? word.slice(eq + 1) : TAKES_WORD.has(word) && i + 1 < list.length ? list[++i] : null;
+      if (flag === "--session" || flag === "-s") session = value;
+      else if (flag === "--fork") fork = true;
+      continue;
+    }
+    if (!seen) {
+      seen = true;
+      if (COMMANDS.has(word)) command = word;
+    }
+  }
+  return { command, session: session?.trim() || null, fork };
+}
+
+// Whether a process with this argv (program word first) writes sessions of its folder.
+export const writesSessions = (argv) => WRITES.has(argvOf(argv.slice(1)).command);
+
+// Run as `sh -c FIND_SCRIPT sh <pid>`: "@@none" when the process is gone, else "@@procs" and a line per
+// OpenCode process of this user (pid among them): "pid<TAB>elapsed seconds<TAB>folder<TAB>args", the
+// folder lsof's, "" when lsof names none. A process is OpenCode's when its program's name is
+// opencode. ps failing otherwise is a failure (exit 4), lsof missing too (exit 3).
+export const FIND_SCRIPT = [
+  "pid=$1",
+  "LC_ALL=C; export LC_ALL",
+  "out=$(ps -o etime= -p \"$pid\" 2>&1); r=$?",
+  "if [ $r -ne 0 ]; then",
+  "  if [ $r -eq 1 ] && [ -z \"$out\" ]; then echo '@@none'; exit 0; fi",
+  "  echo \"ps: $out (exit $r)\" >&2; exit 4",
+  "fi",
+  "command -v lsof >/dev/null 2>&1 || { echo 'lsof is not found' >&2; exit 3; }",
+  "all=$(ps -U \"$(id -u)\" -o pid=,comm= 2>&1) || { echo \"ps: $all\" >&2; exit 4; }",
+  "pids=$(printf '%s\\n' \"$all\" | awk -v me=\"$pid\" '{ p = $1; $1 = \"\"; sub(/^ +/, \"\"); n = $0; sub(/.*\\//, \"\", n); if (n == \"opencode\" || p == me) print p }' | sort -u | paste -sd, -)",
+  "[ -n \"$pids\" ] || pids=$pid",
+  // lsof exits 1 when one of the processes ended meanwhile: what it prints is still read, and a
+  // process it names no folder for gets an empty one.
+  "cwds=$(lsof -a -d cwd -p \"$pids\" -Fpn 2>/dev/null)",
+  "list=$(ps -o pid=,etime=,args= -p \"$pids\" 2>&1); r=$?",
+  "if [ $r -ne 0 ] && [ -n \"$list\" ]; then echo \"ps: $list (exit $r)\" >&2; exit 4; fi",
+  "echo '@@procs'",
+  "printf '%s\\n' \"$list\" | while read -r p t a; do",
+  "  [ -n \"$p\" ] || continue",
+  "  d=$(printf '%s\\n' \"$cwds\" | awk -v p=\"p$p\" '$0 == p { on = 1; next } /^p/ { on = 0 } on && /^n/ { print substr($0, 2); exit }')",
+  "  s=$(printf '%s' \"$t\" | awk -F'[-:]' '{ n = NF; s = $n + 60 * $(n - 1); if (n > 2) s += 3600 * $(n - 2); if (n > 3) s += 86400 * $(n - 3); print s }')",
+  "  printf '%s\\t%s\\t%s\\t%s\\n' \"$p\" \"$s\" \"$d\" \"$a\"",
+  "done",
+  "exit 0",
+].join("\n");
+
+// procsOf(stdout) → [{ pid, seconds, cwd, argv }] of FIND_SCRIPT's lines, null for "@@none",
+// undefined for anything else. argv: the args ps prints split at spaces, enough to read the
+// command word.
+export function procsOf(stdout) {
+  const lines = String(stdout ?? "").split("\n");
+  if (lines[0] === "@@none") return null;
+  if (lines[0] !== "@@procs") return undefined;
+  return lines.slice(1).filter(Boolean).map((line) => {
+    const [pid, seconds, cwd, args = ""] = line.split("\t");
+    return { pid: Number(pid), seconds: Number(seconds), cwd: cwd || null, argv: args.split(" ").filter(Boolean) };
+  });
+}
+
+// Run as `sh -c QUERY_SCRIPT sh <db> <sql>`: "@@nosqlite" when sqlite3 isn't found, "@@nodb" when the
+// database isn't there, else "@@rows" and what the query prints (one JSON line, or nothing).
+export const QUERY_SCRIPT = [
+  "db=$1; sql=$2",
+  "command -v sqlite3 >/dev/null 2>&1 || { echo '@@nosqlite'; exit 0; }",
+  "[ -e \"$db\" ] || { echo '@@nodb'; exit 0; }",
+  "echo '@@rows'",
+  "exec sqlite3 -init /dev/null -readonly -bail -batch -noheader -list -cmd '.timeout " + BUSY_MS + "' \"$db\" \"$sql\"",
+].join("\n");
+
+// An SQL text literal.
+const lit = (text) => "'" + String(text).replaceAll("'", "''") + "'";
+const int = (v) => (Number.isFinite(v) ? String(Math.floor(v)) : "0");
+
+// sessionSql({ id, dirs, since, pinned, known }) → the query that picks the session and, when its
+// stamp isn't known, reads its values. id: the session the argv names, else ""; dirs: the folders
+// a candidate's directory may be; since: the oldest time_updated (ms) a candidate may have;
+// pinned: the session kept for the process, else "", taken when no candidate is. The stamp is the
+// session's time_updated, how many sessions its family (it and its sub-agents' sessions, at any
+// depth) holds and the newest time_updated among them: a change to any shows. Prints nothing when
+// no session is picked, else one JSON object (takeRow's input; same: 1 when the stamp is known).
+export function sessionSql({ id = "", dirs = [], since = 0, pinned = "", known = "" }) {
+  const folders = dirs.length ? dirs.map(lit).join(", ") : "NULL";
+  return `WITH pick(id) AS (SELECT CASE WHEN ${lit(id)} <> '' THEN ${lit(id)} ELSE coalesce(
+    (SELECT id FROM session_v2 WHERE parent_id IS NULL AND time_archived IS NULL AND directory IN (${folders}) AND time_updated >= ${int(since)}
+      ORDER BY time_updated DESC, id DESC LIMIT 1),
+    (SELECT id FROM session_v2 WHERE id = ${lit(pinned)})) END),
+  s AS (SELECT v.id, v.model, v.revert, v.time_updated FROM session_v2 v JOIN pick ON v.id = pick.id),
+  fam(id) AS (SELECT id FROM s UNION SELECT v.id FROM session_v2 v JOIN fam ON v.parent_id = fam.id),
+  famv AS (SELECT v.* FROM session_v2 v WHERE v.id IN (SELECT id FROM fam)),
+  stamp(text) AS (SELECT (SELECT time_updated FROM s) || ':' || count(*) || ':' || max(time_updated) FROM famv),
+  bound(seq) AS (SELECT CASE WHEN json_extract(s.revert, '$.messageID') IS NULL THEN 9e18
+    ELSE coalesce((SELECT seq FROM session_message WHERE id = json_extract(s.revert, '$.messageID') AND session_id = s.id), -1) END FROM s),
+  cut(seq) AS (SELECT coalesce(max(seq), -1) FROM session_message WHERE session_id = (SELECT id FROM s) AND type = 'compaction'
+    AND json_extract(data, '$.status') = 'completed' AND seq < (SELECT seq FROM bound)),
+  ctx AS (SELECT data FROM session_message WHERE session_id = (SELECT id FROM s) AND type = 'assistant' AND json_type(data, '$.tokens') = 'object'
+    AND seq > (SELECT seq FROM cut) AND seq < (SELECT seq FROM bound) ORDER BY seq DESC LIMIT 1),
+  last AS (SELECT data FROM session_message WHERE session_id = (SELECT id FROM s) AND type = 'assistant' ORDER BY seq DESC LIMIT 1)
+SELECT CASE WHEN (SELECT text FROM stamp) = ${lit(known)} THEN json_object('id', s.id, 'stamp', (SELECT text FROM stamp), 'same', 1)
+  ELSE json_object('id', s.id, 'stamp', (SELECT text FROM stamp), 'same', 0,
+    'model', json((SELECT json_extract(data, '$.model') FROM last)), 'chosen', json(s.model),
+    'at', (SELECT coalesce(json_extract(data, '$.time.completed'), json_extract(data, '$.time.created')) FROM last),
+    'context', (SELECT coalesce(json_extract(data, '$.tokens.input'), 0) + coalesce(json_extract(data, '$.tokens.output'), 0)
+      + coalesce(json_extract(data, '$.tokens.reasoning'), 0) + coalesce(json_extract(data, '$.tokens.cache.read'), 0)
+      + coalesce(json_extract(data, '$.tokens.cache.write'), 0) FROM ctx),
+    'contextModel', (SELECT json_extract(data, '$.model.id') FROM ctx),
+    'tokens', (SELECT sum(tokens_input + tokens_output + tokens_reasoning + tokens_cache_read + tokens_cache_write) FROM famv)) END
+FROM s;`;
+}
+
+const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
+const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+const str = (v) => (typeof v === "string" && v ? v : null);
+
+// takeRow(row) → what the Agent Section keeps of the session the query read, or null for a row
+// of another shape:
+//   stamp         the session's and its family's stamp (sessionSql)
+//   model         { model, provider } of the last response, else of the session's chosen model,
+//                 or null
+//   effort        that model's variant (OpenCode's thinking level), null for none or "default"
+//   context       OpenCode's context: the tokens of the last response with tokens after the last
+//                 completed compaction and before a revert's message (usage in OpenCode's
+//                 packages/cli-rs/crates/tui/src/plugins/sidebar_context.rs): input, output,
+//                 reasoning, cache read and write; null for none or a sum of 0
+//   contextModel  the model of that response, or null with no context
+//   at            when the last response completed (else started), ms, or null
+//   tokens        the tokens OpenCode counted for the session and its sub-agents' sessions
+//                 (session_v2's token columns)
+export function takeRow(row) {
+  if (!row || typeof row !== "object" || typeof row.stamp !== "string" || typeof row.id !== "string") return null;
+  const ref = row.model && typeof row.model === "object" ? row.model : row.chosen && typeof row.chosen === "object" ? row.chosen : null;
+  const model = str(ref?.id) ? { model: ref.id, provider: str(ref.providerID) } : null;
+  const variant = str(ref?.variant);
+  const context = num(row.context) > 0 ? row.context : null;
+  return {
+    stamp: row.stamp, model, effort: variant === "default" ? null : variant,
+    context, contextModel: context === null ? null : str(row.contextModel),
+    at: Number.isFinite(row.at) ? row.at : null, tokens: num(row.tokens),
+  };
+}
+
+// findOpenCodeSession(port, reader, home, pid, argv, kept, now) → { ok: true, session, record?,
+// pick, unrecorded? } or { ok: false, msg } (status.recordFailed). Two execs at most: ps and lsof,
+// then sqlite3 once. reader: the agent reader table's entry (db); argv: the foreground process's,
+// as Herdr gives it; kept: { pick, id, stamp } of the read before; now: ms.
+//   session     { path, id }: path the database, id the session's; null when none is picked
+//   record      takeRow's when the session's stamp changed, else absent (the one kept stands)
+//   pick        what the next read goes on from: { pid, since, session } (since null while
+//               another OpenCode runs in the folder), null when the process is gone
+//   unrecorded  why none is picked though one may be written: { why: "crowded", count } with
+//               another OpenCode in the folder, { why: "noSqlite" } without sqlite3
+// A failed read gives no pick: the caller keeps the one before.
+export async function findOpenCodeSession(port, reader, home, pid, argv, kept, now) {
+  if (reader?.finds !== "db") return failure(`unknown way ${reader?.finds}`);
+  let answer;
+  try {
+    answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid)], { timeout: TIMEOUT });
+  } catch (error) {
+    return failure(error?.message ?? error);
+  }
+  if (answer.code !== 0) return failure(answer.stderr || answer.stdout || `exit ${answer.code}`);
+  const procs = procsOf(answer.stdout);
+  if (procs === undefined) return failure(answer.stdout);
+  const me = procs?.find((one) => one.pid === pid);
+  if (!me) return { ok: true, session: null, pick: null };
+  if (!me.cwd) return failure(`lsof names no folder for ${pid}`);
+  const before = kept?.pick?.pid === pid ? kept.pick : null;
+  const asked = argvOf(Array.isArray(argv) ? argv.slice(1) : []);
+  const named = asked.session && !asked.fork ? asked.session : "";
+  const crowd = procs.filter((one) => one.pid !== pid && one.cwd === me.cwd && writesSessions(one.argv));
+  if (crowd.length && !named) return { ok: true, session: null, pick: { pid, since: null, session: before?.session ?? null }, unrecorded: { why: "crowded", count: crowd.length + 1 } };
+  // ps gives whole seconds: a second more, so a session written in the second the process started counts.
+  const since = before ? before.since ?? now : now - (num(me.seconds) + 1) * 1000;
+  const db = `${home}/${reader.db}`;
+  const sql = sessionSql({ id: named, dirs: [me.cwd], since, pinned: before?.session ?? "", known: kept?.id ? kept.stamp ?? "" : "" });
+  try {
+    answer = await port.exec("/bin/sh", ["-c", QUERY_SCRIPT, "sh", db, sql], { timeout: TIMEOUT });
+  } catch (error) {
+    return failure(error?.message ?? error);
+  }
+  if (answer.code !== 0) return failure(answer.stderr || answer.stdout || `exit ${answer.code}`);
+  const out = String(answer.stdout ?? "");
+  const pick = { pid, since, session: before?.session ?? null };
+  if (out.startsWith("@@nosqlite")) return { ok: true, session: null, pick, unrecorded: { why: "noSqlite" } };
+  if (out.startsWith("@@nodb")) return { ok: true, session: null, pick };
+  if (!out.startsWith("@@rows")) return failure(out);
+  const line = out.split("\n").slice(1).find((one) => one.trim());
+  if (!line) return { ok: true, session: null, pick };
+  const row = parsed(line);
+  if (!row || typeof row.id !== "string" || typeof row.stamp !== "string") return failure(line);
+  const session = { path: db, id: row.id };
+  const next = { pid, since, session: row.id };
+  if (row.same === 1 && kept?.id === row.id) return { ok: true, session, pick: next };
+  const record = takeRow(row);
+  return record ? { ok: true, session, record, pick: next } : failure(line);
+}

@@ -2,7 +2,8 @@
 // what that agent's records say, as values for the model, context, cache, tokens, limits and
 // version items: a Claude Code agent's session record (claude-session.js) and its account's
 // subscription limits (claude-limits.js), a Codex agent's rollout (codex-session.js), which
-// holds its limits too, or an omp agent's session record (pi-session.js). A Claude Code agent in
+// holds its limits too, an omp agent's session record (pi-session.js), or an OpenCode agent's
+// session in its database (opencode-session.js). A Claude Code agent in
 // a space of another machine is read there (claude-remote.js), without its tokens and limits. Which agents are read, and where, is the
 // agent reader table's (agent-readers.js); AGENT_READS holds the reads of each entry. An agent the
 // table doesn't read, or doesn't read on that machine, is followed but runs no command: its model
@@ -18,6 +19,7 @@ import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 import { findRollout, readRollout, takeRollout, limitsOf as codexLimits } from "./codex-session.js";
 import { readRemoteAgent } from "./claude-remote.js";
 import { findPiSession, readPiRecord, takePiRecord, lookBackPi } from "./pi-session.js";
+import { findOpenCodeSession } from "./opencode-session.js";
 
 // The account folders are listed again this often, or at once when the person's choices change.
 export const ACCOUNTS_MS = 10 * 60 * 1000;
@@ -190,6 +192,24 @@ async function readPi(port, next) {
   return { ...next, record: looked.record, fail: looked.ok ? null : looked.msg };
 }
 
+// readOpenCode(port, next) → an OpenCode agent's state after the pid: an exec of ps and lsof and,
+// unless the process is gone, one of sqlite3 that picks the session and reads its values when they
+// changed (opencode-session.js findOpenCodeSession). pick: what the next read goes on from, kept
+// from the read before when this one failed. waiting and unrecorded: readPi's (unrecorded:
+// another OpenCode in the folder, or no sqlite3).
+async function readOpenCode(port, next) {
+  const reader = readerByKey(next.kind);
+  const terminal = (port.workspace?.()?.terminals ?? []).find((one) => one?.address === next.address);
+  const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
+  if (next.pid === null) return { ...none, pick: null };
+  const kept = { pick: next.pick ?? null, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null };
+  const found = await findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv, kept, port.now());
+  if (!found.ok) return { ...next, fail: found.msg };
+  if (!found.session) return { ...none, pick: found.pick, unrecorded: found.unrecorded ?? null };
+  const record = found.record ?? (found.session.id === next.session?.id ? next.record : null);
+  return { ...next, session: found.session, record, pick: found.pick, unrecorded: null, waiting: false };
+}
+
 // The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.
 function folderOf(terminal) {
   const cwd = terminal?.foreground?.cwd ?? terminal?.cwd;
@@ -225,7 +245,7 @@ export function agentValues(state, agent, now) {
   return AGENT_READS[state.kind]?.values(state, agent, now) ?? null;
 }
 
-// An omp agent with a process but no record told (readPi's waiting): the model item alone
+// An omp or OpenCode agent with a process but no record told (waiting): the model item alone
 // with Herdr's name for the program, so a press opens the Agent popup, whose This session says why
 // (session-helper.js summaryTarget). Else no values. A failed read shows as any failure does.
 function waitingValues(state, agent) {
@@ -314,6 +334,29 @@ function piValues(state, agent, now) {
   };
 }
 
+// An OpenCode session's values, in piValues' shapes: the model item is the name alone until a
+// response or the session names a model; the effort is the model's variant; the context and its
+// window as piValues'; the cache the time since the last response; the tokens what OpenCode
+// counted for the session and its sub-agents' sessions, no money; no limits, no version (the
+// session's version is the one that made it).
+function openCodeValues(state, agent, now) {
+  const program = agent?.program ?? {};
+  const who = program.name ?? readerByKey(state.kind).name;
+  const record = state.record;
+  const named = unreadValues({ name: who }, agent).model;
+  if (!record) return { model: named, context: null, cache: null, tokens: null, limits: null, version: null };
+  const model = record.model;
+  const windowFrom = record.contextModel ?? model?.model ?? null;
+  return {
+    model: model ? { name: modelName(model.model), model: model.model, provider: model.provider, effort: record.effort, agent: who, icon: program.icon ?? null, tint: program.tint !== false } : named,
+    context: record.context === null ? null : { used: record.context, window: windowFrom ? windowOf(windowFrom)?.window ?? null : null, compactAt: null },
+    cache: record.at === null ? null : { idle: Math.max(0, now - record.at), at: record.at, agent: who },
+    tokens: record.tokens > 0 ? { tokens: record.tokens, cost: null, since: null, asOf: PRICES_AS_OF, noCost: true } : null,
+    limits: null,
+    version: null,
+  };
+}
+
 // The limits read for the session's account folder, or null.
 function limitsValue(state, who, now) {
   const kept = state.limits;
@@ -337,4 +380,5 @@ export const AGENT_READS = Object.freeze({
   claude: { read: readClaude, remote: readRemoteAgent, values: claudeValues },
   codex: { read: readCodex, values: codexValues },
   omp: { read: readPi, values: piValues },
+  opencode: { read: readOpenCode, values: openCodeValues },
 });

@@ -428,6 +428,8 @@ export default class Budget extends View {
 // pointer on a marked bar, the money mix, the costliest requests with their reasons, five tool
 // results in one row's tooltip, and the cold cache with the repeated results. For a Codex session
 // ("codex"), the same in tokens: no money, no cold cache, the context out of the model's window.
+// For an OpenCode session ("opencode"), in tokens too, with sub-agents' sessions and no repeated
+// results.
 const agentPopupHarness = (agent) => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
@@ -457,9 +459,14 @@ const CODEX = {
   compactions: SUMMARY.compactions.map((one) => ({ ...one, trigger: null, pre: 0, post: 0 })), hints: { cold: null, repeated: SUMMARY.hints.repeated },
   model: "gpt-test-1", context: 234829, window: 258400, recent: { ...SUMMARY.recent, minutes: SUMMARY.recent.minutes.map((one) => one * 100000) },
 };
-const SHOWN = ${agent === "codex" ? "CODEX" : "SUMMARY"};
+const OPENCODE = {
+  ...CODEX, sub: { files: 12, requests: 640, tokens: 13722000, cost: null }, hints: { cold: null, repeated: [] },
+  top: CODEX.top.map((one) => ({ ...one, model: "claude-opus-5-5" })), model: "claude-opus-5-5", context: 372000, window: 1000000,
+};
+const SHOWN = ${agent === "codex" ? "CODEX" : agent === "opencode" ? "OPENCODE" : "SUMMARY"};
 const HEAD = ${agent === "codex"
   ? '{ name: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: null, tint: true, version: "0.180.0", tokens: 103722000, cost: null }'
+  : agent === "opencode" ? '{ name: "Opus 5.5", effort: "high", agent: "OpenCode", icon: null, tint: true, version: null, tokens: 103722000, cost: null }'
   : '{ name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 }'};
 
 export default class Budget extends View {
@@ -549,6 +556,7 @@ const HARNESSES = {
   "system-popup": systemPopupHarness,
   "agent-popup": () => agentPopupHarness("claude"),
   "agent-popup-codex": () => agentPopupHarness("codex"),
+  "agent-popup-opencode": () => agentPopupHarness("opencode"),
   "agent-popup-today": usagePopupHarness("today"),
   "agent-popup-accounts": usagePopupHarness("accounts"),
   "agent-popup-skeleton-session": skeletonPopupHarness("session"),
@@ -592,7 +600,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);
