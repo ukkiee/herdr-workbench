@@ -7,9 +7,10 @@
 //
 // The dialog runs no git that writes: it asks the screen copy that opened it
 // (props.owner) to make the worktree under the repository's write lock
-// ("worktree-create" in serve-actions.js), and that copy opens the new space on the
-// folder, on the space's machine. Herdr closes a dialog on Esc even while it waits; the
-// opener still finishes and opens the space.
+// ("worktree-create" in serve-actions.js). Once the lock is given back that copy runs the
+// setup step for a space on this computer, then opens the new space on the folder, on the
+// space's machine; the dialog waits for both. Herdr closes a dialog on Esc even while it
+// waits; the opener still finishes and opens the space.
 //
 // props: { view: "worktree", root, on, source: { name, scope } | null, owner, lang, who, overlay }.
 
@@ -17,7 +18,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, theme, run, pickFolder } from "herdr";
 import { makeGit } from "../../out/git.js";
-import { readHerdrSettings, homeOn } from "../../out/worktree-host.js";
+import { readHerdrSettings, homeOn, worktreeSetup } from "../../out/worktree-host.js";
 import { worktreeSources, worktreesRoot, worktreeFolder, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
 import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure, notify } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -32,21 +33,38 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
   openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: from, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 300 });
 }
 
-// The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js):
-// makes the worktree, then a new space on its folder on the same machine. The space gets
-// no name, as one Herdr makes for a worktree: it then follows the checkout's folder and
-// sits under the repository in the sidebar. A worktree git made and then failed on (a hook)
-// opens all the same, and git's words come as a notification: the dialog closes on it.
+// The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js),
+// under the lock: makes the worktree. A worktree git made and then failed on (a hook) counts
+// as made, and git's words come as a notification: the dialog closes on it.
 export async function runWorktreeCreate(git, root, args, panel) {
   const source = args.source && typeof args.source.name === "string" ? { name: args.source.name, scope: args.source.scope === "remote" ? "remote" : "local" } : null;
-  const on = typeof args.on === "string" ? args.on : null;
   const path = typeof args.path === "string" ? args.path : "";
   const r = await createWorktree(git, root, {
     source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path,
   });
-  if (r.ok) run("space.new", { folder: r.path, machine: on ?? "" });
   if (r.ok && r.msg) notify({ title: panel.t(r.msg.key, r.msg.args), body: "", level: "warning" }, panel.t);
   return r;
+}
+
+// openWorktree(panel, args, r), once the worktree is made (r: runWorktreeCreate's) and the
+// lock given back: for a space on this computer, the setup step (worktree-setup.js: each
+// enabled Herdr plugin's worktree.created command, one after another), its failures as
+// warnings; then a new space on the folder on the space's machine, whatever the setup did.
+// Another machine's Herdr plugins can't be read from here, so its space gets no setup. The
+// space gets no name, as one Herdr makes for a worktree: it then follows the checkout's
+// folder and sits under the repository in the sidebar.
+export async function openWorktree(panel, args, r) {
+  const on = typeof args.on === "string" ? args.on : null;
+  if (!on) {
+    const t = panel.t;
+    try {
+      const { notices } = await worktreeSetup({ path: r.path, branch: r.branch ?? null });
+      for (const n of notices) notify({ title: t(n.title.key, n.title.args), body: t(n.body.key, n.body.args), level: "warning" }, t);
+    } catch (error) {
+      notify({ title: t("worktree.setupSkipped"), body: String(error?.message ?? error), level: "warning" }, t);
+    }
+  }
+  run("space.new", { folder: r.path, machine: on ?? "" });
 }
 
 const LABEL_W = 110;

@@ -1,5 +1,5 @@
 // The words of New Worktree and Checkout Tag or Revision (i18n.js), and the sentences
-// git-worktree.js words itself. Keys start with "worktree.".
+// git-worktree.js and worktree-setup.js word themselves. Keys start with "worktree.".
 
 export const en = {
   "worktree.title": "New Worktree",
@@ -23,6 +23,14 @@ export const en = {
   "worktree.leftTracking": "The worktree wasn't made: {err} The branch '{branch}' git made for it stays, tracking '{upstream}'.",
   "worktree.leftBranch": "The worktree wasn't made: {err} The branch '{branch}' git made for it stays.",
   "worktree.madeWithError": "The worktree at '{path}' was made, but git reported an error: {err}",
+  "worktree.setupSkipped": "Worktree setup didn't run",
+  "worktree.setupUnread": "Herdr's plugin list ({file}) can't be read: {err}",
+  "worktree.setupBroken": "Herdr's plugin list ({file}) isn't a list of plugins.",
+  "worktree.setupNoHome": "This computer's home folder isn't known, so Herdr's plugin list wasn't read.",
+  "worktree.setupFailed": "Worktree setup failed: {plugin}",
+  "worktree.setupExit": "It stopped with exit code {code}. The worktree is kept. {said}",
+  "worktree.setupTimeout": "It ran past {minutes} minutes and was stopped. The worktree is kept.",
+  "worktree.setupStart": "It couldn't start: {err}. The worktree is kept.",
   "worktree.refTitle": "Checkout Tag or Revision",
   "worktree.refLabel": "Enter reference (branch, tag) name or commit hash:",
   "worktree.enterRef": "Enter a reference name or a commit hash.",
@@ -51,6 +59,14 @@ export const ko = {
   "worktree.leftTracking": "워크트리를 만들지 못했습니다: {err} 이때 git이 만든 '{branch}' 브랜치는 남아 있고, upstream은 '{upstream}'입니다.",
   "worktree.leftBranch": "워크트리를 만들지 못했습니다: {err} 이때 git이 만든 '{branch}' 브랜치는 남아 있습니다.",
   "worktree.madeWithError": "워크트리는 만들었지만 git이 오류를 냈습니다: {err} 위치: '{path}'",
+  "worktree.setupSkipped": "워크트리 설정을 실행하지 않음",
+  "worktree.setupUnread": "Herdr 플러그인 목록을 읽을 수 없습니다. 파일: {file}, 이유: {err}",
+  "worktree.setupBroken": "Herdr 플러그인 목록 파일이 플러그인 목록이 아닙니다. 파일: {file}",
+  "worktree.setupNoHome": "이 컴퓨터의 홈 폴더를 알 수 없어 Herdr 플러그인 목록을 읽지 않았습니다.",
+  "worktree.setupFailed": "워크트리 설정 실패: {plugin}",
+  "worktree.setupExit": "종료 코드 {code}(으)로 멈췄습니다. 워크트리는 남겨 둡니다. {said}",
+  "worktree.setupTimeout": "{minutes}분을 넘겨 멈췄습니다. 워크트리는 남겨 둡니다.",
+  "worktree.setupStart": "시작하지 못했습니다: {err}. 워크트리는 남겨 둡니다.",
   "worktree.refTitle": "태그 또는 리비전 체크아웃",
   "worktree.refLabel": "참조(브랜치, 태그) 이름 또는 커밋 해시 입력:",
   "worktree.enterRef": "참조 이름이나 커밋 해시를 입력하세요.",

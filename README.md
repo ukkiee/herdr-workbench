@@ -478,8 +478,13 @@ their license.
   tracks nothing. When git makes a branch for the worktree and then can't
   make the worktree, the branch stays, and the error says so, with the upstream git saved
   for it if any. When git reports an error after it made the worktree (a `post-checkout`
-  hook that fails), the space opens all the same and a notification shows git's words. As
-  when Herdr makes a worktree, no Herdr plugin runs after it.
+  hook that fails), the space opens all the same and a notification shows git's words. For a
+  space on this computer, every enabled Herdr plugin that listens for `worktree.created` in
+  `~/.config/herdr/plugins.json` runs first, one at a time in the file's order, in its own
+  folder, each for up to 5 minutes, as Herdr's terminal app runs it after it makes a
+  worktree (copying `.env` files, say). The dialog waits for them. One that fails, runs out
+  of time or can't start shows a warning with its name, and the worktree and its space stay.
+  A space on another machine opens with no plugin run.
 - **Git console**: the Git panel's Console tab (a space tab in other layouts) with every
   git command Workbench ran that may change the repository and its output (the start and
   the end of a long one), under a row for each day, with passwords and tokens in URLs
