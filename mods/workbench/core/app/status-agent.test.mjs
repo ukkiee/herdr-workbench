@@ -77,7 +77,7 @@ assert.ok(Math.abs(values.tokens.cost - 0.038008) < 1e-9);
 assert.equal(values.tokens.since, null);
 assert.match(values.tokens.asOf, /^\d{4}-\d{2}-\d{2}$/);
 assert.deepEqual(values.version, { version: "2.1.300", agent: "Claude Code" });
-assert.deepEqual(values.limits, { windows: [{ id: "7d", used: 0.13, resetsAt: Date.parse("2026-12-05T09:00:00Z") }], plan: "Max", fetchedAt: FETCHED,
+assert.deepEqual(values.limits, { windows: [{ id: "7d", used: 0.13, resetsAt: Date.parse("2026-12-05T09:00:00Z") }], scoped: [], plan: "Max", fetchedAt: FETCHED,
   age: clock - FETCHED, readAt: clock, agent: "Claude Code" });
 // Read before the fetch's stamp (the clock moved back): no age, and the clock it was read by.
 assert.deepEqual([agentValues(state, active, FETCHED - 60000).limits.age, agentValues(state, active, FETCHED - 60000).limits.readAt], [0, FETCHED - 60000]);

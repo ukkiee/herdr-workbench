@@ -451,6 +451,8 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
       assert.equal(overlays.length, before + 1, `${b.id} opens a popup`);
       const spec = overlays.at(-1);
       assert.equal(spec.props.view, "agent-popup");
+      // The limits item opens the popup on Accounts, the other Agent items on This session.
+      assert.equal(spec.props.tab, b.id === "status-item-limits" ? "accounts" : "session", b.id);
       assert.ok(Math.abs(gapAbove(spec.at, spec.height, zoom) - 2) <= 0.5, `zoom ${zoom}, ${b.id}: ${gapAbove(spec.at, spec.height, zoom)} px above the bar`);
     }
   }

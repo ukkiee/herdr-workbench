@@ -722,23 +722,9 @@ export default class StatusBar extends WidgetHost {
     const head = agentHead(items);
     return statusBarElement(t, faces, settings()?.font_family, {
       system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
-      agent: session ? (e, cx) => {
-        // The read held, not the Active session's (status-read.js activeState): a read of another
-        // program than the terminal runs now is still the one drawn, and the check below finds it.
-        const state = this.kept.agent;
-        if (!this.agentLive() || this.session !== session || sessionOf(state) !== session) return;
-        // The terminal runs another process than the read saw (another pid, or Codex in place of
-        // Claude Code) with its address the same: that session is no longer the agent's, so
-        // nothing opens and the agent is read again at once.
-        const agent = activeAgent(this.kept, this.port);
-        if (!readsNow(state, agent, this.port)) {
-          this.kept = readAgain(this.kept);
-          this.staleAsk = this.asks;
-          this.soon.after(cx, 0, (cx) => this.tick(cx));
-          return;
-        }
-        this.openPopup(e, AGENT_POPUP, { view: "agent-popup", target: summaryTarget(state, agent.program?.name ?? null), head }, "left");
-      } : null,
+      agent: session ? this.agentPress(session, head, "session") : null,
+      // The usage limits open on the Accounts tab, where each account's limits are laid out.
+      limits: session ? this.agentPress(session, head, "accounts") : null,
       git: repo ? (e, cx) => { if (this.gitLive() && sameRepo(this.widget.writeRepo(), repo)) this.widget.press(e, cx); } : null,
       pr: (e, cx) => this.openPr(e, cx, url),
     }, {
@@ -746,12 +732,34 @@ export default class StatusBar extends WidgetHost {
       tip: this.t("status.settings.open"),
     });
   }
+
+  // agentPress(session, head, tab) → what a press on an Agent item drawn on session does: opens the
+  // Agent popup on tab (agent-popup-model.js AGENT_TABS) for that session.
+  agentPress(session, head, tab) {
+    return (e, cx) => {
+      // The read held, not the Active session's (status-read.js activeState): a read of another
+      // program than the terminal runs now is still the one drawn, and the check below finds it.
+      const state = this.kept.agent;
+      if (!this.agentLive() || this.session !== session || sessionOf(state) !== session) return;
+      // The terminal runs another process than the read saw (another pid, or Codex in place of
+      // Claude Code) with its address the same: that session is no longer the agent's, so
+      // nothing opens and the agent is read again at once.
+      const agent = activeAgent(this.kept, this.port);
+      if (!readsNow(state, agent, this.port)) {
+        this.kept = readAgain(this.kept);
+        this.staleAsk = this.asks;
+        this.soon.after(cx, 0, (cx) => this.tick(cx));
+        return;
+      }
+      this.openPopup(e, AGENT_POPUP, { view: "agent-popup", tab, target: summaryTarget(state, agent.program?.name ?? null), head }, "left");
+    };
+  }
 }
 
 // The bar for the faces to draw ({ section, face }, in the table's order), the settings button
 // at its right end. A zone with no face takes no room: the System Section keeps the right end.
-// open: what a press does, by item id or else by Section ({ system(e), agent(e), git(e, cx),
-// pr(e, cx) }); an item with neither has no press. settings: { press(e, edge), tip }, what a press
+// open: what a press does, by item id or else by Section ({ system(e), agent(e), limits(e, cx),
+// git(e, cx), pr(e, cx) }); an item with neither has no press. settings: { press(e, edge), tip }, what a press
 // on the settings button or a right press on the bar does (edge "press" for the right press: the
 // bar is the element pressed, so the popup goes at the press) and the button's tooltip; without it
 // the button is drawn but does nothing.

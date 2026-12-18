@@ -20,7 +20,10 @@
 // (agent-popup-model.js usageShown), and reads again as it would without it. That check runs on a
 // draw, so one timer redraws at the drawn answer's ends (dayEnds). A tab with nothing
 // yet draws its parts' places as faint blocks until its first answer.
-// props: { key, lang, target, head, overlay }. The popup answers key with null when it closes.
+// props: { key, lang, tab, target, head, overlay }: tab the tab it opens on (agent-popup-model.js
+// openingTab: This session without one; the Status bar's limits item opens Accounts, whose reads
+// start from the first tick as after a press on its tab). The popup answers key with null when it
+// closes.
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
@@ -32,7 +35,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, openingTab, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -69,12 +72,18 @@ const ACCOUNTS_ID = "agent-accounts-rows";
 // The Accounts tab's columns of sums (agent-popup-model.js USAGE_SPANS) and how many account rows
 // its skeleton draws: a person's few account folders.
 const USAGE_COLUMNS = USAGE_SPANS.length, SKELETON_ACCOUNTS = 3;
-// A limit window's row, px: the window's id, its bar and its share, then the time left and the
-// pace in the rest. The share starts right after the bar, in a column as wide as "100%", so every
-// account's rows line up. The skeleton draws one account's two windows (5h and 7d).
-const LIMIT_ID_W = 24, LIMIT_BAR_W = 96, LIMIT_BAR_H = 6, LIMIT_PCT_W = 36, SKELETON_WINDOWS = 2;
+// A limit window's row, px: the window's name ("7 days Fable", cut short past its column), its bar
+// and its share, then the time left and the forecast in the rest. The share starts right after the
+// bar, in a column as wide as "100%", so every account's rows line up. The skeleton draws one
+// account's two windows (5h and 7d).
+const LIMIT_NAME_W = 84, LIMIT_BAR_W = 96, LIMIT_BAR_H = 6, LIMIT_PCT_W = 36, SKELETON_WINDOWS = 2;
+// An account's limits end in a line under them, this far below their last row, and the next
+// account starts this far below the line, px.
+const GROUP_GAP = 8;
 // The Accounts tab's rows of sums sit this far apart, px.
 const SUM_GAP = 8;
+// The forecast's colors by kind (agent-popup-model.js forecastOf); "reset" in the text's own.
+const FORECAST_COLORS = { out: "ansi3", unknown: "muted" };
 const BODY_H = AGENT_POPUP.height - HEAD_H - TABS_H;
 const PAD = 14;
 // The colors of the token mix (agent-popup-model.js MIX), and of a bar after a compaction.
@@ -87,7 +96,7 @@ export default class AgentPopup {
     this.overlay = p.overlay;
     this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
     this.head = p.head ?? null;
-    this.tab = "session";
+    this.tab = openingTab(p.tab);
     // The bar under the pointer in the shown tab's chart, by index, or null.
     this.bar = null;
     // What an earlier popup kept for this session, drawn at once and read again by the first run
@@ -391,23 +400,30 @@ function skeletonElement(t, body) {
       .child(faintList(t, TODAY_ROWS));
   }
   if (body.shape === "accounts") {
-    const cells = () => Array.from({ length: USAGE_COLUMNS }, () => div().w(SPAN_W).flex_none().flex().justify_end().child(div().h(8).w(44).rounded(4).bg(t.border)));
+    const bar = (width) => div().h(8).w(width).max_w_full().rounded(4).bg(t.border);
+    const cells = () => Array.from({ length: USAGE_COLUMNS }, () => div().w(SPAN_W).flex_none().flex().justify_end().child(bar(44)));
     const sums = (width) => h_flex().h(ROW_H).flex_none().gap(SUM_GAP).items_center().min_w(0)
-      .child(div().flex_1().min_w(0).child(div().h(8).w(width).max_w_full().rounded(4).bg(t.border)))
+      .child(div().flex_1().min_w(0).child(bar(width)))
       .children(cells());
+    // A title on the left and its note on the right, as headRow draws them.
+    const head = (left, right) => h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0)
+      .child(bar(left)).child(div().flex_1()).child(bar(right));
     return frame.px(PAD).gap(BLOCK_GAP)
       .child(v_flex().id("agent-skeleton-limits").flex_none().gap(TITLE_GAP)
-        .child(faintRow(t, 96))
-        .child(v_flex().flex_none().gap(2)
-          .child(faintRow(t, NAME_BARS[0]))
+        .child(head(64, 220))
+        .child(v_flex().flex_none().gap(2).pb(GROUP_GAP).border_b(1).border_color(t.border)
+          .child(head(NAME_BARS[0], 120))
           .children(Array.from({ length: SKELETON_WINDOWS }, (_, i) => h_flex().id("agent-skeleton-limit-" + i).h(ROW_H).flex_none().gap(8).items_center()
-            .child(div().w(LIMIT_ID_W).flex_none().child(div().h(8).w(18).rounded(4).bg(t.border)))
+            .child(div().w(LIMIT_NAME_W).flex_none().child(bar(36)))
             .child(div().w(LIMIT_BAR_W).h(LIMIT_BAR_H).flex_none().rounded(3).bg(t.border))
-            .child(div().w(LIMIT_PCT_W).flex_none().flex().justify_end().child(div().h(8).w(28).rounded(4).bg(t.border)))
-            .child(div().h(8).w(120).flex_none().rounded(4).bg(t.border))))))
-      .child(v_flex().id("agent-skeleton-table").flex_none().gap(SUM_GAP)
-        .child(sums(60))
-        .children(Array.from({ length: SKELETON_ACCOUNTS }, (_, i) => sums(NAME_BARS[i]))));
+            .child(div().w(LIMIT_PCT_W).flex_none().child(bar(28)))
+            .child(div().flex_1().min_w(0).child(bar(110)))
+            .child(bar(90))))))
+      .child(v_flex().id("agent-skeleton-table").flex_none().gap(TITLE_GAP)
+        .child(head(160, 200))
+        .child(v_flex().flex_none().gap(SUM_GAP)
+          .child(sums(60))
+          .children(Array.from({ length: SKELETON_ACCOUNTS }, (_, i) => sums(NAME_BARS[i])))));
   }
   // The common summary's shape: one line of savings, TOP_ROWS costly requests, a tool result.
   return frame.px(PAD).gap(BLOCK_GAP)
@@ -466,62 +482,91 @@ function axisElement(t, id, axis, inset) {
     .child(div().id(id + "-to").flex_none().child(axis.to));
 }
 
-// One row of the Accounts tab: the name, then a cell a span, numbers right-aligned; tips: a
-// tooltip a cell or null (the header row's).
-function spanRow(t, id, label, cells, font, muted, tips = []) {
+// One row of a table of sums: the name, then a cell a span, numbers right-aligned; tips: a
+// tooltip a cell or null. head: the table's heading row, its title semibold and the spans' words
+// in muted.
+function spanRow(t, id, label, cells, font, head, tips = []) {
   const cell = (i) => (tips[i] ? tip(div(), tips[i], id + "-" + i) : div());
   return h_flex().id(id).h(ROW_H).flex_none().gap(SUM_GAP).items_center().min_w(0)
-    .when(muted, (el) => el.text_color(t.muted))
-    .child(div().flex_1().min_w(0).truncate().child(label))
-    .children(cells.map((one, i) => cell(i).w(SPAN_W).flex_none().truncate().text_right().font_family(font ?? "JetBrains Mono").child(one)));
+    .child(div().flex_1().min_w(0).truncate().when(head, (el) => el.font_semibold()).child(label))
+    .children(cells.map((one, i) => cell(i).w(SPAN_W).flex_none().truncate().text_right()
+      .when(head, (el) => el.text_color(t.muted))
+      .when(!head, (el) => el.font_family(font ?? "JetBrains Mono")).child(one)));
 }
 
-// The note stays at the top; the limits, the header row, the rows and the notes under them scroll
-// when they are taller than the tab, with a scrollbar over them: the overlay keeps the height it
-// opened with, so without it the last rows end cut at the popup's bottom edge. The limits come
-// first: on a subscription they, not the money, are what runs out. The area is a plain
-// overflow_y_scroll() with the bar laid over it, as ui.js scrollText's is, and runs to the popup's
-// right edge so the bar sits in the padding, off the numbers.
+// A part's title line: the title semibold on the left, a note at 11.5px in muted on the right,
+// the note cut short before the title is.
+function headRow(t, id, title, note) {
+  return h_flex().id(id).h(ROW_H).flex_none().gap(8).items_center().min_w(0)
+    .child(div().flex_none().font_semibold().child(title))
+    .child(div().flex_1())
+    .when(Boolean(note), (el) => el.child(div().id(id + "-note").flex_initial().min_w(0).truncate().text_size(SMALL).text_color(t.muted).child(note)));
+}
+
+// The note stays at the top; the limits, the sums and the notes under them scroll when they are
+// taller than the tab, with a scrollbar over them: the overlay keeps the height it opened with, so
+// without it the last rows end cut at the popup's bottom edge. The limits come first: on a
+// subscription they, not the money, are what runs out. The area is a plain overflow_y_scroll()
+// with the bar laid over it, as ui.js scrollText's is, and runs to the popup's right edge so the
+// bar sits in the padding, off the numbers.
 function accountsElement(t, body, font) {
   return v_flex().id("agent-accounts").h(BODY_H).flex_none().py(10).gap(BLOCK_GAP).overflow_hidden()
     .when(Boolean(body.note), (el) => el.child(div().flex_none().px(PAD).child(noteElement(t, "agent-usage-note", body.note))))
     .child(div().relative().flex_1().min_h(0).w_full()
       .child(v_flex().id(ACCOUNTS_ID).size_full().px(PAD).gap(BLOCK_GAP).overflow_y_scroll()
         .when(Boolean(body.limits), (el) => el.child(limitsElement(t, body.limits, font)))
-        .child(v_flex().id("agent-accounts-table").flex_none().gap(SUM_GAP)
-          .child(spanRow(t, "agent-accounts-head", body.heads[0], body.heads.slice(1), null, true, body.headTips.slice(1)))
-          .children(body.rows.map((row, i) => spanRow(t, "agent-account-sums-" + i, row.label, row.cells, font, false))))
-        .when(body.foot.length > 0, (el) => el.child(v_flex().id("agent-accounts-foot").flex_none().gap(ROW_GAP)
+        .child(sumsElement(t, body.sums, font))
+        .when(body.foot.length > 0, (el) => el.child(v_flex().id("agent-accounts-foot").flex_none().gap(ROW_GAP).pt(GROUP_GAP).border_t(1).border_color(t.border)
           .children(body.foot.map((line, i) => noteElement(t, "agent-accounts-foot-" + i, line))))))
       .child(Scrollbar.vertical(ACCOUNTS_ID).absolute().inset_0()));
 }
 
-// The accounts' limits: per account its name, with the plan and how old the values are on the
-// right (the whole line in the tooltip, as a long name is cut), then a row a window, then why the
-// last read failed (alone when there are no values).
+// The sums: the title line, then each table (agent-popup-model.js accountsModel tables) under its
+// heading row, the money columns' headings with their tooltips.
+function sumsElement(t, sums, font) {
+  return v_flex().id("agent-accounts-table").flex_none().gap(TITLE_GAP)
+    .child(headRow(t, "agent-sums~title", sums.title, sums.hint))
+    .child(v_flex().flex_none().gap(BLOCK_GAP).children(sums.tables.map((table) => v_flex().id("agent-sums-" + table.id).flex_none().gap(SUM_GAP)
+      .child(spanRow(t, "agent-sums-head-" + table.id, table.title, table.heads, null, true, table.tips))
+      .children(table.rows.map((row, i) => spanRow(t, "agent-account-sums-" + table.id + "-" + i, row.label, row.cells, font, false))))));
+}
+
+// The accounts' limits: the title line with how the forecasts are made, then per account its name
+// semibold, with the plan and how old the values are on the right (the whole line in the tooltip,
+// as a long name is cut), a row a window, why the last read failed (alone when there are no
+// values), and a line under them.
 function limitsElement(t, limits, font) {
   return v_flex().id("agent-limits").flex_none().gap(TITLE_GAP)
-    .child(sectionTitle(t, limits.title, null).id("agent-limits~title"))
-    .child(v_flex().flex_none().gap(SUM_GAP).children(limits.accounts.map((account, i) => v_flex().id("agent-limit-account-" + i).flex_none().gap(2)
+    .child(headRow(t, "agent-limits~title", limits.title, limits.hint))
+    .child(v_flex().flex_none().gap(GROUP_GAP).children(limits.accounts.map((account, i) => v_flex().id("agent-limit-account-" + i).flex_none().gap(2)
+      .pb(GROUP_GAP).border_b(1).border_color(t.border)
       .child(tip(h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0), account.tip, "agent-limit-head-" + i)
-        .child(div().flex_1().min_w(0).truncate().child(account.label))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().child(account.label))
         .when(Boolean(account.age), (el) => el.child(div().flex_none().text_size(SMALL).text_color(t.muted).child(account.age))))
       .children(account.windows.map((one, j) => limitRow(t, one, i + "-" + j, font)))
       .when(Boolean(account.fail), (el) => el.child(noteElement(t, "agent-limit-fail-" + i, account.fail))))));
 }
 
-// A window's row: its id, the bar and the share in the Status bar's warning colors, the time left
-// with the exact reset in its tooltip, and the pace in words, a fast one in the warning color.
+// A window's row: its name, the bar and the share in the Status bar's warning colors, the time left
+// with the exact reset in its tooltip, and the forecast at the right end. A window whose reset has
+// passed shows, in muted, that its use since is unknown in place of the bar, and its share before
+// at the right end.
 function limitRow(t, one, key, font) {
+  const row = h_flex().id("agent-limit-" + key).h(ROW_H).flex_none().gap(8).items_center().min_w(0)
+    .child(div().id("agent-limit-name-" + key).w(LIMIT_NAME_W).flex_none().truncate().text_color(t.muted).child(one.name));
+  if (one.past) {
+    return row
+      .child(tip(div().flex_1().min_w(0).truncate().text_color(t.muted), one.tip, "agent-limit-left-" + key).child(one.past.text))
+      .child(div().id("agent-limit-before-" + key).flex_none().text_color(t.muted).child(one.past.before));
+  }
   const tone = one.tone ? t[TONE_COLORS[one.tone]] ?? t.accent : null;
-  const warn = t[TONE_COLORS.warn] ?? t.foreground;
-  return h_flex().id("agent-limit-" + key).h(ROW_H).flex_none().gap(8).items_center().min_w(0)
-    .child(div().w(LIMIT_ID_W).flex_none().text_color(t.muted).font_family(font ?? "JetBrains Mono").child(one.id))
+  const forecast = one.forecast ? t[FORECAST_COLORS[one.forecast.kind]] ?? t.foreground : null;
+  return row
     .child(div().id("agent-limit-bar-" + key).w(LIMIT_BAR_W).h(LIMIT_BAR_H).flex_none().rounded(3).overflow_hidden().bg(t.border)
       .child(div().id("agent-limit-fill-" + key).h(LIMIT_BAR_H).w(Math.round(one.share * LIMIT_BAR_W)).bg(tone ?? t.accent)))
     .child(div().id("agent-limit-percent-" + key).w(LIMIT_PCT_W).flex_none().font_family(font ?? "JetBrains Mono").when(Boolean(tone), (el) => el.text_color(tone)).child(one.percent))
     .child(tip(div().flex_1().min_w(0).truncate(), one.tip, "agent-limit-left-" + key).child(one.left ?? ""))
-    .when(Boolean(one.pace), (el) => el.child(div().id("agent-limit-pace-" + key).flex_none().text_color(one.pace.kind === "fast" ? warn : t.muted).child(one.pace.word)));
+    .when(Boolean(one.forecast), (el) => el.child(div().id("agent-limit-forecast-" + key).flex_none().text_color(forecast).child(one.forecast.text)));
 }
 
 function sectionTitle(t, title, note) {
