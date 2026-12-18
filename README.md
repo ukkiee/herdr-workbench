@@ -1211,7 +1211,8 @@ the agent's.
   days: `16 hours`). The value never dims, however old it is and after a failed read: the
   tooltip says how old it is, and a limit whose reset has passed says so (`reset 06:59`). When a
   read fails, the tooltip gives the reason first, then the limits read before and how long ago
-  they were fetched.
+  they were fetched. Pressing it opens the Agent popup on Accounts, where each account's limits
+  are laid out.
 - **Version**: the agent's version.
 
 Claude Code starts a session's record with its first message. Until then the model item shows the
@@ -1280,7 +1281,8 @@ read for it. Pressing it opens the Agent popup, its header the name once; This s
 `This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
 Claude Code agent after it, the tokens count on from where they were.
 
-- **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
+- **Press an Agent item** to open the Agent popup right above it, with three tabs, on This
+  session; the usage limits item opens it on Accounts. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A
   press after the agent's terminal started another program (Codex in place of Claude Code, or
   Claude Code again) opens nothing and reads the agent again.
@@ -1329,17 +1331,25 @@ Claude Code agent after it, the tokens count on from where they were.
     use, never `$0.00`; then the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each. Open across midnight, the tab drops the day before's sums
     at midnight and reads again.
-  - **Accounts**: first each account's usage limits, a row a window: a small bar of the share
-    used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has
-    passed, the exact time in the tooltip) and the pace, the share used against the share of the
-    window gone (`Fast pace`, `On pace`, `Easy pace`; none in the window's first 10%). The bar
-    and the share turn yellow from 75% and red from 90%, as on the Status bar. When a read of an
-    account's limits fails, the reason shows under the values read before. Under the limits, per
-    account, today, 7 days, 30 days and all, large token counts in short units (`9.2B`). A Codex account no folder is signed in to shows as
+  - **Accounts**: first each account's usage limits, a row a window: its name (`7 days`, or `7 days
+    total` and `7 days Fable` when Claude Code keeps a model's own weekly limit), a small bar of the
+    share used, the share (`42%`), the time to the reset (`resets in 2h 13m`, the exact time in the
+    tooltip) and a forecast at the pace up to when the value was read: `about 80% at the reset`,
+    `runs out in about 3h 10m` in yellow, or `may have run out by now` when at that pace it ran out
+    after the value was read. The title line says the forecasts are estimates; there is none in the
+    window's first 10%. A window whose reset has passed shows no bar, only `use since the reset
+    unknown` and the share before (`was 4%`). The bar and the share turn yellow from 75% and red from
+    90%, as on the Status bar. How old the values are reads in words (`as of 19 minutes ago`). When a
+    read of an account's limits fails, the reason shows under the values read before. Under the
+    limits, the sums per account, today, 7 days, 30 days and all, at API list prices and apart from
+    what a subscription bills: an account with any sum at a list price, or with no use at all, under
+    `List-price amount`, one with tokens and no list price under `Tokens without a list price`, whatever
+    its agent, large token counts in short units (`9.2B`); `–` means no use
+    recorded. A Codex account no folder is signed in to shows as
     `Codex · another account`, a Claude Code account folder the list no longer has
     (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
     before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
-    the limits, the rows and the notes scroll.
+    the limits, the sums and the notes scroll.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;

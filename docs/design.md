@@ -80,10 +80,14 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   한 줄을 보인다. Agent Section 아래에 계정 폴더 목록과 추가 단추가 있다.
 - **Agent popup** (`view-agent-popup.js`, 내용은 `agent-popup-model.js`): Agent 항목을 누르면 그 위에 뜨는 560×470 팝업.
   머리줄 아래 This session, Today, Accounts 세 탭이고, 탭의 값은 node 도우미(`session-helper.js`와 Codex의 `codex-summary.js`, Pi·omp의 `pi-summary.js`, OpenCode의 `opencode-summary.js`, `usage-index.js`)가
-  돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다. Accounts 탭은 한도 줄, 머리 줄, 계정 줄, 발 줄을 스크롤 막대를 겹친
-  스크롤 영역 하나에 두고, 한도를 금액 위에 둔다(구독에서 먼저 닿는 제약이 한도라서). 한도 창의 속도 판정 문턱은
-  `agent-popup-model.js`의 `PACE` 한 곳이고, 지난 비율은 쓴 비율을 받은 시각(`fetchedAt`)으로 재어 같은 순간의 두 비율을
-  견준다(그리는 시각으로 재면 새 값 없이도 `빠름`이 `여유`로 바뀐다), 경고색 문턱은 Status bar와 같은 `status-face.js`의 `limitTone`이다. overlay가 처음 높이를 지키므로, 그러지 않으면 몸통보다 긴 계정 목록의 뒤가 잘려 닿을 수 없다.
+  돌려준 요약이다. node가 없으면 세 탭이 모두 꺼진다. 사용 한도 항목은 Accounts 탭으로, 다른 Agent 항목은 This session 탭으로
+  연다(`props.tab`, `openingTab`). Accounts 탭은 한도, 합계 표 둘(정가 있는 금액, 정가 없는 토큰), 발 줄을 스크롤 막대를 겹친
+  스크롤 영역 하나에 두고, 한도를 금액 위에 둔다(구독에서 먼저 닿는 제약이 한도라서). 한도 창의 예측은 기록한 값이 아니라
+  계산한 값이라(ADR 0014) 문구에 `약`을 붙이고 제목 줄에 추정 방법을 적는다. 예측을 내기 시작하는 문턱은
+  `agent-popup-model.js`의 `PACE` 한 곳이고, 지난 시간은 쓴 비율을 받은 시각(`fetchedAt`)으로 재어 같은 순간의 두 값을
+  견준다(그리는 시각으로 재면 새 값 없이도 예측이 늦춰진다). 초기화가 지난 창은 그 비율이 끝난 창의 값이라 막대 대신
+  `초기화 이후 사용량 미확인`과 이전 비율을 보인다. 모델별 주간 한도(`limits[]`의 `weekly_scoped`)는 `windows`와 따로 두어 Status bar의
+  사용 한도 항목은 그대로다. 경고색 문턱은 Status bar와 같은 `status-face.js`의 `limitTone`이다. overlay가 처음 높이를 지키므로, 그러지 않으면 몸통보다 긴 계정 목록의 뒤가 잘려 닿을 수 없다.
   팝업은 열 때마다 새 인스턴스라, 세션 요약은 모듈 상태(`agent-popup-model.js`의 `rememberSession`)에 남겨 같은 세션으로
   다시 연 팝업이 첫 그림부터 보이게 한다. 요약이 있는 답만 남긴다. Today·Accounts도 마지막 좋은 답(`rememberUsage`)을 남겨 먼저 그리고, 열 때마다 새로 읽는다. 한도는 색인 답과 따로 남겨, 한도 읽기가 성공할 때마다 그 값만 바뀐다. 합계는 고른
   폴더·찾은 계정 폴더·현지 날짜에 매여 있어, 셋이 같을 때만 남긴 답을 그린다(`usageShown`). 아무것도 없는
