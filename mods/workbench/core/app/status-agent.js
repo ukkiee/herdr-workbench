@@ -14,7 +14,7 @@ import { followAgent, agentKind } from "../domain/active-session.js";
 import { readerOf, readerByKey } from "../domain/agent-readers.js";
 import { modelName, windowOf, PRICES_AS_OF } from "../domain/claude-models.js";
 import { readAccounts } from "./agent-accounts.js";
-import { pidOf, findSession, readRecord, takeRecord, lookBack } from "./claude-session.js";
+import { pidOf, findSession, readRecord, takeRecord, lookBack, askedModel } from "./claude-session.js";
 import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 import { findRollout, readRollout, takeRollout, limitsOf as codexLimits } from "./codex-session.js";
 import { readRemoteAgent } from "./claude-remote.js";
@@ -311,6 +311,8 @@ async function accountLimits(port, kept, account, now) {
 //            reader fills too
 //   version  { version, agent }
 // A remote state (machine set) has no tokens and no limits: its read is the last answer alone.
+// A Claude Code session with no response read has no context, cache or tokens yet, and its model is
+// what its newest request asked for, or before the first message the name alone (beforeAnswer).
 export function agentValues(state, agent, now) {
   if (state?.unread) return unreadValues(state, agent);
   if (!state?.session) return waitingValues(state, agent);
@@ -341,7 +343,7 @@ function claudeValues(state, agent, now) {
   const who = program.name ?? readerByKey("claude").name;
   const version = last?.version ?? state.session.version;
   const limits = limitsValue(state, who, now);
-  if (!last) return { model: null, context: null, cache: null, tokens: null, limits, version: version ? { version, agent: who } : null };
+  if (!last) return { model: beforeAnswer(state.record, who, agent), context: null, cache: null, tokens: null, limits, version: version ? { version, agent: who } : null };
   const window = windowOf(last.model, last.requested);
   const until = last.cacheFrom + (TTL_MS[last.ttl] ?? TTL_MS["5m"]);
   return {
@@ -352,6 +354,17 @@ function claudeValues(state, agent, now) {
     limits,
     version: version ? { version, agent: who } : null,
   };
+}
+
+// The model item of a Claude Code session with no response read: the model and effort its newest
+// request asked for (claude-session.js askedModel), written as the message was sent; before the
+// first message, when Claude Code has written no record yet, the name alone, which a press opens
+// This session on (it says the session has no record yet).
+function beforeAnswer(record, who, agent) {
+  const asked = askedModel(record);
+  if (!asked) return unreadValues({ name: who }, agent).model;
+  const program = agent?.program ?? {};
+  return { name: modelName(asked.model), model: asked.model, effort: asked.effort, agent: who, icon: program.icon ?? null, tint: program.tint !== false };
 }
 
 // Whether a record counts anything: one read past its start counts from its first response, and a

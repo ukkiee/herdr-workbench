@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
-import { pidOf, findSession, projectFolder, readRecord, takeRecord, lookBack, RECORD_MAX } from "./claude-session.js";
+import { pidOf, findSession, projectFolder, readRecord, takeRecord, lookBack, askedModel, RECORD_MAX } from "./claude-session.js";
 
 const base = realpathSync(tempDir("claude-session-"));
 const shExec = async (command, args, options) => {
@@ -96,6 +96,22 @@ let record;
   // from its request's start for the request's TTL.
   assert.deepEqual(record.last, { model: "claude-opus-5-5", requested: "claude-opus-5-5", effort: "high", version: "2.1.300", at: T0 + 65000,
     context: 2 + 1000 + 120000, cacheFrom: T0 + 60000, ttl: "1h" });
+}
+
+// A message sent with no response yet: the record holds its requests alone, and the newest names
+// the model and effort asked for. A request naming no effort: the model alone. No request: nothing.
+{
+  const asking = join(sub.path, "projects", "-work-my-repo-x", "0000-asking.jsonl");
+  const asks = (id, at, model, effort) => JSON.stringify({ ...JSON.parse(request(id, at)), params: { model, max_tokens: 64000, output_config: { effort } } });
+  writeFileSync(asking, [user("hello"), asks("r1", T0, "claude-sonnet-5-5", "low"), asks("r2", T0 + 1000, "claude-opus-5-5", "xhigh"), ""].join("\n"));
+  const asked = takeRecord(null, (await readRecord(port, asking, null)).chunk);
+  assert.equal(asked.last, null);
+  assert.deepEqual(askedModel(asked), { model: "claude-opus-5-5", effort: "xhigh" });
+  writeFileSync(asking, [user("hello"), request("r1", T0), ""].join("\n"));
+  assert.deepEqual(askedModel(takeRecord(null, (await readRecord(port, asking, null)).chunk)), { model: "claude-opus-5-5", effort: null });
+  writeFileSync(asking, [user("hello"), ""].join("\n"));
+  assert.equal(askedModel(takeRecord(null, (await readRecord(port, asking, null)).chunk)), null);
+  assert.equal(askedModel(null), null, "no record file yet");
 }
 
 // Unchanged: nothing read again.

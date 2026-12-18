@@ -2344,6 +2344,15 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   같은 message id·request id·usage로 여러 줄이라 한 번만 세고(최근 64개 id를 기억), `<synthetic>` 줄과 sidechain 줄은 세지
   않는다. 캐시는 응답이 쓰인 때가 아니라 그 응답의 `requestRef`가 가리키는 api-request 줄의 시각부터 산다. 창 크기·자동 압축
   지점·정가는 모델 id로 `claude-models.js`가 정한다(기록에 창 크기가 없다).
+- **첫 응답 전의 모델은 요청 줄에서 읽고, 첫 메시지 전에는 이름만 보인다**(`claude-session.js`의 `askedModel`,
+  `status-agent.js`의 `beforeAnswer`). Claude Code는 세션 기록을 첫 메시지를 보낼 때 처음 쓰므로, 그 전에는
+  `sessions/<pid>.json`만 있고 기록 읽기는 `@@missing`을 받는다. 메시지를 보내면 api-request 줄이 응답보다 먼저
+  쓰이고, 그 `params.model`과 `params.output_config.effort`가 이 메시지가 고른 모델과 effort다. 그래서 읽은 응답이
+  없으면 가장 새 요청 줄의 모델과 effort를 model 항목에 보이고, 컨텍스트·캐시·토큰은 응답이 올 때까지 없다. 요청
+  줄도 없으면(첫 메시지 전, 그리고 응답만 받아 오는 다른 기계의 읽기(`claude-remote.js`)에서 첫 응답 전) model 항목은 Herdr가 그 프로그램에 준 이름과 아이콘만, 흐리지 않게 보인다. 한도와
+  버전만 남은 막대는 읽기가 멈춘 것처럼 보이기 때문이다. 이름을 누르면 다른 Agent 항목처럼 Agent popup이 열리고,
+  이 세션 탭이 기록이 아직 없다고 말한다(`status.agent.missing`). 설정의 `model`(`opus` 같은 별칭일 수 있다)이나 `--model`로 모델을 짐작하지
+  않는다: 별칭은 버전을 말하지 않고, 사용자·프로젝트·로컬 설정과 환경 변수의 우선순위를 따라 해야 한다(ADR 0014).
 - **구독 한도는 Claude Code의 캐시에서 `awk`로 두 키만 꺼낸다**(`claude-limits.js`, [ADR 0014](adr/0014-agent-values-come-from-records-and-caches.md)). 계정의 `.claude.json`(기본 계정
   `~/.claude`는 옆의 `~/.claude.json`)은 1 MiB를 넘게 자라므로, `cachedUsageUtilization`과 `oauthAccount` 두 최상위 키의
   줄만 출력한다. 문서 없는 내부 캐시라 키가 없거나 모양이 다르면 짐작하지 않고 failed다. 60초(`LIMITS_MS`)마다 읽는다.
