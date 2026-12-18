@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
-import { agentHead, agentTabs, openingTab, popupHead, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord,
+import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord,
   rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator } from "../../../core/i18n/i18n.js";
@@ -31,6 +31,15 @@ const t = translator("en");
   assert.equal(popupHead(agentHead(items), null, t).tip, "$0.50 at API list prices");
   assert.equal(popupHead(agentHead(items), null, translator("ko")).tip, "API 정가 환산 $0.50");
   assert.equal(popupHead(null, { totals: { tokens: 5, cost: null } }, t).tip, null, "no money, no tooltip");
+}
+
+// The summary the header sums up: one the popup read itself on any tab; the one an earlier popup
+// kept only under This session, which draws it, as Today and Accounts don't read it again.
+{
+  const kept = { totals: { tokens: 1e6, cost: 6.5 } }, own = { totals: { tokens: 2.1e6, cost: 7 } };
+  assert.deepEqual(["session", "today", "accounts"].map((tab) => headSummary({ tab, summary: kept, recalled: kept })), [kept, null, null]);
+  assert.deepEqual(["session", "today", "accounts"].map((tab) => headSummary({ tab, summary: own, recalled: kept })), [own, own, own]);
+  assert.equal(headSummary({ tab: "session", summary: null, recalled: null }), null);
 }
 
 // Money under a cent doesn't read as free.
@@ -521,6 +530,19 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.equal(forecast(0.5, 150, t, NOW, "7d_opus"), null, "a window of an unknown length");
   assert.deepEqual(forecast(0, 150), { kind: "reset", text: "about 0% at the reset" }, "nothing used");
 
+  // When the tab is to be drawn again: the first time a row changes by the clock alone, the
+  // forecast's running out (it turns "may have run out") or else the reset (it turns past).
+  const turn = (windows, fetchedAt = NOW, scoped = []) => accountsModel({ usage: kept(), limits: { "/home/someone/.claude": { at: NOW, limits: { windows, scoped, plan: null, fetchedAt }, fail: null } }, home: "/home/someone" }, t, NOW).turn;
+  assert.equal(turn([{ id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }]), NOW + 50 * MIN, "runs out 50 minutes from now");
+  assert.equal(turn([{ id: "5h", used: 0.4, resetsAt: NOW + 150 * MIN }]), NOW + 150 * MIN, "not before the reset");
+  assert.equal(turn([{ id: "5h", used: 0.75, resetsAt: NOW + 90 * MIN }], NOW - 60 * MIN), NOW + 90 * MIN, "may have run out already: the reset");
+  assert.equal(turn([{ id: "5h", used: 0.9, resetsAt: NOW + 271 * MIN }]), NOW + 271 * MIN, "no forecast: the reset");
+  assert.equal(turn([{ id: "7d", used: 0.5, resetsAt: NOW + 30 * MIN }, { id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }]), NOW + 30 * MIN, "the first of them");
+  assert.equal(turn([{ id: "7d", used: 0.1, resetsAt: NOW + 5 * 1440 * MIN }], NOW, [{ id: "7d", model: "Fable", used: 0.6, resetsAt: NOW + 5 * 1440 * MIN }]), NOW - 2 * 1440 * MIN + 2 * 1440 * MIN / 0.6,
+    "a model's own limit counts");
+  assert.equal(turn([{ id: "5h", used: 0.5, resetsAt: null }, { id: "7d", used: 0.5, resetsAt: NOW - 1000 }]), null, "nothing changes by the clock");
+  assert.equal(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, t, NOW).turn, null, "no limits read, the Codex limit without a reset");
+
   // The color: the Status bar's, from 75% and from 90% used.
   const tone = (used) => one({ id: "7d", used, resetsAt: null }).tone;
   assert.deepEqual([tone(0.74), tone(0.75), tone(0.89), tone(0.9), tone(1.2)], [null, "warn", "warn", "bad", "bad"]);
@@ -550,6 +572,21 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [codex] } }), limits: null, home: "/home/someone" }, t, NOW);
   assert.deepEqual(m.limits.accounts[0].windows.map((one) => [one.name, one.percent, one.left, one.forecast?.kind ?? null]), [["5 hours", "56%", "resets in 2h 30m", "out"], ["7 days", "10%", null, null]]);
   assert.equal(m.limits.accounts[0].age, "plus plan · as of 1 minute ago");
+}
+
+// The table goes by the sums, not the agent: a Claude account with tokens and no price in the
+// tokens table, a Codex account with no use in the money table. Every model's own limit is drawn,
+// in the order read.
+{
+  const H = 3600000;
+  const unpriced = sum(3000, 0, 3000), none = sum(0, 0);
+  const claude = { ...USAGE.accounts[0], today: unpriced, week: unpriced, month: unpriced, all: unpriced };
+  const codex = { ...USAGE.accounts[2], today: none, week: none, month: none, all: none, limits: null };
+  const scoped = [{ id: "7d", model: "Fable", used: 0.6, resetsAt: NOW + 57 * H }, { id: "7d", model: "Sonnet", used: 0.2, resetsAt: NOW + 57 * H }];
+  const limits = { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.5, resetsAt: NOW + 57 * H }], scoped, plan: null, fetchedAt: NOW }, fail: null } };
+  const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [claude, codex] } }), limits, home: "/home/someone" }, t, NOW);
+  assert.deepEqual(m.sums.tables.map((table) => [table.id, table.rows.map((row) => row.label)]), [["money", ["Codex · ~/.codex"]], ["tokens", ["Claude · ~/.claude"]]]);
+  assert.deepEqual(m.limits.accounts[0].windows.map((row) => [row.name, row.percent]), [["7 days total", "50%"], ["7 days Fable", "60%"], ["7 days Sonnet", "20%"]]);
 }
 
 // The tab a popup opens on: This session without one, the tab given, a TypeError for any other.

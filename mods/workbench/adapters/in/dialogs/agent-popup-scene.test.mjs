@@ -635,7 +635,9 @@ let spec;
   for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
     const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN }];
-    const scoped = [{ id: "7d", model: "Sonnet", used: 0.99, resetsAt: clock + (6 * 1440 + 23 * 60 + 59) * MIN }];
+    // The model's own 7-day limit read with 23 hours 59 minutes left at 87%: the longest name and
+    // a forecast of running out, in hours and minutes.
+    const scoped = [{ id: "7d", model: "Sonnet", used: 0.87, resetsAt: clock + (23 * 60 + 59) * MIN }];
     const limits = { "/home/someone/.claude": { at: clock, limits: { windows, scoped, plan: null, fetchedAt: clock }, fail: null },
       "/home/someone/.claude-old": { at: clock, limits: { windows: [{ id: "5h", used: 0.95, resetsAt: clock + 90 * MIN }], plan: null, fetchedAt: clock - 60 * MIN }, fail: null } };
     const usage = { ...USAGE, accounts: [USAGE.accounts[0], { ...USAGE.accounts[0], path: "/home/someone/.claude-old" }] };
@@ -669,6 +671,9 @@ let spec;
       assert.ok(used <= width, lang + " " + key + ": " + used + " px of " + width);
     }
     assert.equal(textOf(one(drawn, "agent-limit-name-0-2")), lang === "en" ? "7 days Sonnet" : "7일 Sonnet");
+    // 8641 of 10080 minutes gone at 87%: all of it 9932.18 minutes after the start, 1291.18 from
+    // now, minutes rounded up.
+    assert.equal(textOf(one(drawn, "agent-limit-forecast-0-2")), tr("status.usage.runsOut", { time: tr("status.usage.spanHours", { h: 21, m: 32 }) }));
     assert.equal(textOf(one(drawn, "agent-limit-left-0-1")), lang === "en" ? "resets in 23h 59m" : "23시간 59분 뒤 초기화");
   }
 }
@@ -695,6 +700,78 @@ let spec;
   assert.equal(helperRuns().length, 0, "no session summary");
   assert.ok(one(popup.render(h.cx), "agent-account-sums-money-0"));
   popup.close();
+  forgetPopupMemory();
+}
+
+// An earlier popup kept this session's summary, and the session went on since. Opened on Accounts,
+// which doesn't read the summary again, the header sums up the bar's head, not the summary kept.
+// This session draws the summary kept, and the header with it, until its own read replaces both.
+{
+  forgetPopupMemory();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  runs = [];
+  const before = openPopup(spec);
+  await before.h.after0();
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await before.h.settle();
+  const keptTotal = textOf(one(before.popup.render(before.h.cx), "agent-popup-total"));
+  assert.equal(keptTotal, "1M tokens · $6.50");
+  before.popup.close();
+
+  runs = [];
+  const head = { ...spec.props.head, tokens: 2100000, cost: 0.45 };
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts", head } });
+  const total = () => textOf(one(popup.render(h.cx), "agent-popup-total"));
+  assert.equal(total(), "2.1M tokens · $0.45", "the bar's, not the summary kept");
+  press(find(popup.render(h.cx), "agent-tab-session")[0], h);
+  assert.equal(helperRuns().length, 1, "This session reads the summary again");
+  assert.equal(total(), keptTotal, "the summary the tab draws");
+  helperRuns()[0].done(sayJson({ ...SUMMARY, stamp: "77:9900:1:0:0:0", totals: { ...SUMMARY.totals, tokens: 2200000, cost: 7 } }));
+  await h.settle();
+  assert.equal(total(), "2.2M tokens · $7.00");
+  press(find(popup.render(h.cx), "agent-tab-accounts")[0], h);
+  assert.equal(total(), "2.2M tokens · $7.00", "this popup's own read, on any tab");
+  popup.close();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  forgetPopupMemory();
+}
+
+// Open on Accounts while a limit's forecast says it runs out and then its window resets: the tick
+// draws the tab again once at each, as nothing is read then; a clock set back before a draw sets
+// the time again.
+{
+  forgetPopupMemory();
+  runs = [];
+  execs = [];
+  const MIN = 60000, was = clock;
+  limitsOut = "@@usage\n" + JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: clock - MIN, utilization: { five_hour: { utilization: 90, resets_at: iso(clock + 60 * MIN) } } } }, null, 2).split("\n").slice(1, -1).join("\n") + "\n";
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await h.after0();
+  indexRuns()[0].done(sayJson(USAGE));
+  await h.settle();
+  const forecast = () => textOf(one(popup.render(h.cx), "agent-limit-forecast-0-0"));
+  assert.match(forecast(), /^runs out in about 26m$/);
+  // 239 of 300 minutes gone at 90% when read: all of it 265.56 minutes after the start.
+  const out = was - 240 * MIN + 239 * MIN / 0.9, reset = was + 60 * MIN;
+  const at = (ms) => { clock = ms; const notified = h.notified; popup.tick(h.cx); return h.notified - notified; };
+  assert.equal(at(out - 1000), 0, "before the forecast's time");
+  assert.equal(at(out + 1000), 1, "past it");
+  assert.equal(at(out + 2000), 0, "once");
+  assert.equal(forecast(), "may have run out by now");
+  assert.equal(at(reset - 1000), 0, "before the reset");
+  assert.equal(at(reset), 1, "at the reset");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-limit-left-0-0")), "use since the reset unknown");
+  assert.equal(at(reset + 60 * MIN), 0, "nothing left to change");
+  clock = out - 5000;
+  assert.match(forecast(), /^runs out in /, "the clock set back");
+  assert.equal(at(out + 1000), 1, "drawn again past the forecast's time");
+  popup.close();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  clock = was;
+  limitsOut = "@@usage\n";
   forgetPopupMemory();
 }
 

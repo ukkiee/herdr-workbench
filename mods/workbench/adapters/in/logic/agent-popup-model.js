@@ -109,7 +109,7 @@ export function nextRun(view, now) {
 
 // popupHead(head, summary, t) → { title, detail, total, tip }: the model and effort the bar shows,
 // the agent and its version, and the session's tokens and money: the summary's when there is one,
-// else the bar's; tip says the money is at API list prices, in the Status bar's words, as every
+// else the bar's (summary: headSummary's); tip says the money is at API list prices, in the Status bar's words, as every
 // sum of money in the popup is (null without money). head: what the bar handed over
 // (view-status-bar.js agentHead), or null.
 export function popupHead(head, summary, t) {
@@ -119,6 +119,19 @@ export function popupHead(head, summary, t) {
   const cost = summary ? summary.totals.cost : head?.cost ?? null;
   const total = tokens === null ? "" : cost === null ? t("status.agent.totalTokens", { tokens: compact(tokens) }) : t("status.agent.total", { tokens: compact(tokens), cost: money(cost) });
   return { title, detail, total, tip: cost === null ? null : t("status.listPriced", { cost: money(cost) }) };
+}
+
+// headSummary(view) → the session summary popupHead sums up, or null for the bar's head: one this
+// popup read itself, or the one an earlier popup kept (recallSession) while the This session tab
+// draws that same summary under it. On Today and Accounts the kept one may be far behind the bar,
+// as those tabs don't read the summary again, so until a read of its own the header is the bar's.
+// A read that failed keeps the summary it had, so the kept one stays the kept one.
+//   view: { tab, summary, recalled }: summary the popup's kept summary (readSummary's), recalled
+//   the one it was opened with, or null
+export function headSummary(view) {
+  const { tab, summary, recalled } = view;
+  if (!summary) return null;
+  return summary !== recalled || tab === "session" ? summary : null;
 }
 
 // sessionModel(view, t, now) → what the This session tab shows:
@@ -483,14 +496,33 @@ function windowName(id, model, whole, t) {
 // null without a length or a reset, once the reset has passed, at all of the limit used, or for a
 // value read before FROM of the window had gone.
 function forecastOf(one, fetchedAt, now, t) {
+  const pace = one.resetsAt !== null && one.resetsAt > now ? paceOf(one, fetchedAt) : null;
+  if (!pace) return null;
+  if (pace.out >= one.resetsAt) return { kind: "reset", text: t("status.usage.atReset", { percent: Math.round(pace.atReset * 100) }) };
+  if (pace.out > now) return { kind: "out", text: t("status.usage.runsOut", { time: durationWords(pace.out - now, t) }) };
+  return { kind: "unknown", text: t("status.usage.outUnknown") };
+}
+// The pace up to the reading: { out, atReset }, when all of the limit is used (Infinity at none
+// used) and the share used by the reset; null without a length or a reset, at all of it used, or
+// read before FROM of the window had gone.
+function paceOf(one, fetchedAt) {
   const length = windowLength(one.id);
-  if (length === null || one.resetsAt === null || one.resetsAt <= now || one.used >= 1) return null;
+  if (length === null || one.resetsAt === null || one.used >= 1) return null;
   const start = one.resetsAt - length, gone = fetchedAt - start;
   if (gone < PACE.from * length) return null;
-  const out = one.used > 0 ? start + gone / one.used : Infinity;
-  if (out >= one.resetsAt) return { kind: "reset", text: t("status.usage.atReset", { percent: Math.round((one.used * length / gone) * 100) }) };
-  if (out > now) return { kind: "out", text: t("status.usage.runsOut", { time: durationWords(out - now, t) }) };
-  return { kind: "unknown", text: t("status.usage.outUnknown") };
+  return { out: one.used > 0 ? start + gone / one.used : Infinity, atReset: one.used * length / gone };
+}
+// When a limit's row next changes by the clock alone, after now: its reset passing (windowRow's
+// past), or before that the time its forecast runs out ("out" turns "unknown"); null for neither.
+function rowTurn(one, fetchedAt, now) {
+  if (one.resetsAt === null || one.resetsAt <= now) return null;
+  const out = paceOf(one, fetchedAt)?.out ?? Infinity;
+  return out > now && out < one.resetsAt ? out : one.resetsAt;
+}
+// The first of rowTurn's over an account's windows and models' own limits, or null.
+function limitsTurn(limits, now) {
+  const turns = [...limits.windows, ...(limits.scoped ?? [])].map((one) => rowTurn(one, limits.fetchedAt, now)).filter((at) => at !== null);
+  return turns.length ? Math.min(...turns) : null;
 }
 // A span of time in two units at most, minutes rounded up so a window about to reset never reads
 // as reset: days and hours from a day, hours and minutes from an hour, else minutes.
@@ -553,7 +585,9 @@ const tableOf = (one) => (USAGE_SPANS.some((span) => one[span][0] > one[span][2]
 // accountsModel(view, t, now) → what the Accounts tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
 //   { kind: "accounts", note, limits: { title, hint, accounts: [limitsOf's] } or null,
-//     sums: { title, hint, tables: [{ id, title, heads, tips, rows: [{ label, cells }] }] }, foot: [line] }
+//     sums: { title, hint, tables: [{ id, title, heads, tips, rows: [{ label, cells }] }] }, foot: [line], turn }
+// turn: the first time after now a limit's row drawn changes by the clock alone (rowTurn), when
+// the tab is to be drawn again; null for none.
 // limits.hint says how the forecasts are made; sums.hint that the money is at API list prices and
 // apart from what a subscription bills. tables: SUM_TABLES' with any rows, each row in one of them
 // (tableOf); heads the spans' words; tips a tooltip a heading, a money column's saying its
@@ -567,6 +601,7 @@ export function accountsModel(view, t, now) {
   if (line) return line;
   const { usage, fail } = view.usage;
   const limited = [];
+  let turn = null;
   const rows = { money: [], tokens: [] };
   for (const one of usage.accounts) {
     const label = accountWords(one, view.home, t);
@@ -576,6 +611,8 @@ export function accountsModel(view, t, now) {
     const limits = where === "record" ? codexLimits(one.limits) : read?.limits ?? null;
     const shown = one.unassigned ? null : limitsOf(label, limits, read?.fail ?? null, now, t);
     if (shown) limited.push(shown);
+    const at = shown && limits ? limitsTurn(limits, now) : null;
+    if (at !== null && (turn === null || at < turn)) turn = at;
     const table = tableOf(one);
     rows[table].push({ label, cells: USAGE_SPANS.map((span) => cellWords(one[span], table === "tokens", t)) });
   }
@@ -593,7 +630,7 @@ export function accountsModel(view, t, now) {
     kind: "accounts", note: usageNote(usage, fail, t),
     limits: limited.length ? { title: t("status.item.limits"), hint: t("status.usage.limitsHint"), accounts: limited } : null,
     sums: { title: t("status.usage.sumsTitle"), hint: t("status.usage.sumsHint"), tables },
-    foot,
+    foot, turn,
   };
 }
 

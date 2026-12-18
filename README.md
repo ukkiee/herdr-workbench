@@ -1342,8 +1342,9 @@ Claude Code agent after it, the tokens count on from where they were.
     90%, as on the Status bar. How old the values are reads in words (`as of 19 minutes ago`). When a
     read of an account's limits fails, the reason shows under the values read before. Under the
     limits, the sums per account, today, 7 days, 30 days and all, at API list prices and apart from
-    what a subscription bills: accounts with list prices under `List-price amount`, the others (Codex)
-    under `Tokens without a list price`, large token counts in short units (`9.2B`); `–` means no use
+    what a subscription bills: an account with any sum at a list price, or with no use at all, under
+    `List-price amount`, one with tokens and no list price under `Tokens without a list price`, whatever
+    its agent, large token counts in short units (`9.2B`); `–` means no use
     recorded. A Codex account no folder is signed in to shows as
     `Codex · another account`, a Claude Code account folder the list no longer has
     (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted

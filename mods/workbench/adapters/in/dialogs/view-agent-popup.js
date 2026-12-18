@@ -18,7 +18,8 @@
 // Today's and Accounts' last good answer outlives it too (rememberUsage): the next popup draws it
 // while the account folders chosen, the folders found and the local day are the same
 // (agent-popup-model.js usageShown), and reads again as it would without it. That check runs on a
-// draw, so one timer redraws at the drawn answer's ends (dayEnds). A tab with nothing
+// draw, so one timer redraws at the drawn answer's ends (dayEnds), and the tick draws Accounts
+// again when one of its limits' rows changes by the clock (a reset or a forecast's time). A tab with nothing
 // yet draws its parts' places as faint blocks until its first answer.
 // props: { key, lang, tab, target, head, overlay }: tab the tab it opens on (agent-popup-model.js
 // openingTab: This session without one; the Status bar's limits item opens Accounts, whose reads
@@ -35,7 +36,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, openingTab, agentTabs, popupHead, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, openingTab, agentTabs, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -106,6 +107,9 @@ export default class AgentPopup {
     const recalled = this.target.path ? recallSession(this.target) : null;
     this.kept = recalled ? { ...recalled, stamp: null } : null;
     this.recheck = { summary: Boolean(this.kept) };
+    // The summary drawn from that, which the header leaves to the bar's head off This session
+    // until this popup reads its own (agent-popup-model.js headSummary).
+    this.recalledSummary = recalled?.summary ?? null;
     // The Today and Accounts tabs': the index's last answer, the account folders found that it was
     // run on, the Claude accounts' limits, and the account folders chosen that all three were read
     // for; recalled what an earlier popup left (recallUsage), drawn until this popup's own answer.
@@ -118,6 +122,9 @@ export default class AgentPopup {
     // draws the tab again then (dayEnds).
     this.endsAt = null;
     this.endsTimer = null;
+    // When a limit's row the Accounts tab drew last changes by the clock alone (accountsModel's
+    // turn), or null: the tick draws the tab again then.
+    this.turnAt = null;
     this.home = home();
     this.running = false;
     this.noNode = null;
@@ -136,6 +143,11 @@ export default class AgentPopup {
     // A clock moved forward past the end of the day drawn leaves its timer, set as a delay, to
     // ring late: the tick, which runs while a read goes too, draws the tab again in its place.
     if (this.endsAt !== null && this.port.now() >= this.endsAt) this.dayEnded(cx);
+    // Once only: the draw it asks for sets the next turn, a clock set back included.
+    if (this.turnAt !== null && this.port.now() >= this.turnAt) {
+      this.turnAt = null;
+      cx.notify();
+    }
     this.followFolders();
     const run = nextRun(this, this.port.now());
     if (run === "node") this.spawn(cx, () => this.learnNode());
@@ -274,6 +286,7 @@ export default class AgentPopup {
     this.accounts = null;
     this.limits = null;
     this.recalled = null;
+    this.recalledSummary = null;
   }
 
   render(cx) {
@@ -284,7 +297,9 @@ export default class AgentPopup {
     const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
       : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar }, t, now)
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
-    const model = { head: popupHead(this.head, this.kept?.summary ?? null, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body };
+    this.turnAt = this.tab === "accounts" ? body.turn ?? null : null;
+    const summary = headSummary({ tab: this.tab, summary: this.kept?.summary ?? null, recalled: this.recalledSummary });
+    const model = { head: popupHead(this.head, summary, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body };
     return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, cx) => this.point(bar, cx))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
