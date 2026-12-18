@@ -1214,6 +1214,12 @@ the agent's.
   they were fetched.
 - **Version**: the agent's version.
 
+Claude Code starts a session's record with its first message. Until then the model item shows the
+agent's name and icon alone, beside the usage limits and the version, and a press opens This
+session, which says the session has no record yet. Once the message is sent, the model and effort
+it asked for show before the answer comes; the context, cache and tokens come with the answer. In
+a space on another machine, the name and icon stay until the answer.
+
 In a space on another machine, a Claude Code agent is read on that machine: model, context,
 cache and version show; tokens and usage limits don't, since the one line read there can't
 tell a whole session's tokens or which account's limits apply. A Codex, Pi, omp or OpenCode agent

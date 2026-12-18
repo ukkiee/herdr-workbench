@@ -152,6 +152,32 @@ assert.equal(none.fail, null);
 assert.equal(agentValues(none, active, clock), null);
 writeFileSync(join(home, ".claude", "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }));
 
+// A session Claude Code just started has no record until the first message: the model item is the
+// name alone, beside the version and limits, and a press opens This session on the record to come.
+// Once the message is sent its request line names the model and effort asked for, shown before the
+// response; then the response's values take over, the context, cache and tokens with them.
+{
+  writeFileSync(join(home, ".claude", "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId: "5555-6666", cwd: "/work/app", version: "2.1.339" }));
+  const fresh = join(folder, "5555-6666.jsonl");
+  const unsent = await readAgent(port, null, active);
+  assert.deepEqual([unsent.fail, unsent.record], [null, null]);
+  const before = agentValues(unsent, active, clock);
+  assert.deepEqual(before.model, { name: "Claude Code", model: null, effort: null, agent: null, icon: "icons/claude.svg", tint: false });
+  assert.deepEqual([before.context, before.cache, before.tokens, before.version], [null, null, null, { version: "2.1.339", agent: "Claude Code" }]);
+  assert.equal(before.limits.plan, "Max");
+  assert.equal(summaryTarget(unsent).path, fresh);
+  writeFileSync(fresh, JSON.stringify({ type: "api-request", id: "r9", timestamp: iso(clock), params: { model: "claude-opus-5-5", output_config: { effort: "xhigh" } },
+    cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }] }) + "\n");
+  const sent = await readAgent(port, unsent, active);
+  const asked = agentValues(sent, active, clock);
+  assert.deepEqual(asked.model, { name: "Opus 5.5", model: "claude-opus-5-5", effort: "xhigh", agent: "Claude Code", icon: "icons/claude.svg", tint: false });
+  assert.deepEqual([asked.context, asked.cache, asked.tokens], [null, null, null]);
+  appendFileSync(fresh, lines("claude-opus-5-5"));
+  const answered = agentValues(await readAgent(port, sent, active), active, clock);
+  assert.deepEqual([answered.model.effort, answered.context.used], ["high", 121002], "the response's effort and context");
+  writeFileSync(join(home, ".claude", "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }));
+}
+
 // The account folders are listed again only after ACCOUNTS_MS or when the person's choices change.
 assert.ok(ACCOUNTS_MS >= 60000);
 

@@ -87,8 +87,8 @@ assert.ok(deadlines.length === 1 && deadlines[0].ms === REMOTE_MS && deadlines[0
 assert.deepEqual(Object.keys(state.record), ["last"]);
 
 // Of several account folders whose sessions/ name the pid, the session updated last; a folder
-// linked to another is the same one. The newer session's record has no answer yet: no values
-// past the version, and no failure.
+// linked to another is the same one. The newer session's record has no answer yet: the name alone
+// (the read there brings answers back, not requests) and the version, and no failure.
 session(".claude-work", 35780, "bbbb-2222", "/home/someone/한글 폴더", T0 + 1000, [request("r9", T0), ""].join("\n"));
 symlinkSync(join(far, ".claude-work"), join(far, ".claude-zlink"));
 calls = [];
@@ -96,7 +96,8 @@ state = await readRemoteAgent(port, state, agent, "far");
 assert.equal(calls.length, 1);
 assert.deepEqual([state.session.sessionId, state.session.account, state.fail], ["bbbb-2222", join(far, ".claude-work"), null]);
 values = agentValues(state, agent, clock);
-assert.deepEqual([values.model, values.context, values.version], [null, null, { version: "2.1.345", agent: "Claude Code" }]);
+const NAME_ALONE = { name: "Claude Code", model: null, effort: null, agent: null, icon: "icons/claude.svg", tint: false };
+assert.deepEqual([values.model, values.context, values.version], [NAME_ALONE, null, { version: "2.1.345", agent: "Claude Code" }]);
 session(".claude-work", 35780, "bbbb-2222", "/home/someone/한글 폴더", T0 - 1000, RECORD);
 state = await readRemoteAgent(port, state, agent, "far");
 assert.equal(state.session.sessionId, "aaaa-1111", "the older one now");
@@ -134,18 +135,18 @@ state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name], [null, "Haiku 5.5"]);
 // One progress record after the record's sub-agent and synthetic lines, which are no candidates:
 // the response is among the newest four candidates, found. Four, or a newer candidate longer than a
-// line is taken: the response before them isn't shown as the last one.
+// line is taken: the response before them isn't shown as the last one, the name alone is.
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress}\n`);
 calls = [];
 state = await readRemoteAgent(port, state, agent, "far");
 assert.deepEqual([state.fail, agentValues(state, agent, clock).model?.name, calls.length], [null, "Opus 5.5", 1]);
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${progress.concat("\n").repeat(4)}`);
 state = await readRemoteAgent(port, state, agent, "far");
-assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, NAME_ALONE]);
 const hugeAnswer = answer("claude-haiku-5-5", { id: "m8", ref: "r2", at: T0 + 9500, extra: { pad: "y".repeat(1100 * 1024) } });
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, `${RECORD}${hugeAnswer}\n`);
 state = await readRemoteAgent(port, state, agent, "far");
-assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, null]);
+assert.deepEqual([state.fail, agentValues(state, agent, clock).model], [null, NAME_ALONE]);
 session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 state = await readRemoteAgent(port, state, agent, "far");
 

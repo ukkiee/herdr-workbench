@@ -201,7 +201,8 @@ export async function readRecord(port, path, record, { max = RECORD_MAX } = {}) 
 //                   cacheFrom: its request's start; ttl: "5m" | "1h"
 //   whole           whether the count starts at the record's start
 //   start           where the first read of this file started: lookBack looks before it
-//   seen, requests  the last responses counted and the last requests' starts, to read on with
+//   seen, requests  the last responses counted and the last requests' starts, with the model and
+//                   effort each asked for, to read on with (askedModel)
 //   looked          lookBack looked before the bytes read (set by it alone)
 //   fallback        the response of the read before, kept by a lookBack that failed for the next
 //                   one to fall back on (set by it alone), else null or missing
@@ -226,7 +227,9 @@ function takeLine(record, line) {
     const one = parsed(line);
     if (one?.type !== "api-request" || typeof one.id !== "string") return;
     const ttl = one.cacheControl?.[0]?.value?.ttl;
-    record.requests.push({ id: one.id, at: Date.parse(one.timestamp), ttl: TTL_NAMES.has(ttl) ? ttl : null });
+    const model = one.params?.model, effort = one.params?.output_config?.effort;
+    record.requests.push({ id: one.id, at: Date.parse(one.timestamp), ttl: TTL_NAMES.has(ttl) ? ttl : null,
+      model: typeof model === "string" ? model : null, effort: typeof effort === "string" ? effort : null });
     if (record.requests.length > REQUESTS_MAX) record.requests.shift();
     return;
   }
@@ -251,6 +254,17 @@ function takeLine(record, line) {
     at, context: tokens.input + tokens.write5m + tokens.write1h + tokens.read,
     cacheFrom: asked && Number.isFinite(asked.at) ? asked.at : at, ttl: asked?.ttl ?? ttlOf(one, tokens),
   };
+}
+
+// askedModel(record) → { model, effort } the newest request read named (its params), or null. A
+// request line is written as the message is sent, its response only once it comes: this tells the
+// model before the session's first response. effort: null when the request named none.
+export function askedModel(record) {
+  const requests = record?.requests ?? [];
+  for (let i = requests.length - 1; i >= 0; i--) {
+    if (requests[i].model) return { model: requests[i].model, effort: requests[i].effort ?? null };
+  }
+  return null;
 }
 
 // A main thread's response: an assistant record with usage, not a sub-agent's (sidechain), not a
