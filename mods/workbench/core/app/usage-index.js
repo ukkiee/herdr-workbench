@@ -57,6 +57,10 @@
 //   doesn't cover is Unknown model: the records deleted or rewritten since, one this node can't
 //   read, and what a rollout the old index stopped in grew before it was lent its model at that
 //   place. Once every file is read it is written into the models and dropped.
+// - The lent reading can take every run's budget for a while, and a popup with no sums to draw
+//   shows its places alone until a run answers. Such a run (readUsage's lend false) reads the new
+//   records alone and answers, leaving the lent state as it is and the index behind; the runs after
+//   it lend with the budget left as above, while the tabs draw the sums and the progress.
 
 import { runHelper, OUTPUT_MAX } from "./node-helper.js";
 import { priceRules, nameRules } from "../domain/claude-models.js";
@@ -98,15 +102,22 @@ export const LEND_TRIES = 3;
 export const INDEX_RULES = { ...priceRules(), families: nameRules().families, rows: TODAY_ROWS, days: USAGE_DAYS, models: MODEL_ROWS, ids: MODEL_IDS, idMax: MODEL_MAX,
   accounts: ACCOUNT_ROWS, tries: LEND_TRIES, outMax: OUTPUT_MAX - 1, kinds: ACCOUNT_READERS.map((one) => one.key) };
 
-// Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
-// account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
+// Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>] [<lend>]`.
+// account folders: agent-accounts.js's accounts as JSON; now: "" for the clock's; lend: LEND_LATER
+// to leave the lent reading to a later run, "" or none to run it. Prints one JSON line, takeUsage's
 // shape, or { ok: true, broken: true } when the index file is there but isn't one this script
 // wrote (it is left as it is).
+export const LEND_LATER = "later";
 export const INDEX_SCRIPT = String.raw`
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
-const [file, rulesText, accountsText, budgetText, nowText] = process.argv.slice(1);
+const [file, rulesText, accountsText, budgetText, nowText, lendText] = process.argv.slice(1);
+if (lendText !== undefined && lendText !== "" && lendText !== "${LEND_LATER}") {
+  process.stderr.write("lend: " + JSON.stringify(lendText) + " is neither \"${LEND_LATER}\" nor \"\"\n");
+  process.exit(1);
+}
+const LATER = lendText === "${LEND_LATER}";
 const R = JSON.parse(rulesText);
 const ACCOUNTS = JSON.parse(accountsText);
 const BUDGET = Number(budgetText) > 0 ? Number(budgetText) : 10000;
@@ -536,7 +547,13 @@ function run() {
   // measure would lose L.bytes and the progress would go back.
   const L = index.lent;
   let lentBytes = 0;
-  if (L) {
+  if (L && LATER) {
+    // Left to a later run: nothing of it is looked at or changed, and the index stays behind so
+    // that run comes at once.
+    lentBytes = L.bytes;
+    behind = true;
+    for (const le of Object.values(L.files)) left += n(le[1]) - n(le[2]);
+  } else if (L) {
     lentBytes = L.bytes;
     const byIno = new Map(found.map((f) => [f.ino, f]));
     const entryOf = new Map(found.filter((f) => f.codex && next[f.path]).map((f) => [f.ino, next[f.path]]));
@@ -814,9 +831,12 @@ const said = (msg) => (SAID[msg.key] ? { key: SAID[msg.key], args: msg.args } : 
 //     fail   the msg of a run that failed, else null; why: node-helper.js's, or "broken" when the
 //            file is there but isn't an index this script wrote (it is left as it is)
 //   file: the index file (app-files.js usageIndexFile); accounts: agent-accounts.js's
-export async function readUsage(port, file, accounts, kept) {
+//   lend: false when the tab has no sums to draw: the run reads the new records alone and leaves
+//   the lent reading to the runs after it (LEND_LATER)
+export async function readUsage(port, file, accounts, kept, { lend = true } = {}) {
   const folders = accounts.map(({ kind, path, sessions, projects }) => ({ kind, path, sessions, projects }));
-  const ran = await runHelper(port, INDEX_SCRIPT, [file, JSON.stringify(INDEX_RULES), JSON.stringify(folders), INDEX_BUDGET_MS], { ms: INDEX_MS });
+  const args = [file, JSON.stringify(INDEX_RULES), JSON.stringify(folders), INDEX_BUDGET_MS, ...(lend ? [] : ["", LEND_LATER])];
+  const ran = await runHelper(port, INDEX_SCRIPT, args, { ms: INDEX_MS });
   const base = { at: port.now(), usage: kept?.usage ?? null, fail: null, why: null };
   if (!ran.ok) return { ...base, fail: said(ran.msg), why: ran.why };
   if (ran.value.broken === true) return { ...base, fail: { key: "status.usage.broken", args: { file } }, why: "broken" };

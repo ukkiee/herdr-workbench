@@ -2000,7 +2000,8 @@ no file is open.
 - **What an index made before it counted by model had counted gets its models later, by reading
   its records once more.** That reading never changes the sums, amounts, chart and lists. Its
   split by model can be off when one Codex session wrote several rollout files, or a record changed
-  in between; the rows still add up to the sums.
+  in between; the rows still add up to the sums. A tab with no sums to show yet gets them first,
+  and this reading goes on while they show.
 - **The sums match an older Workbench's only where both read the same records in a run.** Each
   run reads for a set time, and this version does a little more work per record (it finds each
   Codex record's model), so on a busy or slow computer it can stop elsewhere, as an older

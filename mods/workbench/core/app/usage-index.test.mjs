@@ -824,6 +824,59 @@ if (zstd) {
   assert.equal(JSON.parse(readFileSync(h.file, "utf8")).lent, undefined, "the lent state dropped once done");
 }
 
+// A run for a tab with no sums to draw (readUsage's lend false) reads the new records alone: the
+// lent state stays as it is, the record v 1 read whole isn't opened, and the new records count as
+// in a run that lends. The run after lends with the budget left. Another lend value is refused
+// before the index is touched.
+{
+  const h = place("lend-later");
+  const old = lines(join(h.dir, "o.jsonl"), [answer({ session: "o", id: "o1", request: "o1", at: T })]);
+  touch(old, T);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  const fresh = lines(join(h.dir, "n.jsonl"), [answer({ session: "n", id: "n1", request: "n1", at: T, input: 300, output: 200 })]);
+  touch(fresh, T + 1000);
+  writeFileSync(h.file + ".lend", readFileSync(h.file));
+  const opens = join(base, "opens.cjs");
+  writeFileSync(opens, "const fs = require('fs'); const seen = []; for (const k of ['openSync', 'readFileSync']) { const f = fs[k]; fs[k] = function (at) { seen.push(String(at)); return f.apply(this, arguments); }; } process.on('exit', () => process.stderr.write(JSON.stringify(seen)));");
+  const traced = async (file, lend) => {
+    let seen = null;
+    const exec = async (command, args, options) => {
+      const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...env, NODE_OPTIONS: "--require " + opens } });
+      seen = JSON.parse(r.stderr);
+      return { code: r.status, stdout: r.stdout, stderr: "" };
+    };
+    const kept = await readUsage({ exec, now: () => NOW }, file, JSON.parse(h.list), null, { lend });
+    assert.equal(kept.fail, null);
+    return { usage: kept.usage, seen, lent: JSON.parse(readFileSync(file, "utf8")).lent };
+  };
+  const later = await traced(h.file, false);
+  assert.equal(later.usage.done, false, "behind while the lent reading waits");
+  assert.ok(later.seen.includes(fresh), "the new record read");
+  assert.ok(!later.seen.includes(old), "the record v 1 read whole not opened");
+  assert.ok(later.lent && Object.values(later.lent.files).every((le) => le[2] === 0), "nothing lent yet");
+  assert.deepEqual(later.lent.m, {});
+  assert.equal(later.usage.progress.left, statSync(old).size, "what is left is the lent reading");
+  // readUsage runs on the clock's day, so the spans are all.
+  assert.equal(modelOf(later.usage, "claude", OPUS).all, 500);
+  assert.equal(modelOf(later.usage, "claude", null).all, 2000, "v 1's share Unknown model until lent");
+  const lending = await traced(h.file + ".lend", true);
+  assert.equal(sums(h.file), sums(h.file + ".lend"), "the new records count alike");
+  assert.deepEqual([later.usage.total, later.usage.days], [lending.usage.total, lending.usage.days]);
+  const again = await traced(h.file, false);
+  assert.ok(!again.seen.includes(old));
+  assert.deepEqual(again.lent, later.lent, "the lent state as it was");
+  const refused = spawnSync("node", ["-e", INDEX_SCRIPT, h.file, JSON.stringify(INDEX_RULES), h.list, "60000", String(NOW), "soon"], { encoding: "utf8", env });
+  assert.equal(refused.status, 1);
+  assert.deepEqual(JSON.parse(readFileSync(h.file, "utf8")).lent, later.lent, "a refused run leaves the index");
+  const next = await traced(h.file, true);
+  assert.ok(next.seen.includes(old), "the run after lends");
+  assert.equal(next.usage.done, true);
+  assert.equal(next.lent, undefined);
+  assert.equal(modelOf(next.usage, "claude", OPUS).all, 2500);
+  assert.equal(modelOf(next.usage, "claude", null), undefined);
+}
+
 // A rollout's model is the last turn_context line's before each token_count, past many of them;
 // "turn_context" as a key of another line names none.
 {

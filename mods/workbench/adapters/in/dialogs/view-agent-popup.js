@@ -226,7 +226,9 @@ export default class AgentPopup {
   }
 
   // One run of the index helper, after the account folders when this popup hasn't listed them;
-  // then the Claude accounts' limits when the Accounts tab shows. A run whose folders were chosen
+  // then the Claude accounts' limits when the Accounts tab shows, after the sums are drawn: their
+  // read may take a while. A run while the tab has no sums to draw leaves the lent reading of the
+  // index to the runs after it (usage-index.js readUsage's lend). A run whose folders were chosen
   // anew while it went is dropped. Folders found unlike those of the recalled answer drop it, from
   // the memory too, and draw the tab again at once: the index run after may take long or fail.
   async index(cx) {
@@ -245,13 +247,16 @@ export default class AgentPopup {
       this.accounts = read.accounts;
     }
     const accounts = this.accounts;
-    const next = await readUsage(this.port, usageIndexFile(), accounts, this.usage);
+    const lend = Boolean(usageShown(this, asked, this.port.now()).usage?.usage);
+    const next = await readUsage(this.port, usageIndexFile(), accounts, this.usage, { lend });
     if (moved() || this.accounts !== accounts) return;
     this.usage = next;
     this.nodeKnown = true;
     if (next.why === "noNode") { this.noNode = next.fail; return; }
     rememberUsage({ folders: asked, accounts, usage: next, limits: this.limits });
-    if (this.tab === "accounts") await this.readLimits();
+    if (this.tab !== "accounts") return;
+    cx.notify();
+    await this.readLimits();
   }
 
   // The first read of a popup stands on the limits an earlier popup kept, so one that fails

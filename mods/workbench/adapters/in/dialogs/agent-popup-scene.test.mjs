@@ -69,6 +69,8 @@ const FOUND = "found\t/home/someone/.claude\t/home/someone/.claude\t/home/someon
 let found = FOUND;
 // What reading an account's limits prints (claude-limits.js LIMITS_SCRIPT): none by default.
 let limitsOut = "@@usage\n";
+// When set, the limits reads wait here, each to be answered by hand.
+let limitsHeld = null;
 let overlays = [], execs = [];
 // What Herdr's knownAgents() answers, and how many times it was asked: the program table's
 // entries the Accounts tab draws the agents' icons from.
@@ -96,7 +98,7 @@ async function answer(command, args, options) {
   if (script.startsWith("command -v node")) return new Promise((done) => runs.push({ args, on: options?.on, done }));
   if (script.startsWith("home=")) return { code: 0, stdout: found, stderr: "" };
   if (script.startsWith("set -f")) return { code: 0, stdout: "@@record 77 " + record.length + " 0\n" + record, stderr: "" };
-  if (script.startsWith("f=$1")) return { code: 0, stdout: limitsOut, stderr: "" };
+  if (script.startsWith("f=$1")) return limitsHeld ? new Promise((done) => limitsHeld.push(done)) : { code: 0, stdout: limitsOut, stderr: "" };
   return { code: 0, stdout: BUNDLE, stderr: "" };
 }
 const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", selected: "#2a2a2a", hover: "#262626", ansi1: "#f00", ansi2: "#0f0", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi6: "#0ff" };
@@ -134,7 +136,7 @@ const { textWidth } = await import("../logic/ui-size.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
 const { CODEX_SCRIPT } = await import("../../../core/app/codex-summary.js");
-const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
+const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS, LEND_LATER } = await import("../../../core/app/usage-index.js");
 const { LIMITS_STALE_MS } = await import("../../../core/app/claude-limits.js");
 const { STATUS_ICONS } = await import("../logic/status-face.js");
 
@@ -381,6 +383,7 @@ let spec;
   assert.match(file, /^\/app\/[^/]+\/usage-index\.json$/);
   assert.deepEqual(JSON.parse(folders), [{ kind: "claude", path: "/home/someone/.claude", sessions: "/home/someone/.claude/sessions", projects: "/home/someone/.claude/projects" }]);
   assert.equal(indexRuns()[0].on, undefined, "on this computer");
+  assert.deepEqual(indexRuns()[0].args.slice(7), ["", LEND_LATER], "with no sums to draw, the lent reading is left to the runs after");
   const todayWait = one(popup.render(h.cx), "agent-popup-skeleton");
   assert.ok(todayWait, "the day's places, faint, before the first sums");
   assert.equal(textOf(todayWait), "", "the skeleton has no words");
@@ -390,6 +393,7 @@ let spec;
   clock += BEHIND_MS;
   await h.tick();
   assert.equal(indexRuns().length, 2);
+  assert.deepEqual(indexRuns()[1].args.slice(7), [], "with sums drawn, the run lends");
   indexRuns()[1].done(sayJson(USAGE));
   await h.settle();
   let drawn2 = popup.render(h.cx);
@@ -735,7 +739,16 @@ let spec;
   assert.ok(one(first, "agent-popup-skeleton"), "Accounts' places, faint, before its first answer");
   await h.after0();
   assert.equal(indexRuns().length, 1);
+  // The sums are drawn as soon as the index answers, while the limits are still being read.
+  limitsHeld = [];
+  const notified = h.notified;
   indexRuns()[0].done(sayJson(USAGE));
+  for (let i = 0; i < 5 && !limitsHeld.length; i++) await new Promise((done) => setTimeout(done, 0));
+  assert.equal(limitsHeld.length, 1, "the limits being read");
+  assert.ok(h.notified > notified, "drawn before the limits answer");
+  assert.ok(one(popup.render(h.cx), "agent-model-sums-0"));
+  limitsHeld.pop()({ code: 0, stdout: limitsOut, stderr: "" });
+  limitsHeld = null;
   await h.settle();
   assert.deepEqual(execs.filter((one) => one[1][1].startsWith("f=$1")).map((one) => one[1][3]), ["/home/someone/.claude.json"]);
   assert.equal(helperRuns().length, 0, "no session summary");
