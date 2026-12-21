@@ -402,7 +402,7 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual(m.chart.bars.slice(-2).map((bar) => [bar.today, bar.on]), [[false, false], [true, false]]);
   assert.deepEqual([m.chart.bars[26].share, m.chart.bars[28].share, m.chart.bars[29].share], [1, 2000 / 9e6, 1250000 / 9e6], "shares of the tallest day's tokens");
   assert.deepEqual([m.chart.bars[23], m.chart.bars[24].empty], [{ share: 0, empty: true, today: false, on: false }, false], "a day with nothing is a blank, a day with a little is not");
-  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use"]);
+  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use\nAmounts are at API list prices"]);
   assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t, NOW).chart.axis, { text: "3 days ago · 9M tok · $12.30" });
   assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko"), NOW).chart.axis, { text: "오늘 · 토큰 1.3M · $4.50 + 정가 없는 토큰 3K" });
   assert.deepEqual(todayModel({ usage: kept(), bar: 23 }, t, NOW).chart.axis, { text: "6 days ago · 0 tok" });
@@ -419,6 +419,8 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual(m.projects.rows, [{ prefix: "work/", name: "app", tag: null, sub: null, right: "1.2M",
     tip: "~/work/app\n2 sessions · 1.2M tok · $4.50 at API list prices · 3K tokens without a list price left out" }]);
   assert.equal(todayModel({ usage: kept() }, t, NOW).projects.rows[0].tip.startsWith("/home/someone/work/app\n"), true, "without a home the folder as it is");
+  const alone = todayModel({ usage: kept({ usage: { ...USAGE, projects: [{ ...USAGE.projects[0], sessions: 1 }] } }) }, t, NOW).projects.rows[0].tip;
+  assert.equal(alone.split("\n")[1].startsWith("1 session · "), true, alone);
   // An index of three days: three bars, the average of the two before today.
   const short = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(3000, 3), sum(4000, 4.5)] } }) }, translator("ko"), NOW);
   assert.deepEqual([short.chart.bars.length, short.chart.axis, short.average.label, short.average.value], [3, { from: "그제", to: "오늘" }, "직전 2일 평균", "토큰 2K"]);
@@ -439,7 +441,7 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
 // that succeeded; else it isn't known, and the note says why. Some records not read shows on
 // Today too, with the counts in its tooltip, tokens or none.
 {
-  const zero = (over = {}, run = {}) => todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(0, 0)], sessions: [], moreSessions: 0, projects: [], moreProjects: 0, ...over }, ...run }) }, t, NOW);
+  const zero = (over = {}, { bar = null, ...run } = {}) => todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(0, 0)], sessions: [], moreSessions: 0, projects: [], moreProjects: 0, ...over }, ...run }), bar }, t, NOW);
   const none = zero();
   assert.deepEqual([none.today.state, none.today.value, none.note, none.today.tip], ["none", "No use", null, "This computer's Claude Code and Codex records"]);
   assert.deepEqual([none.sessions.rows, none.projects.rows, none.sessions.tip], [[], [], "Sessions used today: 0"]);
@@ -447,9 +449,26 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual([behind.today.state, behind.today.value, behind.note], ["unknown", "Not known yet", "Indexing the agents' records: 62% · 7.5 GB left"]);
   const unread = zero({ unreadable: 2, skipped: 1 });
   assert.deepEqual([unread.today.state, unread.note, unread.noteTip],
-    ["unknown", "Some records couldn't be read", t("status.usage.skipped", { n: 1 }) + "\n" + t("status.usage.unreadable", { n: 2 })]);
+    ["unknown", "Some records couldn't be read", "1 compressed Codex record skipped: this node can't read zstd\n2 record files or folders couldn't be read"]);
   const failed = zero({}, { fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" });
-  assert.deepEqual([failed.today.state, failed.note], ["unknown", "Showing the last index. Indexing took over 20 s"]);
+  assert.deepEqual([failed.today.state, failed.note, failed.noteTip], ["unknown", "Showing the last index. Indexing took over 20 s", "Showing the last index. Indexing took over 20 s"]);
+  // Not known: the chart doesn't call a blank "no use" of every record, and today's column reads
+  // the head line's value, not a zero. Whole: no use, and today's column says so.
+  const slow = { fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" };
+  const notKnown = [[{ done: false, progress: { files: 40, bytes: 2e10, left: 7.5e9 } }], [{ skipped: 1 }], [{ unreadable: 1 }], [{}, slow]];
+  for (const [over, run] of notKnown) {
+    assert.equal(zero(over, run).chart.tip, "A blank day had no use in the records read\nAmounts are at API list prices", JSON.stringify(over));
+    assert.deepEqual(zero(over, { ...run, bar: 1 }).chart.axis, { text: "today · Not known yet" }, JSON.stringify(over));
+  }
+  assert.equal(none.chart.tip, "A blank day had no use\nAmounts are at API list prices");
+  assert.deepEqual(zero({}, { bar: 1 }).chart.axis, { text: "today · No use" });
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "빈칸은 읽은 기록에 사용 없음\n금액은 API 정가 환산", "tokens today, some records not read");
+  // Some records not read after a run that failed for a long reason: the line says the records
+  // first, as a long reason is cut at the line's end; the tooltip has the reason and the counts.
+  const broken = { key: "status.usage.broken", args: { file: "/Users/someone/" + "deep/".repeat(40) + "usage-index.json" } };
+  const both = zero({ unreadable: 3 }, { fail: broken, why: "broken" });
+  assert.equal(both.note, "Some records couldn't be read · Showing the last index. " + t(broken.key, broken.args));
+  assert.equal(both.noteTip, "Showing the last index. " + t(broken.key, broken.args) + "\n3 record files or folders couldn't be read");
   const some = todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW);
   assert.deepEqual([some.today.state, some.note], ["tokens", "일부 기록을 읽지 못함"], "tokens read, and the note that some weren't");
 }

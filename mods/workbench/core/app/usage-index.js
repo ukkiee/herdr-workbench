@@ -738,7 +738,9 @@ function summary(state) {
       if (since === null || d < since) since = d;
     }
     const t = s.d[today];
-    if (!t || !charted) continue;
+    // A response whose usage is all zeros leaves a day's sum of no tokens: that session didn't use
+    // any today, so it isn't in today's lists nor in their counts.
+    if (!t || !charted || !(t[0] > 0)) continue;
     plus(day, t);
     sessions.push({ kind: s.k, project: s.p, start: s.s, account: row.path, tokens: t[0], cost: t[1], unpriced: t[2] });
     const p = projects.get(s.p) || { project: s.p, sessions: 0, tokens: 0, cost: 0, unpriced: 0 };

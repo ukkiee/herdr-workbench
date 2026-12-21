@@ -207,6 +207,8 @@ export const en = {
   "status.usage.averageLabel": "{n}-day average",
   "status.usage.averageTip": "Yesterday {amount} · days without use count as zero",
   "status.usage.chartTip": "A blank day had no use",
+  "status.usage.chartTipRead": "A blank day had no use in the records read",
+  "status.usage.chartMoney": "Amounts are at API list prices",
   "status.usage.partial": "Some records couldn't be read",
   "status.usage.unpricedTokens": "{tokens} tokens without a list price",
   "status.usage.withUnpriced": "{amount} + {tokens} tokens without a list price",
@@ -218,7 +220,7 @@ export const en = {
   "status.usage.projectsOf": "{n} of {total} projects used today",
   "status.usage.projectsAll": "Projects used today: {total}",
   "status.usage.startedAt": "started {time}",
-  "status.usage.projectSessions": "{n} sessions",
+  "status.usage.projectSessions": { one: "1 session", other: "{n} sessions" },
   "status.usage.noFolder": "(no folder)",
   "status.usage.tokens": "{tokens} tok",
   "status.usage.today": "Today",
@@ -256,8 +258,8 @@ export const en = {
   "status.usage.noUse": "– no use recorded",
   "status.usage.started": "Counted since {date} · with records left from {since}",
   "status.usage.startedOnly": "Counted since {date}",
-  "status.usage.skipped": "{n} compressed Codex records skipped: this node can't read zstd",
-  "status.usage.unreadable": "{n} record files or folders couldn't be read",
+  "status.usage.skipped": { one: "1 compressed Codex record skipped: this node can't read zstd", other: "{n} compressed Codex records skipped: this node can't read zstd" },
+  "status.usage.unreadable": { one: "1 record file or folder couldn't be read", other: "{n} record files or folders couldn't be read" },
 };
 
 export const ko = {
@@ -463,6 +465,8 @@ export const ko = {
   "status.usage.averageLabel": "직전 {n}일 평균",
   "status.usage.averageTip": "어제 {amount} · 쓰지 않은 날도 평균에 포함",
   "status.usage.chartTip": "빈칸은 사용 없음",
+  "status.usage.chartTipRead": "빈칸은 읽은 기록에 사용 없음",
+  "status.usage.chartMoney": "금액은 API 정가 환산",
   "status.usage.partial": "일부 기록을 읽지 못함",
   "status.usage.unpricedTokens": "정가 없는 토큰 {tokens}",
   "status.usage.withUnpriced": "{amount} + 정가 없는 토큰 {tokens}",

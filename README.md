@@ -1334,7 +1334,8 @@ Claude Code agent after it, the tokens count on from where they were.
     today it reads `No use` only when every record was read; while the index is behind or some
     records couldn't be read it reads `Not known yet`, and a line over it says why. Then the
     projects and the sessions of this computer's agents today side by side, 6 of each, most tokens
-    first; a row's tooltip has its folder in full, its tokens and amount. Open across midnight, the
+    first; a row's tooltip has its folder in full as far as the index keeps it (its first 400
+    characters), its tokens and amount. Open across midnight, the
     tab drops the day before's sums at midnight and reads again.
   - **Accounts**: first what is left of each account's usage limits, under `Limits left`, in a card per account: the agent's icon, the
     account's folder, the plan, and how old the values are (`2 days ago`) only once they are over 30

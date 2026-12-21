@@ -363,8 +363,9 @@ function usageLine(view, shape, t) {
 // todayModel(view, t, now) → what the Today tab shows, every amount in tokens:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "today" }
 //   { kind: "today", note, noteTip, today, average, chart, projects, sessions }
-// note: how far the index is behind or why the last run failed (usageNote), and that some records
-// couldn't be read, joined; noteTip the counts of what wasn't read, or null.
+// note: that some records couldn't be read, first so a long failure can't push it out of the line,
+// then how far the index is behind or why the last run failed (usageNote), joined; noteTip the
+// failure in full and the counts of what wasn't read, or null.
 // today: { label, value, state, tip }. state "tokens" with today's tokens; "none" when the index is
 // whole, every record was read and today has none; "unknown" when today has none but the index is
 // behind, some records weren't read or the last run failed, so zero isn't stated as a fact. tip:
@@ -375,8 +376,9 @@ function usageLine(view, shape, t) {
 // rule. null for an index of today alone.
 // chart: a bar a day, today's the last: { share, empty, today, on }, share of the tallest day's
 // tokens, empty for a day with none (drawn as a blank, never as a sliver); axis the first day's word
-// and today's, or the bar under the pointer read out (its day word, tokens and dollars); tip what a
-// blank means.
+// and today's, or the bar under the pointer read out (its day word, tokens and dollars; today's
+// value as the head line says it, so an unknown day isn't read out as zero); tip what a blank means,
+// only of the records read unless the index is whole, and that the dollars are at API list prices.
 // projects and sessions: listOf's. now: the time drawn at, for the sessions' start.
 // view: { noNode, usage, bar, home }: usage readUsage's kept; bar the index of the day's bar under
 // the pointer, or null; home the home folder, written ~ in the rows' tooltips.
@@ -389,20 +391,22 @@ export function todayModel(view, t, now) {
   const tokens = (n) => t("status.usage.tokens", { tokens: compact(Math.round(n)) });
   const partial = usage.skipped > 0 || usage.unreadable > 0;
   const todayTokens = days[last][0];
-  const state = todayTokens > 0 ? "tokens" : usage.done && !partial && !fail ? "none" : "unknown";
+  const whole = usage.done && !partial && !fail;
+  const state = todayTokens > 0 ? "tokens" : whole ? "none" : "unknown";
   const value = state === "tokens" ? tokens(todayTokens) : t(state === "none" ? "status.usage.noneToday" : "status.usage.unknownToday");
   const scope = t("status.usage.scope", { agents: ACCOUNT_READERS.map((one) => one.name).join(t("status.usage.agentsJoin")) });
   const before = days.slice(Math.max(0, last - 7), last);
   const mean = before.reduce((all, one) => all + one[0], 0) / Math.max(1, before.length);
   const most = Math.max(0, ...days.map((one) => one[0]));
   const on = Number.isInteger(view.bar) && view.bar >= 0 && view.bar <= last ? view.bar : null;
-  const dayRead = (i) => [dayWord(last - i, t), tokens(days[i][0]), shortMoney(days[i], t)].filter(Boolean).join(" · ");
-  const notes = [usageNote(usage, fail, t), partial ? t("status.usage.partial") : null].filter(Boolean);
-  const partialWhy = [usage.skipped ? t("status.usage.skipped", { n: usage.skipped }) : null, usage.unreadable ? t("status.usage.unreadable", { n: usage.unreadable }) : null].filter(Boolean);
+  const dayRead = (i) => [dayWord(last - i, t), i === last ? value : tokens(days[i][0]), shortMoney(days[i], t)].filter(Boolean).join(" · ");
+  const lastRun = usageNote(usage, fail, t);
+  const notes = [partial ? t("status.usage.partial") : null, lastRun].filter(Boolean);
+  const noteWhy = [fail ? lastRun : null, usage.skipped ? t("status.usage.skipped", { n: usage.skipped }) : null, usage.unreadable ? t("status.usage.unreadable", { n: usage.unreadable }) : null].filter(Boolean);
   return {
     kind: "today",
     note: notes.length ? notes.join(" · ") : null,
-    noteTip: partialWhy.length ? partialWhy.join("\n") : null,
+    noteTip: noteWhy.length ? noteWhy.join("\n") : null,
     today: { label: t("status.usage.today"), value, state, tip: [scope, longMoney(days[last], t)].filter(Boolean).join("\n") },
     average: before.length ? {
       label: t("status.usage.averageLabel", { n: before.length }), value: tokens(mean),
@@ -411,7 +415,7 @@ export function todayModel(view, t, now) {
     chart: {
       bars: days.map((one, i) => ({ share: share(one[0], most), empty: one[0] === 0, today: i === last, on: i === on })),
       axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayRead(on) },
-      tip: t("status.usage.chartTip"),
+      tip: t(whole ? "status.usage.chartTip" : "status.usage.chartTipRead") + "\n" + t("status.usage.chartMoney"),
     },
     projects: listOf("projects", usage.projects, usage.moreProjects, (one) => projectRow(one, view.home, t), t),
     sessions: listOf("sessions", usage.sessions, usage.moreSessions, (one, i, all) => sessionRow(one, all, view.home, now, t), t),

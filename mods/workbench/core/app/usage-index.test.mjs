@@ -420,6 +420,18 @@ function place(name) {
 }
 const touch = (path, ms) => utimesSync(path, ms / 1000, ms / 1000);
 
+// A Claude response whose usage is all zeros makes a day's sum of no tokens: that session isn't one
+// used today, in the lists or their counts, and its folder isn't a project used today.
+{
+  const h = place("zero-tokens");
+  touch(lines(join(h.dir, "Z.jsonl"), [answer({ session: "Z", id: "z1", request: "z1", at: T, input: 0, output: 0, cwd: "/work/zero" })]), T);
+  touch(lines(join(h.dir, "U.jsonl"), [answer({ session: "U", id: "u1", request: "u1", at: T, cwd: "/work/used" })]), T);
+  const m = run({ file: h.file, list: h.list });
+  assert.deepEqual(m.sessions.map((one) => [one.project, one.tokens]), [["/work/used", 2000]]);
+  assert.deepEqual([m.moreSessions, m.projects.map((one) => one.project), m.moreProjects], [0, ["/work/used"], 0]);
+  assert.equal(m.total[0], 2000);
+}
+
 // From v 1: a forked record whose copy of a response v 1 counted is read under another session.
 // v 1 counted the response for A (2,000) and the fork's own one (500) for B; the sums go on as v 1
 // would, and the copy isn't counted again nor makes Unknown model.
