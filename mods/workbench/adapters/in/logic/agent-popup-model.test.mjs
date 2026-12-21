@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
-import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
+import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
   rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
@@ -675,6 +675,26 @@ const rowsOf = (m) => m.sums.rows;
   const names = AGENT_READERS.flatMap((one) => [one.name, one.short]);
   assert.ok(rows.every((row) => !names.some((name) => row.label.includes(name))), JSON.stringify(rows.map((row) => row.label)));
   assert.deepEqual([m.limits.accounts[0].label, m.limits.accounts[0].tip.startsWith("Codex · ")], ["Another account", true]);
+}
+
+// The card of an account no folder holds goes once its last record is older than the longest limit
+// window, 7 days: exactly that old it is drawn, and the tab is drawn again the moment after. A
+// folder's card of an older record stays, and the tokens of the account whose card went stay in
+// the table.
+{
+  const DAY_MS = 86400000;
+  const raw = USAGE.accounts[2].limits.raw;
+  const nowhere = (age) => ({ kind: "codex", path: null, other: true, limits: { at: NOW - age, raw } });
+  const folder = { ...USAGE.accounts[2], limits: { at: NOW - 8 * DAY_MS, raw } };
+  const tab = (accounts) => accountsModel({ usage: kept({ usage: { ...USAGE, accounts } }), limits: null, home: "/home/someone" }, t, NOW);
+  assert.equal(OTHER_CARD_MS, 7 * DAY_MS);
+  const edge = tab([nowhere(7 * DAY_MS)]);
+  assert.deepEqual(edge.limits.accounts.map((card) => card.label), ["Another account"]);
+  assert.equal(edge.turn, NOW + 1, "drawn again the moment it goes");
+  assert.equal(tab([nowhere(7 * DAY_MS + 1)]).limits, null, "a millisecond older");
+  const both = tab([folder, nowhere(8 * DAY_MS)]);
+  assert.deepEqual(both.limits.accounts.map((card) => card.label === "Another account"), [false], "the folder's card stays");
+  assert.deepEqual(rowsOf(both), rowsOf(tab([folder])), "the tokens stay in the table");
 }
 
 // The agents' icons a popup keeps from Herdr's program table, by its key: the programs with an

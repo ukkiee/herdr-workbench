@@ -26,6 +26,8 @@ const TIMEOUT = 10000;
 
 // The windows shown, in order: the id on screen and the key in cachedUsageUtilization.utilization.
 const WINDOWS = [["5h", "five_hour"], ["7d", "seven_day"]];
+// The ids of the windows shown, shortest first ("5h", "7d").
+export const WINDOW_IDS = WINDOWS.map(([id]) => id);
 const KEYS = ["cachedUsageUtilization", "oauthAccount"];
 
 // usageFile(home, account, real) → the .claude.json of the account folder at the path account:

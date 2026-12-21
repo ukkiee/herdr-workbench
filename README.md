@@ -1348,7 +1348,10 @@ Claude Code agent after it, the tokens count on from where they were.
     before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, the
     Status bar's marks; the Status bar item takes the color of its limit with the least left, so it
     can differ from a row here. When a read of an account's limits fails, the reason
-    shows under the values read before, whole in its tooltip. Under the limits, the tokens this
+    shows under the values read before, whole in its tooltip. A Codex account none of your account
+    folders is signed in to (`Another account`) gets a card from the values its records carry,
+    until its last record is over 7 days old, the longest limit window: every value on it has reset
+    since. Its tokens still count in the table and in Today. Under the limits, the tokens this
     computer's agents used by model, today, 7 days, 30 days and all, in one table with no money:
     a row per agent and model, the agent's icon and the model's name (`Opus 5.5`, a Codex model
     by its id, `gpt-6.3-astra`), the most used in the last 30 days first, large token counts in
@@ -1358,7 +1361,8 @@ Claude Code agent after it, the tokens count on from where they were.
     accounts' limits with it, is too large to hand over, the least used of the 40 join that row too.
     Its tooltip names the models unused in 30 days and only counts those the summary left unnamed
     (`and 3 more`). Tokens whose model isn't known (records deleted before the index counted by
-    model) share one row, `Unknown model`. A row's tooltip names the agent and the
+    model, and what a Codex sub-agent's record counts before it names a model) share one row,
+    `Unknown model`. A row's tooltip names the agent and the
     model ids; until Herdr gives the agents' icons the names start with the agent's short name
     (`Codex · Unknown model`). When there are more rows than fit, the limits, the sums and the
     notes scroll.

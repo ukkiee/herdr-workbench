@@ -5,7 +5,7 @@
 
 import { compact, grouped, dollars, clock, ageSpan, leftPercent, limitTone, daysAhead, nextDay } from "./status-face.js";
 import { formatMonthDay, formatWeekday } from "../../../core/i18n/i18n.js";
-import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
+import { LIMITS_STALE_MS, WINDOW_IDS } from "../../../core/app/claude-limits.js";
 import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
 import { usageDue, MODEL_SPANS } from "../../../core/app/usage-index.js";
 import { modelName } from "../../../core/domain/claude-models.js";
@@ -525,6 +525,10 @@ function windowLength(id) {
   const parts = /^(\d+)([mhd])$/.exec(id);
   return parts ? Number(parts[1]) * UNIT_MS[parts[2]] : null;
 }
+// How long the card of an account no folder holds stays after the record its limits came from:
+// the longest limit window. Past it every window has reset since, so none of the values the card
+// would show is still right. The account's tokens count in the table all the same.
+export const OTHER_CARD_MS = Math.max(...WINDOW_IDS.map(windowLength));
 // A window's name in a word: "Weekly" for 7 days (ko "주간"), else its length ("5-hour", ko
 // "5시간"); an id of another shape as it is.
 const NAME_UNITS = { m: "status.usage.window.m", h: "status.usage.window.h", d: "status.usage.window.d" };
@@ -667,8 +671,8 @@ function cardOf(one, label, limits, fail, now, t) {
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
 //   { kind: "accounts", note, limits: { title, hint, accounts: [cardOf's] } or null,
 //     sums: { title, head, heads, rows: [modelTable's] }, foot: { start, none, notes }, turn }
-// turn: the first time after now a card drawn changes by the clock alone (limitsTurn), when the
-// tab is to be drawn again; null for none.
+// turn: the first time after now a card drawn changes by the clock alone (limitsTurn) or goes
+// (OTHER_CARD_MS), when the tab is to be drawn again; null for none.
 // limits.title says the rows' shares are what is left; limits.hint, for its tooltip, that they are as
 // of each reading and how the forecasts are made. sums: the tokens of this computer by agent and
 // model, head the name column's heading and heads the spans' words.
@@ -689,10 +693,13 @@ export function accountsModel(view, t, now) {
     const where = readerByKey(one.kind)?.limits;
     const read = where === "account" && one.path && !one.other ? view.limits?.[one.path] ?? null : null;
     const limits = where === "record" ? codexLimits(one.limits) : read?.limits ?? null;
+    // An account no folder holds whose last record is older than OTHER_CARD_MS draws no card; one
+    // drawn is drawn again the first moment it is.
+    const hides = one.other && limits ? limits.fetchedAt + OTHER_CARD_MS + 1 : null;
+    if (hides !== null && hides <= now) continue;
     const card = cardOf(one, label, limits, read?.fail ?? null, now, t);
     if (card) cards.push(card);
-    const at = card && limits ? limitsTurn(limits, now) : null;
-    if (at !== null && (turn === null || at < turn)) turn = at;
+    for (const at of [card && limits ? limitsTurn(limits, now) : null, hides]) if (at !== null && (turn === null || at < turn)) turn = at;
   }
   const rows = modelTable(usage.models, t);
   const notes = [];

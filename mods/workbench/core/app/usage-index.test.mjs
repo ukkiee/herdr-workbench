@@ -900,6 +900,37 @@ if (zstd) {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stderr.trim(), "parsed 1");
   assert.equal(modelOf(takeUsage(JSON.parse(r.stdout.trim())), "codex", "gpt-q").all, 100);
+  // While no model is known both marks are looked for, and a line quoting both is parsed once still.
+  const both = JSON.stringify({ timestamp: iso(T), type: "response_item", payload: { type: "message", id: "quoted-line", role: "user", content: Array(50).fill(["turn_context", "thread_settings_applied"]).flat().map((text) => ({ type: "input_text", text })) } });
+  const g = place("turn-quoted-both");
+  lines(join(g.codex, "rollout-2026-12-01T10-00-00-b.jsonl"), [meta("b", T, null), both, counted(T, 100)]);
+  const r2 = spawnSync("node", ["-r", counter, "-e", INDEX_SCRIPT, g.file, JSON.stringify(INDEX_RULES), g.list, "60000", String(NOW)], { encoding: "utf8", env });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(r2.stderr.trim(), "parsed 1");
+  assert.equal(modelOf(takeUsage(JSON.parse(r2.stdout.trim())), "codex", null).all, 100);
+}
+
+// A sub-agent's rollout names its model in a thread_settings_applied event before the running
+// total it carries over and before its first turn_context: that total is the event's model. One
+// after a token_count leaves that count of no model named; one naming no model sets none; one
+// while a turn_context's model is known changes nothing, and one after a turn_context naming none
+// names the model again. The same read new and lent from v 1.
+{
+  const h = place("settings");
+  const settings = (at, model) => JSON.stringify({ timestamp: iso(at), type: "event_msg", payload: { type: "thread_settings_applied", thread_id: "s", thread_settings: { model, cwd: "/work/tool" } } });
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-s.jsonl"), [meta("s", T, null), settings(T, "gpt-s"), counted(T, 500), turn(T, "gpt-t"), counted(T + 1000, 600),
+    settings(T + 1500, undefined), counted(T + 2000, 650), settings(T + 3000, "gpt-u"), counted(T + 4000, 700), turn(T + 5000, ""), settings(T + 5000, "gpt-w"), counted(T + 6000, 760)]);
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-v.jsonl"), [meta("v", T, null), counted(T, 40), settings(T, "gpt-v"), counted(T + 1, 70)]);
+  const expect = (m, how) => assert.deepEqual(["gpt-s", "gpt-t", "gpt-u", "gpt-w", "gpt-v", null].map((model) => modelOf(m, "codex", model)?.all), [500, 200, undefined, 60, 30, 40], how);
+  expect(run({ file: h.file, list: h.list }), "read new");
+  asV1(h.file);
+  const lentRun = run({ file: h.file, list: h.list });
+  assert.equal(JSON.parse(readFileSync(h.file, "utf8")).lent, undefined);
+  expect(lentRun, "lent");
+  // Lent to its end, a rollout keeps the model there for what it grows by next.
+  appendFileSync(join(h.codex, "rollout-2026-12-01T10-00-00-v.jsonl"), counted(T + 2, 90) + "\n");
+  assert.equal(modelOf(run({ file: h.file, list: h.list }), "codex", "gpt-v").all, 50);
+  balanced(h.file, { list: h.list });
 }
 
 // The lent reading's bytes are in the progress, of a folder off the list too: bytes cover what

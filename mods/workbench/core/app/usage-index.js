@@ -125,7 +125,8 @@ const NOW = Number(nowText) > 0 ? Number(nowText) : Date.now();
 const START = Date.now();
 const VERSION = 1;
 const CHUNK = 4 << 20, LINE_MAX = 256 << 20, DAY = 86400000;
-const USAGE = Buffer.from('"usage"'), TOKENS = Buffer.from('"token_count"'), TURN = Buffer.from('"turn_context"');
+const USAGE = Buffer.from('"usage"'), TOKENS = Buffer.from('"token_count"');
+const TURN = Buffer.from('"turn_context"'), SETTINGS = Buffer.from('"thread_settings_applied"');
 const MODEL = new RegExp(R.pattern);
 const unzst = typeof zlib.zstdDecompressSync === "function" ? zlib.zstdDecompressSync : null;
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -184,6 +185,22 @@ const bump = (o, k, v) => put(o, k, (get(o, k) || 0) + v);
 const modelOf = (model) => (typeof model === "string" ? model.slice(0, R.idMax) : "");
 // The model a Codex turn_context names, or null when it names none.
 const turnModel = (payload) => (payload && typeof payload.model === "string" && payload.model ? payload.model.slice(0, R.idMax) : null);
+// The model a parsed Codex turn_context names (null for none); undefined for another line.
+const turnOf = (o) => (o && o.type === "turn_context" ? turnModel(o.payload) : undefined);
+// The model a parsed thread_settings_applied event names; undefined for another line or one that
+// names none. A sub-agent's rollout writes this event, then the running total it carries over,
+// before its first turn_context. It names the model only while none is known (ctx.model null: none
+// since the rollout began, or after a turn_context naming none), so in a rollout with a model known
+// it costs no search.
+function settingsOf(o) {
+  const p = o && o.type === "event_msg" ? o.payload : null;
+  return p && p.type === "thread_settings_applied" ? turnModel(p.thread_settings) || undefined : undefined;
+}
+// The model a parsed Codex line sets for the token counts after it, undefined for none.
+function modelSet(o, ctx) {
+  const turn = turnOf(o);
+  return turn !== undefined ? turn : ctx.model === null ? settingsOf(o) : undefined;
+}
 function keysOf(text) {
   const raw = Buffer.from(text, "base64");
   const all = new Float64Array(Math.floor(raw.length / 8));
@@ -278,7 +295,8 @@ function totalOf(o) {
 }
 function codexLine(line, ctx) {
   const o = parse(line);
-  if (o && o.type === "turn_context") { ctx.model = turnModel(o.payload); return; }
+  const set = modelSet(o, ctx);
+  if (set !== undefined) { ctx.model = set; return; }
   if (!ctx.id) return;
   const p = o && o.payload;
   if (!p || p.type !== "token_count") return;
@@ -307,7 +325,8 @@ function lendClaude(line, ctx) {
 }
 function lendCodex(line, ctx) {
   const o = parse(line);
-  if (o && o.type === "turn_context") { ctx.model = ctx.entry[4] = turnModel(o.payload); return; }
+  const set = modelSet(o, ctx);
+  if (set !== undefined) { ctx.model = ctx.entry[4] = set; return; }
   if (!ctx.id) return;
   const total = totalOf(o);
   if (total === null) return;
@@ -318,11 +337,11 @@ function lendCodex(line, ctx) {
   lendTo("codex", when(o.timestamp, ctx), ctx.model, now - last);
 }
 // Every line of buf between start and stop holding marker, to take. In a Codex rollout ctx.model is
-// kept the model of the last turn_context line before each line taken and before stop: only that
-// line is parsed (turnBefore), so a run of turn_context lines costs a search rather than a parse
-// each, and the bytes a budget reads stay near the build before models'.
+// kept the model of the last line before each line taken and before stop that sets one (modelSet):
+// only that line is parsed (turnBefore), so a run of turn_context lines costs a search rather than
+// a parse each, and the bytes a budget reads stay near the build before models'.
 function scan(buf, start, stop, marker, take, ctx) {
-  const turns = ctx.codex ? { next: buf.indexOf(TURN, start), seen: start } : null;
+  const turns = ctx.codex ? { next: [buf.indexOf(TURN, start), null], seen: start } : null;
   let at = start;
   while (at < stop) {
     const i = buf.indexOf(marker, at);
@@ -338,28 +357,43 @@ function scan(buf, start, stop, marker, take, ctx) {
   if (turns) turnBefore(buf, stop, turns, ctx);
 }
 // Sets ctx.model (and a lent entry's) to what the last turn_context line between turns.seen and
-// upto names, when there is one; "turn_context" inside another line is passed over. turns.next:
-// the first "turn_context" at or past turns.seen. The marks are found forward, each once, and the
-// next one past upto is kept for the next call: a search back would cross the bytes between a
-// turn and its token counts again. A line is parsed once however many marks it holds: one line
-// can quote "turn_context" thousands of times.
+// upto names; then, while no model is known, to what the last thread_settings_applied line past
+// it (or past turns.seen) names (settingsOf). A mark inside another line is passed over.
+// turns.next: the first "turn_context", then "thread_settings_applied", at or past turns.seen
+// (null: not looked for yet). The marks are found forward, each once, and the next one past upto
+// is kept for the next call: a search back would cross the bytes between a turn and its token
+// counts again. A line is parsed once however many marks it holds: one line can quote
+// "turn_context" thousands of times.
 function turnBefore(buf, upto, turns, ctx) {
-  if (turns.next >= 0 && turns.next < turns.seen) turns.next = buf.indexOf(TURN, turns.seen);
+  const parsed = new Set();
+  const after = lastOf(buf, upto, turns, 0, TURN, turnOf, turns.seen, parsed, ctx);
+  if (ctx.model === null) lastOf(buf, upto, turns, 1, SETTINGS, settingsOf, after < 0 ? turns.seen : after, parsed, ctx);
+  turns.seen = upto;
+}
+// The last line between turns.seen and upto holding mark, starting at or past from, that read
+// gives a model for: it sets ctx.model, and the end of that line is returned; -1 for none.
+function lastOf(buf, upto, turns, j, mark, read, from, parsed, ctx) {
+  let at = turns.next[j];
+  if (at === null || (at >= 0 && at < turns.seen)) at = buf.indexOf(mark, turns.seen);
   const marks = [];
-  while (turns.next >= 0 && turns.next < upto) { marks.push(turns.next); turns.next = buf.indexOf(TURN, turns.next + TURN.length); }
+  while (at >= 0 && at < upto) { marks.push(at); at = buf.indexOf(mark, at + mark.length); }
+  turns.next[j] = at;
   for (let k = marks.length - 1; k >= 0; k--) {
-    const from = Math.max(turns.seen, buf.lastIndexOf(10, marks[k]) + 1);
+    const start = Math.max(turns.seen, buf.lastIndexOf(10, marks[k]) + 1);
+    if (start < from) break;
+    while (k > 0 && marks[k - 1] >= start) k--;
+    if (parsed.has(start)) continue;
+    parsed.add(start);
     let to = buf.indexOf(10, marks[k]);
     if (to < 0 || to > upto) to = upto;
-    const o = parse(buf.toString("utf8", from, to));
-    if (o && o.type === "turn_context") {
-      ctx.model = turnModel(o.payload);
-      if (ctx.lent) ctx.entry[4] = ctx.model;
-      break;
+    const set = read(parse(buf.toString("utf8", start, to)));
+    if (set !== undefined) {
+      ctx.model = set;
+      if (ctx.lent) ctx.entry[4] = set;
+      return to;
     }
-    while (k > 0 && marks[k - 1] >= from) k--;
   }
-  turns.seen = upto;
+  return -1;
 }
 const chunk = Buffer.allocUnsafe(CHUNK);
 // A file's entry: [inode, size, place read to, Codex session id, Codex model at a place, that
