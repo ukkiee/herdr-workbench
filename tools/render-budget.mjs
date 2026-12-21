@@ -451,25 +451,26 @@ const SUMMARY = {
   main: { tokens: 90000000, cost: 80.1 }, sub: { files: 12, requests: 640, tokens: 13722000, cost: 12.31 },
   compactions: Array.from({ length: 20 }, (_, i) => ({ at: T0, n: 240 * i + 100, trigger: "auto", pre: 390000, post: 32000 })), compacted: 31,
   hints: { cold: { count: 14, tokens: 5200000, cost: 41.6 } }, known: { input: true, write: true, read: true, output: true },
-  model: "claude-opus-5-5", context: 372000, window: null, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
+  model: "claude-opus-5-5", context: 372000, window: 1000000, compactAt: 400000, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
+  ttl: "1h", requested: null, rewrite: { "5m": 1.86, "1h": 2.976 },
 };
 const NOW = T0 + 30 * 3600000 + 600000;
-const FACTS = { model: "claude-opus-5-5", window: 1000000, compactAt: 400000, ttl: "1h", until: NOW + 1800000, at: NOW - 60000 };
+const FACTS = { model: "claude-opus-5-5", ttl: "1h", until: NOW + 1800000, at: NOW - 60000 };
 const unpriced = (one) => ({ ...one, cost: null });
 const CODEX = {
   ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, write5m: 0, write1h: 0, cost: null }, costs: null,
   main: { tokens: SUMMARY.totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
   writes: [], outputs: SUMMARY.outputs.map(unpriced), known: { ...SUMMARY.known, write: false },
   compactions: SUMMARY.compactions.map((one) => ({ ...one, trigger: null, pre: 0, post: 0 })), hints: { cold: null },
-  model: "gpt-test-1", context: 234829, window: 258400, recent: { ...SUMMARY.recent, minutes: SUMMARY.recent.minutes.map((one) => one * 100000) },
+  model: "gpt-test-1", context: 234829, window: 258400, compactAt: null, ttl: null, rewrite: null, recent: { ...SUMMARY.recent, minutes: SUMMARY.recent.minutes.map((one) => one * 100000) },
 };
 const OPENCODE = {
   ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, cost: null }, costs: null, main: { tokens: SUMMARY.totals.tokens, cost: null }, sub: { ...SUMMARY.sub, cost: null },
-  writes: SUMMARY.writes.map(unpriced), outputs: SUMMARY.outputs.map(unpriced), hints: { cold: null }, window: 1000000, recent: CODEX.recent,
+  writes: SUMMARY.writes.map(unpriced), outputs: SUMMARY.outputs.map(unpriced), hints: { cold: null }, window: 1000000, compactAt: null, ttl: null, rewrite: null, recent: CODEX.recent,
 };
 const PI = { ...OPENCODE, sub: CODEX.sub };
 const SHOWN = ${agent === "codex" ? "CODEX" : agent === "opencode" ? "OPENCODE" : agent === "pi" ? "PI" : "SUMMARY"};
-const SHOWN_FACTS = ${agent === "codex" ? "{ model: \"gpt-test-1\", window: 258400, compactAt: null, ttl: null, until: null, at: NOW }" : agent === "claude" ? "FACTS" : "null"};
+const SHOWN_FACTS = ${agent === "codex" ? "{ model: \"gpt-test-1\", ttl: null, until: null, at: NOW }" : agent === "claude" ? "FACTS" : "null"};
 const HEAD = ${agent === "codex"
   ? '{ name: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: null, tint: true, version: "0.180.0", tokens: 103722000, cost: null }'
   : agent === "opencode" ? '{ name: "Opus 5.5", effort: "high", agent: "OpenCode", icon: null, tint: true, version: null, tokens: 103722000, cost: null }'

@@ -246,9 +246,8 @@ let spec;
   assert.deepEqual(spec.props.target, { path: RECORD_PATH, on: null, address: "t1", kind: "claude" });
   assert.deepEqual(spec.props.head, { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false, version: "2.1.300", tokens: 121302, cost: spec.props.head.cost });
   assert.ok(spec.props.head.cost > 0);
-  // The same read's window, compaction point and cache lifetime: Opus 5.5's 1M and 400K, and the
-  // hour its request asked for, from the request's start.
-  assert.deepEqual(spec.props.facts, { model: "claude-opus-5-5", window: 1000000, compactAt: 400000, ttl: "1h", until: T0 + 3600000, at: spec.props.facts.at });
+  // The same read's cache lifetime: the hour its request asked for, from the request's start.
+  assert.deepEqual(spec.props.facts, { model: "claude-opus-5-5", ttl: "1h", until: T0 + 3600000, at: spec.props.facts.at });
   assert.ok(spec.props.facts.at >= T0 + 5000);
   press(itemOf("version"), h);
   assert.equal(overlays.length, 1, "the press that closes the popup opens nothing");
@@ -272,9 +271,9 @@ let spec;
 }
 
 // The popup: nothing runs from init; its first timer runs the helper on the record through sh
-// with node; the answer draws the header, the three tabs, the chart (one bar marked after the
-// compaction), the mix, the costliest requests, the largest tool results, the sub-agents, the
-// compactions and the hints.
+// with node; the answer draws the header, the three tabs, the context and the cache, the new
+// tokens and the reads, the chart (one bar marked after the compaction, the sub-agents apart),
+// and the two lists of the largest requests.
 {
   execs = []; runs = [];
   const { popup, h } = openPopup(spec);
@@ -336,7 +335,7 @@ let spec;
   // the mark's color, named in the legend.
   const head = one(drawn, "agent-chart-head");
   assert.equal(textOf(head), "Main thread: 90 requestslargest of every 2isub-agents 100K apart2 compactions");
-  assert.deepEqual(one(drawn, "agent-chart-sub").calls.tooltip, ["2 sub-agents 100K tokens · $0.50"]);
+  assert.deepEqual(one(drawn, "agent-chart-sub").calls.tooltip, ["2 sub-agents · 8 requests · 100K tokens · $0.50"]);
   assert.match(one(drawn, "agent-chart-legend").calls.tooltip[0], /last compaction 380K → 30K$/);
   assert.equal(one(head, "agent-legend-mark").calls.bg[0], COLORS.ansi5, "the legend's square is the marked bar's color");
   const writeBars = find(drawn, "agent-bar-write-"), outputBars = find(drawn, "agent-bar-output-");
@@ -556,7 +555,7 @@ let spec;
   assert.equal(runs.length, 1);
   assert.equal(runs[0].args[2], CODEX_SCRIPT);
   assert.equal(runs[0].args[3], target.path);
-  runs[0].done(sayJson({ ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, cost: null }, costs: null,
+  runs[0].done(sayJson({ ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, write5m: 0, write1h: 0, cost: null }, costs: null,
     main: { tokens: 900000, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null }, writes: [], outputs: SUMMARY.outputs.map((row) => ({ ...row, cost: null })),
     hints: { cold: null }, known: { ...SUMMARY.known, write: false }, model: "gpt-test-1", context: 129200, window: 258400 }));
   await h.settle();
@@ -565,9 +564,9 @@ let spec;
   const drawn = popup.render(h.cx);
   assert.equal(textOf(one(drawn, "agent-context")), "Contexticompaction point unknown129K/ 258K");
   assert.equal(textOf(one(drawn, "agent-cache-state")), "Whether it's kept: unknown");
-  assert.deepEqual(find(drawn, "agent-fresh-part-").map(textOf), ["Cache writenot recorded", "Output99K", "Input1K"]);
+  assert.deepEqual(find(drawn, "agent-fresh-part-").map(textOf), ["Cache write–", "Output99K", "Input1K"]);
   assert.equal(find(drawn, "agent-fresh-band-write").length, 0, "no share of the band");
-  assert.deepEqual([find(drawn, "agent-bar-write-").length, textOf(one(drawn, "agent-scale-write"))], [0, "Cache writenot recorded"]);
+  assert.deepEqual([find(drawn, "agent-bar-write-").length, textOf(one(drawn, "agent-scale-write"))], [0, "Cache writeunrecorded"]);
   assert.equal(textOf(one(drawn, "agent-list-write-empty")), "This agent's record doesn't name these tokens");
   assert.ok(!textOf(one(drawn, "agent-popup-body")).includes("$"));
   popup.close();
@@ -1235,6 +1234,22 @@ function heightOf(node, own = true) {
       const body = one(draw(sessionModel({ kept, facts }, tr, clock), "session", tr), "agent-popup-body");
       assert.ok(heightOf(body, false) <= BODY, lang + ", " + what + ": " + heightOf(body, false) + " px in " + BODY);
     }
+    // The widest words of the fixed columns fit them: a list's time for every word of a past day
+    // (two-digit days ago included), a chart row's scale and a mix part's value for a kind not
+    // recorded, which shares its part with the kind's name.
+    const { dayWord } = await import("../logic/agent-popup-model.js");
+    const drawn = one(draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null }, facts }, tr, clock), "session", tr), "agent-popup-body");
+    const time = one(drawn, "agent-list-write-time-0");
+    for (const n of [0, 1, 2, 3, 12]) {
+      const words = n === 0 ? "20:58" : tr("status.agent.dayTime", { day: dayWord(n, tr), time: "20:58" });
+      assert.ok(textWidth(words, time.calls.text_size[0]) <= time.calls.w[0], lang + ": " + words + " is " + textWidth(words, time.calls.text_size[0]) + " px in " + time.calls.w[0]);
+    }
+    const bare = { ...FULL_SUMMARY, known: { ...FULL_SUMMARY.known, write: false }, totals: { ...FULL_SUMMARY.totals, write5m: 0, write1h: 0 } };
+    const unnamed = one(draw(sessionModel({ kept: { summary: bare, fail: null }, facts }, tr, clock), "session", tr), "agent-popup-body");
+    const column = one(unnamed, "agent-scale-write"), scale = one(unnamed, "agent-scale-value-write");
+    assert.ok(textWidth(textOf(scale), scale.calls.text_size[0]) <= column.calls.w[0] - column.calls.pr[0], lang + ": the scale " + textOf(scale) + " fits");
+    const value = textOf(one(unnamed, "agent-fresh-part-write")).slice(tr("status.agent.write").length);
+    assert.ok(textWidth(value, 12.8) <= textWidth(tr("status.agent.write"), 12.8), lang + ": the value " + value + " leaves its part to the kind's name");
     const today = one(draw(todayModel({ usage: { at: clock, usage: { ...USAGE, days: rows(30, () => [1, 1, 0]), sessions: rows(6, () => USAGE.sessions[0]), moreSessions: 3, projects: rows(6, () => USAGE.projects[0]), moreProjects: 2 },
       fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" } }, tr), "today", tr), "agent-today");
     assert.ok(heightOf(today, false) <= BODY, lang + ", Today at its fullest with a note: " + heightOf(today, false));

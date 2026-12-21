@@ -1587,38 +1587,44 @@ the tab does.
     `muted` `about {tokens} to compaction` (`압축까지 약 {tokens}`); under it the context the
     last request sent at 17px semibold in the bar's font, `/ {window}` in `muted` and a 6px bar of
     its share in `accent` with a 2px `foreground` mark at the compaction point. The window and the
-    point are the Status bar's read of the same session while its model is the summary's (the
-    popup gets them at the press, `sessionFacts`), else the record's window (a Codex rollout's),
-    else `window unknown` with no bar; no point gives `compaction point unknown`, a context not
-    known yet `unknown`. `Prompt cache`, with `input hits {percent}%` at its right (read ÷
+    point are the summary's, of its last request's model (`readSummary`): for Claude Code by the
+    model and the model asked for (`[1m]`), as the Status bar reads them; a Codex rollout's window
+    as it names it, none when it names none; else `window unknown` with no bar; no point gives
+    `compaction point unknown`, a context not known yet `unknown`. `Prompt cache`, with `input hits {percent}%` at its right (read ÷
     (input + both cache writes + read)); under it `Kept (est.)` in `ansi2` with `· about {n} min
     left`, `Expired (est.)` in `ansi3`, or `Whether it's kept: unknown` in `muted` when no
-    lifetime is known (every agent but Claude Code, or a model other than the read's). Kept means
-    the lifetime the last request asked for (5 minutes or 1 hour) hasn't passed since it, counted
-    again from a request the summary has that is newer than the read. Its tooltip: the lifetime
-    assumed and, with a price, what writing the context again would cost for the cache write alone.
+    lifetime is known (every agent but Claude Code). Kept means the lifetime the last request asked
+    for (5 minutes or 1 hour) hasn't passed since it: the Status bar's read of the same model taken
+    at the press (`sessionFacts`, timed from the request's start) while the summary has no newer
+    request, else the summary's last request's own lifetime from its time. Its tooltip: the
+    lifetime assumed and, when that request's terms have a list price (not fast mode; US-only at
+    its rate), what writing the context again would cost for the cache write alone.
     The tab draws again when the minutes left change.
   - `New tokens` and their sum at 17px semibold in `accent`: cache writes, output and input,
     without the cache's reads; an 8px band of the three (cache write `accent`, output `ansi2`,
     input `ansi3`) and under it a dot, name and tokens for each. Beside it, after a `border` line,
     `Cache read` with its tokens at 17px and `{percent}% of all` (`전체의 {percent}%`). The
     tooltips hold the amounts by kind. A kind the record doesn't name (cache writes in a Codex
-    rollout that writes no `cache_write_input_tokens`) reads `not recorded` (`기록 없음`) in
-    `muted` with a hollow dot, no share of the band, no chart row and no list rows, never 0.
+    rollout that writes no `cache_write_input_tokens`) reads `–` in `muted` with a hollow dot
+    and no share of the band, the tooltip naming it `not recorded` (`기록 없음`) with no amount;
+    its chart row keeps its place with no bars and `unrecorded` (`기록 없음`) for the scale, and
+    its list says the record doesn't name it; never 0. A kind the requests read don't name but the
+    session's totals hold (an OpenCode session whose tokens are all its sub-agents' so far) counts
+    in the band and the reads; the chart and the lists stay unrecorded.
   - The chart's head: `Main thread: {n} requests` (`본 대화 {n}회`), `largest of every {n}`
     (`{n}건씩 묶어 최댓값`) when a column holds more than one, an `i` whose tooltip says each row
     has its own scale, the average and the last hour's amount; `sub-agents {tokens} apart` in
-    `muted` when any (their requests and amount in its tooltip); at the right an 8px `ansi5`
+    `muted` when any (the sub-agents, their requests and amount in its tooltip); at the right an 8px `ansi5`
     square and `{n} compactions` when a column is marked (the last compaction's sizes in its
     tooltip). Two rows of 34px, `Cache write` and `Output`, each with its name and `max {tokens}`
-    in a 72px column at the left and one bar per run of requests (at most 60), 1px apart, as tall
+    in an 80px column at the left and one bar per run of requests (at most 60), 1px apart, as tall
     as the largest request of that kind in the run, on the row's own largest; `accent` and `ansi2`,
     a column whose largest came right after a compaction in `ansi5`. Each bar stands in a column
     as tall as its row: under the pointer the column takes the `hover` background and the row
     under the bars reads it out, `{time} · {kind} {tokens} tokens` with `· after a compaction`;
     off the bars it holds the first request's time, `request order` and the last one's.
   - Two lists side by side, each a title with `top 3` and a card of up to 3 rows of 18px: the time
-    in `muted` in a 100px column, then for `Cache write` why it wrote (`after a compaction` in
+    in `muted` at the small size in a 118px column, then for `Cache write` why it wrote (`after a compaction` in
     `ansi5`, `rewrite (est.)` for a request the helper marks `cold`, `first request`, else `new
     context`) and for `Output` a bar of its share of the first row, and the tokens at the right.
     Each row's tooltip has the tokens in full, the whole request and its amount. No request numbers.

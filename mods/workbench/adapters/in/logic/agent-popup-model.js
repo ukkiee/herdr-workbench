@@ -8,7 +8,7 @@ import { formatMonthDay, formatWeekday } from "../../../core/i18n/i18n.js";
 import { LIMITS_STALE_MS, WINDOW_IDS } from "../../../core/app/claude-limits.js";
 import { summaryDue, sameTarget, TOP, PEAK_KINDS } from "../../../core/app/session-helper.js";
 import { usageDue, MODEL_SPANS } from "../../../core/app/usage-index.js";
-import { modelName, costOf } from "../../../core/domain/claude-models.js";
+import { modelName } from "../../../core/domain/claude-models.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
 import { ACCOUNT_READERS, readerByKey } from "../../../core/domain/agent-readers.js";
 
@@ -44,6 +44,14 @@ const daysAgo = (at, now) => Math.max(0, Math.round((dayStart(now) - dayStart(at
 export function pastTime(at, now, t) {
   const n = daysAgo(at, now);
   return n === 0 ? clock(at) : t("status.agent.dayTime", { day: dayWord(n, t), time: clock(at) });
+}
+
+// sameBar(a, b) → whether two bars under the pointer (view-agent-popup.js point) are the same:
+// the Today tab's are indexes, compared as numbers; This session's are { row, i }, compared by
+// their fields, so a new object for the same bar draws nothing again.
+export function sameBar(a, b) {
+  if (a === b) return true;
+  return typeof a === "object" && typeof b === "object" && a !== null && b !== null && a.row === b.row && a.i === b.i;
 }
 
 // openingTab(tab) → the tab a popup opens on (props.tab, view-status-bar.js): tab, one of
@@ -111,7 +119,7 @@ export function popupHead(head, summary, t) {
   const detail = [head?.agent, head?.version].filter(Boolean).join(" ");
   const tokens = summary ? summary.totals.tokens : head?.tokens ?? null;
   const cost = summary ? summary.totals.cost : head?.cost ?? null;
-  const total = tokens === null ? "" : cost === null ? t("status.agent.totalTokens", { tokens: compact(tokens) }) : t("status.agent.total", { tokens: compact(tokens), cost: money(cost) });
+  const total = tokens === null ? "" : cost === null ? tokenWords(tokens, t) : t("status.agent.total", { n: tokens, tokens: compact(tokens), cost: money(cost) });
   return { title, detail, total, tip: cost === null ? null : t("status.listPriced", { cost: money(cost) }) };
 }
 
@@ -128,17 +136,15 @@ export function headSummary(view) {
   return summary !== recalled || tab === "session" ? summary : null;
 }
 
-// sessionFacts(values, at) → what the Status bar's read of the session knows that its summary
-// doesn't (status-agent.js agentValues, of the read made at at): { model, window, compactAt, ttl,
-// until, at }, each null when unknown; null without values. The Status bar hands it to the popup
-// with the target of the same read (view-status-bar.js agentPress), so it is the same session's.
+// sessionFacts(values, at) → what the Status bar's read of the session knows of its prompt cache
+// (status-agent.js agentValues, of the read made at at): { model, ttl, until, at }, each null when
+// unknown; null without values. The Status bar hands it to the popup with the target of the same
+// read (view-status-bar.js agentPress), so it is the same session's.
 export function sessionFacts(values, at) {
   if (!values) return null;
-  const { context, cache } = values;
+  const { cache } = values;
   return {
     model: typeof values.model?.model === "string" ? values.model.model : null,
-    window: Number.isFinite(context?.window) ? context.window : null,
-    compactAt: Number.isFinite(context?.compactAt) ? context.compactAt : null,
     ttl: Object.hasOwn(TTL_MS, cache?.ttl ?? "") ? cache.ttl : null,
     until: Number.isFinite(cache?.until) ? cache.until : null,
     at: Number.isFinite(at) ? at : null,
@@ -170,7 +176,7 @@ export function sessionModel(view, t, now) {
   return {
     kind: "summary",
     note: kept.fail ? { text: t("status.agent.rereadFailed"), tip: t(kept.fail.key, kept.fail.args) } : null,
-    context: contextPart(summary, view.facts ?? null, t),
+    context: contextPart(summary, t),
     cache: cache.part,
     fresh: freshPart(summary, t),
     read: readPart(summary, t),
@@ -180,24 +186,32 @@ export function sessionModel(view, t, now) {
   };
 }
 
+// A number of tokens with its unit, in the singular for one: "1 token", "157K tokens".
+const tokenWords = (tokens, t) => t("status.agent.totalTokens", { n: tokens, tokens: compact(tokens) });
 // A sum in the summary's unit: dollars, or tokens for a session without prices.
 const amountOf = (value, unit) => (unit === "cost" ? money(value) : compact(value));
 // The tokens of each kind, every request's.
 const kindsOf = (totals) => ({ input: totals.input, write: totals.write5m + totals.write1h, read: totals.read, output: totals.output });
+// Whether the session's whole make-up records each kind: a request read names it, or the totals
+// hold some of it (an OpenCode session whose tokens are all its sub-agents'). The chart and the
+// lists, of the requests read, go by the requests' known alone.
+const wholeKnown = (summary) => {
+  const values = kindsOf(summary.totals);
+  return Object.fromEntries(Object.keys(values).map((kind) => [kind, summary.known[kind] || values[kind] > 0]));
+};
 // A share as a percent with one decimal: "96.7".
 const tenths = (part, whole) => (100 * share(part, whole)).toFixed(1);
 
 // The context the last request sent, out of the window, and how far it is from where the agent
-// compacts on its own. The window is the record's (a Codex rollout), else the Status bar's read of
-// the same model (facts); where it compacts only the Status bar knows (claude-models.js windowOf):
-// a model the read didn't see, or an agent it has no rule for, says it isn't known rather than
-// guess. { title, used, of, share, mark, right, tip }: of the window's words after the used
-// tokens; share and mark the used tokens and the compaction point as shares of the window (null
-// without one); right how many tokens are left to it, or that it isn't known.
-function contextPart(summary, facts, t) {
-  const same = Boolean(facts?.model) && facts.model === summary.model;
-  const window = summary.window ?? (same ? facts.window : null);
-  const compactAt = same ? facts.compactAt : null;
+// compacts on its own: the summary's window and compaction point (session-helper.js readSummary,
+// of the last request's own model), so a model the rules don't cover, or an agent they have no
+// compaction point for, says it isn't known rather than guess. { title, used, of, share, mark,
+// right, tip }: of the window's words after the used tokens; share and mark the used tokens and
+// the compaction point as shares of the window (null without one); right how many tokens are left
+// to it, or that it isn't known.
+function contextPart(summary, t) {
+  const window = summary.window ?? null;
+  const compactAt = summary.compactAt ?? null;
   const used = summary.context;
   const title = t("status.agent.context");
   if (used === null) return { title, used: t("status.agent.unknown"), of: null, share: null, mark: null, right: null, tip: t("status.agent.contextUnknown") };
@@ -216,22 +230,24 @@ const TTL_MS = { "5m": 300000, "1h": 3600000 };
 const TTL_WORDS = { "5m": "status.agent.ttl.5m", "1h": "status.agent.ttl.1h" };
 
 // The prompt cache: whether it is still kept, as an estimate, and the share of what was sent that
-// it read. Only the Status bar's read knows a lifetime (a Claude Code record's), taken while the
-// summary's model is the one that read saw: kept until its until, or, when the summary has a
-// request newer than that read, the newest request's time and the same lifetime. Without a
-// lifetime: not known. { part, turn }: part { title, hits, state,
-// text, left, tip }, state "kept" | "cold" | "unknown"; turn when the minutes left next change.
+// it read. A lifetime is a Claude Code record's: the Status bar's read (facts) while it is of the
+// summary's model and no older than the summary's last request, as it times the cache from that
+// request's start; else the summary's own last request's lifetime from its time, so a request
+// made after the popup opened is timed by its own lifetime. Without a lifetime: not known.
+// { part, turn }: part { title, hits, state, text, left, tip }, state "kept" | "cold" | "unknown";
+// turn when the minutes left next change.
 function cachePart(summary, facts, now, t) {
-  const { totals, known } = summary;
+  const { totals } = summary;
   const sent = totals.input + totals.write5m + totals.write1h + totals.read;
-  const hits = known.read && sent > 0 ? percent(totals.read, sent) : null;
+  const hits = wholeKnown(summary).read && sent > 0 ? percent(totals.read, sent) : null;
   const tips = [];
   let state = "unknown", text = t("status.agent.cacheUnknown"), left = null, turn = null;
-  if (facts?.ttl && facts.until !== null && facts.model === summary.model) {
-    const life = TTL_MS[facts.ttl];
-    const newer = summary.last !== null && facts.at !== null && summary.last > facts.at;
-    const until = newer ? summary.last + life : facts.until;
-    tips.push(t("status.agent.cacheAssumed", { ttl: t(TTL_WORDS[facts.ttl]) }));
+  const fresh = Boolean(facts?.ttl) && facts.until !== null && facts.at !== null && facts.model === summary.model && (summary.last === null || facts.at >= summary.last);
+  const own = summary.ttl && summary.last !== null ? { ttl: summary.ttl, until: summary.last + TTL_MS[summary.ttl] } : null;
+  const life = fresh ? { ttl: facts.ttl, until: facts.until } : own;
+  if (life) {
+    const until = life.until;
+    tips.push(t("status.agent.cacheAssumed", { ttl: t(TTL_WORDS[life.ttl]) }));
     if (until > now) {
       const n = Math.max(1, Math.floor((until - now) / 60000));
       state = "kept";
@@ -245,39 +261,35 @@ function cachePart(summary, facts, now, t) {
   } else tips.push(t("status.agent.cacheUnknownTip"));
   if (hits !== null) tips.push(t("status.agent.hitsTip", { percent: hits }));
   const lines = [tips.join(" · ")];
-  const again = state !== "unknown" && summary.context ? rewriteCost(summary.model, summary.context, facts.ttl) : null;
+  const again = life && summary.context ? summary.rewrite?.[life.ttl] ?? null : null;
   if (again !== null) lines.push(t("status.agent.rewriteTip", { tokens: compact(summary.context), cost: money(again) }));
   return {
     part: { title: t("status.agent.cache"), hits: hits === null ? t("status.agent.hitsUnknown") : t("status.agent.hits", { percent: hits }), state, text, left, tip: lines.join("\n") },
     turn,
   };
 }
-// What writing tokens to the cache again costs for model at the lifetime ttl, dollars at list
-// prices (claude-models.js costOf), or null without a price.
-function rewriteCost(model, tokens, ttl) {
-  const usage = ttl === "1h"
-    ? { cache_creation_input_tokens: tokens, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: tokens } }
-    : { cache_creation_input_tokens: tokens };
-  return model ? costOf(model, usage) : null;
-}
 
 // The new tokens: the cache writes, the output and the input sent outside the cache, every
 // request's, and each kind's share of them for the band; a kind the record doesn't name has no
-// share and its words say so, never a zero. { title, total, parts: [{ kind, share, name, value,
-// known }], tip }; the tip says what is counted, and the dollars by kind when every request had a
-// price.
+// share and its value is NONE, explained in the tip, never a zero. { title, total, parts: [{ kind,
+// share, name, value, known }], tip }; the tip says what is counted, which kinds aren't recorded,
+// and the dollars by kind when every request had a price.
 function freshPart(summary, t) {
-  const { totals, costs, known } = summary;
+  const { totals, costs } = summary;
+  const known = wholeKnown(summary);
   const values = kindsOf(totals);
   const whole = FRESH_KINDS.reduce((sum, kind) => sum + (known[kind] ? values[kind] : 0), 0);
   const parts = FRESH_KINDS.map((kind) => ({
     kind, known: known[kind], name: t(KIND_WORDS[kind]),
-    value: known[kind] ? compact(values[kind]) : t("status.agent.notRecorded"), share: known[kind] ? share(values[kind], whole) : 0,
+    value: known[kind] ? compact(values[kind]) : NONE, share: known[kind] ? share(values[kind], whole) : 0,
   }));
   const tip = [t("status.agent.freshTip")];
+  const missing = FRESH_KINDS.filter((kind) => !known[kind]);
+  if (missing.length) tip.push(t("status.agent.notRecordedKinds", { kinds: missing.map((kind) => t(KIND_WORDS[kind])).join(", ") }));
   if (costs) {
+    const moneyOf = (kind) => (known[kind] ? money(costs[kind]) : t("status.agent.notRecorded"));
     tip[0] += " · " + t("status.listPriced", { cost: money(costs.write + costs.output + costs.input) });
-    tip.push(t("status.agent.freshMoney", { write: money(costs.write), output: money(costs.output), input: money(costs.input) }));
+    tip.push(t("status.agent.freshMoney", { write: moneyOf("write"), output: moneyOf("output"), input: moneyOf("input") }));
   }
   return { title: t("status.agent.fresh"), total: compact(whole), parts, tip: tip.join("\n") };
 }
@@ -286,9 +298,9 @@ function freshPart(summary, t) {
 // { title, value, share, tip }; value the words for not recorded, share null, when the record
 // doesn't name them.
 function readPart(summary, t) {
-  const { totals, costs, known } = summary;
+  const { totals, costs } = summary;
   const title = t("status.agent.read");
-  if (!known.read) return { title, value: t("status.agent.notRecorded"), share: null, tip: t("status.agent.notRecordedTip") };
+  if (!wholeKnown(summary).read) return { title, value: t("status.agent.notRecorded"), share: null, tip: t("status.agent.notRecordedTip") };
   const of = tenths(totals.read, totals.tokens);
   const tip = [t("status.agent.readTip", { percent: of })];
   if (costs) tip.push(t("status.listPriced", { cost: money(costs.read) }));
@@ -310,14 +322,14 @@ function chartPart(summary, bar, when, now, t) {
     const most = Math.max(0, ...peaks.map((one) => one[0]));
     const known = summary.known[kind];
     return {
-      kind, known, label: t(KIND_WORDS[kind]), scale: known ? t("status.agent.most", { tokens: compact(most) }) : t("status.agent.notRecorded"),
+      kind, known, label: t(KIND_WORDS[kind]), scale: known ? t("status.agent.most", { tokens: compact(most) }) : t("status.agent.unrecorded"),
       bars: known ? peaks.map((one, i) => ({ share: share(one[0], most), marked: one[2], on: on?.row === kind && on.i === i })) : [],
     };
   });
   let axis = { from: when(summary.first) ?? "", mid: t("status.agent.order"), to: when(summary.last) ?? "" };
   if (on && summary.known[on.row]) {
     const [tokens, at, after] = summary.bars[on.i][on.row];
-    axis = { text: [when(at) ?? "–", t("status.agent.peak", { name: t(KIND_WORDS[on.row]), tokens: grouped(tokens) }), after ? t("status.agent.mark") : null].filter(Boolean).join(" · ") };
+    axis = { text: [when(at) ?? "–", t("status.agent.peak", { name: t(KIND_WORDS[on.row]), n: tokens, tokens: grouped(tokens) }), after ? t("status.agent.mark") : null].filter(Boolean).join(" · ") };
   }
   const { sub, requests, main, unit, recent } = summary;
   const tip = [t(summary.per > 1 ? "status.agent.chartTip" : "status.agent.chartTipOne")];
@@ -330,15 +342,18 @@ function chartPart(summary, bar, when, now, t) {
   const last = summary.compactions[summary.compactions.length - 1];
   const legendTip = [t("status.agent.markTip")];
   if (last?.pre && last?.post) legendTip.push(t("status.agent.lastCompaction", { pre: compact(last.pre), post: compact(last.post) }));
-  const subAmount = sub.cost === null ? t("status.agent.totalTokens", { tokens: compact(sub.tokens) }) : t("status.agent.total", { tokens: compact(sub.tokens), cost: money(sub.cost) });
+  const subAmount = sub.cost === null ? tokenWords(sub.tokens, t) : t("status.agent.total", { n: sub.tokens, tokens: compact(sub.tokens), cost: money(sub.cost) });
   const hasSub = sub.files > 0 || sub.requests > 0;
+  const subParts = sub.files > 0
+    ? [t("status.agent.subAgents", { n: sub.files, count: grouped(sub.files) }), t("status.agent.subAgentRequests", { n: sub.requests, count: grouped(sub.requests) })]
+    : [t("status.agent.subRequests", { n: sub.requests, count: grouped(sub.requests) })];
   return {
-    title: t("status.agent.mainRequests", { n: grouped(requests) }),
+    title: t("status.agent.mainRequests", { n: requests, count: grouped(requests) }),
     note: summary.per > 1 ? t("status.agent.perBar", { n: summary.per }) : null,
     tip: tip.join("\n"),
     sub: hasSub ? t("status.agent.subApart", { tokens: compact(sub.tokens) }) : null,
-    subTip: hasSub ? (sub.files ? t("status.agent.subAgents", { n: sub.files, amount: subAmount }) : t("status.agent.subRequests", { n: grouped(sub.requests), amount: subAmount })) : null,
-    legend: summary.compacted > 0 ? t("status.agent.compactions", { n: summary.compacted }) : null,
+    subTip: hasSub ? [...subParts, subAmount].join(" · ") : null,
+    legend: summary.compacted > 0 ? t("status.agent.compactions", { n: summary.compacted, count: grouped(summary.compacted) }) : null,
     legendTip: legendTip.join(" · "),
     rows, axis,
   };
@@ -357,8 +372,8 @@ function whyOf(one, t) {
 // A listed request's tooltip: its time, the kind's tokens in full, and the whole request's tokens
 // and dollars (none without a price).
 function rowTip(one, key, tokens, when, t) {
-  const whole = t("status.agent.rowWhole", { tokens: grouped(one.tokens) });
-  return t(key, { time: when(one.at) ?? "–", tokens: grouped(tokens) }) + "\n" + (one.cost === null ? whole : whole + " · " + money(one.cost));
+  const whole = t("status.agent.rowWhole", { n: one.tokens, tokens: grouped(one.tokens) });
+  return t(key, { time: when(one.at) ?? "–", n: tokens, tokens: grouped(tokens) }) + "\n" + (one.cost === null ? whole : whole + " · " + money(one.cost));
 }
 
 // The lists: { kind, title, count, tip, rows, empty }; empty the line a list without rows shows:
@@ -370,7 +385,7 @@ function writesList(summary, when, t) {
   const rows = known ? summary.writes.map((one) => ({ time: when(one.at) ?? "–", why: whyOf(one, t), after: one.after, right: compact(one.write), share: null,
     tip: rowTip(one, "status.agent.rowWrite", one.write, when, t) })) : [];
   const cold = summary.hints.cold;
-  const tip = cold ? [t("status.agent.coldTip", { n: cold.count, tokens: compact(cold.tokens) }), ...(cold.cost === null ? [] : [t("status.agent.coldMoney", { cost: money(cold.cost) })])].join(" · ")
+  const tip = cold ? [t("status.agent.coldTip", { n: cold.count, count: grouped(cold.count), tokens: compact(cold.tokens) }), ...(cold.cost === null ? [] : [t("status.agent.coldMoney", { cost: money(cold.cost) })])].join(" · ")
     : t("status.agent.writesTip");
   return { kind: "write", title: t("status.agent.write"), count: t("status.agent.topN", { n: TOP_ROWS }), tip, rows,
     empty: !known ? t("status.agent.notRecordedTip") : rows.length ? null : t("status.agent.noWrites") };

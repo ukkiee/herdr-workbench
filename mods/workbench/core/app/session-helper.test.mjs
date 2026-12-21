@@ -349,9 +349,9 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(takeSummary(null), null);
 }
 
-// A bar is marked when it holds a request that came right after a compaction, from every
-// compaction and not only the last ones the answer lists, as top's after is; a compaction with
-// no request after it marks nothing.
+// A bar's row is marked when that row's largest request came right after a compaction, counted
+// from every compaction and not only the last ones the answer lists, as the lists' after is; a
+// compaction with no request after it marks nothing.
 {
   const many = join(dir, "marks.jsonl");
   const lines = [];
@@ -369,6 +369,39 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(takeSummary(s).bars, s.bars);
   assert.equal(takeSummary({ ...s, bars: s.bars.slice(1) }), null, "a span a bar");
   assert.equal(takeSummary({ ...s, known: { ...s.known, write: undefined } }), null, "every kind recorded or not");
+}
+
+// The last request's terms: its cache lifetime, the model it asked for (a "[1m]" one widens the
+// window readSummary gives), and what writing its 100,000 tokens of context to the cache again
+// costs on its own terms: Sonnet 4.6 at $3.75 (5 minutes) and $6 (1 hour) per million, 1.1 times
+// that for a US-only request, no list price in fast mode.
+{
+  const line = (name, more) => write(join(base, name), [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "q", promptCacheRequested: "5m", requestedModel: "claude-sonnet-4-6[1m]",
+    message: { id: "p", model: "claude-sonnet-4-6", content: [], usage: usage({ input: 1000, w5: 99000, ...more }) } })]);
+  const record = line("terms.jsonl", {});
+  const s = takeSummary(summarize(record));
+  assert.deepEqual([s.ttl, s.requested], ["5m", "claude-sonnet-4-6[1m]"]);
+  near(s.rewrite["5m"], 0.375);
+  near(s.rewrite["1h"], 0.6);
+  const us = takeSummary(summarize(line("terms-us.jsonl", { inference_geo: "us" })));
+  near(us.rewrite["5m"], 0.4125, "US-only at 1.1 times");
+  assert.deepEqual(takeSummary(summarize(line("terms-fast.jsonl", { speed: "fast" }))).rewrite, { "5m": null, "1h": null }, "fast mode has no list price");
+  const read = await readSummary(port, { path: record, on: null, address: "t1", kind: "claude" }, null);
+  assert.deepEqual([read.summary.window, read.summary.compactAt], [1000000, 1000000], "Sonnet 4.6 asked for as [1m]");
+  // A cache_creation with no number in it names no cache writes.
+  const bare = write(join(base, "bare.jsonl"), [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "b", message: { id: "b", model: "claude-opus-5-5", content: [],
+    usage: { input_tokens: 10, cache_creation: {}, cache_read_input_tokens: 0, output_tokens: 1 } } })]);
+  assert.equal(takeSummary(summarize(bare)).known.write, false);
+  // What the tab can't draw is no summary: compaction sizes that aren't numbers, a model that
+  // isn't a name, a lifetime the record doesn't have.
+  const raw = summarize(record);
+  assert.ok(takeSummary(raw));
+  assert.equal(takeSummary({ ...raw, compactions: [{ at: null, n: 0, trigger: null, pre: {}, post: "30000" }], compacted: 1 }), null, "compaction sizes");
+  assert.equal(takeSummary({ ...raw, model: { id: "x" } }), null, "a model object");
+  const { model: _model, ...noModel } = raw;
+  assert.equal(takeSummary(noModel), null, "no model");
+  assert.equal(takeSummary({ ...raw, ttl: "2h" }), null, "a lifetime");
+  assert.equal(takeSummary({ ...raw, rewrite: { "5m": "1" } }), null, "a rewrite's dollars");
 }
 
 console.log("ok");

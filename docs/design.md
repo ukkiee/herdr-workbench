@@ -259,7 +259,7 @@ mods/workbench/
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `worktree-setup.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리와 그 뒤의 setup 단계, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
-| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `pi-guess.js`, `session-guess.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, Pi·omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약, 사용량 색인) |
+| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `status-pr.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `pi-guess.js`, `session-guess.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `summary-shape.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, Pi·omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약과 네 요약 도우미가 함께 쓰는 막대·목록·최근 1시간, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
@@ -2588,15 +2588,21 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   사람에게 API 정가 금액은 실제 청구가 아니어서, 본문의 금액은 낸 돈으로 읽힌다. 그래서 금액은 ⓘ 툴팁과 줄 툴팁에만 "API 정가
   환산"과 함께 둔다. 머리줄은 세 탭이 같이 쓰는 자리라 그대로 둔다.
 - **맨 위는 "지금 압축할 때인가, 캐시가 살아 있나"에 답한다**(`context`, `cache`). 컨텍스트는 창 대비 막대에 스스로 압축하는
-  지점의 표시를 긋고 그 지점까지 남은 어림값을 적는다. 창과 압축 지점, 캐시 수명은 기록 전체 요약이 아니라 Status bar가 같은
-  세션을 읽은 값이라, 누를 때 `sessionFacts`로 팝업에 넘긴다(`status-agent.js` `agentValues`와 한 원천). 그 읽기의 모델이
-  요약의 모델과 다르면(세션이 모델을 바꿨으면) 쓰지 않는다: 다른 모델의 창과 지점이 된다. 캐시 유지는 마지막 요청이 고른 수명이
-  지나지 않았는지의 추정이고, 요약에 그 읽기보다 새 요청이 있으면 그 요청부터 다시 센다. 남은 분이 바뀔 때 다시 그린다(`turn`).
+  지점의 표시를 긋고 그 지점까지 남은 어림값을 적는다. 창과 압축 지점은 요약의 마지막 요청에서 정한다(`readSummary`): Claude Code는
+  그 요청의 모델과 요청한 모델(`[1m]`)로 Status bar와 같은 `windowOf`를 쓰고, Codex는 rollout이 그 요청에 적은 창만 쓴다.
+  팝업을 연 뒤 모델이 바뀌어도 옛 읽기의 창이 새 모델에 붙지 않는다. 캐시 유지는 마지막 요청이 고른 수명이 지나지 않았는지의
+  추정이다. 누를 때 넘긴 Status bar의 읽기(`sessionFacts`)는 요청 시작부터 세므로, 같은 모델이고 요약에 그 읽기보다 새 요청이
+  없을 때만 쓴다. 새 요청이 있으면 요약이 내는 그 요청의 수명(`ttl`)으로 그 요청부터 센다: 옛 읽기의 수명을 새 요청에 씌우면
+  5분 요청이 1시간으로 보이고, 미확인으로 두면 에이전트가 일하는 동안 늘 미확인이 된다. 다시 쓰는 금액(`rewrite`)도 도우미가
+  그 요청의 조건(fast 모드, US 전용)으로 계산하고, 정가가 없으면 툴팁에서 뺀다. 남은 분이 바뀔 때 다시 그린다(`turn`).
   수명을 모르는 에이전트(Claude Code 밖 모두)는 유지 여부를 `미확인`으로 쓴다: 마지막 요청 뒤 경과만으로는 유지를 말할 수 없다.
 - **새 토큰은 캐시 읽기를 뺀 합이다**(`fresh`, `FRESH_KINDS`). 캐시 읽기는 같은 컨텍스트를 요청마다 다시 세어 전체의 대부분을
   차지하므로, 함께 더하면 이번 세션이 새로 만든 양이 가려진다. 캐시 읽기는 옆에 따로, 전체 토큰 가운데 몫과 함께 둔다.
-- **모르는 값은 0으로 그리지 않는다**(`known`, `미확인`, `기록 없음`). 도우미는 종류마다 기록이 그 칸을 적는지 내보내고,
-  적지 않은 종류는 띠의 몫·차트 줄·목록 줄 없이 `기록 없음`이다. 적었지만 0인 종류는 0이고 목록이 그렇다고 말한다. 둘을 하나로
+- **모르는 값은 0으로 그리지 않는다**(`known`, `미확인`, `기록 없음`). 도우미는 종류마다 읽은 요청이 그 칸에 숫자를 적는지
+  내보내고, 적지 않은 종류는 띠의 몫과 목록 줄 없이 `기록 없음`이다. 차트 줄은 자리를 지키고 막대 없이 눈금 자리에 `기록 없음`을
+  적는다: 에이전트마다 탭의 배치가 달라지지 않고, 줄이 빈 이유가 그 자리에 보인다. 띠의 범례는 이름이 밀리지 않게 값 자리에
+  `–`를 두고 툴팁이 기록 없음을 말하며, 종류별 금액도 `기록 없음`이다. 세션 전체 합계에 양수가 있는 종류는 요청이 적지 않았어도
+  구성(띠, 캐시 읽기)에 넣는다: OpenCode처럼 합계에 하위 세션이 들면 본 대화에 응답이 없어도 토큰이 있다. 적었지만 0인 종류는 0이고 목록이 그렇다고 말한다. 둘을 하나로
   그리면 Codex처럼 캐시 쓰기를 적지 않는 기록이 "캐시를 쓰지 않았다"로 읽힌다. 압축 지점·창·캐시 수명을 모르면 `미확인`이고,
   어림값(`유지 추정`, `만료 추정`, `재작성 추정`)은 추정이라고 적는다.
 - **차트는 금액 대신 캐시 쓰기와 출력의 막대마다 최댓값을 두 줄로 그린다**(`chart.rows`). 비싼 요청은 대개 캐시를 크게 다시 쓴

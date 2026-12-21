@@ -19,8 +19,8 @@
 // - The cache is taken as gone cold when a request comes after its predecessor's cache lifetime
 //   and writes more than it reads: the record names no cache miss. Times are those the responses
 //   were written at, so a gap near the lifetime can go either way.
-// - A kind of token counts as recorded (known) when a request's usage has its field at all, so a
-//   record that never names cache writes is told apart from one that wrote none.
+// - A kind of token counts as recorded (known) when a request's usage has a number in its field,
+//   so a record that never names cache writes is told apart from one that wrote none.
 
 import { runHelper } from "./node-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
@@ -56,7 +56,8 @@ export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, compaction
 //   { ok: true, missing: true }                 no record at that path
 //   { ok: true, same: true, stamp }             the records didn't change since stamp
 //   { ok: true, stamp, requests, unit, per, bars, spans, writes, outputs, first, last, totals, costs,
-//     main, sub, compactions, compacted, hints, known, model, context, window, recent }   see takeSummary
+//     main, sub, compactions, compacted, hints, known, model, context, window, recent, ttl, requested,
+//     rewrite }   see takeSummary
 export const SESSION_SCRIPT = String.raw`
 const fs = require("fs");
 const path = require("path");
@@ -102,7 +103,8 @@ const sub = { files: 0, requests: 0, tokens: 0, cost: 0, priced: true };
 let priced = true, cost = 0, compacted = 0;
 function note(u) {
   if (Number.isFinite(u.input_tokens)) named.input = true;
-  if (Number.isFinite(u.cache_creation_input_tokens) || (u.cache_creation && typeof u.cache_creation === "object")) named.write = true;
+  const split = u.cache_creation && typeof u.cache_creation === "object" ? u.cache_creation : null;
+  if (Number.isFinite(u.cache_creation_input_tokens) || (split && (Number.isFinite(split.ephemeral_5m_input_tokens) || Number.isFinite(split.ephemeral_1h_input_tokens)))) named.write = true;
   if (Number.isFinite(u.cache_read_input_tokens)) named.read = true;
   if (Number.isFinite(u.output_tokens)) named.output = true;
 }
@@ -138,8 +140,9 @@ function take(line, inSub) {
     return;
   }
   const asked = o.promptCacheRequested;
-  const ttl = asked === "1h" ? HOUR : asked === "5m" ? FIVE : t.write1h > 0 ? HOUR : FIVE;
-  main.push({ at: Date.parse(o.timestamp), model: String(msg.model).slice(0, 60), cost: one, tokens, t, ttl, parts });
+  const life = asked === "1h" || asked === "5m" ? asked : t.write1h > 0 ? "1h" : "5m";
+  main.push({ at: Date.parse(o.timestamp), model: String(msg.model).slice(0, 60), cost: one, tokens, t, ttl: life === "1h" ? HOUR : FIVE, life, parts,
+    requested: typeof o.requestedModel === "string" ? o.requestedModel.slice(0, 60) : null, terms: { speed: msg.usage.speed, inference_geo: msg.usage.inference_geo } });
 }
 async function each(at, inSub) {
   const lines = readline.createInterface({ input: fs.createReadStream(at, { encoding: "utf8" }), crlfDelay: Infinity });
@@ -148,6 +151,17 @@ async function each(at, inSub) {
 const round = (v) => (v === null ? null : Math.round(v * 1e6) / 1e6);
 const roundParts = (p) => (p ? { input: round(p.input), write: round(p.write), read: round(p.read), output: round(p.output) } : null);
 const timeOf = (one) => (one && Number.isFinite(one.at) ? one.at : null);
+// What writing the context of request one to the cache again costs at each lifetime, on that
+// request's own terms (its speed, where it ran): null for a lifetime without a list price.
+function rewriteOf(one) {
+  const context = one.t.input + one.t.write5m + one.t.write1h + one.t.read;
+  const again = (life) => {
+    const t = { input: 0, write5m: life === "5m" ? context : 0, write1h: life === "1h" ? context : 0, read: 0, output: 0 };
+    const rate = rateOf(one.model, t, one.terms);
+    return rate ? round(costOf(partsOf(t, rate, one.terms))) : null;
+  };
+  return { "5m": again("5m"), "1h": again("1h") };
+}
 async function run() {
   let stat;
   try { stat = fs.statSync(file); } catch (e) { if (e.code === "ENOENT") return { ok: true, missing: true }; throw e; }
@@ -190,6 +204,7 @@ async function run() {
     sub: { files: sub.files, requests: sub.requests, tokens: sub.tokens, cost: sub.priced ? round(sub.cost) : null },
     compactions, compacted, hints: { cold }, known: named, model: lastOne ? lastOne.model : null,
     context: lastOne ? lastOne.t.input + lastOne.t.write5m + lastOne.t.write1h + lastOne.t.read : null, window: null,
+    ttl: lastOne ? lastOne.life : null, requested: lastOne ? lastOne.requested : null, rewrite: lastOne ? rewriteOf(lastOne) : null,
     recent: { at: NOW, minutes: shape.minutes },
   };
 }
@@ -273,10 +288,22 @@ export async function readSummary(port, target, kept) {
   if (ran.value.same === true && before?.summary) return base;
   const summary = takeSummary(ran.value);
   if (!summary) return { ...base, fail: { key: "status.agent.failed", args: { machine: target.on ?? "", detail: "unexpected answer" } }, why: "failed" };
-  // An omp record names no window: the one the Agent Section shows with the context, the
-  // mod's table's for the model (status-agent.js piValues).
-  const window = summary.window ?? (readerByKey(target.kind)?.finds && summary.model ? windowOf(summary.model)?.window ?? null : null);
-  return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary: { ...summary, window, recent: { ...summary.recent, at } } };
+  const { window, compactAt } = windowFor(target.kind, summary);
+  return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary: { ...summary, window, compactAt, recent: { ...summary.recent, at } } };
+}
+
+// The context window of a summary's last request and where the agent compacts on its own, as the
+// Agent Section reads them (status-agent.js): a Claude Code session's by the mod's table for the
+// model and the model asked for (its "[1m]"); a record that names its window (a Codex rollout)
+// keeps it; an agent found from its terminal (omp, OpenCode) the table's window for the model.
+// Only Claude Code's compaction point is known.
+function windowFor(kind, summary) {
+  if (kind === "claude") {
+    const rule = summary.model ? windowOf(summary.model, summary.requested) : null;
+    return { window: rule?.window ?? null, compactAt: rule?.compactAt ?? null };
+  }
+  const window = summary.window ?? (readerByKey(kind)?.finds && summary.model ? windowOf(summary.model)?.window ?? null : null);
+  return { window, compactAt: null };
 }
 
 const num = (v) => Number.isFinite(v) && v >= 0;
@@ -286,6 +313,8 @@ const arr = (v, max) => Array.isArray(v) && v.length <= max;
 export const COST_KINDS = ["input", "write", "read", "output"];
 // The kinds the chart and the lists rank requests by, each a row of bars and a list.
 export const PEAK_KINDS = ["write", "output"];
+// The cache lifetimes a Claude Code record names.
+const TTL_NAMES = Object.freeze({ "5m": true, "1h": true });
 const byKind = (v) => Boolean(v) && COST_KINDS.every((k) => num(v[k]));
 const peak = (v) => Array.isArray(v) && v.length === 3 && num(v[0]) && numOrNull(v[1]) && typeof v[2] === "boolean";
 const request = (one) => num(one?.n) && numOrNull(one.at) && typeof one.after === "boolean" && typeof one.cold === "boolean"
@@ -310,16 +339,23 @@ const request = (one) => num(one?.n) && numOrNull(one.at) && typeof one.after ==
 //   costs               { input, write, read, output } dollars of every request (write: both cache
 //                       lifetimes), null unless every request had a price
 //   main, sub           { tokens, cost } of the main thread, and of sub-agents with files and requests
-//   compactions         [{ at, n, trigger, pre, post }] the last ones, compacted how many in all
+//   compactions         [{ at, n, trigger, pre, post }] the last ones, compacted how many in all;
+//                       pre and post the tokens before and after, 0 when not recorded
 //   hints               { cold: { count, tokens, cost } | null }: the requests that wrote the cache
 //                       again after it went cold, their cache writes and those writes' dollars
-//   known               { input, write, read, output }: whether the record names that kind at all;
-//                       a kind it doesn't name is no zero
+//   known               { input, write, read, output }: whether a request read names that kind
+//                       with a number; a kind it doesn't name is no zero (the tab counts a kind
+//                       the totals hold some of as recorded too: agent-popup-model.js)
 //   model               the last main-thread request's model
 //   context             the tokens the last main-thread request sent (input, cache writes and
 //                       read), or null with no request
 //   window              the model's context window as the record names it (a Codex rollout), or
-//                       null
+//                       null; readSummary sets it, with compactAt, as the Agent Section reads them
+//   ttl, requested      the last main-thread request's cache lifetime ("5m" | "1h") and the model it
+//                       asked for (a Claude Code record's; null elsewhere, and when absent)
+//   rewrite             { "5m", "1h" }: dollars to write the last request's context to the cache
+//                       again at each lifetime on that request's terms, null without a list price;
+//                       null for no Claude Code request
 //   recent              { at, minutes }: the run's time and the main thread's sum in the unit for
 //                       each minute before it, newest first, RECENT_SLOTS of them
 export function takeSummary(value) {
@@ -334,12 +370,16 @@ export function takeSummary(value) {
   if (!totals || !["input", "write5m", "write1h", "read", "output", "tokens"].every((k) => num(totals[k])) || !numOrNull(totals.cost)) return null;
   if (!(costs === null || byKind(costs))) return null;
   if (!main || !num(main.tokens) || !numOrNull(main.cost) || !sub || !num(sub.files) || !num(sub.requests) || !num(sub.tokens) || !numOrNull(sub.cost)) return null;
-  if (!arr(compactions, COMPACTIONS) || !compactions.every((one) => num(one?.n)) || !num(compacted)) return null;
+  if (!arr(compactions, COMPACTIONS) || !compactions.every((one) => num(one?.n) && num(one.pre) && num(one.post)) || !num(compacted)) return null;
   const cold = hints?.cold;
   if (!hints || !(cold === null || (num(cold?.count) && num(cold.tokens) && numOrNull(cold.cost)))) return null;
   if (!known || !COST_KINDS.every((k) => typeof known[k] === "boolean")) return null;
+  if (!(typeof value.model === "string" || value.model === null)) return null;
+  const { ttl = null, requested = null, rewrite = null } = value;
+  if (!(ttl === null || Object.hasOwn(TTL_NAMES, ttl)) || !(requested === null || typeof requested === "string")) return null;
+  if (!(rewrite === null || (numOrNull(rewrite["5m"]) && numOrNull(rewrite["1h"])))) return null;
   return {
     requests, unit, per, bars, spans, writes, outputs, first, last, totals, costs, main, sub, compactions, compacted,
-    hints: { cold }, known, model: typeof value.model === "string" ? value.model : null, context, window: value.window, recent,
+    hints: { cold }, known, model: value.model, context, window: value.window, recent, ttl, requested, rewrite: rewrite && { "5m": rewrite["5m"], "1h": rewrite["1h"] },
   };
 }

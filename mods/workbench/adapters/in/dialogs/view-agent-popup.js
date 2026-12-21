@@ -37,7 +37,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, openingTab, agentTabs, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -51,8 +51,9 @@ const HEAD_H = 36, TABS_H = 30, MIX_H = 8, ROW_H = 16;
 const STAT_H = 20, LABEL_H = 14;
 // This session's chart: a row of bars a kind, px; the context's bar and its compaction mark.
 const PEAK_H = 34, METER_BAR_H = 6, METER_MARK_H = 12;
-// This session's lists: a row, and the time's column, wide enough for "3 days ago 20:58", px.
-const LIST_ROW_H = 18, TIME_W = 100;
+// This session's lists: a row, and the time's column, wide enough for "12 days ago 20:58" in the
+// small size (agent-popup-scene.test.mjs measures both languages), px.
+const LIST_ROW_H = 18, TIME_W = 118;
 // The cache reads' column beside the new tokens, px.
 const READ_W = 170;
 // Every tab's spacing, px: BLOCK_GAP between its blocks, TITLE_GAP under a block's title (and
@@ -67,8 +68,9 @@ const DAYS_H = 44;
 const ENTRY_H = 36;
 // A day's bar other than today's is drawn this faint, today's whole and named in the axis.
 const PAST_DAY = 0.45;
-// The chart's column of row names and scales on the left, px.
-const SCALE_W = 72;
+// The chart's column of row names and scales on the left, px: the scale fits "unrecorded" in the
+// small size beside its right padding (agent-popup-scene.test.mjs).
+const SCALE_W = 80;
 // The small words of the chart's axis and of the mix's legend, px.
 const SMALL = 11.5;
 // A tab's box, px: every tab the same whichever is shown, so no label moves. The side padding lines
@@ -294,7 +296,7 @@ export default class AgentPopup {
   // The pointer came onto a bar (Today: its index; This session: { row, i }) or left the chart
   // (null): drawn again only when that changes, so resting on a bar draws nothing.
   point(bar, cx) {
-    if (this.bar === bar || (bar && this.bar && bar.row === this.bar.row && bar.i === this.bar.i)) return;
+    if (sameBar(this.bar, bar)) return;
     this.bar = bar;
     cx.notify();
   }
@@ -539,7 +541,7 @@ function sessionList(t, list, font) {
     .child(card(t, v_flex().id(id + "-card")).min_w(0).gap(ROW_GAP)
       .when(Boolean(list.empty), (el) => el.child(div().id(id + "-empty").h(LIST_ROW_H).flex_none().truncate().text_color(t.muted).child(list.empty)))
       .children(list.rows.map((row, i) => tip(h_flex().h(LIST_ROW_H).flex_none().gap(8).items_center().min_w(0), row.tip, id + "-" + i)
-        .child(div().id(id + "-time-" + i).w(TIME_W).flex_none().truncate().text_color(t.muted).font_family(font ?? "JetBrains Mono").child(row.time))
+        .child(div().id(id + "-time-" + i).w(TIME_W).flex_none().truncate().text_size(SMALL).text_color(t.muted).font_family(font ?? "JetBrains Mono").child(row.time))
         .child(row.share === null
           ? div().id(id + "-why-" + i).flex_1().min_w(0).truncate().when(row.after, (el) => el.text_color(mark)).child(row.why)
           : div().id(id + "-meter-" + i).flex_1().min_w(0).h(METER_BAR_H).rounded(3).overflow_hidden().bg(t.border)

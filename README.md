@@ -1293,7 +1293,7 @@ Claude Code agent after it, the tokens count on from where they were.
     context now out of the model's window with about how much is left before it compacts on its
     own, and the prompt cache: whether it is still kept, an estimate from the lifetime the last
     request asked for with the minutes left, and the share of the input it read. What isn't known
-    says `unknown` (a window or compaction point of another model, a cache with no lifetime). Then
+    says `unknown` (a window or compaction point of a model Workbench has no rule for, a cache with no lifetime). Then
     the new tokens (cache writes, output and input, without the cache's reads) as a band, and the
     cache reads with their share of all tokens. The main thread's requests in at most 60 columns
     of two rows, each on its own scale: the largest cache write and the largest output among the
@@ -1301,8 +1301,8 @@ Claude Code agent after it, the tokens count on from where they were.
     named by a legend; the sub-agents' tokens apart, beside the title. The pointer on a bar reads
     out its request's time and tokens. Under it the 3 largest cache writes, each with why (the
     first request, new context, after a compaction, or a rewrite after the cache's lifetime, an
-    estimate), and the 3 largest outputs. A kind the record doesn't name says `not recorded`,
-    never 0. A time of an earlier
+    estimate), and the 3 largest outputs. A kind the record doesn't name is marked not recorded
+    (`–` in the band, explained in its tooltip), never 0. A time of an earlier
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
     30 seconds while the tab shows; when a run fails after a summary, a line at the top says so,
     the reason in its tooltip. For a Codex session on this computer, the same from its whole
