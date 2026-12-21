@@ -81,7 +81,8 @@ export function stepTab(tabs, dir) {
   return null;
 }
 
-// ---- Walking a chart's bars by keyboard (view-agent-popup.js): Tab starts on the last bar.
+// ---- Walking a chart's bars by keyboard (view-agent-popup.js): Tab starts on the bar lit, or
+// else on startBar.
 // The keys that move the bar while the keyboard walks a chart.
 export const BAR_KEYS = ["left", "right", "home", "end", "up", "down"];
 
@@ -174,6 +175,13 @@ export function litBar(state) {
 // lit already) or left the chart (null: the walk, when there is one, shows again).
 export function pointAt(state, bar) {
   return bar === null ? { ...state, pointer: null } : { ...state, pointer: bar, last: "pointer" };
+}
+
+// pointOff(state, bar) → state after the pointer left bar: no pointer when bar is the pointer's,
+// so the gap between two bars lights none; state as it is when the pointer already came onto
+// another bar (the host may send that bar's enter before this one's leave).
+export function pointOff(state, bar) {
+  return sameBar(state.pointer, bar) ? { ...state, pointer: null } : state;
 }
 
 // walkKey(state, lanes, keystroke) → state after a key on a chart of lanes (chartLanes'), or null

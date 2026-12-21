@@ -37,7 +37,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, chartLanes, NO_WALK, walkOn, litBar, pointAt, walkKey, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, chartLanes, NO_WALK, walkOn, litBar, pointAt, pointOff, walkKey, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -291,10 +291,11 @@ export default class AgentPopup {
     this.tick(cx);
   }
 
-  // The pointer came onto a bar (Today: its index; This session: { row, i }) or left the chart
-  // (null): drawn again only when the bar lit changes, so resting on a bar draws nothing.
-  point(bar, cx) {
-    this.moveChart(pointAt(this.chart, bar), cx);
+  // The pointer came onto (over) or left a bar (Today: its index; This session: { row, i }), or
+  // left the chart (bar null): drawn again only when the bar lit changes, so resting on a bar
+  // draws nothing.
+  point(bar, over, cx) {
+    this.moveChart(over ? pointAt(this.chart, bar) : bar === null ? pointAt(this.chart, null) : pointOff(this.chart, bar), cx);
   }
 
   // Keeps next as the chart's state; drawn again when the bar lit or whether the keys walk changes.
@@ -307,15 +308,16 @@ export default class AgentPopup {
   // A key on the popup, other than Esc (Herdr's overlay.close takes that first and closes it).
   // The chart takes the keys walkKey takes (Tab, and while it walks ←/→, Home/End and ↑/↓);
   // otherwise ←/→ move between the tabs. A key with a modifier is another keystroke and none of
-  // these. lanes: chartLanes of the body drawn; tabs: agentTabs drawn. Whether it took the key.
-  keyDown(keystroke, lanes, tabs, cx) {
+  // these. lanes: chartLanes of the body drawn. ←/→ step from the tab now rather than the one drawn,
+  // so two before the next draw move two tabs. Whether it took the key.
+  keyDown(keystroke, lanes, cx) {
     const next = walkKey(this.chart, lanes, keystroke);
     if (next !== null) {
       this.moveChart(next, cx);
       return true;
     }
     if (keystroke !== "left" && keystroke !== "right") return false;
-    const id = stepTab(tabs, keystroke === "left" ? -1 : 1);
+    const id = stepTab(agentTabs(this.tab, this.noNode, this.t), keystroke === "left" ? -1 : 1);
     if (id !== null) this.pick(id, cx);
     return true;
   }
@@ -380,7 +382,7 @@ export default class AgentPopup {
     // The frame goes over the row of the bar lit, where the next key moves from.
     const walk = this.chart.walk === null ? undefined : typeof lit === "number" ? null : lit.row;
     const model = { head: popupHead(this.head, summary, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body, marks: agentMarks(), walk };
-    return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, cx) => this.point(bar, cx))
+    return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, over, cx) => this.point(bar, over, cx))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
@@ -388,7 +390,7 @@ export default class AgentPopup {
           cx.stop_propagation();
           return;
         }
-        if (this.keyDown(e.keystroke, lanes, model.tabs, cx)) cx.stop_propagation();
+        if (this.keyDown(e.keystroke, lanes, cx)) cx.stop_propagation();
       });
   }
 }
@@ -397,7 +399,7 @@ export default class AgentPopup {
 // agentTabs, and sessionModel, todayModel or accountsModel; icon the bar's head, for the agent's
 // icon; marks agentMarks', the agents' icons for Accounts, absent for none; walk, while the keyboard
 // walks the chart, the lane it is on: This session's kind, null for Today's days; absent when it doesn't). pick(id, cx): a press on a tab that
-// is not off. point(bar, cx): the pointer came onto a chart's bar (its index) or left the chart (null).
+// is not off. point(bar, over, cx): the pointer came onto (over) or left a chart's bar, or left the chart (bar null).
 export function agentPopupElement(t, model, font, pick, point = () => {}) {
   return v_flex().id("agent-popup").w(AGENT_POPUP.width).h(AGENT_POPUP.height).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
     .child(headElement(t, model.head, model.icon, font))
@@ -555,10 +557,10 @@ function peakRow(t, row, font, point, mark, walked) {
       .child(div().h(ROW_H).flex_none().truncate().child(row.label))
       .child(div().id("agent-scale-value-" + row.kind).h(LABEL_H).flex_none().truncate().text_size(SMALL).text_color(t.muted).font_family(font ?? "JetBrains Mono").child(row.scale)))
     .child(h_flex().id("agent-bars-" + row.kind).flex_1().min_w(0).h(PEAK_H).gap(1).items_end()
-      .on_hover((over, cx) => { if (!over) point(null, cx); })
+      .on_hover((over, cx) => { if (!over) point(null, false, cx); })
       .children(row.bars.map((bar, i) => v_flex().id("agent-col-" + row.kind + "-" + i).flex_1().min_w(0).h(PEAK_H).justify_end().rounded(1)
         .when(bar.on, (el) => el.bg(t.hover))
-        .on_hover((over, cx) => { if (over) point({ row: row.kind, i }, cx); })
+        .on_hover((over, cx) => point({ row: row.kind, i }, over, cx))
         .child(div().id("agent-bar-" + row.kind + "-" + i).h(Math.max(1, Math.round(bar.share * PEAK_H))).w_full().rounded(1).bg(bar.marked ? mark : color))))
       .when(walked, (el) => el.relative().child(walkFrame(t))));
 }
@@ -689,10 +691,10 @@ function todayElement(t, body, font, point, walk) {
       .child(todayLine(t, body, font))
       .child(v_flex().id("agent-today-chart").flex_none().gap(2)
         .child(h_flex().id("agent-days").h(DAYS_H).flex_none().gap(2).items_end()
-          .on_hover((over, cx) => { if (!over) point(null, cx); })
+          .on_hover((over, cx) => { if (!over) point(null, false, cx); })
           .children(chart.bars.map((bar, i) => v_flex().id("agent-daycol-" + i).flex_1().min_w(0).h(DAYS_H).justify_end().rounded(1)
             .when(bar.on, (el) => el.bg(t.hover))
-            .on_hover((over, cx) => { if (over) point(i, cx); })
+            .on_hover((over, cx) => point(i, over, cx))
             .when(!bar.empty, (el) => el.child(div().id("agent-day-" + i).h(Math.max(1, Math.round(bar.share * DAYS_H))).w_full().rounded(1).bg(t.accent)
               .when(!bar.today, (day) => day.opacity(PAST_DAY))))))
           .when(walk === null, (el) => el.relative().child(walkFrame(t))))

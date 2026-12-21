@@ -549,6 +549,12 @@ let spec;
   key("left");
   key("left");
   assert.deepEqual(shown(), ["agent-tab-session"]);
+  const keyOnce = view(popup.render(h.cx)).calls.on_key_down[0];
+  keyOnce({ key: "right", keystroke: "right", modifiers: {} }, h.cx);
+  keyOnce({ key: "right", keystroke: "right", modifiers: {} }, h.cx);
+  assert.deepEqual(shown(), ["agent-tab-accounts"], "two → before the next draw move two tabs");
+  key("left");
+  key("left");
 
   assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "no frame before Tab");
   key("tab");
@@ -605,9 +611,13 @@ let spec;
   // The pointer on a bar, then Tab and Shift-Tab: the walk starts on that bar, and ending it leaves
   // the pointer's bar lit.
   find(popup.render(h.cx), "agent-col-write-")[30].calls.on_hover[0](true, h.cx);
+  let draws = h.notified;
   key("tab");
+  assert.equal(h.notified, draws + 1, "the frame alone changes, and is drawn");
   assert.deepEqual([lit(), framed("agent-bars-write")], [["agent-col-write-30"], 1], "Tab starts on the bar lit");
+  draws = h.notified;
   key("shift-tab");
+  assert.equal(h.notified, draws + 1, "the frame alone goes, and is drawn");
   assert.deepEqual(lit(), ["agent-col-write-30"], "the bar under the pointer stays lit");
   assert.equal(axis(), read(30, "Cache write 2,000 tokens"));
   one(popup.render(h.cx), "agent-bars-write").calls.on_hover[0](false, h.cx);
@@ -619,6 +629,28 @@ let spec;
   assert.deepEqual(lit(), ["agent-col-write-44"], "the bar under the pointer stays lit");
   assert.equal(axis(), read(44, "Cache write 2,000 tokens"));
   one(popup.render(h.cx), "agent-bars-write").calls.on_hover[0](false, h.cx);
+
+  // The pointer off a bar into the gap beside it: nothing lit, and Tab starts on the newest bar.
+  find(popup.render(h.cx), "agent-col-write-")[10].calls.on_hover[0](true, h.cx);
+  find(popup.render(h.cx), "agent-col-write-")[10].calls.on_hover[0](false, h.cx);
+  assert.deepEqual(lit(), [], "the gap between bars lights none");
+  key("tab");
+  assert.deepEqual(lit(), ["agent-col-write-44"], "Tab starts on the newest bar, not the one left");
+  key("tab");
+  // A bar's leave, then the next one's enter; and the next one's enter before the last one's leave:
+  // either way the bar entered last is lit, and the keys start from it.
+  find(popup.render(h.cx), "agent-col-write-")[11].calls.on_hover[0](true, h.cx);
+  find(popup.render(h.cx), "agent-col-write-")[11].calls.on_hover[0](false, h.cx);
+  find(popup.render(h.cx), "agent-col-write-")[12].calls.on_hover[0](true, h.cx);
+  assert.deepEqual(lit(), ["agent-col-write-12"]);
+  find(popup.render(h.cx), "agent-col-output-")[11].calls.on_hover[0](true, h.cx);
+  find(popup.render(h.cx), "agent-col-write-")[12].calls.on_hover[0](false, h.cx);
+  assert.deepEqual(lit(), ["agent-col-output-11"], "a late leave of the last bar leaves the new one lit");
+  key("tab");
+  key("left");
+  assert.deepEqual(lit(), ["agent-col-output-10"], "← from the bar the pointer came onto last");
+  key("tab");
+  one(popup.render(h.cx), "agent-bars-output").calls.on_hover[0](false, h.cx);
 
   // The pointer on the other row and gone again without a key: the walk's bar and row show again;
   // a key on the pointer's bar moves from it, and the walk stays there when the pointer leaves.

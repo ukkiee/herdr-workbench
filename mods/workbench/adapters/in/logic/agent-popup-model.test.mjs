@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
   rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane, walkedBar,
-  NO_WALK, walkOn, litBar, pointAt, walkKey, chartKeysTip } from "./agent-popup-model.js";
+  NO_WALK, walkOn, litBar, pointAt, pointOff, walkKey, chartKeysTip } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
@@ -1039,6 +1039,9 @@ const rowsOf = (m) => m.sums.rows;
   for (const [state, lit] of cases) assert.equal(litBar(state), lit, JSON.stringify(state));
   assert.deepEqual(pointAt({ pointer: null, walk: 7, last: "keys" }, 7), { pointer: 7, walk: 7, last: "pointer" }, "the pointer, the latest input, on the bar lit already");
   assert.deepEqual(pointAt({ pointer: 4, walk: 7, last: "pointer" }, null), { pointer: null, walk: 7, last: "pointer" }, "leaving keeps the walk");
+  assert.deepEqual(pointOff({ pointer: 4, walk: 7, last: "pointer" }, 4), { pointer: null, walk: 7, last: "pointer" }, "leaving the pointer's bar");
+  assert.deepEqual(pointOff({ pointer: 5, walk: null, last: "pointer" }, 4), { pointer: 5, walk: null, last: "pointer" }, "the leave of a bar after the next one's enter");
+  assert.deepEqual(pointOff({ pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, { row: "write", i: 4 }), { pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, "another row's bar of the same column");
 }
 
 // The keys on a chart: Tab starts on the bar lit (startBar without one) and ends the walk, Shift-Tab
