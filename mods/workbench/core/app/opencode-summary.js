@@ -27,8 +27,10 @@
 //   completed compaction, before a revert's message.
 // - The stamp is opencode-session.js familyStamp's, so what changes the Agent Section's values
 //   changes this summary's too.
-// - A kind counts as recorded (known) when a response's tokens name its field; the totals stay
-//   OpenCode's own columns.
+// - A kind counts as recorded (known) when a counted request of the session (a response with
+//   tokens, not a fork's copy) names its field; knownAll the same over sub-agents' counted requests
+//   too. The sessions' token columns are 0 for a field never written, so only the messages tell.
+//   The totals stay OpenCode's own columns.
 // - OpenCode writes an amount of money per response; it isn't used. No cache lifetime is recorded,
 //   so no cache goes cold here.
 
@@ -72,6 +74,10 @@ const DATA = FAM + ", cp(seq) AS (SELECT coalesce((SELECT CASE WHEN s.fork_sessi
   + "'own', (SELECT " + COLS + " FROM session_v2 WHERE id = " + lit(id) + "),"
   + "'sub', (SELECT " + COLS + " FROM session_v2 WHERE id IN (SELECT id FROM fam) AND id <> " + lit(id) + "),"
   + "'subRequests', (SELECT count(*) FROM session_message WHERE session_id IN (SELECT id FROM fam WHERE id <> " + lit(id) + ") AND type IN ('assistant', 'compaction') AND " + USED + "),"
+  // Whether any of those requests names each kind with a number (1), or none does (0 or null).
+  + "'subNamed', (SELECT json_object('input', max(json_type(data, '$.tokens.input') IN ('integer', 'real')), 'write', max(json_type(data, '$.tokens.cache.write') IN ('integer', 'real')), 'read', max(json_type(data, '$.tokens.cache.read') IN ('integer', 'real')),"
+  + " 'output', max(json_type(data, '$.tokens.output') IN ('integer', 'real') OR json_type(data, '$.tokens.reasoning') IN ('integer', 'real')))"
+  + " FROM session_message WHERE session_id IN (SELECT id FROM fam WHERE id <> " + lit(id) + ") AND type IN ('assistant', 'compaction') AND " + USED + "),"
   + "'copied', (SELECT seq FROM cp),"
   + "'bound', (SELECT CASE WHEN json_extract(s.revert, '$.messageID') IS NULL THEN NULL ELSE coalesce((SELECT seq FROM session_message WHERE id = json_extract(s.revert, '$.messageID') AND session_id = s.id), -1) END FROM session_v2 s WHERE s.id = " + lit(id) + "))";
 const kindsOf = (c) => ({ input: n(c.input), write5m: n(c.write), write1h: 0, read: n(c.read), output: n(c.output) + n(c.reasoning) });
@@ -82,7 +88,7 @@ function run() {
   if (head.stamp === known) return { ok: true, same: true, stamp: head.stamp };
   const d = sql(DATA);
   const main = [], compactions = [], breaks = [];
-  // Which kinds a response's tokens name at all (session-helper.js takeSummary known).
+  // Which kinds a counted request's tokens name at all (session-helper.js takeSummary known).
   const named = { input: false, write: false, read: false, output: false };
   let compacted = 0, context = null, contextModel = null, model = null;
   const bound = d.bound === null || d.bound === undefined ? Infinity : d.bound;
@@ -93,13 +99,13 @@ function run() {
     const at = Number.isFinite(created) ? created : null;
     const own = seq > copied;
     if (type === "assistant" && typeof mid === "string") model = mid;
-    if (tokensType === "object") {
+    if (tokens > 0 && own) {
+      main.push({ seq, at, model: String(mid || model || "?").slice(0, 60), t, tokens, cost: null });
       if (Number.isFinite(input)) named.input = true;
       if (Number.isFinite(write)) named.write = true;
       if (Number.isFinite(read)) named.read = true;
       if (Number.isFinite(output) || Number.isFinite(reasoning)) named.output = true;
     }
-    if (tokens > 0 && own) main.push({ seq, at, model: String(mid || model || "?").slice(0, 60), t, tokens, cost: null });
     if (type === "compaction" && status === "completed") {
       if (own) {
         compacted++;
@@ -123,11 +129,14 @@ function run() {
   for (const one of [own, subKinds]) for (const k of ["input", "write5m", "write1h", "read", "output"]) { totals[k] += one[k]; totals.tokens += one[k]; }
   const subTokens = subKinds.input + subKinds.write5m + subKinds.read + subKinds.output;
   const last = main[main.length - 1];
+  const subNamed = d.subNamed || {};
+  const namedAll = {};
+  for (const k of Object.keys(named)) namedAll[k] = named[k] || subNamed[k] === 1;
   return {
     ok: true, stamp: head.stamp, requests: main.length, unit: "tokens", per: shape.per, bars: shape.bars, spans: shape.spans, writes: shape.writes, outputs: shape.outputs,
     first: timeOf(main[0]), last: timeOf(last), totals, costs: null, main: { tokens: main.reduce((s, one) => s + one.tokens, 0), cost: null },
     sub: { files: n(d.sub && d.sub.files), requests: n(d.subRequests), tokens: subTokens, cost: null },
-    compactions, compacted, hints: { cold: null }, known: named, model: contextModel || model || (last ? last.model : null), context, window: null,
+    compactions, compacted, hints: { cold: null }, known: named, knownAll: namedAll, model: contextModel || model || (last ? last.model : null), context, window: null,
     recent: { at: NOW, minutes: shape.minutes },
   };
 }

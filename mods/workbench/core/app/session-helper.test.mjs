@@ -5,7 +5,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { SESSION_SCRIPT, SUMMARY_RULES, SUMMARY_SCRIPTS, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
@@ -16,7 +16,7 @@ import { windowOf } from "../domain/claude-models.js";
 import { AGENT_READERS } from "../domain/agent-readers.js";
 import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
 import { costOf } from "../domain/claude-models.js";
-import { takeRecord, answerLife } from "./claude-session.js";
+import { takeRecord, answerLife, lookBack } from "./claude-session.js";
 
 const base = realpathSync(tempDir("session-helper-"));
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -413,6 +413,8 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   const ask = (id, at, ttl) => JSON.stringify({ type: "api-request", id, timestamp: iso(at), cacheControl: ttl ? [{ type: "ephemeral", value: { ttl } }] : [], params: { model: "claude-opus-5-5" } });
   const reply = (ref, at, more = {}, use = { input_tokens: 10, cache_read_input_tokens: 0, output_tokens: 1 }) => JSON.stringify({ type: "assistant", timestamp: iso(at), requestId: "r-" + at, requestRef: ref,
     message: { id: "m-" + at, model: "claude-opus-5-5", content: [], usage: use }, ...more });
+  const nested = (id, at) => JSON.stringify({ type: "progress", timestamp: iso(at), data: { request: { type: "api-request", id, timestamp: iso(at), cacheControl: [{ type: "ephemeral", value: { ttl: "5m" } }] },
+    answer: { type: "assistant", requestRef: id, message: { id: "m-sub", model: "claude-opus-5-5", content: [], usage: usage({ input: 1, output: 1 }) } } } });
   const cases = [
     ["a 1-hour request line, a response that names none", [ask("q1", T0, "1h"), reply("q1", T0 + 2000)], "1h", T0],
     ["a 5-minute request line, a response that says 1 hour", [ask("q1", T0, "5m"), reply("q1", T0 + 2000, { promptCacheRequested: "1h" }, usage({ input: 10, w1: 500 }))], "5m", T0],
@@ -430,6 +432,15 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     // The request named is found among the last REQUESTS_MAX (16): 15 more after it, it is; 16, not.
     ["15 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], "1h", T0],
     ["16 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 16 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], null, T0 + 2000],
+    // A line that holds a request inside it (a sub-agent's progress) is no request: it neither
+    // stands for the request of the same id nor counts toward the 16.
+    ["a progress line that holds the request named, then a 5-minute response", [ask("q1", T0, "1h"), nested("q1", T0 + 1000),
+      reply("q1", T0 + 76000, { promptCacheRequested: "5m" }, usage({ input: 10, w5: 500 }))], "1h", T0],
+    ["15 requests and a progress line between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), nested("x9", T0 + 200),
+      reply("q1", T0 + 2000)], "1h", T0],
+    // The response's own requestRef, though its tool input names another request first.
+    ["a tool input's requestRef before the response's own", [ask("q1", T0, "1h"), ask("q2", T0 + 1000, "5m"), JSON.stringify({ type: "assistant", timestamp: iso(T0 + 2000), requestId: "r",
+      message: { id: "m", model: "claude-opus-5-5", usage: usage({ input: 10, output: 1 }), content: [{ type: "tool_use", id: "t", name: "x", input: { requestRef: "q2" } }] }, requestRef: "q1" })], "1h", T0],
     // A write split that isn't a number tells no lifetime, and nothing throws.
     ["a 1-hour write as a string", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: "3" }, output_tokens: 1 })], null, T0 + 2000],
     ["a 1-hour write as an array", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: [3] }, output_tokens: 1 })], null, T0 + 2000],
@@ -442,6 +453,10 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     const text = lines.join("\n") + "\n";
     const read = takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }), bar = read.last;
     assert.deepEqual([bar.ttl, bar.cacheFrom], [s.ttl ?? "5m", s.cacheFrom], what + ": the Status bar reads the same");
+    // The look before a read (and a remote read, with the same ANSWER_SH) links the request in sh.
+    const size = Buffer.byteLength(text);
+    const looked = await lookBack({ exec: execWith() }, file, { inode: String(statSync(file).ino), offset: size, start: size, tokens: 0, cost: 0, since: null, whole: false, last: null, seen: [], requests: [] }, null);
+    assert.deepEqual([looked.ok, looked.record.last?.ttl, looked.record.last?.cacheFrom], [true, bar.ttl, bar.cacheFrom], what + ": a look back reads the same");
     const answers = lines.filter((line) => JSON.parse(line).type === "assistant").length;
     assert.deepEqual([s.requests, read.seen.length], [answers, answers], what + ": every response counts");
   }

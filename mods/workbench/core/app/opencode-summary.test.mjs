@@ -125,6 +125,24 @@ message(db, "ses_q", 1, "compaction", { status: "completed", reason: "auto", tok
 message(db, "ses_q2", 1, "assistant", assistant(T0, tokens(0, 0, 0, 0, 0)));
 assert.deepEqual(summarize("ses_p").sub, { files: 2, requests: 1, tokens: 5, cost: null });
 
+// Recorded kinds: known from the session's counted requests alone, knownAll with sub-agents'
+// counted requests too. A sub-agent's explicit 0 cache read is recorded; one left out is not. A
+// response with all-zero tokens isn't a request, so its cache fields record nothing.
+session(db, { id: "ses_k0", directory: "/w", updated: T0, tokens: [0, 0, 0, 0, 0] });
+session(db, { id: "ses_k0s", directory: "/w", parent: "ses_k0", updated: T0, tokens: [10, 25, 0, 0, 0] });
+message(db, "ses_k0", 1, "assistant", assistant(T0, tokens(0, 0, 0, 0, 0)));
+message(db, "ses_k0s", 1, "assistant", assistant(T0, tokens(10, 25, 0, 0, 0)));
+session(db, { id: "ses_k1", directory: "/w", updated: T0, tokens: [0, 0, 0, 0, 0] });
+session(db, { id: "ses_k1s", directory: "/w", parent: "ses_k1", updated: T0, tokens: [10, 25, 0, 0, 0] });
+message(db, "ses_k1s", 1, "assistant", assistant(T0, { input: 10, output: 25 }));
+{
+  const none = { input: false, write: false, read: false, output: false };
+  const zero = takeSummary(summarize("ses_k0"));
+  assert.deepEqual([zero.known, zero.knownAll], [none, { input: true, write: true, read: true, output: true }]);
+  const left = takeSummary(summarize("ses_k1"));
+  assert.deepEqual([left.known, left.knownAll], [none, { input: true, write: false, read: false, output: true }]);
+}
+
 // A database whose folder can't be searched fails the run instead of telling "missing".
 {
   const shut = join(base, "shut");

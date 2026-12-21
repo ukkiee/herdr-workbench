@@ -111,6 +111,23 @@ skew = 0;
   session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 }
 
+// A line that holds a request of the same id inside it (a sub-agent's progress) is no request line:
+// the response's cache still counts from its real request, as the popup and a local read count it.
+// The request named is linked only among the last REQUESTS_MAX (16), and that line doesn't count.
+{
+  const progress = (id) => JSON.stringify({ type: "progress", data: { request: { type: "api-request", id, timestamp: iso(T0 + 1000) }, answer: { type: "assistant", requestRef: id, message: { usage } } } });
+  const late = answer("claude-opus-5-5", { at: T0 + 76000, extra: { promptCacheRequested: "5m" } });
+  const cacheOf = async (lines) => {
+    session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, [...lines, ""].join("\n"));
+    return agentValues(await readRemoteAgent(port, null, agent, "far"), agent, clock).cache;
+  };
+  const between = (count) => Array.from({ length: count }, (_, i) => request("x" + i, T0 + 100 + i));
+  assert.equal((await cacheOf([request("r1", T0), progress("r1"), late])).until, T0 + 3600000, "a progress line that holds the request");
+  assert.equal((await cacheOf([request("r1", T0), ...between(15), progress("x3"), answer("claude-opus-5-5")])).until, T0 + 3600000, "15 requests and a progress line between");
+  assert.equal((await cacheOf([request("r1", T0), ...between(16), answer("claude-opus-5-5")])).until, T0 + 5000 + 3600000, "16 requests between: the response's own time");
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+}
+
 // Of several account folders whose sessions/ name the pid, the session updated last; a folder
 // linked to another is the same one. The newer session's record has no answer yet: the name alone
 // (the read there brings answers back, not requests) and the version, and no failure.
