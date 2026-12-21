@@ -502,7 +502,8 @@ function run() {
   }
   index.files = next;
   // The new records first, in the order and to the budget of the build before models, which knows
-  // nothing of the lent reading: the sums are that build's whatever the lent reading does.
+  // nothing of the lent reading: the lent reading never changes what they count. Where the clock
+  // stops a run can still differ from that build's (the gotchas above).
   work.sort((a, b) => b.mtime - a.mtime);
   let behind = false, left = 0, read = 0;
   for (const f of work) {
