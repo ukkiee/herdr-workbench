@@ -3,7 +3,7 @@
 // usage index (usage-index.js readUsage), in the copy's language, and what a popup keeps for the
 // next one (the memory at the end). No `herdr`, tested by agent-popup-model.test.mjs.
 
-import { compact, grouped, dollars, clock, ageSpan, percent as percentOf, limitTone, daysAhead, nextDay } from "./status-face.js";
+import { compact, grouped, dollars, clock, ageSpan, leftPercent, limitTone, daysAhead, nextDay } from "./status-face.js";
 import { formatMonthDay, formatWeekday } from "../../../core/i18n/i18n.js";
 import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
 import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
@@ -561,15 +561,11 @@ export function resetTime(at, now, t) {
 
 // What a window past its reset shows in place of its share.
 const NO_SHARE = "—";
-// The whole percent of a limit left: 100 less the percent used as the Status bar's limits tooltip
-// rounds it (status-face.js percent), so the two screens' numbers of a window add up to 100. Kept
-// within 0 to 100, as a share read can pass the limit.
-const leftPercent = (used) => 100 - Math.min(100, Math.max(0, percentOf(used)));
 // A limit window's row: { name, share, percent, tone, time, forecast, out, past, tip }. name the
 // window in a word, a model's own limit its model's name; share the bar's fill, the share left
-// (leftPercent, so the bar and the number agree), full when none is used; percent the percent left;
-// tone the Status bar's warning color for the same window, null below it: the Status bar warns by
-// the share used (limitTone), so the color here goes by 100 less the percent left; time its reset
+// (status-face.js leftPercent, so the bar and the number agree), full when none is used; percent
+// the percent left, as the Status bar shows it; tone the Status bar's warning color for the same
+// window (limitTone), null above it; time its reset
 // (resetTime), "" without one; forecast forecastOf's; out its words when it runs out before the
 // reset ("out"), else null. tip the window in full, the share left, the reset and any forecast: the
 // forecasts other than "out" show there only.
@@ -592,7 +588,7 @@ function windowRow(one, model, fetchedAt, now, t) {
   if (time) tip.push(t("status.usage.resetsAt", { time }));
   if (forecast) tip.push(forecast.text);
   return {
-    name, share: left / 100, percent: left + "%", tone: limitTone((100 - left) / 100), time,
+    name, share: left / 100, percent: left + "%", tone: limitTone(left), time,
     forecast, out: forecast?.kind === "out" ? forecast.text : null, past: false, tip: tip.join(" · "),
   };
 }
@@ -640,7 +636,7 @@ const tableOf = (one) => (USAGE_SPANS.some((span) => one[span][0] > one[span][2]
 // turn: the first time after now a card drawn changes by the clock alone (limitsTurn), when the
 // tab is to be drawn again; null for none.
 // limits.title says the rows' shares are what is left; limits.hint, for its tooltip, that they are as
-// of each reading, how the forecasts are made, and that the Status bar shows the share used; sums.hint that the money
+// of each reading and how the forecasts are made; sums.hint that the money
 // is apart from what a subscription bills. tables: SUM_TABLES' with any rows, each row in one of
 // them (tableOf), kind its agent, whose icon goes before the label; named the label after the
 // agent's short name, for a row drawn without the agent's icon, so two agents' rows of the same

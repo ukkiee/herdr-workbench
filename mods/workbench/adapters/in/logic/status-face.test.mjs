@@ -200,66 +200,79 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   const failed = faceOf(agent("version", "failed", { msg: { key: "status.recordFailed", args: { detail: "denied" } }, last: { version: "2.1.300", agent: "Claude Code" } }), ko);
   assert.deepEqual([failed.text, failed.dim, failed.tip], ["2.1.300", true, "세션 기록을 읽을 수 없습니다: denied"]);
 
-  // The limits: the bar shows the 7-day window, the 5-hour one only without it; the 5-hour one
-  // joins the text from 75% used. The color is the most used window's (from 75% and from 90%).
-  // The tooltip lists every window, the one on the bar first, each with its reset (a time today,
-  // "tomorrow" and a time, else the date and time), then the plan and how long ago the agent
-  // fetched them, which a stale one says once.
+  // The limits: the bar shows the share left of the 7-day window, the 5-hour one only without
+  // it; another window joins the text from 25% left. The color is that of the window with the
+  // least left (from 25% and from 10% left). The tooltip lists every window, the one on the bar
+  // first, each with its share left and its reset (a time today, "tomorrow" and a time, else the
+  // date and time), then the plan and how long ago the agent fetched them, which a stale one says once.
   const fetchedAt = new Date(2026, 11, 1, 9, 0).getTime();
   const limits = (windows, rest = {}) => ({ windows, plan: "Max", fetchedAt, age: 5 * 60000, readAt: fetchedAt + 5 * 60000, agent: "Claude Code", ...rest });
   const five = (used) => ({ id: "5h", used, resetsAt: new Date(2026, 11, 1, 13, 0).getTime() });
   const seven = (used) => ({ id: "7d", used, resetsAt: new Date(2026, 11, 5, 9, 0).getTime() });
   const face = (windows, t = en, rest = {}) => faceOf(agent("limits", "shown", { value: limits(windows, rest) }), t);
-  assert.deepEqual(face([five(0.42), seven(0.13)]), { id: "limits", icon: STATUS_ICONS.limits, text: "7d 13%", cells: 1, tone: null, dim: false,
-    tip: "7d limit 13% used, resets Dec 5 09:00 · 5h limit 42% used, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago" });
+  assert.deepEqual(face([five(0.42), seven(0.13)]), { id: "limits", icon: STATUS_ICONS.limits, text: "7d 87%", cells: 5, tone: null, dim: false,
+    tip: "7d limit 87% left, resets Dec 5 09:00 · 5h limit 58% left, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago" });
   assert.equal(face([five(0.42), seven(0.13)], ko).tip,
-    "7d 한도 13% 사용, 12월 5일 09:00에 초기화 · 5h 한도 42% 사용, 13:00에 초기화 · Max 플랜 · Claude Code에서 5분 전에 받은 값");
+    "7d 한도 87% 남음, 12월 5일 09:00에 초기화 · 5h 한도 58% 남음, 13:00에 초기화 · Max 플랜 · Claude Code에서 5분 전에 받은 값");
+  // The share left is 100 less the whole percent used, so it turns where that percent rounds:
+  // the text, the meter's cells out of six (a full meter for none used) and the color, each side
+  // of the 25% and 10% marks.
+  const weekLeft = (used) => { const one = face([seven(used)]); return [one.text, one.cells, one.tone]; };
+  assert.deepEqual([0, 0.15, 0.744, 0.745, 0.894, 0.895, 0.996, 1, 1.2].map(weekLeft), [
+    ["7d 100%", 6, null], ["7d 85%", 5, null], ["7d 26%", 2, null], ["7d 25%", 2, "warn"], ["7d 11%", 1, "warn"],
+    ["7d 10%", 1, "bad"], ["7d 0%", 0, "bad"], ["7d 0%", 0, "bad"], ["7d 0%", 0, "bad"]]);
   // Only the 7-day window.
   const weekOnly = face([seven(0.36)]);
-  assert.deepEqual([weekOnly.text, weekOnly.cells, weekOnly.tone, weekOnly.tip], ["7d 36%", 2, null, "7d limit 36% used, resets Dec 5 09:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
+  assert.deepEqual([weekOnly.text, weekOnly.cells, weekOnly.tone, weekOnly.tip], ["7d 64%", 4, null, "7d limit 64% left, resets Dec 5 09:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
   // Only the 5-hour window.
   const fiveOnly = face([five(0.5)]);
-  assert.deepEqual([fiveOnly.text, fiveOnly.cells, fiveOnly.tone, fiveOnly.tip], ["5h 50%", 3, null, "5h limit 50% used, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
-  // Both, the 5-hour one at the warning mark and past the bad one: it joins the text, the meter stays the week's.
+  assert.deepEqual([fiveOnly.text, fiveOnly.cells, fiveOnly.tone, fiveOnly.tip], ["5h 50%", 3, null, "5h limit 50% left, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
+  // Another window joins the text at 25% left, not at 26%; the meter stays the week's.
   const marked = face([five(0.75), seven(0.4)]);
-  assert.deepEqual([marked.text, marked.cells, marked.tone], ["7d 40% · 5h 75%", 2, "warn"]);
+  assert.deepEqual([marked.text, marked.cells, marked.tone], ["7d 60% · 5h 25%", 4, "warn"]);
+  assert.deepEqual([face([five(0.74), seven(0.4)]).text, face([five(0.74), seven(0.4)]).tone], ["7d 60%", null]);
   const past = face([five(0.92), seven(0.4)]);
-  assert.deepEqual([past.text, past.cells, past.tone, past.tip], ["7d 40% · 5h 92%", 2, "bad",
-    "7d limit 40% used, resets Dec 5 09:00 · 5h limit 92% used, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
-  // Just under the mark: the text keeps the week alone; the week's own share sets the color too.
-  assert.deepEqual([face([five(0.74), seven(0.1)]).text, face([five(0.74), seven(0.1)]).tone], ["7d 10%", null]);
-  assert.deepEqual([face([five(0.1), seven(0.75)]).text, face([five(0.1), seven(0.75)]).tone], ["7d 75%", "warn"]);
+  assert.deepEqual([past.text, past.cells, past.tone, past.tip], ["7d 60% · 5h 8%", 4, "bad",
+    "7d limit 60% left, resets Dec 5 09:00 · 5h limit 8% left, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
+  // The color is the least left window's, whichever is on the bar: the week's own share, the
+  // 5-hour one's past the week's, the week's past the 5-hour one's.
+  assert.deepEqual([face([five(0.1), seven(0.75)]).text, face([five(0.1), seven(0.75)]).tone], ["7d 25%", "warn"]);
   assert.equal(face([five(0.1), seven(0.9)]).tone, "bad");
+  assert.deepEqual([face([five(0.95), seven(0.8)]).text, face([five(0.95), seven(0.8)]).tone], ["7d 20% · 5h 5%", "bad"]);
+  assert.deepEqual([face([five(0.8), seven(0.95)]).text, face([five(0.8), seven(0.95)]).tone], ["7d 5% · 5h 20%", "bad"]);
+  assert.deepEqual([face([five(0.8), seven(0.1)]).text, face([five(0.8), seven(0.1)]).tone], ["7d 90% · 5h 20%", "warn"]);
   const week = face([{ id: "7d", used: 0.5, resetsAt: null }], en, { plan: null, age: 30000 });
-  assert.deepEqual([week.text, week.cells, week.tip], ["7d 50%", 3, "7d limit 50% used · Fetched by Claude Code 30 seconds ago"]);
+  assert.deepEqual([week.text, week.cells, week.tip], ["7d 50%", 3, "7d limit 50% left · Fetched by Claude Code 30 seconds ago"]);
+  assert.equal(face([{ id: "7d", used: 0.96, resetsAt: null }], ko, { plan: null, age: 30000 }).tip, "7d 한도 4% 남음 · Claude Code에서 30초 전에 받은 값");
   // Fetched long ago: drawn as bright as a fresh value; the tooltip says how old, once.
   const stale = faceOf(agent("limits", "stale", { value: limits([five(0.42), seven(0.13)], { age: 5 * 3600000 }), age: 5 * 3600000 }), en);
-  assert.deepEqual([stale.text, stale.dim], ["7d 13%", false]);
-  assert.equal(stale.tip, "7d limit 13% used, resets Dec 5 09:00 · 5h limit 42% used, resets 13:00 · Max plan · Fetched by Claude Code 5 hours ago");
-  // A window whose reset has passed by the clock the values were read by says it was reset.
+  assert.deepEqual([stale.text, stale.dim], ["7d 87%", false]);
+  assert.equal(stale.tip, "7d limit 87% left, resets Dec 5 09:00 · 5h limit 58% left, resets 13:00 · Max plan · Fetched by Claude Code 5 hours ago");
+  // A window whose reset has passed by the clock the values were read by says the share was the
+  // one left before that reset.
   const gone = (resetsAt, t) => faceOf(agent("limits", "stale", { value: limits([{ id: "5h", used: 0.42, resetsAt }, seven(0.13)], { age: 5 * 3600000, readAt: new Date(2026, 11, 1, 14, 0).getTime() }), age: 5 * 3600000 }), t);
-  assert.equal(gone(new Date(2026, 11, 1, 13, 0).getTime(), en).tip.split(" · ")[1], "5h limit 42% used, reset 13:00");
-  assert.equal(gone(new Date(2026, 11, 1, 13, 0).getTime(), ko).tip.split(" · ")[1], "5h 한도 42% 사용, 13:00에 초기화됨");
-  assert.equal(gone(new Date(2026, 10, 30, 13, 0).getTime(), en).tip.split(" · ")[1], "5h limit 42% used, reset Nov 30 13:00");
+  assert.equal(gone(new Date(2026, 11, 1, 13, 0).getTime(), en).tip.split(" · ")[1], "5h limit 58% left before the 13:00 reset");
+  assert.equal(gone(new Date(2026, 11, 1, 13, 0).getTime(), ko).tip.split(" · ")[1], "5h 한도 초기화 전 58% 남음, 13:00에 초기화됨");
+  assert.equal(gone(new Date(2026, 10, 30, 13, 0).getTime(), en).tip.split(" · ")[1], "5h limit 58% left before the Nov 30 13:00 reset");
   assert.equal(gone(new Date(2026, 11, 1, 13, 0).getTime(), en).dim, false);
 
   // The reset by local day: today a time, tomorrow "tomorrow" and a time, later the date.
   // The case seen: fetched 2026-12-16 11:26 local, the week resets 2026-12-16T21:59:59Z, 06:59 the next morning here.
   const seen = Date.parse("2026-12-16T21:59:59Z"), at = new Date(2026, 11, 16, 11, 26).getTime();
   const reset = (resetsAt, t) => face([{ id: "7d", used: 0.36, resetsAt }], t, { fetchedAt: at, age: 0, readAt: at }).tip.split(" · ")[0];
-  assert.deepEqual([reset(seen, en), reset(seen, ko)], ["7d limit 36% used, resets tomorrow 06:59", "7d 한도 36% 사용, 내일 06:59에 초기화"]);
+  assert.deepEqual([reset(seen, en), reset(seen, ko)], ["7d limit 64% left, resets tomorrow 06:59", "7d 한도 64% 남음, 내일 06:59에 초기화"]);
   const day = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
-  assert.deepEqual([reset(day(16, 23, 59), en), reset(day(16, 23, 59), ko)], ["7d limit 36% used, resets 23:59", "7d 한도 36% 사용, 23:59에 초기화"]);
-  assert.deepEqual([reset(day(17, 0, 0), en), reset(day(17, 0, 0), ko)], ["7d limit 36% used, resets tomorrow 00:00", "7d 한도 36% 사용, 내일 00:00에 초기화"]);
-  assert.deepEqual([reset(day(18, 0, 0), en), reset(day(18, 0, 0), ko)], ["7d limit 36% used, resets Dec 18 00:00", "7d 한도 36% 사용, 12월 18일 00:00에 초기화"]);
-  assert.deepEqual([reset(day(19, 6, 59), en), reset(day(19, 6, 59), ko)], ["7d limit 36% used, resets Dec 19 06:59", "7d 한도 36% 사용, 12월 19일 06:59에 초기화"]);
+  assert.deepEqual([reset(day(16, 23, 59), en), reset(day(16, 23, 59), ko)], ["7d limit 64% left, resets 23:59", "7d 한도 64% 남음, 23:59에 초기화"]);
+  assert.deepEqual([reset(day(17, 0, 0), en), reset(day(17, 0, 0), ko)], ["7d limit 64% left, resets tomorrow 00:00", "7d 한도 64% 남음, 내일 00:00에 초기화"]);
+  assert.deepEqual([reset(day(18, 0, 0), en), reset(day(18, 0, 0), ko)], ["7d limit 64% left, resets Dec 18 00:00", "7d 한도 64% 남음, 12월 18일 00:00에 초기화"]);
+  assert.deepEqual([reset(day(19, 6, 59), en), reset(day(19, 6, 59), ko)], ["7d limit 64% left, resets Dec 19 06:59", "7d 한도 64% 남음, 12월 19일 06:59에 초기화"]);
   // Across the year: the 31st's tomorrow is the 1st.
   const eve = (resetsAt) => face([{ id: "7d", used: 0.36, resetsAt }], en, { fetchedAt: new Date(2026, 11, 31, 22, 0).getTime(), age: 0, readAt: new Date(2026, 11, 31, 22, 0).getTime() }).tip.split(" · ")[0];
-  assert.deepEqual([eve(new Date(2027, 0, 1, 6, 59).getTime()), eve(new Date(2027, 0, 2, 6, 59).getTime())], ["7d limit 36% used, resets tomorrow 06:59", "7d limit 36% used, resets Jan 2 06:59"]);
+  assert.deepEqual([eve(new Date(2027, 0, 1, 6, 59).getTime()), eve(new Date(2027, 0, 2, 6, 59).getTime())], ["7d limit 64% left, resets tomorrow 06:59", "7d limit 64% left, resets Jan 2 06:59"]);
   // The day is the clock's when the values were read, not the fetch's: a fetch stamped after
   // midnight, read at 23:59 the day before (the clock moved back), still resets tomorrow.
   const ahead = face([{ id: "7d", used: 0.36, resetsAt: day(17, 6, 59) }], en, { fetchedAt: day(17, 0, 1), age: 0, readAt: day(16, 23, 59) });
-  assert.equal(ahead.tip.split(" · ")[0], "7d limit 36% used, resets tomorrow 06:59");
+  assert.equal(ahead.tip.split(" · ")[0], "7d limit 64% left, resets tomorrow 06:59");
 
   // How long ago, one rule for every place: seconds under a minute, minutes under an hour, hours
   // under a day, else days, each rounded down; English counts in the singular for one.
@@ -281,10 +294,10 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   // fetched, so the 5-hour window the bar leaves out still shows and none passes for fresh.
   const failedMsg = { key: "status.limitsFailed", args: { detail: "EACCES" } };
   const kept = faceOf(agent("limits", "failed", { msg: failedMsg, last: limits([five(0.42), seven(0.13)], { age: 12 * 60000 }) }), en);
-  assert.deepEqual([kept.text, kept.cells, kept.dim, kept.tip], ["7d 13%", 1, false,
-    "Couldn't read the account's usage: EACCES · 7d limit 13% used, resets Dec 5 09:00 · 5h limit 42% used, resets 13:00 · Max plan · Fetched by Claude Code 12 minutes ago"]);
+  assert.deepEqual([kept.text, kept.cells, kept.dim, kept.tip], ["7d 87%", 5, false,
+    "Couldn't read the account's usage: EACCES · 7d limit 87% left, resets Dec 5 09:00 · 5h limit 58% left, resets 13:00 · Max plan · Fetched by Claude Code 12 minutes ago"]);
   assert.equal(faceOf(agent("limits", "failed", { msg: failedMsg, last: limits([five(0.42), seven(0.13)]) }), ko).tip,
-    "계정 사용량을 읽을 수 없습니다: EACCES · 7d 한도 13% 사용, 12월 5일 09:00에 초기화 · 5h 한도 42% 사용, 13:00에 초기화 · Max 플랜 · Claude Code에서 5분 전에 받은 값");
+    "계정 사용량을 읽을 수 없습니다: EACCES · 7d 한도 87% 남음, 12월 5일 09:00에 초기화 · 5h 한도 58% 남음, 13:00에 초기화 · Max 플랜 · Claude Code에서 5분 전에 받은 값");
 }
 
 console.log("ok");

@@ -1202,14 +1202,16 @@ the agent's.
   session's record, from when the bar first follows it, and the tooltip then says from when it
   counts. When those bytes hold no answer (one tool result can be larger), the bar looks up to
   16 MiB further back for the last one and counts from it.
-- **Usage limits**: the share used of the subscription's 7-day limit (`7d 40%`), as the agent
-  last fetched it, and the meter shows it. Without a 7-day value, the 5-hour one shows instead.
-  The 5-hour share joins the text once it reaches 75% (`7d 40% · 5h 82%`). It turns yellow from
-  75% and red from 90% of the most used one. The tooltip lists every limit, the one on the bar
-  first, with when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
+- **Usage limits**: the share left of the subscription's 7-day limit (`7d 60%`), as the agent
+  last fetched it, and the meter shows it, full when none is used. Without a 7-day value, the
+  5-hour one shows instead. Another limit joins the text once 25% or less of it is left
+  (`7d 60% · 5h 18%`). It turns yellow from 25% left and red from 10% left of the one with the
+  least left, the same as the Accounts tab. The tooltip lists every limit, the one on the bar
+  first, with what is left and when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
   plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
   days: `16 hours`). The value never dims, however old it is and after a failed read: the
-  tooltip says how old it is, and a limit whose reset has passed says so (`reset 06:59`). When a
+  tooltip says how old it is, and a limit whose reset has passed says its share was the one left
+  before that reset (`4% left before the 06:59 reset`). When a
   read fails, the tooltip gives the reason first, then the limits read before and how long ago
   they were fetched. Pressing it opens the Agent popup on Accounts, where each account's limits
   are laid out.
@@ -1335,7 +1337,7 @@ Claude Code agent after it, the tokens count on from where they were.
     account's folder, the plan, and how old the values are (`2 days ago`) only once they are over 30
     minutes old. A row a window: its name (`Weekly`, `5-hour`, or the model's name, `Fable`, when
     Claude Code keeps a model's own weekly limit), a bar of the share left, full when none is used, the
-    share left (`58%`; the Status bar shows the share used, so the same window reads `42%` there), and
+    share left (`58%`, as the Status bar shows it), and
     when it resets by the day (`today 06:56`, `tomorrow 06:56`, `Wed 06:56`, later the date). When,
     at the pace up to when the value was read, the limit runs out before the reset, the row says so
     in yellow (`runs out in about 3h 10m`); every forecast is in the row's tooltip with the share and
@@ -1344,7 +1346,7 @@ Claude Code agent after it, the tokens count on from where they were.
     none in the window's first 10%. A window whose reset has passed shows `—` and `reset` with no bar,
     so it doesn't read as one with nothing left, and the share left before in its tooltip (`4% left
     before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, as the
-    Status bar does from 75% and 90% used. When a read of an account's limits fails, the reason
+    Status bar does. When a read of an account's limits fails, the reason
     shows under the values read before, whole in its tooltip. Under the limits, the sums per account, today, 7 days, 30
     days and all, apart from what a subscription bills: an account with any sum at a list price, or
     with no use at all, under `At API list prices`, one with tokens and no list price under `Tokens

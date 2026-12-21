@@ -13,7 +13,7 @@ import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
 import { AGENT_READERS } from "../../../core/domain/agent-readers.js";
 import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
-import { nextDay, windowTip } from "./status-face.js";
+import { nextDay, windowTip, faceOf } from "./status-face.js";
 
 const t = translator("en");
 
@@ -465,7 +465,7 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.deepEqual(rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [mixed] } }), limits: null, home: "/home/someone" }, t, NOW))[0].cells,
     ["3K tok", "$30.00", "$70.00", "$99.00"]);
   // Only the accounts with limits or a reason they have none; a folder off the list isn't read.
-  assert.deepEqual([m.limits.title, m.limits.hint], ["Limits left", "Left as of each account's reading · projected at its average pace until then · the Status bar shows the share used"]);
+  assert.deepEqual([m.limits.title, m.limits.hint], ["Limits left", "Left as of each account's reading · projected at its average pace until then"]);
   assert.deepEqual(m.limits.accounts.map((one) => [one.kind, one.label, one.plan, one.age, one.fail, one.windows.length]), [
     ["claude", "~/.claude", "Max", "3 hours ago", null, 1],
     ["claude", "/elsewhere/.claude-x", null, null, "No usage file for this account: /elsewhere/.claude-x/.claude.json", 0],
@@ -591,17 +591,20 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.match(row(0.75, 90, NOW - 60 * MIN).tip, / · may have run out by now$/);
   assert.equal(one({ id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }, ko).tip, "5시간 25% 남음 · " + resetTime(NOW + 150 * MIN, NOW, ko) + " 초기화 · 약 50분 뒤 소진");
 
-  // The share left, 100 less the percent used the Status bar's tooltip shows, its bar's fill and
-  // its color: the Status bar's warnings from 75% and 90% used, so from 25% and 10% left.
+  // The share left, 100 less the whole percent used, its bar's fill and its color: from 25% and
+  // from 10% left.
   const left = (used) => { const row = one({ id: "7d", used, resetsAt: null }); return [row.percent, row.share, row.tone]; };
   assert.deepEqual([0, 0.15, 0.74, 0.75, 0.89, 0.9, 0.996, 1, 1.2].map(left), [
     ["100%", 1, null], ["85%", 0.85, null], ["26%", 0.26, null], ["25%", 0.25, "warn"], ["11%", 0.11, "warn"],
     ["10%", 0.1, "bad"], ["0%", 0, "bad"], ["0%", 0, "bad"], ["0%", 0, "bad"]]);
-  // The Status bar's tooltip still says the share used, the same window's percent left here adding
-  // up to 100 with it.
-  for (const [used, usedWords, leftWords] of [[0.15, "15", "85%"], [0.996, "100", "0%"], [0.744, "74", "26%"]]) {
-    assert.equal(windowTip({ id: "7d", used, resetsAt: null }, NOW, t), "7d limit " + usedWords + "% used");
-    assert.equal(left(used)[0], leftWords);
+  // The Status bar shows the same window with the same percent left and the same color, in its
+  // text and its tooltip, either side of each mark.
+  const bar = (used) => faceOf({ id: "limits", section: "agent", state: "shown",
+    value: { windows: [{ id: "7d", used, resetsAt: null }], plan: null, fetchedAt: NOW, age: 0, readAt: NOW, agent: "Claude Code" } }, t);
+  for (const used of [0, 0.15, 0.744, 0.745, 0.894, 0.895, 0.996, 1]) {
+    const [percent, , tone] = left(used);
+    assert.deepEqual([bar(used).text, bar(used).tone], ["7d " + percent, tone], String(used));
+    assert.equal(windowTip({ id: "7d", used, resetsAt: null }, NOW, t), "7d limit " + percent + " left", String(used));
   }
 }
 

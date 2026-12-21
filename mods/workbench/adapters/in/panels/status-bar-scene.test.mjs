@@ -423,17 +423,17 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   const agentItems = left.children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
   assert.deepEqual(agentItems.map((n) => n.calls.id[0].split("~")[0]), ["status-item-model", "status-item-context", "status-item-cache", "status-item-tokens", "status-item-limits", "status-item-version"]);
   const parts = agentItems.map((n) => ({ text: textOf(n), icon: (kindsOf(n, "image")[0] ?? kindsOf(n, "svg")[0]).arg, kind: (kindsOf(n, "image")[0] ?? kindsOf(n, "svg")[0]).kind }));
-  assert.deepEqual(parts.map((p) => p.text), ["Opus 5.5 · high", "121K", "59m", "121K · $0.04", "7d 61%", "2.1.300"]);
+  assert.deepEqual(parts.map((p) => p.text), ["Opus 5.5 · high", "121K", "59m", "121K · $0.04", "7d 39%", "2.1.300"]);
   // The model item draws Herdr's icon for the program in its own colors; the others their Phosphor file.
   assert.deepEqual([parts[0].kind, parts[0].icon], ["image", "icons/claude.svg"]);
   assert.deepEqual(parts.slice(1).map((p) => p.icon.split("/").at(-1)), ["stack.svg", "timer.svg", "coins.svg", "gauge.svg", "tag.svg"]);
   // The context meter: 121K of a 1M window lights one cell.
   assert.equal(kindsOf(agentItems[1], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 1);
   assert.equal(agentItems[3].calls.tooltip[0].startsWith("121,302 tokens · $0.04 at API list prices ("), true);
-  // The limits: the 7-day window's meter (61% lights four cells), the 5-hour one after it in the
+  // The limits: the 7-day window's meter (61% used, 39% left, lights two cells), the 5-hour one after it in the
   // tooltip (its reset may fall after midnight), the plan and the age, not dim.
-  assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 4);
-  assert.match(agentItems[4].calls.tooltip[0], /^7d limit 61% used, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 34% used, resets (tomorrow )?\d\d:\d\d · Max plan · Fetched by Claude Code 4 minutes ago$/);
+  assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 2);
+  assert.match(agentItems[4].calls.tooltip[0], /^7d limit 39% left, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 66% left, resets (tomorrow )?\d\d:\d\d · Max plan · Fetched by Claude Code 4 minutes ago$/);
   assert.equal("opacity" in agentItems[4].calls, false);
   assert.equal(find(drawn, "status-item-").length, 10, "the System Section's four stay on the right");
 
@@ -991,15 +991,15 @@ const ghAnswer = async (cmd, args) => {
   const left = find(bar.render(h.cx), "status-left")[0];
   const agentItems = left.children.map(view).filter((n) => String(n.calls.id?.[0] ?? "").startsWith("status-item-"));
   assert.deepEqual(agentItems.map((n) => [n.calls.id[0].split("~")[0].slice("status-item-".length), textOf(n)]),
-    [["model", "gpt-test-1 · high"], ["context", "129K"], ["cache", "1m ago"], ["tokens", "1.2M"], ["limits", "7d 41% · 5h 82%"], ["version", "0.180.0"]]);
+    [["model", "gpt-test-1 · high"], ["context", "129K"], ["cache", "1m ago"], ["tokens", "1.2M"], ["limits", "7d 59% · 5h 18%"], ["version", "0.180.0"]]);
   // Herdr's one-color icon for the program, in the Section's color; the context meter half lit.
   assert.deepEqual([kindsOf(agentItems[0], "svg")[0].arg, kindsOf(agentItems[0], "image").length], ["icons/codex.svg", 0]);
   assert.equal(kindsOf(agentItems[1], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.accent).length, 3);
   assert.match(agentItems[2].calls.tooltip[0], /^Last response from Codex 1 minute ago · Codex records no cache lifetime$/);
   assert.equal(agentItems[3].calls.tooltip[0], "1,234,567 tokens · no list price for this model");
-  // The 7-day window first; the 5-hour one's 82% warns, in the color of the week's meter (41% lights two cells).
-  assert.match(agentItems[4].calls.tooltip[0], /^7d limit 41% used, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 82% used, resets (tomorrow )?\d\d:\d\d · Pro 100 plan · Fetched by Codex 1 minute ago$/);
-  assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.ansi3).length, 2);
+  // The 7-day window first; the 5-hour one's 18% left warns, in the color of the week's meter (59% left lights four cells).
+  assert.match(agentItems[4].calls.tooltip[0], /^7d limit 59% left, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 18% left, resets (tomorrow )?\d\d:\d\d · Pro 100 plan · Fetched by Codex 1 minute ago$/);
+  assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.ansi3).length, 4);
   // A press on the model item opens the Agent popup on the rollout, summed up as a Codex session's.
   bar.presses = popupPress();
   bar.bus = { wait: () => new Promise(() => {}) };
