@@ -171,17 +171,20 @@ export function litBar(state) {
   return state.pointer ?? state.walk;
 }
 
-// pointAt(state, bar) → state after the pointer came onto bar (the latest input, even on the bar
-// lit already) or left the chart (null: the walk, when there is one, shows again).
+// pointAt(state, bar) → state after the pointer came onto bar: the latest input, even on the bar
+// lit already.
 export function pointAt(state, bar) {
-  return bar === null ? { ...state, pointer: null } : { ...state, pointer: bar, last: "pointer" };
+  return { ...state, pointer: bar, last: "pointer" };
 }
 
-// pointOff(state, bar) → state after the pointer left bar: no pointer when bar is the pointer's,
-// so the gap between two bars lights none; state as it is when the pointer already came onto
-// another bar (the host may send that bar's enter before this one's leave).
-export function pointOff(state, bar) {
-  return sameBar(state.pointer, bar) ? { ...state, pointer: null } : state;
+// pointOff(state, row) → state after the pointer left a row of bars (This session's kind, null for
+// Today's days): no pointer when the pointer's bar is in that row, so the walk, when there is one,
+// shows again; state as it is when the pointer already came onto another row's bar (the host may
+// send that bar's enter before this row's leave). A bar's own leave changes nothing, so the gap
+// between two bars keeps the last one lit.
+export function pointOff(state, row) {
+  if (state.pointer === null) return state;
+  return (typeof state.pointer === "number" ? null : state.pointer.row) === row ? { ...state, pointer: null } : state;
 }
 
 // walkKey(state, lanes, keystroke) → state after a key on a chart of lanes (chartLanes'), or null

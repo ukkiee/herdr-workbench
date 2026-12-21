@@ -291,11 +291,11 @@ export default class AgentPopup {
     this.tick(cx);
   }
 
-  // The pointer came onto (over) or left a bar (Today: its index; This session: { row, i }), or
-  // left the chart (bar null): drawn again only when the bar lit changes, so resting on a bar
-  // draws nothing.
-  point(bar, over, cx) {
-    this.moveChart(over ? pointAt(this.chart, bar) : bar === null ? pointAt(this.chart, null) : pointOff(this.chart, bar), cx);
+  // The pointer came onto a bar (over; at Today's index or This session's { row, i }) or left a row
+  // of bars (at This session's kind, null for Today's days): drawn again only when the bar lit
+  // changes, so resting on a bar draws nothing.
+  point(at, over, cx) {
+    this.moveChart(over ? pointAt(this.chart, at) : pointOff(this.chart, at), cx);
   }
 
   // Keeps next as the chart's state; drawn again when the bar lit or whether the keys walk changes.
@@ -399,7 +399,7 @@ export default class AgentPopup {
 // agentTabs, and sessionModel, todayModel or accountsModel; icon the bar's head, for the agent's
 // icon; marks agentMarks', the agents' icons for Accounts, absent for none; walk, while the keyboard
 // walks the chart, the lane it is on: This session's kind, null for Today's days; absent when it doesn't). pick(id, cx): a press on a tab that
-// is not off. point(bar, over, cx): the pointer came onto (over) or left a chart's bar, or left the chart (bar null).
+// is not off. point(at, over, cx): the pointer came onto a chart's bar (over, at the bar) or left a row of bars (at its lane's row).
 export function agentPopupElement(t, model, font, pick, point = () => {}) {
   return v_flex().id("agent-popup").w(AGENT_POPUP.width).h(AGENT_POPUP.height).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
     .child(headElement(t, model.head, model.icon, font))
@@ -557,10 +557,11 @@ function peakRow(t, row, font, point, mark, walked) {
       .child(div().h(ROW_H).flex_none().truncate().child(row.label))
       .child(div().id("agent-scale-value-" + row.kind).h(LABEL_H).flex_none().truncate().text_size(SMALL).text_color(t.muted).font_family(font ?? "JetBrains Mono").child(row.scale)))
     .child(h_flex().id("agent-bars-" + row.kind).flex_1().min_w(0).h(PEAK_H).gap(1).items_end()
-      .on_hover((over, cx) => { if (!over) point(null, false, cx); })
+      .on_hover((over, cx) => { if (!over) point(row.kind, false, cx); })
+      // Only a bar's enter: its leave into the 1px gap keeps it lit, so a slow drag doesn't flicker.
       .children(row.bars.map((bar, i) => v_flex().id("agent-col-" + row.kind + "-" + i).flex_1().min_w(0).h(PEAK_H).justify_end().rounded(1)
         .when(bar.on, (el) => el.bg(t.hover))
-        .on_hover((over, cx) => point({ row: row.kind, i }, over, cx))
+        .on_hover((over, cx) => { if (over) point({ row: row.kind, i }, true, cx); })
         .child(div().id("agent-bar-" + row.kind + "-" + i).h(Math.max(1, Math.round(bar.share * PEAK_H))).w_full().rounded(1).bg(bar.marked ? mark : color))))
       .when(walked, (el) => el.relative().child(walkFrame(t))));
 }
@@ -692,9 +693,10 @@ function todayElement(t, body, font, point, walk) {
       .child(v_flex().id("agent-today-chart").flex_none().gap(2)
         .child(h_flex().id("agent-days").h(DAYS_H).flex_none().gap(2).items_end()
           .on_hover((over, cx) => { if (!over) point(null, false, cx); })
+          // Only a day's enter, as in peakRow.
           .children(chart.bars.map((bar, i) => v_flex().id("agent-daycol-" + i).flex_1().min_w(0).h(DAYS_H).justify_end().rounded(1)
             .when(bar.on, (el) => el.bg(t.hover))
-            .on_hover((over, cx) => point(i, over, cx))
+            .on_hover((over, cx) => { if (over) point(i, true, cx); })
             .when(!bar.empty, (el) => el.child(div().id("agent-day-" + i).h(Math.max(1, Math.round(bar.share * DAYS_H))).w_full().rounded(1).bg(t.accent)
               .when(!bar.today, (day) => day.opacity(PAST_DAY))))))
           .when(walk === null, (el) => el.relative().child(walkFrame(t))))

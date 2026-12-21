@@ -1038,10 +1038,10 @@ const rowsOf = (m) => m.sums.rows;
   ];
   for (const [state, lit] of cases) assert.equal(litBar(state), lit, JSON.stringify(state));
   assert.deepEqual(pointAt({ pointer: null, walk: 7, last: "keys" }, 7), { pointer: 7, walk: 7, last: "pointer" }, "the pointer, the latest input, on the bar lit already");
-  assert.deepEqual(pointAt({ pointer: 4, walk: 7, last: "pointer" }, null), { pointer: null, walk: 7, last: "pointer" }, "leaving keeps the walk");
-  assert.deepEqual(pointOff({ pointer: 4, walk: 7, last: "pointer" }, 4), { pointer: null, walk: 7, last: "pointer" }, "leaving the pointer's bar");
-  assert.deepEqual(pointOff({ pointer: 5, walk: null, last: "pointer" }, 4), { pointer: 5, walk: null, last: "pointer" }, "the leave of a bar after the next one's enter");
-  assert.deepEqual(pointOff({ pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, { row: "write", i: 4 }), { pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, "another row's bar of the same column");
+  assert.deepEqual(pointOff({ pointer: 4, walk: 7, last: "pointer" }, null), { pointer: null, walk: 7, last: "pointer" }, "leaving Today's days keeps the walk");
+  assert.deepEqual(pointOff({ pointer: { row: "write", i: 4 }, walk: null, last: "pointer" }, "write"), { pointer: null, walk: null, last: "pointer" }, "leaving the pointer's row");
+  assert.deepEqual(pointOff({ pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, "write"), { pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, "the leave of a row after another row's bar's enter");
+  assert.deepEqual(pointOff({ pointer: null, walk: { row: "write", i: 2 }, last: "keys" }, "write"), { pointer: null, walk: { row: "write", i: 2 }, last: "keys" }, "no pointer to clear");
 }
 
 // The keys on a chart: Tab starts on the bar lit (startBar without one) and ends the walk, Shift-Tab

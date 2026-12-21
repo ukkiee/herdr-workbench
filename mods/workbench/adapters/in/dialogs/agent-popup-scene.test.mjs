@@ -630,27 +630,38 @@ let spec;
   assert.equal(axis(), read(44, "Cache write 2,000 tokens"));
   one(popup.render(h.cx), "agent-bars-write").calls.on_hover[0](false, h.cx);
 
-  // The pointer off a bar into the gap beside it: nothing lit, and Tab starts on the newest bar.
+  // The pointer off a bar into the gap beside it: the bar stays lit and read out, and nothing is
+  // drawn again; Tab starts on it, the bar shown.
   find(popup.render(h.cx), "agent-col-write-")[10].calls.on_hover[0](true, h.cx);
+  draws = h.notified;
   find(popup.render(h.cx), "agent-col-write-")[10].calls.on_hover[0](false, h.cx);
-  assert.deepEqual(lit(), [], "the gap between bars lights none");
+  assert.equal(h.notified, draws, "the gap draws nothing");
+  assert.deepEqual(lit(), ["agent-col-write-10"], "the gap between bars keeps the last one lit");
+  assert.equal(axis(), read(10, "Cache write 200,000 tokens · after a compaction"));
   key("tab");
-  assert.deepEqual(lit(), ["agent-col-write-44"], "Tab starts on the newest bar, not the one left");
+  assert.deepEqual(lit(), ["agent-col-write-10"], "Tab starts on the bar shown");
   key("tab");
-  // A bar's leave, then the next one's enter; and the next one's enter before the last one's leave:
-  // either way the bar entered last is lit, and the keys start from it.
-  find(popup.render(h.cx), "agent-col-write-")[11].calls.on_hover[0](true, h.cx);
-  find(popup.render(h.cx), "agent-col-write-")[11].calls.on_hover[0](false, h.cx);
+  // Another row's bar entered before the last row's leave: the bar entered last stays lit, and the
+  // keys start from it.
   find(popup.render(h.cx), "agent-col-write-")[12].calls.on_hover[0](true, h.cx);
-  assert.deepEqual(lit(), ["agent-col-write-12"]);
   find(popup.render(h.cx), "agent-col-output-")[11].calls.on_hover[0](true, h.cx);
-  find(popup.render(h.cx), "agent-col-write-")[12].calls.on_hover[0](false, h.cx);
-  assert.deepEqual(lit(), ["agent-col-output-11"], "a late leave of the last bar leaves the new one lit");
+  one(popup.render(h.cx), "agent-bars-write").calls.on_hover[0](false, h.cx);
+  assert.deepEqual(lit(), ["agent-col-output-11"], "a late leave of the last row leaves the new bar lit");
   key("tab");
   key("left");
   assert.deepEqual(lit(), ["agent-col-output-10"], "← from the bar the pointer came onto last");
   key("tab");
+  // Out of the chart from a bar: its row's leave clears it, and while the keys walk their bar shows
+  // again.
   one(popup.render(h.cx), "agent-bars-output").calls.on_hover[0](false, h.cx);
+  assert.deepEqual(lit(), [], "out of the chart nothing lit");
+  assert.ok(one(popup.render(h.cx), "agent-chart-axis-from"), "the axis's ends again");
+  key("tab");
+  find(popup.render(h.cx), "agent-col-output-")[20].calls.on_hover[0](true, h.cx);
+  find(popup.render(h.cx), "agent-col-output-")[20].calls.on_hover[0](false, h.cx);
+  one(popup.render(h.cx), "agent-bars-output").calls.on_hover[0](false, h.cx);
+  assert.deepEqual(lit(), ["agent-col-write-44"], "out of the chart the walk's bar again");
+  key("tab");
 
   // The pointer on the other row and gone again without a key: the walk's bar and row show again;
   // a key on the pointer's bar moves from it, and the walk stays there when the pointer leaves.
@@ -1490,6 +1501,24 @@ let spec;
       const lit = find(drawn, "agent-daycol-").map((n) => n.calls.bg?.[0] ?? null);
       assert.deepEqual(lit.map((bg, j) => j === i ? bg !== null : bg === null), [true, true, true], "bar " + i + " alone lit");
     }
+    // Off day 1 into the gap: still lit and read out, nothing drawn; out of the chart: none lit, and
+    // while the keys walk their day again.
+    const litDays = () => find(popup.render(h.cx), "agent-daycol-").map((n, j) => n.calls.bg?.[0] === COLORS.hover ? j : null).filter((j) => j !== null);
+    const dayAxis = () => textOf(one(popup.render(h.cx), "agent-today-axis"));
+    const key = (keystroke) => view(popup.render(h.cx)).calls.on_key_down[0]({ key: keystroke, keystroke, modifiers: {} }, h.cx);
+    cols[1].calls.on_hover[0](false, h.cx);
+    assert.equal(h.notified, notified, "the gap draws nothing");
+    assert.deepEqual([litDays(), dayAxis()], [[1], "yesterday · 600K tok · $1.50"], "the gap between days keeps the last one lit");
+    one(popup.render(h.cx), "agent-days").calls.on_hover[0](false, h.cx);
+    assert.deepEqual(litDays(), [], "out of the chart nothing lit");
+    assert.notEqual(dayAxis(), "yesterday · 600K tok · $1.50");
+    key("tab");
+    assert.deepEqual(litDays(), [2], "Tab starts on the newest day");
+    find(popup.render(h.cx), "agent-daycol-")[0].calls.on_hover[0](true, h.cx);
+    find(popup.render(h.cx), "agent-daycol-")[0].calls.on_hover[0](false, h.cx);
+    assert.deepEqual(litDays(), [0], "the pointer's day, kept in the gap");
+    one(popup.render(h.cx), "agent-days").calls.on_hover[0](false, h.cx);
+    assert.deepEqual(litDays(), [2], "out of the chart the walk's day again");
     popup.close();
   }
 }
