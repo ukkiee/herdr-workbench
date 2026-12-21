@@ -30,7 +30,7 @@
 //   limits   where its plan limits are: "account" (claude-limits.js, beside the account folder),
 //            "record" (the session record carries them), or null when none are read
 //   summary  whether This session sums its record up (session-helper.js)
-//   tagged   whether Today's session rows name it after the time
+//   tagged   whether Today's session rows name it after the folder's name
 
 export const AGENT_READERS = Object.freeze([
   Object.freeze({ key: "claude", app: "claude-code", name: "Claude Code", short: "Claude", folder: ".claude", holds: Object.freeze(["projects", "sessions"]),

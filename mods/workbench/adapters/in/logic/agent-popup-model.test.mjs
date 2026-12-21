@@ -386,39 +386,72 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual(todayModel({ usage: { at: NOW, usage: null, fail: { key: "status.agent.busy", args: {} }, why: "busy" } }, t, NOW), { kind: "skeleton", shape: "today" });
 }
 
-// Today: the last 30 days a bar each, today's lit and named; a line of today, yesterday and the
-// average of the 7 days before today (a day with nothing counts as zero); the bar under the
-// pointer read out by its day word; then the sessions and projects with how many more; tokens
-// alone without a price.
+// Today, in tokens: today's tokens large, its tooltip what is counted and its dollars at list
+// prices; the average of the 7 days before today, a day with nothing counting as zero; a bar a day
+// as a share of the tallest, a day with nothing a blank; the bar under the pointer read out; the
+// lists as the helper ranked them, each row's facts in its tooltip.
 {
-  const m = todayModel({ usage: kept() }, t, NOW);
+  const m = todayModel({ usage: kept(), home: "/home/someone" }, t, NOW);
   assert.equal(m.kind, "today");
   assert.equal(m.note, null);
-  assert.equal(m.line, "today $4.50+ · yesterday $2.00 · 7-day average $2.33", "(0.5 · 4 + 0 + 12.3 + 2) / 7, eight days ago left out; today holds 3K unpriced tokens");
+  assert.deepEqual(m.today, { label: "Today", value: "1.3M tok", state: "tokens",
+    tip: "This computer's Claude Code and Codex records\n$4.50 at API list prices · 3K tokens without a list price left out" });
+  assert.deepEqual(m.average, { label: "7-day average", value: "1.3M tok", tip: "Yesterday 2K tok · days without use count as zero" },
+    "(1K · 4 + 0 + 9M + 2K) / 7 = 1,286,571: eight days ago left out, the empty day counted");
   assert.equal(m.chart.bars.length, 30);
   assert.deepEqual(m.chart.bars.slice(-2).map((bar) => [bar.today, bar.on]), [[false, false], [true, false]]);
-  assert.deepEqual([m.chart.bars[26].share, m.chart.bars[28].share], [1, 2 / 12.3], "shares of the tallest day");
-  assert.deepEqual(m.chart.axis, { from: "29 days ago", to: "today" });
-  assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t, NOW).chart.axis, { text: "3 days ago $12.30" });
-  assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko"), NOW).chart.axis, { text: "오늘 $4.50 + 정가 없는 토큰 3K" });
-  assert.equal(todayModel({ usage: kept() }, translator("ko"), NOW).line, "오늘 $4.50+ · 어제 $2.00 · 7일 평균 $2.33");
-  assert.deepEqual([m.sessions.title, m.sessions.note], ["Sessions today", "2 more"]);
+  assert.deepEqual([m.chart.bars[26].share, m.chart.bars[28].share, m.chart.bars[29].share], [1, 2000 / 9e6, 1250000 / 9e6], "shares of the tallest day's tokens");
+  assert.deepEqual([m.chart.bars[23], m.chart.bars[24].empty], [{ share: 0, empty: true, today: false, on: false }, false], "a day with nothing is a blank, a day with a little is not");
+  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use"]);
+  assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t, NOW).chart.axis, { text: "3 days ago · 9M tok · $12.30" });
+  assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko"), NOW).chart.axis, { text: "오늘 · 토큰 1.3M · $4.50 + 정가 없는 토큰 3K" });
+  assert.deepEqual(todayModel({ usage: kept(), bar: 23 }, t, NOW).chart.axis, { text: "6 days ago · 0 tok" });
+  const ko = todayModel({ usage: kept() }, translator("ko"), NOW);
+  assert.deepEqual([ko.today.value, ko.average.label, ko.average.tip], ["토큰 1.3M", "직전 7일 평균", "어제 토큰 2K · 쓰지 않은 날도 평균에 포함"]);
+  assert.deepEqual([m.sessions.title, m.sessions.count, m.sessions.tip], ["Sessions", "Top 3", "3 of 5 sessions used today"]);
   const at = new Date(T).toTimeString().slice(0, 5);
   assert.deepEqual(m.sessions.rows, [
-    { left: "work/app · " + at, right: "1.2M · $4.50" },
-    { left: "(no folder) · –", right: "3K" },
-    { left: "work/tool · " + at + " · Codex", right: "47K" },
-  ]);
-  assert.deepEqual([m.projects.note, m.projects.rows], [null, [{ left: "work/app · 2 sessions", right: "1.2M · $4.50" }]]);
+    { prefix: "", name: "app", tag: null, sub: null, right: "1.2M", tip: "/home/someone/work/app\nClaude Code · started " + at + " · 1.2M tok · $4.50 at API list prices" },
+    { prefix: "", name: "(no folder)", tag: null, sub: null, right: "3K", tip: "(no folder)\nClaude Code · started – · 3K tok · 3K tokens without a list price" },
+    { prefix: "", name: "tool", tag: "Codex", sub: null, right: "47K", tip: "/home/someone/work/tool\nCodex · started " + at + " · 47K tok · 47K tokens without a list price" },
+  ].map((row) => ({ ...row, tip: row.tip.replace("/home/someone", "~") })));
+  assert.deepEqual([m.projects.title, m.projects.count, m.projects.tip], ["Projects", "Top 1", "Projects used today: 1"]);
+  assert.deepEqual(m.projects.rows, [{ prefix: "work/", name: "app", tag: null, sub: null, right: "1.2M",
+    tip: "~/work/app\n2 sessions · 1.2M tok · $4.50 at API list prices · 3K tokens without a list price left out" }]);
+  assert.equal(todayModel({ usage: kept() }, t, NOW).projects.rows[0].tip.startsWith("/home/someone/work/app\n"), true, "without a home the folder as it is");
   // An index of three days: three bars, the average of the two before today.
-  const short = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 3), sum(1000, 4.5)] } }) }, translator("ko"), NOW);
-  assert.deepEqual([short.chart.bars.length, short.chart.axis, short.line], [3, { from: "그제", to: "오늘" }, "오늘 $4.50 · 어제 $3.00 · 2일 평균 $2.00"]);
+  const short = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(3000, 3), sum(4000, 4.5)] } }) }, translator("ko"), NOW);
+  assert.deepEqual([short.chart.bars.length, short.chart.axis, short.average.label, short.average.value], [3, { from: "그제", to: "오늘" }, "직전 2일 평균", "토큰 2K"]);
   // Today alone: nothing to compare.
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(0, 0)] } }) }, t, NOW).line, "today $0.00");
-  // No price on any day: tokens.
-  const tokens = todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(500, 0, 500), sum(47000, 0, 47000)] } }) }, t, NOW);
-  assert.deepEqual([tokens.line, tokens.chart.bars.map((bar) => bar.share)], ["today 47K tok · yesterday 500 tok · 1-day average 500 tok", [500 / 47000, 1]]);
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1)] } }) }, t, NOW).average, null);
   for (const one of [m, short]) assert.doesNotMatch(JSON.stringify(one), /Dec \d|12월/);
+}
+
+// Two sessions of one folder's name say when each began, under the name; the others don't.
+{
+  const twins = [USAGE.sessions[0], { ...USAGE.sessions[0], project: "/elsewhere/app", start: T - 7200000 }, USAGE.sessions[2]];
+  const rows = todayModel({ usage: kept({ usage: { ...USAGE, sessions: twins } }) }, t, NOW).sessions.rows;
+  const at = (ms) => "started " + new Date(ms).toTimeString().slice(0, 5);
+  assert.deepEqual(rows.map((row) => [row.name, row.sub]), [["app", at(T)], ["app", at(T - 7200000)], ["tool", null]]);
+}
+
+// Today with no tokens says "No use" only when every record was read into a whole index after a run
+// that succeeded; else it isn't known, and the note says why. Some records not read shows on
+// Today too, with the counts in its tooltip, tokens or none.
+{
+  const zero = (over = {}, run = {}) => todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(0, 0)], sessions: [], moreSessions: 0, projects: [], moreProjects: 0, ...over }, ...run }) }, t, NOW);
+  const none = zero();
+  assert.deepEqual([none.today.state, none.today.value, none.note, none.today.tip], ["none", "No use", null, "This computer's Claude Code and Codex records"]);
+  assert.deepEqual([none.sessions.rows, none.projects.rows, none.sessions.tip], [[], [], "Sessions used today: 0"]);
+  const behind = zero({ done: false, progress: { files: 40, bytes: 2e10, left: 7.5e9 } });
+  assert.deepEqual([behind.today.state, behind.today.value, behind.note], ["unknown", "Not known yet", "Indexing the agents' records: 62% · 7.5 GB left"]);
+  const unread = zero({ unreadable: 2, skipped: 1 });
+  assert.deepEqual([unread.today.state, unread.note, unread.noteTip],
+    ["unknown", "Some records couldn't be read", t("status.usage.skipped", { n: 1 }) + "\n" + t("status.usage.unreadable", { n: 2 })]);
+  const failed = zero({}, { fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" });
+  assert.deepEqual([failed.today.state, failed.note], ["unknown", "Showing the last index. Indexing took over 20 s"]);
+  const some = todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW);
+  assert.deepEqual([some.today.state, some.note], ["tokens", "일부 기록을 읽지 못함"], "tokens read, and the note that some weren't");
 }
 
 // Behind: how much is left, at most 99%; a failure after sums: the last ones and why.
@@ -817,26 +850,18 @@ const rowsOf = (m) => m.sums.rows;
   assert.equal(row({ id: "5h", used: 0.9, resetsAt: NOW + 280 * MIN }, NOW, NOW + 2 * H).forecast, null, "read before a tenth of the window had gone");
 }
 
-// A day whose tokens had no list price isn't a day of $0.00: a day with no priced use says so,
-// a day with both says its dollars and "+"; the bar under the pointer says both; the average is
-// of the priced dollars, "+" when those days hold unpriced tokens; the line's tooltip says what
-// "+" means.
+// A day whose tokens had no list price is a bar of its tokens like any other: the bar under the
+// pointer and today's tooltip name the tokens without a list price, the dollars of the rest.
 {
   const days = [sum(1000, 0.5), sum(3.4e6, 0, 3.4e6), sum(3.6e6, 1.2, 3.4e6), sum(5e5, 0, 5e5)];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, days } }) }, t, NOW);
-  assert.equal(m.line, "today no list price · yesterday $1.20+ · 3-day average $0.57+", "(0.5 + 0 + 1.2) / 3");
-  assert.equal(m.tip, t("status.usage.unpriced"), "today has no dollars to say are at list prices");
-  assert.deepEqual(m.chart.bars.map((bar) => bar.share), [0.5 / 1.2, 0, 1, 0], "one scale: dollars");
-  const read = (bar, tr = t) => todayModel({ usage: kept({ usage: { ...USAGE, days } }), bar }, tr, NOW).chart.axis.text;
-  assert.deepEqual([read(0), read(1), read(2), read(3)], ["3 days ago $0.50", "2 days ago 3.4M tokens without a list price", "yesterday $1.20 + 3.4M tokens without a list price", "today 500K tokens without a list price"]);
-  const ko = translator("ko");
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days } }) }, ko, NOW).line, "오늘 정가 없음 · 어제 $1.20+ · 3일 평균 $0.57+");
-  assert.equal(read(2, ko), "어제 $1.20 + 정가 없는 토큰 3.4M");
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(5, 0, 5), sum(1000, 1)] } }) }, t, NOW).line, "today $1.00 · yesterday no list price · 1-day average no list price");
-  // Today's dollars are at API list prices, as the header's money is (a Codex session's header has none).
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(1000, 2)] } }) }, t, NOW).tip, "$2.00 at API list prices", "every day priced");
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(1000, 1), sum(3000, 2, 2000)] } }) }, t, NOW).tip, "$2.00 at API list prices\n" + t("status.usage.unpriced"));
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, days: [sum(500, 0, 500), sum(47000, 0, 47000)] } }) }, t, NOW).tip, null, "tokens alone");
+  assert.deepEqual(m.chart.bars.map((bar) => [bar.share, bar.empty]), [[1000 / 3.6e6, false], [3.4e6 / 3.6e6, false], [1, false], [5e5 / 3.6e6, false]], "one scale: tokens");
+  assert.deepEqual([m.today.value, m.today.tip.split("\n")[1]], ["500K tok", "500K tokens without a list price"]);
+  assert.equal(m.average.value, "2.3M tok", "(1K + 3.4M + 3.6M) / 3");
+  const read = (bar) => todayModel({ usage: kept({ usage: { ...USAGE, days } }), bar }, t, NOW).chart.axis.text;
+  assert.deepEqual([read(0), read(1), read(2), read(3)], ["3 days ago · 1K tok · $0.50", "2 days ago · 3.4M tok · 3.4M tokens without a list price",
+    "yesterday · 3.6M tok · $1.20 + 3.4M tokens without a list price", "today · 500K tok · 500K tokens without a list price"]);
+  assert.doesNotMatch(JSON.stringify(m), /\$[\d.]+\+/, "no + after a sum of money");
 }
 
 // A session of today that began yesterday says its day, as every past time of the popup does.
@@ -846,7 +871,7 @@ const rowsOf = (m) => m.sums.rows;
   evening.setHours(21, 26, 0, 0);
   const sessions = [{ ...USAGE.sessions[0], start: evening.getTime() }];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, sessions } }) }, t, NOW);
-  assert.equal(m.sessions.rows[0].left, "work/app · yesterday 21:26");
+  assert.match(m.sessions.rows[0].tip, / · started yesterday 21:26 · /);
 }
 
 // A costly request with a price says why from its own dollars, also in a session where another

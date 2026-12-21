@@ -489,7 +489,8 @@ export default class Budget extends View {
 `;
 
 // The Agent popup's Today and Accounts tabs at their fullest: USAGE_DAYS days with the pointer on
-// one, TODAY_ROWS sessions and projects with how many more, the index behind; and more limits'
+// one, some of them blank, TODAY_ROWS sessions of one folder name (each with its start under it)
+// and projects with how many more, the index behind and records not read; and more limits'
 // cards than the tab is tall, with every note, over the most model rows an answer holds
 // (MODEL_ROWS ids, some unused in 30 days, and each agent's rest and Unknown model).
 const usagePopupHarness = (tab) => () => `import { View } from "gpui-kit";
@@ -507,7 +508,7 @@ const sum = (k) => [1234567 * k, 3.21 * k, k % 3 ? 0 : 1000];
 const USAGE = {
   done: false, started: NOW - 40 * 86400000, began: "2026-05-10", since: "2026-05-04", today: TODAY, total: sum(9), days: Array.from({ length: USAGE_DAYS }, (_, i) => sum(i % 5)),
   progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
-  sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
+  sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name-" + i + "/worktree", start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
   models: [
     ...Array.from({ length: MODEL_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", model: i % 2 ? "gpt-6." + i + "-astra" : "claude-opus-5-" + i, rest: 0,

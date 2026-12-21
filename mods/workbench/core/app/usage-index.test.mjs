@@ -157,11 +157,11 @@ assert.deepEqual(u.accounts.map((one) => [one.kind, one.path, one.other]), [
   assert.deepEqual(u.days[18], [0, 0, 0]);
   assert.equal(u.skipped, 0);
 }
-// Today's sessions and projects, costliest first, then by tokens. A response copied into another
+// Today's sessions and projects, most tokens first, then by dollars. A response copied into another
 // record counts for the session its line names in the record read first, the newest: a1 and a2
 // for the fork f, so a keeps only its sub-agent's own today.
 assert.deepEqual(u.sessions.map((one) => [one.kind, one.project, one.tokens]), [
-  ["claude", "/work/app", 6000], ["claude", "/work/site", 4000], ["claude", "/work/app", 1000], ["claude", "/work/app", 3000], ["codex", "/work/tool", 250], ["codex", "/work/tool", 40],
+  ["claude", "/work/app", 6000], ["claude", "/work/site", 4000], ["claude", "/work/app", 3000], ["claude", "/work/app", 1000], ["codex", "/work/tool", 250], ["codex", "/work/tool", 40],
 ]);
 assert.equal(TODAY_ROWS, 6);
 assert.equal(u.moreSessions, 1);

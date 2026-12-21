@@ -57,6 +57,8 @@ const STAT_H = 20, LABEL_H = 14;
 const BLOCK_GAP = 10, TITLE_GAP = 4, ROW_GAP = 2;
 // The Today tab's chart of days, px.
 const DAYS_H = 44;
+// A row of the Today tab's lists, px: room for a name and the start under it.
+const ENTRY_H = 36;
 // A day's bar other than today's is drawn this faint, today's whole and named in the axis.
 const PAST_DAY = 0.45;
 // The chart's scale column on the left, px.
@@ -328,7 +330,7 @@ export default class AgentPopup {
     const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, now);
     if (shown && cx) this.dayEnds(cx, shown.usage, now);
     const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
-      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar }, t, now)
+      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar, home: this.home }, t, now)
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
     this.turnAt = this.tab === "accounts" ? body.turn ?? null : null;
     const summary = headSummary({ tab: this.tab, summary: this.kept?.summary ?? null, recalled: this.recalledSummary });
@@ -439,14 +441,20 @@ function faintList(t, rows) {
 function skeletonElement(t, body) {
   const frame = v_flex().id("agent-popup-skeleton").h(BODY_H).flex_none().py(10).overflow_hidden();
   if (body.shape === "today") {
+    // The head line, the days and their axis, then the two lists' titles and cards of TODAY_ROWS
+    // rows, each as tall as the part it stands for.
+    const faintCard = (i) => v_flex().flex_1().min_w(0).gap(CARD_TITLE_GAP)
+      .child(faintRow(t, 96))
+      .child(card(t, v_flex()).min_w(0).children(Array.from({ length: TODAY_ROWS }, (_, j) => h_flex().h(ENTRY_H).flex_none().gap(8).items_center().min_w(0)
+        .child(div().flex_1().min_w(0).child(div().h(8).w(NAME_BARS[(i + j) % NAME_BARS.length]).max_w_full().rounded(4).bg(t.border)))
+        .child(div().h(8).w(36).flex_none().rounded(4).bg(t.border)))));
     return frame.px(PAD).gap(BLOCK_GAP)
       .child(v_flex().flex_none().gap(TITLE_GAP)
-        .child(faintRow(t, 260))
+        .child(h_flex().h(STAT_H).flex_none().items_center().child(div().h(12).w(160).flex_none().rounded(4).bg(t.border)))
         .child(v_flex().flex_none().gap(2)
           .child(div().h(DAYS_H).flex_none().rounded(2).bg(t.border))
           .child(faintRow(t, 0))))
-      .child(faintList(t, TODAY_ROWS))
-      .child(faintList(t, TODAY_ROWS));
+      .child(h_flex().flex_none().gap(PAD).items_start().child(faintCard(0)).child(faintCard(3)));
   }
   if (body.shape === "accounts") {
     // Each part as tall as the part it stands for: the limits' title and one account's card of
@@ -501,26 +509,96 @@ function noteElement(t, id, note) {
   return div().id(id).h(ROW_H).flex_none().truncate().text_color(t.muted).child(note);
 }
 
-// The line of today, yesterday and the week; a bar a day, today's whole and the others faint,
-// each in a column as tall as the chart that the pointer reads; under them the first day's word
-// and today's, or the day under the pointer with its sum; then the sessions and projects.
+// The day's head line: Today with its tokens large and a circled "i" whose tooltip says what is
+// counted and the dollars; at the right the average of the days before. Under it a bar a day,
+// today's whole and the others faint, each in a column as tall as the chart that the pointer reads,
+// a day with nothing a blank; under them the first day's word with a circled "i" saying what a
+// blank means, and today's, or the day under the pointer read out. Then the projects and the
+// sessions side by side.
 function todayElement(t, body, font, point) {
   const { chart } = body;
   return v_flex().id("agent-today").h(BODY_H).flex_none().px(PAD).py(10).gap(BLOCK_GAP).overflow_hidden()
-    .when(Boolean(body.note), (el) => el.child(noteElement(t, "agent-usage-note", body.note)))
+    .when(Boolean(body.note), (el) => el.child(tip(warnElement(t, "agent-usage-note", body.note), body.noteTip, "agent-usage-note")))
     .child(v_flex().id("agent-today-head").flex_none().gap(TITLE_GAP)
-      .child((body.tip ? tip(div(), body.tip, "agent-today-total") : div().id("agent-today-total")).h(ROW_H).flex_none().truncate().font_semibold().child(body.line))
+      .child(todayLine(t, body, font))
       .child(v_flex().id("agent-today-chart").flex_none().gap(2)
-      .child(h_flex().id("agent-days").h(DAYS_H).flex_none().gap(2).items_end()
-        .on_hover((over, cx) => { if (!over) point(null, cx); })
-        .children(chart.bars.map((bar, i) => v_flex().id("agent-daycol-" + i).flex_1().min_w(0).h(DAYS_H).justify_end().rounded(1)
-          .when(bar.on, (el) => el.bg(t.hover))
-          .on_hover((over, cx) => { if (over) point(i, cx); })
-          .child(div().id("agent-day-" + i).h(Math.max(1, Math.round(bar.share * DAYS_H))).w_full().rounded(1).bg(t.accent)
-            .when(!bar.today, (el) => el.opacity(PAST_DAY))))))
-        .child(axisElement(t, "agent-today-axis", chart.axis, 0))))
-    .child(listElement(t, "agent-sessions", body.sessions, font))
-    .child(listElement(t, "agent-projects", body.projects, font));
+        .child(h_flex().id("agent-days").h(DAYS_H).flex_none().gap(2).items_end()
+          .on_hover((over, cx) => { if (!over) point(null, cx); })
+          .children(chart.bars.map((bar, i) => v_flex().id("agent-daycol-" + i).flex_1().min_w(0).h(DAYS_H).justify_end().rounded(1)
+            .when(bar.on, (el) => el.bg(t.hover))
+            .on_hover((over, cx) => { if (over) point(i, cx); })
+            .when(!bar.empty, (el) => el.child(div().id("agent-day-" + i).h(Math.max(1, Math.round(bar.share * DAYS_H))).w_full().rounded(1).bg(t.accent)
+              .when(!bar.today, (day) => day.opacity(PAST_DAY)))))))
+        .child(todayAxis(t, chart))))
+    .when(body.projects.rows.length > 0 || body.sessions.rows.length > 0, (el) => el.child(h_flex().id("agent-today-lists").flex_none().gap(PAD).items_start()
+      .child(todayList(t, "agent-projects", body.projects, font))
+      .child(todayList(t, "agent-sessions", body.sessions, font))));
+}
+
+// The head line: the value large in the accent for tokens, in the text color for no use, muted
+// when today's use isn't known.
+function todayLine(t, body, font) {
+  const { today, average } = body;
+  const color = today.state === "tokens" ? t.accent : today.state === "none" ? t.foreground : t.muted;
+  return h_flex().id("agent-today-line").h(STAT_H).flex_none().gap(8).items_center().min_w(0)
+    .child(tip(h_flex().flex_none().gap(8).items_center(), today.tip, "agent-today-tip")
+      .child(div().flex_none().font_semibold().child(today.label))
+      .child(div().id("agent-today-total").flex_none().text_size(17).font_semibold().text_color(color)
+        .when(today.state === "tokens", (el) => el.font_family(font ?? "JetBrains Mono")).child(today.value))
+      .child(infoMark(t, "agent-today-info")))
+    .child(div().flex_1())
+    .when(Boolean(average), (el) => el.child(tip(h_flex().flex_initial().min_w(0).gap(8).items_center(), average.tip, "agent-today-average")
+      .child(div().flex_initial().min_w(0).truncate().text_color(t.muted).child(average.label))
+      .child(div().id("agent-today-mean").flex_none().font_family(font ?? "JetBrains Mono").child(average.value))));
+}
+
+// Under the days: the first day's word with the circled "i" of what a blank means, and today's at
+// the right; or the day under the pointer read out.
+function todayAxis(t, chart) {
+  const id = "agent-today-axis";
+  const row = h_flex().id(id).h(ROW_H).flex_none().gap(8).items_center().min_w(0).text_size(SMALL).text_color(t.muted);
+  if (chart.axis.text) return row.child(div().id(id + "-read").min_w(0).truncate().text_color(t.foreground).child(chart.axis.text));
+  return row
+    .child(tip(h_flex().flex_none().gap(6).items_center(), chart.tip, id + "-from")
+      .child(div().flex_none().child(chart.axis.from))
+      .child(infoMark(t, "agent-today-blank")))
+    .child(div().flex_1())
+    .child(div().id(id + "-to").flex_none().child(chart.axis.to));
+}
+
+// A list of today: its title semibold with how many rows show, the total in its tooltip; then a
+// card of rows, each its name (the folder's part before it faint), the agent's short name when the
+// row has one, its start under the name when the row has one, and its tokens at the right; the row
+// in full in its tooltip.
+function todayList(t, id, list, font) {
+  return v_flex().id(id).flex_1().min_w(0).gap(CARD_TITLE_GAP)
+    .child(tip(h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0), list.tip, id + "~title")
+      .child(div().flex_none().font_semibold().child(list.title))
+      .child(div().flex_initial().min_w(0).truncate().text_size(SMALL).text_color(t.muted).child(list.count)))
+    .child(card(t, v_flex().id(id + "-card")).min_w(0)
+      .children(list.rows.map((row, i) => tip(h_flex().h(ENTRY_H).flex_none().gap(8).items_center().min_w(0).rounded(TAB_RADIUS).hover((s) => s.bg(t.selected)), row.tip, id + "-" + i)
+        .child(v_flex().flex_1().min_w(0)
+          .child(h_flex().h(ROW_H).flex_none().gap(6).items_center().min_w(0).overflow_hidden()
+            .child(h_flex().flex_initial().min_w(0).overflow_hidden()
+              .when(Boolean(row.prefix), (el) => el.child(div().flex_initial().min_w(0).truncate().text_color(t.muted).child(row.prefix)))
+              .child(div().flex_initial().min_w(0).truncate().child(row.name)))
+            .when(Boolean(row.tag), (el) => el.child(div().flex_none().text_size(SMALL).text_color(t.muted).child(row.tag))))
+          .when(Boolean(row.sub), (el) => el.child(div().h(LABEL_H).flex_none().truncate().text_size(SMALL).text_color(t.muted).child(row.sub))))
+        .child(div().flex_none().font_family(font ?? "JetBrains Mono").child(row.right)))));
+}
+
+// A line in the warning color with a dot before it: what keeps today's sums from being whole.
+function warnElement(t, id, note) {
+  const color = t[OUT_COLOR] ?? t.muted;
+  return h_flex().id(id).h(ROW_H).flex_none().gap(6).items_center().min_w(0).text_size(SMALL).text_color(color)
+    .child(div().size(6).flex_none().rounded(3).bg(color))
+    .child(div().flex_initial().min_w(0).truncate().child(note));
+}
+
+// The circled "i" beside words whose tooltip says more.
+function infoMark(t, id) {
+  return h_flex().id(id).w(INFO_W).h(INFO_W).flex_none().items_center().justify_center().rounded(INFO_W / 2).border(1).border_color(t.muted)
+    .text_size(9).font_semibold().text_color(t.muted).child("i");
 }
 
 // A chart's row under its bars: the two ends' words, or what the bar under the pointer reads.
@@ -615,8 +693,7 @@ function limitsElement(t, limits, font, marks) {
   return v_flex().id("agent-limits").flex_none().gap(CARD_TITLE_GAP)
     .child(tip(h_flex().h(ROW_H).flex_none().gap(6).items_center(), limits.hint, "agent-limits~title")
       .child(div().flex_none().font_semibold().child(limits.title))
-      .child(h_flex().id("agent-limits-info").w(INFO_W).h(INFO_W).flex_none().items_center().justify_center().rounded(INFO_W / 2).border(1).border_color(t.muted)
-        .text_size(9).font_semibold().text_color(t.muted).child("i")))
+      .child(infoMark(t, "agent-limits-info")))
     .child(v_flex().flex_none().gap(CARD_GAP).children(limits.accounts.map((account, i) => accountCard(t, account, i, font, marks))));
 }
 
