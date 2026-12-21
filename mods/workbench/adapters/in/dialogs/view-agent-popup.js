@@ -37,7 +37,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, BAR_KEYS, chartLanes, startBar, walkedLane, walkedBar, stepBar, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, chartLanes, NO_WALK, walkOn, litBar, pointAt, walkKey, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -116,14 +116,9 @@ export default class AgentPopup {
     this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
     this.head = p.head ?? null;
     this.tab = openingTab(p.tab);
-    // The bar lit in the shown tab's chart (sameBar's), or null, and what lit it: "pointer" or "keys".
-    this.bar = null;
-    this.barBy = null;
-    // Whether the keyboard walks the shown chart's bars (Tab) rather than the tabs, and the bar the
-    // walk stands on (sameBar's). That one outlives the lit bar: the pointer leaving the chart
-    // clears the lit bar, and the keys go on from the walk's.
-    this.walking = false;
-    this.walkAt = null;
+    // The pointer's bar, the keys' walk and which came last in the shown tab's chart
+    // (agent-popup-model.js walkOn); the bar lit is litBar's of it.
+    this.chart = NO_WALK;
     // What an earlier popup kept for this session, drawn at once and read again by the first run
     // (agent-popup-model.js nextRun). Its stamp is left behind: the stamp sees sub-agent records
     // only by count, total size and newest time, so a popup's first run reads the records whole,
@@ -291,53 +286,32 @@ export default class AgentPopup {
   pick(id, cx) {
     if (this.noNode || id === this.tab) return;
     this.tab = id;
-    this.bar = null;
-    this.walking = false;
-    this.walkAt = null;
+    this.chart = NO_WALK;
     cx.notify();
     this.tick(cx);
   }
 
   // The pointer came onto a bar (Today: its index; This session: { row, i }) or left the chart
-  // (null): drawn again only when that changes, so resting on a bar draws nothing.
-  // The pointer owns the bar it is on even when the keys lit that one already, so ending the walk
-  // leaves it lit; the walk goes on from it.
+  // (null): drawn again only when the bar lit changes, so resting on a bar draws nothing.
   point(bar, cx) {
-    this.barBy = "pointer";
-    if (this.walking && bar !== null) this.walkAt = bar;
-    if (sameBar(this.bar, bar)) return;
-    this.bar = bar;
-    cx.notify();
+    this.moveChart(pointAt(this.chart, bar), cx);
+  }
+
+  // Keeps next as the chart's state; drawn again when the bar lit or whether the keys walk changes.
+  moveChart(next, cx) {
+    const was = this.chart;
+    this.chart = next;
+    if (!sameBar(litBar(was), litBar(next)) || (was.walk === null) !== (next.walk === null)) cx.notify();
   }
 
   // A key on the popup, other than Esc (Herdr's overlay.close takes that first and closes it).
-  // ←/→ move between the tabs; Tab walks the shown chart's bars, where ←/→, Home/End and ↑/↓ move
-  // the lit bar, until Tab or Shift-Tab again. A key with a modifier is another keystroke and none
-  // of these. lanes: chartLanes of the body drawn; tabs: agentTabs drawn. Whether it took the key.
+  // The chart takes the keys walkKey takes (Tab, and while it walks ←/→, Home/End and ↑/↓);
+  // otherwise ←/→ move between the tabs. A key with a modifier is another keystroke and none of
+  // these. lanes: chartLanes of the body drawn; tabs: agentTabs drawn. Whether it took the key.
   keyDown(keystroke, lanes, tabs, cx) {
-    if (keystroke === "tab" || keystroke === "shift-tab") {
-      if (this.walking) {
-        this.walking = false;
-        this.walkAt = null;
-        if (this.barBy === "keys") this.bar = null;
-      } else {
-        if (keystroke === "shift-tab" || lanes.length === 0) return false;
-        this.walking = true;
-        this.bar = startBar(lanes);
-        this.walkAt = this.bar;
-        this.barBy = "keys";
-      }
-      cx.notify();
-      return true;
-    }
-    if (this.walking && BAR_KEYS.includes(keystroke)) {
-      const next = stepBar(lanes, this.walkAt, keystroke);
-      this.walkAt = next;
-      if (!sameBar(next, this.bar)) {
-        this.bar = next;
-        this.barBy = "keys";
-        cx.notify();
-      }
+    const next = walkKey(this.chart, lanes, keystroke);
+    if (next !== null) {
+      this.moveChart(next, cx);
       return true;
     }
     if (keystroke !== "left" && keystroke !== "right") return false;
@@ -387,28 +361,24 @@ export default class AgentPopup {
     const now = this.port.now();
     const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, now);
     if (shown && cx) this.dayEnds(cx, shown.usage, now);
-    const bodyOf = () => (this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
-      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar, home: this.home }, t, now)
+    const bodyOf = (bar) => (this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar }, t, now)
+      : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar, home: this.home }, t, now)
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now()));
-    let body = bodyOf();
-    // A tab drawn without bars (its first read, a failure, a chart of none) ends the walk, and the
-    // bar the keys lit goes with it, so the next summary doesn't light it with no pointer there.
-    // While the walk goes on, a summary of fewer bars brings its bar back into its row.
+    // The bars drawn don't depend on the bar lit, so the body drawn with the old state tells the
+    // lanes. The state kept on them is stored back: a tab drawn without bars (its first read, a
+    // failure, a day ended) ends the walk, and the next key starts from the bar shown.
+    let lit = litBar(this.chart);
+    let body = bodyOf(lit);
     const lanes = chartLanes(body);
-    if (lanes.length === 0) {
-      this.walking = false;
-      this.walkAt = null;
-      if (this.barBy === "keys") this.bar = null;
-    } else if (this.walking) {
-      this.walkAt = walkedBar(lanes, this.walkAt);
-      if (this.barBy === "keys" && !sameBar(this.walkAt, this.bar)) {
-        this.bar = this.walkAt;
-        body = bodyOf();
-      }
+    this.chart = walkOn(this.chart, lanes);
+    if (!sameBar(litBar(this.chart), lit)) {
+      lit = litBar(this.chart);
+      body = bodyOf(lit);
     }
     this.turnAt = this.tab === "accounts" || this.tab === "session" ? body.turn ?? null : null;
     const summary = headSummary({ tab: this.tab, summary: this.kept?.summary ?? null, recalled: this.recalledSummary });
-    const walk = this.walking ? lanes[walkedLane(lanes, this.walkAt)].row : undefined;
+    // The frame goes over the row of the bar lit, where the next key moves from.
+    const walk = this.chart.walk === null ? undefined : typeof lit === "number" ? null : lit.row;
     const model = { head: popupHead(this.head, summary, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body, marks: agentMarks(), walk };
     return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, cx) => this.point(bar, cx))
       .track_focus(this.handle)

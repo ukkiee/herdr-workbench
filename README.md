@@ -1289,10 +1289,11 @@ Claude Code agent after it, the tokens count on from where they were.
   press after the agent's terminal started another program (Codex in place of Claude Code, or
   Claude Code again) opens nothing and reads the agent again.
   - **Keys**: ←/→ move between the tabs and stop at the first and the last. On This session
-    and Today, Tab reads the chart by keyboard: the newest bar lights up and is read out as under
-    the pointer, a frame goes round its row, ←/→ move one bar, Home/End go to the first and the
-    last, ↑/↓ to This session's other row. The pointer leaving the chart keeps the row and place
-    the keys go on from. Tab or Shift-Tab again, or another tab, gives ←/→ back to the tabs. Esc closes the popup, also while reading the chart. Accounts scrolls with the
+    and Today, Tab reads the chart by keyboard: the bar under the pointer, or else the newest, lights
+    up and is read out, a frame goes round its row, ←/→ move one bar, Home/End go to the first and
+    the last, ↑/↓ to This session's other row. Whichever came last, the pointer or a key, lights its
+    bar, and the keys go on from the bar lit; the pointer leaving the chart lights the keys' bar
+    again. Tab or Shift-Tab again, or another tab, gives ←/→ back to the tabs. Esc closes the popup, also while reading the chart. Accounts scrolls with the
     wheel and its scrollbar, not the keys.
   - **This session**, for a Claude Code session: its whole record summed up in tokens, on the
     machine of its space; amounts at API list prices show only in tooltips. At the top, the

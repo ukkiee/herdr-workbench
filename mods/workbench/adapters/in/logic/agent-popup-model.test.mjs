@@ -7,7 +7,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane, walkedBar } from "./agent-popup-model.js";
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane, walkedBar,
+  NO_WALK, walkOn, litBar, pointAt, walkKey, chartKeysTip } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
@@ -1007,6 +1008,69 @@ const rowsOf = (m) => m.sums.rows;
   assert.deepEqual(walkedBar(writeOnly, { row: "output", i: 10 }), { row: "write", i: 10 }, "a row gone: the first left");
   assert.deepEqual([walkedLane(rows, { row: "output", i: 45 }), walkedLane(writeOnly, { row: "output", i: 0 }), walkedLane([], { row: "write", i: 0 })], [1, 0, -1]);
   assert.deepEqual([walkedBar(rows, null), walkedBar([], { row: "write", i: 0 })], [null, null]);
+}
+
+// The chart's state kept on the bars drawn: a pointer off them goes, the walk is brought into its
+// row (or the first row left), and without bars both go.
+{
+  const rows = [{ row: "write", count: 31 }, { row: "output", count: 31 }];
+  const at = (row, i) => ({ row, i });
+  const cases = [
+    [{ pointer: at("output", 31), walk: at("output", 59), last: "pointer" }, rows, { pointer: null, walk: at("output", 30), last: "pointer" }, "past the row's end"],
+    [{ pointer: at("output", 30), walk: null, last: "pointer" }, rows, { pointer: at("output", 30), walk: null, last: "pointer" }, "on a bar: kept"],
+    [{ pointer: at("output", 3), walk: at("output", 3), last: "keys" }, [{ row: "write", count: 31 }], { pointer: null, walk: at("write", 3), last: "keys" }, "the row gone"],
+    [{ pointer: at("write", -1), walk: null, last: "pointer" }, rows, { pointer: null, walk: null, last: "pointer" }, "not an index"],
+    [{ pointer: 3, walk: 5, last: "keys" }, [], { pointer: null, walk: null, last: "keys" }, "no bars: no walk"],
+    [{ pointer: 29, walk: 40, last: "keys" }, [{ row: null, count: 30 }], { pointer: 29, walk: 29, last: "keys" }, "Today's days"],
+  ];
+  for (const [state, lanes, kept, why] of cases) assert.deepEqual(walkOn(state, lanes), kept, why);
+}
+
+// The bar lit: the walk's when the keys came last, else the pointer's, else the walk's.
+{
+  const cases = [
+    [NO_WALK, null],
+    [{ pointer: 4, walk: null, last: "pointer" }, 4],
+    [{ pointer: 4, walk: 7, last: "pointer" }, 4],
+    [{ pointer: 4, walk: 7, last: "keys" }, 7],
+    [{ pointer: null, walk: 7, last: "pointer" }, 7],
+    [{ pointer: 4, walk: null, last: "keys" }, 4],
+  ];
+  for (const [state, lit] of cases) assert.equal(litBar(state), lit, JSON.stringify(state));
+  assert.deepEqual(pointAt({ pointer: null, walk: 7, last: "keys" }, 7), { pointer: 7, walk: 7, last: "pointer" }, "the pointer, the latest input, on the bar lit already");
+  assert.deepEqual(pointAt({ pointer: 4, walk: 7, last: "pointer" }, null), { pointer: null, walk: 7, last: "pointer" }, "leaving keeps the walk");
+}
+
+// The keys on a chart: Tab starts on the bar lit (startBar without one) and ends the walk, Shift-Tab
+// only ends it; while it walks, BAR_KEYS move from the bar lit; the rest isn't taken.
+{
+  const rows = [{ row: "write", count: 45 }, { row: "output", count: 45 }];
+  const at = (row, i) => ({ row, i });
+  const s = (pointer, walk, last) => ({ pointer, walk, last });
+  const cases = [
+    [NO_WALK, rows, "tab", s(null, at("write", 44), "keys"), "Tab with nothing lit: the newest bar"],
+    [s(at("output", 3), null, "pointer"), rows, "tab", s(at("output", 3), at("output", 3), "keys"), "Tab on the pointer's bar"],
+    [s(at("output", 3), at("output", 3), "keys"), rows, "shift-tab", s(at("output", 3), null, "keys"), "Shift-Tab ends it, the pointer's bar lit"],
+    [s(null, at("write", 9), "keys"), rows, "tab", s(null, null, "keys"), "Tab ends it"],
+    [NO_WALK, rows, "shift-tab", null, "Shift-Tab with no walk"],
+    [NO_WALK, [], "tab", null, "Tab without bars"],
+    [s(null, 3, "keys"), [], "tab", null, "a walk with no bars left is over"],
+    [s(at("write", 10), at("output", 20), "pointer"), rows, "right", s(at("write", 10), at("write", 11), "keys"), "from the pointer's bar, the latest"],
+    [s(at("write", 10), at("output", 20), "keys"), rows, "right", s(at("write", 10), at("output", 21), "keys"), "from the walk's bar, the latest"],
+    [s(null, at("output", 20), "pointer"), rows, "up", s(null, at("write", 20), "keys"), "↑"],
+    [s(null, at("output", 20), "pointer"), rows, "home", s(null, at("output", 0), "keys"), "Home in the row shown"],
+    [s(null, at("output", 20), "keys"), rows, "cmd-left", null, "a modified key"],
+    [s(null, at("output", 20), "keys"), rows, "pageup", null, "another key"],
+    [NO_WALK, rows, "left", null, "← with no walk is the tabs'"],
+  ];
+  for (const [state, lanes, key, next, why] of cases) assert.deepEqual(walkKey(state, lanes, key), next, why);
+}
+
+// The keys named in a chart's tooltip: none without bars, ↑/↓ only with another row.
+{
+  assert.equal(chartKeysTip([], t), null);
+  assert.equal(chartKeysTip([{ row: null, count: 30 }], t), "Tab: read the bars by keyboard · ←/→: move");
+  assert.equal(chartKeysTip([{ row: "write", count: 1 }, { row: "output", count: 1 }], t), "Tab: read the bars by keyboard · ←/→: move · ↑/↓: other row");
 }
 
 console.log("ok");
