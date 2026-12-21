@@ -469,10 +469,10 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.deepEqual(m.limits.accounts.map((one) => [one.kind, one.label, one.plan, one.age, one.fail, one.windows.length]), [
     ["claude", "~/.claude", "Max", "3 hours ago", null, 1],
     ["claude", "/elsewhere/.claude-x", null, null, "No usage file for this account: /elsewhere/.claude-x/.claude.json", 0],
-    ["codex", "~/.codex", "prolite", null, null, 1],
+    ["codex", "~/.codex", "Pro 100", null, null, 1],
   ]);
   assert.equal(m.limits.accounts[0].tip, "Claude Code · ~/.claude · Max plan · as of 3 hours ago");
-  assert.equal(m.limits.accounts[2].tip, "Codex · ~/.codex · prolite plan · as of 2 minutes ago", "the age in the tooltip, fresh or not");
+  assert.equal(m.limits.accounts[2].tip, "Codex · ~/.codex · Pro 100 plan · as of 2 minutes ago", "the age in the tooltip, fresh or not");
   // Limits read before and a read in this popup that failed: the values stay, with the reason.
   const failed = { ...limits["/home/someone/.claude"], fail: { key: "status.limitsFailed", args: { detail: "boom" } } };
   const both = accountsModel({ usage: kept(), limits: { ...limits, "/home/someone/.claude": failed }, home: "/home/someone" }, t, NOW).limits.accounts[0];
@@ -617,7 +617,7 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const codex = { ...USAGE.accounts[2], limits: { at: NOW - 60000, raw: { primary: { used_percent: 56, window_minutes: 300, resets_at: resets }, secondary: { used_percent: 10, window_minutes: 10080, resets_at: null }, plan_type: "plus" } } };
   const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [codex] } }), limits: null, home: "/home/someone" }, t, NOW);
   assert.deepEqual(m.limits.accounts[0].windows.map((one) => [one.name, one.percent, one.time, one.forecast?.kind ?? null]), [["5-hour", "56%", resetTime(NOW + 150 * 60000, NOW, t), "out"], ["Weekly", "10%", "", null]]);
-  assert.deepEqual([m.limits.accounts[0].kind, m.limits.accounts[0].plan, m.limits.accounts[0].age], ["codex", "plus", null]);
+  assert.deepEqual([m.limits.accounts[0].kind, m.limits.accounts[0].plan, m.limits.accounts[0].age], ["codex", "Plus", null]);
 }
 
 // The table goes by the sums, not the agent: a Claude account with tokens and no price in the

@@ -243,7 +243,7 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
     assert.deepEqual(values.context, { used: 30200, window: 258400, compactAt: null });
     assert.deepEqual(values.cache, { idle: 60000, at: T0 + 5000, agent: "Codex" });
     assert.deepEqual(values.tokens, { tokens: 30200, cost: null, since: null, asOf: values.tokens.asOf });
-    assert.deepEqual(values.limits, { windows: [{ id: "7d", used: 0.11, resetsAt: 1796000000 * 1000 }], plan: "pro", fetchedAt: T0 + 5000, age: 60000, readAt: clock, agent: "Codex" });
+    assert.deepEqual(values.limits, { windows: [{ id: "7d", used: 0.11, resetsAt: 1796000000 * 1000 }], plan: "Pro 200", fetchedAt: T0 + 5000, age: 60000, readAt: clock, agent: "Codex" });
     assert.deepEqual(values.version, { version: "0.180.0", agent: "Codex" });
     assert.equal(limitsFailure(read), null);
     // Read again: lsof and the rollout's new bytes; the totals are the session's.

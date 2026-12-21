@@ -947,7 +947,7 @@ const ghAnswer = async (cmd, args) => {
 // The Agent Section for a focused Codex agent: its process holds its rollout open (lsof), and
 // the rollout's first lines and tail answer as the readers' scripts print them (codex-session.js),
 // with Codex's keys and made-up values. The cache item says how long ago the last response
-// came; the limits are the rollout's. On another machine the Codex agent, and an agent the reader
+// came; the limits are the rollout's, its plan by the name Codex shows (prolite: Pro 100). On another machine the Codex agent, and an agent the reader
 // table doesn't read, show Herdr's name and icon alone.
 {
   const T0 = Date.now() - 90000;
@@ -960,7 +960,7 @@ const ghAnswer = async (cmd, args) => {
     JSON.stringify({ timestamp: iso(T0), type: "token_usage_record", payload: { model: "gpt-test-1" } }),
     JSON.stringify({ timestamp: iso(T0), type: "event_msg", payload: { type: "token_count",
       info: { total_token_usage: { total_tokens: 1234567 }, last_token_usage: { total_tokens: 129200 }, model_context_window: 258400 },
-      rate_limits: { primary: window(41, 10080, 3 * 86400000), secondary: window(82, 300, 3600000), plan_type: "pro" } } }),
+      rate_limits: { primary: window(41, 10080, 3 * 86400000), secondary: window(82, 300, 3600000), plan_type: "prolite" } } }),
     "",
   ].join("\n");
   files = {};
@@ -998,7 +998,7 @@ const ghAnswer = async (cmd, args) => {
   assert.match(agentItems[2].calls.tooltip[0], /^Last response from Codex 1 minute ago · Codex records no cache lifetime$/);
   assert.equal(agentItems[3].calls.tooltip[0], "1,234,567 tokens · no list price for this model");
   // The 7-day window first; the 5-hour one's 82% warns, in the color of the week's meter (41% lights two cells).
-  assert.match(agentItems[4].calls.tooltip[0], /^7d limit 41% used, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 82% used, resets (tomorrow )?\d\d:\d\d · pro plan · Fetched by Codex 1 minute ago$/);
+  assert.match(agentItems[4].calls.tooltip[0], /^7d limit 41% used, resets [A-Z][a-z]{2} \d{1,2} \d\d:\d\d · 5h limit 82% used, resets (tomorrow )?\d\d:\d\d · Pro 100 plan · Fetched by Codex 1 minute ago$/);
   assert.equal(kindsOf(agentItems[4], "div").filter((d) => d.calls.w?.[0] === 3 && d.calls.bg?.[0] === COLORS.ansi3).length, 2);
   // A press on the model item opens the Agent popup on the rollout, summed up as a Codex session's.
   bar.presses = popupPress();
