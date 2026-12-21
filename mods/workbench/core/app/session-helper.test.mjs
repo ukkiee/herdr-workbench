@@ -76,30 +76,33 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   const s = summarize(record);
   assert.equal(s.ok, true);
   assert.equal(s.requests, 3, "a response written as two lines counts once; the synthetic line not at all");
-  assert.equal(s.priced, true);
   assert.equal(s.unit, "cost");
   assert.equal(s.per, 1);
-  assert.equal(s.bars.length, 3);
-  [0.844, 0.362, 0.4104].forEach((v, i) => near(s.bars[i], v, "bar " + (i + 1)));
-  assert.deepEqual(s.top.map((one) => one.n), [1, 3, 2], "costliest first");
+  // A bar a request: its cache writes and output, each with its time and whether a compaction
+  // came right before it (request 3).
+  assert.deepEqual(s.bars, [
+    { write: [100000, T0, false], output: [2000, T0, false] },
+    { write: [40000, T0 + 30000, false], output: [1000, T0 + 30000, false] },
+    { write: [50000, T0 + 2 * 3600000, true], output: [500, T0 + 2 * 3600000, true] },
+  ]);
+  assert.deepEqual(s.writes.map((one) => [one.n, one.write]), [[1, 100000], [3, 50000], [2, 40000]], "most written first");
+  assert.deepEqual(s.outputs.map((one) => [one.n, one.output]), [[1, 2000], [2, 1000], [3, 500]], "most output first");
   // Request 3 writes after its predecessor's cache lifetime, as the cold hint counts; request 1
   // writes as much with no request before it, a first write.
-  assert.deepEqual(s.top.map((one) => one.cold), [false, true, false]);
-  near(s.top[0].cost, 0.844, "request 1");
-  assert.deepEqual([s.top[0].write, s.top[0].read, s.top[0].output, s.top[0].tokens], [100000, 0, 2000, 103000]);
+  assert.deepEqual(s.writes.map((one) => [one.cold, one.after]), [[false, false], [true, true], [false, false]]);
+  near(s.writes[0].cost, 0.844, "request 1, the whole request's dollars");
+  near(s.writes[1].cost, 0.4104, "request 3");
+  assert.deepEqual([s.writes[0].input, s.writes[0].read, s.writes[0].output, s.writes[0].tokens], [1000, 0, 2000, 103000]);
+  assert.deepEqual(s.known, { input: true, write: true, read: true, output: true });
   near(s.main.cost, 1.6164, "the main thread");
   assert.deepEqual([s.sub.files, s.sub.requests, s.sub.tokens], [1, 1, 2000], "the sub-agent's repeat of request 1 counts once");
   near(s.sub.cost, 0.006, "the sub-agent");
   near(s.totals.cost, 1.6224, "every request");
   assert.deepEqual([s.totals.input, s.totals.write5m, s.totals.write1h, s.totals.read, s.totals.output], [2600, 0, 190000, 100000, 4500]);
-  assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n, one.sub]), [["Read", 30000, 2, false], ["Read", 30000, 3, false]]);
   assert.deepEqual(s.compactions.map((one) => [one.n, one.trigger, one.pre, one.post]), [[2, "auto", 140000, 20000]]);
   assert.equal(s.compacted, 1);
-  assert.equal(s.hints.cold.count, 1);
-  assert.equal(s.hints.cold.tokens, 50000);
+  assert.deepEqual([s.hints.cold.count, s.hints.cold.tokens], [1, 50000]);
   near(s.hints.cold.cost, 0.4, "the cold write");
-  assert.equal(s.hints.cold.largest.n, 3);
-  assert.deepEqual(s.hints.repeated, [{ name: "Read", chars: 30000, count: 2 }]);
   assert.equal(s.model, "claude-opus-5-5");
   // The money by kind, every request's (the sub-agent's Haiku request too): input $0.0074, cache
   // writes $1.52, cache read $0.02, output $0.075. Each sum and the total are rounded to a
@@ -118,11 +121,6 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   assert.equal(late.recent.minutes.length, 60);
   near(late.recent.minutes[10], 0.4104, "request 3 in its minute");
   near(late.recent.minutes.reduce((a, v) => a + v, 0), 0.4104, "requests 1 and 2, two hours before, left out");
-  // What a costly request's reason needs: its money by kind, its input, and whether a compaction
-  // came right before it (request 3).
-  assert.deepEqual(s.top.map((one) => [one.n, one.after, one.input]), [[1, false, 1000], [3, true, 100], [2, false, 500]]);
-  [["input", 0.004], ["write", 0.8], ["read", 0], ["output", 0.04]].forEach(([kind, v]) => near(s.top[0].parts[kind], v, "request 1 " + kind));
-  [["input", 0.002], ["write", 0.32], ["read", 0.02], ["output", 0.02]].forEach(([kind, v]) => near(s.top[2].parts[kind], v, "request 2 " + kind));
   assert.ok(JSON.stringify(s).length < 4096, "the answer stays small");
   assert.ok(takeSummary(s), "the mod takes the answer");
 
@@ -162,8 +160,8 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(s.per, 3);
   assert.equal(s.bars.length, 50);
   assert.ok(s.bars.length <= BARS);
-  for (const bar of s.bars) near(bar, 0.06, "three requests of $0.02");
-  assert.equal(s.top.length, 5);
+  for (const [i, bar] of s.bars.entries()) assert.deepEqual(bar.output, [1000, T0 + 3 * i * 1000, false], "the first of three equals");
+  assert.deepEqual([s.writes, s.outputs.map((one) => one.n)], [[], [1, 2, 3]], "no request wrote to the cache; three listed of equals, the first ones");
   assert.deepEqual(s.spans[1], [T0 + 3000, T0 + 5000, 3], "a bar's times are its first and last request's");
   assert.equal(s.spans.length, s.bars.length);
 }
@@ -174,16 +172,14 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     answer({ id: "u1", request: "ru1", at: T0, model: "claude-unknown-1", usage: usage({ input: 10, output: 5 }) }),
     answer({ id: "u2", request: "ru2", at: T0 + 1000, usage: usage({ input: 100, output: 50 }) }),
   ]));
-  assert.equal(s.priced, false);
   assert.equal(s.unit, "tokens");
-  assert.deepEqual(s.bars, [15, 150]);
+  assert.deepEqual(s.bars.map((one) => one.output[0]), [5, 50]);
   assert.equal(s.context, 100, "the context in tokens without a price too");
   assert.equal(s.totals.cost, null);
   assert.equal(s.costs, null, "no money by kind when a request has no price");
   assert.equal(s.main.cost, null);
-  assert.deepEqual(s.top.map((one) => one.parts === null), [false, true], "a request without a price has no money by kind");
   assert.deepEqual([s.first, s.last], [T0, T0 + 1000]);
-  assert.deepEqual(s.top.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]]);
+  assert.deepEqual(s.outputs.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]], "a request without a price has no dollars");
 }
 
 // The helper prices as the mod does (claude-models.js costOf): a long Haiku 5.5 prompt, a
@@ -196,14 +192,12 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     ["claude-opus-4-6", usage({ input: 1000, w1: 2000, read: 3000, output: 400 })],
     ["claude-fable-5-2", { input_tokens: 10, cache_creation_input_tokens: 700, cache_read_input_tokens: 20, output_tokens: 30 }],
   ];
-  const s = summarize(write(join(dir, "prices.jsonl"), cases.map(([model, u], i) => answer({ id: "p" + i, request: "rp" + i, at: T0 + i, model, usage: u }))));
-  for (const one of s.top) {
-    const [model, u] = cases[one.n - 1];
+  for (const [i, [model, u]] of cases.entries()) {
+    const s = summarize(write(join(dir, "prices-" + i + ".jsonl"), [answer({ id: "p" + i, request: "rp" + i, at: T0 + i, model, usage: u })]));
     const expected = costOf(model, u);
-    if (expected === null) assert.equal(one.cost, null, model);
-    else near(one.cost, expected, model + " " + one.n);
+    if (expected === null) assert.equal(s.outputs[0].cost, null, model);
+    else near(s.outputs[0].cost, expected, model + " " + i);
   }
-  assert.equal(s.top.length, 5);
 }
 
 // runHelper with a real exec: node runs the script through sh; without node on PATH, NO_NODE.
@@ -369,10 +363,12 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   write(many, lines);
   const s = summarize(many);
   assert.deepEqual([s.per, s.compacted, s.compactions.length], [1, 24, 20], "23 compactions before requests and one at the end; the last 20 listed");
-  assert.deepEqual(s.marks, Array.from({ length: 45 }, (_, i) => i % 2 === 0));
-  for (const one of s.top) assert.equal(s.marks[one.n - 1], one.after, "request " + one.n);
-  assert.deepEqual(takeSummary(s).marks, s.marks);
-  assert.equal(takeSummary({ ...s, marks: s.marks.slice(1) }), null, "a mark a bar");
+  const marks = s.bars.map((one) => one.output[2]);
+  assert.deepEqual(marks, Array.from({ length: 45 }, (_, i) => i % 2 === 0));
+  for (const one of s.outputs) assert.equal(marks[one.n - 1], one.after, "request " + one.n);
+  assert.deepEqual(takeSummary(s).bars, s.bars);
+  assert.equal(takeSummary({ ...s, bars: s.bars.slice(1) }), null, "a span a bar");
+  assert.equal(takeSummary({ ...s, known: { ...s.known, write: undefined } }), null, "every kind recorded or not");
 }
 
 console.log("ok");

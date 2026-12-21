@@ -35,6 +35,8 @@ const count = (at, last, total, window = 258400) => line(at, "event_msg", { type
 const call = (at, type, id, name, namespace) => line(at, "response_item", { type, call_id: id, name, ...(namespace ? { namespace } : {}), id: "i-" + id, status: "completed" });
 const output = (at, type, id, value) => line(at, "response_item", { type, call_id: id, id: "o-" + id, output: value });
 const BIG = "a".repeat(30000);
+// Each bar's largest output: with a bar a request, each request's.
+const outs = (s) => s.bars.map((one) => one.output[0]);
 
 // A session of four requests on a model without a list price:
 //   1  10,000 in of which 2,000 written to the cache, 500 out: 10,500
@@ -76,23 +78,24 @@ write(rollout, lines);
   const s = summarize(rollout);
   assert.equal(s.ok, true);
   assert.equal(s.requests, 4, "a request a token_usage_record; token_count lines add none");
-  assert.deepEqual([s.priced, s.unit, s.costs, s.totals.cost, s.main.cost], [false, "tokens", null, null, null], "no list prices: tokens");
-  assert.deepEqual(s.bars, [10500, 41000, 5200, 6100]);
+  assert.deepEqual([s.unit, s.costs, s.totals.cost, s.main.cost], ["tokens", null, null, null], "no list prices: tokens");
+  assert.deepEqual(s.bars.map((one) => [one.write[0], one.output[0]]), [[2000, 500], [0, 1000], [0, 200], [0, 100]]);
   // The written and the read tokens come out of input_tokens, so the kinds add up to total_tokens.
   assert.deepEqual([s.totals.input, s.totals.write5m, s.totals.write1h, s.totals.read, s.totals.output, s.totals.tokens], [19200, 2000, 0, 39800, 1800, 62800]);
   assert.equal(s.main.tokens, 62800);
   assert.deepEqual(s.sub, { files: 0, requests: 0, tokens: 0, cost: null });
-  assert.deepEqual(s.top.map((one) => [one.n, one.tokens, one.input, one.write, one.read, one.output]),
-    [[2, 41000, 10000, 0, 30000, 1000], [1, 10500, 8000, 2000, 0, 500], [4, 6100, 200, 0, 5800, 100], [3, 5200, 1000, 0, 4000, 200]], "largest first");
-  assert.deepEqual(s.top.map((one) => [one.after, one.cold, one.cost, one.parts]), [[false, false, null, null], [false, false, null, null], [false, false, null, null], [true, false, null, null]],
+  assert.deepEqual(s.writes.map((one) => [one.n, one.tokens, one.input, one.write, one.read, one.output]), [[1, 10500, 8000, 2000, 0, 500]],
+    "only request 1 wrote to the cache");
+  assert.deepEqual(s.outputs.map((one) => [one.n, one.tokens, one.output]), [[2, 41000, 1000], [1, 10500, 500], [3, 5200, 200]], "most output first, three of them");
+  assert.deepEqual(s.outputs.map((one) => [one.after, one.cold, one.cost]), [[false, false, null], [false, false, null], [true, false, null]],
     "request 3 comes right after the compaction; no cache goes cold without a cache lifetime");
-  assert.deepEqual([s.compacted, s.compactions.map((one) => one.n), s.marks], [1, [2], [false, false, true, false]]);
+  assert.deepEqual([s.compacted, s.compactions.map((one) => one.n), s.bars.map((one) => one.output[2])], [1, [2], [false, false, true, false]]);
+  assert.deepEqual(s.known, { input: true, write: true, read: true, output: true });
   assert.equal(s.context, 6100, "the last request's total_tokens: its input, cache reads and writes, and its output");
   assert.equal(s.window, 200000, "the last line is request 4's record: the window of its turn's task_started, not of the token_count before it");
   assert.equal(s.model, "gpt-test-1");
   assert.deepEqual([s.first, s.last], [T0, T0 + 2 * HOUR + 1000]);
-  assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n, one.sub]), [["apply_patch", 30000, 2, false], ["apply_patch", 30000, 3, false], ["exec_command", 12000, 3, false]]);
-  assert.deepEqual(s.hints, { cold: null, repeated: [{ name: "apply_patch", chars: 30000, count: 2 }] });
+  assert.deepEqual(s.hints, { cold: null });
   assert.ok(takeSummary(s), "the mod takes the answer");
   assert.equal(takeSummary(s).window, 200000);
 
@@ -115,7 +118,7 @@ write(rollout, lines);
     count(T0, u1, 10500, 128000),
     count(T0 + 1000, u2, 51500, 128000),
   ]));
-  assert.deepEqual([s.requests, s.bars, s.model, s.window, s.context], [2, [10500, 41000], "gpt-test-0", 128000, 41000]);
+  assert.deepEqual([s.requests, outs(s), s.model, s.window, s.context], [2, [500, 1000], "gpt-test-0", 128000, 41000]);
 }
 
 // A rollout begun before Codex wrote token_usage_record and gone on after an update: requests of
@@ -130,7 +133,7 @@ write(rollout, lines);
     record(T0 + 2000, c),
     count(T0 + 2000, c, 600),
   ]));
-  assert.deepEqual([s.requests, s.bars, s.totals.tokens, s.context], [3, [100, 200, 300], 600, 300]);
+  assert.deepEqual([s.requests, outs(s), s.totals.tokens, s.context], [3, [10, 20, 30], 600, 300]);
 }
 
 // An old rollout whose running totals start at 0 and go back: the first token_count (totals 0)
@@ -147,7 +150,7 @@ write(rollout, lines);
     count(T0 + 3000, usage({ input: 950, output: 50 }), 5000),
     count(T0 + 4000, { ...zero, total_tokens: 253400 }, 258400),
   ]));
-  assert.deepEqual([s.requests, s.bars, s.totals.tokens], [2, [5000, 1000], 6000]);
+  assert.deepEqual([s.requests, outs(s), s.totals.tokens], [2, [200, 50], 6000]);
 }
 
 // The context window goes with the line the context now comes from. A task_started of another
@@ -171,28 +174,13 @@ write(rollout, lines);
   assert.deepEqual([unknown.context, unknown.window], [41000, null]);
 }
 
-// The same result again is told apart by the tool's whole name, its namespace included: run in
-// namespace a twice is a repeat, run in namespace b is another tool; two names alike in their first
-// 80 characters, the part shown, are two tools.
+// A Codex that writes no cache_write_input_tokens: the cache writes aren't recorded, which isn't
+// zero written; no request is listed for them.
 {
-  const long = "t".repeat(85);
-  const s = summarize(write(join(base, "rollout-namespace.jsonl"), [
-    line(T0, "turn_context", { model: "gpt-test-1" }),
-    record(T0, u1),
-    call(T0, "function_call", "n1", "run", "a"),
-    output(T0, "function_call_output", "n1", BIG),
-    call(T0, "function_call", "n2", "run", "b"),
-    output(T0, "function_call_output", "n2", BIG),
-    call(T0, "function_call", "n3", "run", "a"),
-    output(T0, "function_call_output", "n3", BIG),
-    call(T0, "function_call", "n4", long + "1"),
-    output(T0, "function_call_output", "n4", BIG),
-    call(T0, "function_call", "n5", long + "2"),
-    output(T0, "function_call_output", "n5", BIG),
-  ]));
-  assert.deepEqual(s.hints.repeated, [{ name: "a.run", chars: 30000, count: 2 }]);
-  assert.deepEqual(s.tools.map((one) => one.name).slice(0, 3), ["a.run", "b.run", "a.run"]);
-  assert.equal(s.tools[3].name, "t".repeat(80), "the name shown is cut");
+  const { cache_write_input_tokens: _, ...older } = u1;
+  const s = summarize(write(join(base, "rollout-no-writes.jsonl"), [line(T0, "turn_context", { model: "gpt-test-1" }), record(T0, older)]));
+  assert.deepEqual([s.known.write, s.known.read, s.totals.write5m, s.writes], [false, true, 0, []]);
+  assert.equal(takeSummary(s).known.write, false);
 }
 
 // The context now is the Agent Section's context item (codex-session.js takeRollout) read from the
@@ -217,7 +205,7 @@ write(rollout, lines);
     line(T0 + 2 * HOUR + 2000, "compacted", { message: "", window_number: 3 }),
     count(T0 + 2 * HOUR + 2000, { ...zero, total_tokens: 3000 }, 62800, 300000)];
   const after = summarize(write(join(base, "rollout-same-compacted.jsonl"), compactedRows));
-  assert.deepEqual([after.requests, after.bars, after.context, after.window], [4, [10500, 41000, 5200, 6100], 3000, 300000]);
+  assert.deepEqual([after.requests, outs(after), after.context, after.window], [4, [500, 1000, 200, 100], 3000, 300000]);
   const compactedText = compactedRows.join("\n") + "\n";
   assert.deepEqual([after.context, after.window], [agentContext(compactedText), agentWindow(compactedText)], "the context now after a compaction");
 }

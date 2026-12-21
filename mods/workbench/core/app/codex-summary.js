@@ -26,15 +26,16 @@
 // - The window goes with that line: a token_count's model_context_window, or for a record the
 //   window of its turn's task_started, else none. A task_started of another model comes before
 //   that model's first request, so it never moves the window by itself.
-// - The same tool result again is grouped by the tool's whole name, its namespace included; only
-//   the name shown is cut.
 // - Codex records no cache lifetime, so no cache goes cold here, and no list prices are known
 //   for its models, so the answer is in tokens with no money. The written tokens go in write5m;
-//   the tab shows only both lifetimes' sum.
+//   the tab shows only both lifetimes' sum. A kind counts as recorded (known) when a usage names its
+//   field: an older Codex writes no cache_write_input_tokens.
 // - A sub-agent writes its own rollout, which this doesn't read: sub stays empty.
 // - Codex may compress a finished rollout to <rollout>.jsonl.zst, which the usage index reads too
 //   (usage-index.js). It is read as a stream: one decompressed whole can pass the longest string
 //   node makes. A node without zstd, or a copy it can't read, fails with the reason.
+
+import { SHAPE_SCRIPT } from "./summary-shape.js";
 
 // Run as `node -e CODEX_SCRIPT <rollout> <rules> <stamp or ""> [<now ms>]`, rules session-helper.js
 // SUMMARY_RULES (the lists' sizes; its prices aren't used). Prints one JSON line, as
@@ -44,54 +45,33 @@ const fs = require("fs");
 const readline = require("readline");
 const zlib = require("zlib");
 const stream = require("stream");
-const crypto = require("crypto");
 const file = process.argv[1];
 const R = JSON.parse(process.argv[2]);
 const known = process.argv[3] || "";
 const NOW = Number(process.argv[4]) > 0 ? Number(process.argv[4]) : Date.now();
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
-function keepTop(list, item, max, by) {
-  let i = list.length;
-  while (i > 0 && list[i - 1][by] < item[by]) i--;
-  if (i >= max) return;
-  list.splice(i, 0, item);
-  if (list.length > max) list.pop();
-}
-function textOf(c) {
-  if (typeof c === "string") return c;
-  if (!Array.isArray(c)) return "";
-  let s = "";
-  for (const p of c) if (p && typeof p.text === "string") s += p.text;
-  return s;
-}
+// Which kinds a usage names at all (session-helper.js takeSummary known).
+const named = { input: false, write: false, read: false, output: false };
 function tokensOf(u) {
   const read = n(u.cached_input_tokens), write = n(u.cache_write_input_tokens);
-  return { input: Math.max(0, n(u.input_tokens) - read - write), write, read, output: n(u.output_tokens) };
+  return { input: Math.max(0, n(u.input_tokens) - read - write), write5m: write, write1h: 0, read, output: n(u.output_tokens) };
 }
 const main = [];
 const place = () => main.length;
-const names = new Map(), repeats = new Map(), tools = [], compactions = [], breaks = [];
+const compactions = [], breaks = [];
 // turnWindows: turn_id → the model_context_window its task_started named.
 const turnWindows = new Map();
 let model = null, context = null, window = null, recorded = false, lastTotal = 0, compacted = 0;
 function request(at, u, from) {
   const t = tokensOf(u);
-  main.push({ at, model: String(from || model || "?").slice(0, 60), t, tokens: t.input + t.write + t.read + t.output });
+  if (Number.isFinite(u.input_tokens)) named.input = true;
+  if (Number.isFinite(u.cache_write_input_tokens)) named.write = true;
+  if (Number.isFinite(u.cached_input_tokens)) named.read = true;
+  if (Number.isFinite(u.output_tokens)) named.output = true;
+  main.push({ at, model: String(from || model || "?").slice(0, 60), t, tokens: t.input + t.write5m + t.read + t.output, cost: null });
 }
-function result(o, p) {
-  const text = textOf(p.output);
-  if (!text.length) return;
-  const key = names.get(p.call_id) || "?";
-  const name = key.slice(0, 80);
-  keepTop(tools, { name, chars: text.length, at: Date.parse(o.timestamp) || null, n: place(), sub: false }, R.top, "chars");
-  if (text.length < R.bigResult) return;
-  const h = crypto.createHash("sha1").update(key).update("\0").update(text).digest("hex");
-  const one = repeats.get(h);
-  if (one) one.count++;
-  else repeats.set(h, { name, chars: text.length, count: 1 });
-}
-const MARKS = ['"token_usage_record"', '"token_count"', '"compacted"', '_call', '"turn_context"', '"task_started"'];
+const MARKS = ['"token_usage_record"', '"token_count"', '"compacted"', '"turn_context"', '"task_started"'];
 function take(line) {
   if (!MARKS.some((m) => line.includes(m))) return;
   const o = parse(line);
@@ -129,13 +109,7 @@ function take(line) {
     const grew = total > lastTotal;
     lastTotal = total;
     const t = tokensOf(last);
-    if (grew && !recorded && t.input + t.write + t.read + t.output > 0) request(at, last, null);
-  } else if (o.type === "response_item") {
-    if ((p.type === "custom_tool_call" || p.type === "function_call") && typeof p.call_id === "string") {
-      const name = String(p.name || "?");
-      names.set(p.call_id, typeof p.namespace === "string" && p.namespace ? p.namespace + "." + name : name);
-    }
-    else if (p.type === "custom_tool_call_output" || p.type === "function_call_output") result(o, p);
+    if (grew && !recorded && t.input + t.write5m + t.read + t.output > 0) request(at, last, null);
   }
 }
 async function each(input) {
@@ -161,36 +135,16 @@ async function run() {
     await each(unz);
   }
   // Every compaction marks the request after it, not only the last ones listed.
-  const every = new Set(breaks);
-  const per = Math.max(1, Math.ceil(main.length / R.bars));
-  const bars = [], spans = [], marks = [];
-  for (let i = 0; i < main.length; i += per) {
-    const end = Math.min(main.length, i + per);
-    let sum = 0, mark = false;
-    for (let j = i; j < end; j++) { sum += main[j].tokens; if (every.has(j)) mark = true; }
-    bars.push(sum);
-    spans.push([timeOf(main[i]), timeOf(main[end - 1]), end - i]);
-    marks.push(mark);
-  }
-  const minutes = new Array(R.slots).fill(0);
-  for (const one of main) {
-    const slot = Math.floor((NOW - one.at) / 60000);
-    if (slot >= 0 && slot < R.slots) minutes[slot] += one.tokens;
-  }
+  const shape = shapeOf(main, new Set(breaks), () => false, false, R, NOW);
   const totals = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0, tokens: 0, cost: null };
-  for (const one of main) { totals.input += one.t.input; totals.write5m += one.t.write; totals.read += one.t.read; totals.output += one.t.output; totals.tokens += one.tokens; }
-  const top = main.map((one, i) => ({ one, i })).sort((a, b) => b.one.tokens - a.one.tokens || a.i - b.i).slice(0, R.top)
-    .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: null, parts: null, after: every.has(i), cold: false,
-      tokens: one.tokens, input: one.t.input, write: one.t.write, read: one.t.read, output: one.t.output }));
+  for (const one of main) { for (const k of ["input", "write5m", "read", "output"]) totals[k] += one.t[k]; totals.tokens += one.tokens; }
   const last = main[main.length - 1];
-  const repeated = [...repeats.values()].filter((one) => one.count > 1).sort((a, b) => b.chars * b.count - a.chars * a.count).slice(0, R.repeats);
   return {
-    ok: true, stamp, requests: main.length, priced: false, unit: "tokens", per, bars, spans, marks, first: timeOf(main[0]), last: timeOf(last),
-    totals, costs: null, main: { tokens: totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top, tools: tools.map((one) => ({ ...one, n: one.n + 1 })), compactions, compacted,
-    hints: { cold: null, repeated }, model: last ? last.model : model, context, window,
-    recent: { at: NOW, minutes },
+    ok: true, stamp, requests: main.length, unit: "tokens", per: shape.per, bars: shape.bars, spans: shape.spans, writes: shape.writes, outputs: shape.outputs,
+    first: timeOf(main[0]), last: timeOf(last), totals, costs: null, main: { tokens: totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+    compactions, compacted, hints: { cold: null }, known: named, model: last ? last.model : model, context, window,
+    recent: { at: NOW, minutes: shape.minutes },
   };
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
-`;
+${SHAPE_SCRIPT}`;
