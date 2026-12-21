@@ -12,7 +12,6 @@ import { join } from "node:path";
 import zlib from "node:zlib";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAccounts } from "./agent-accounts.js";
-import { OUTPUT_MAX } from "./node-helper.js";
 import { modelName } from "../domain/claude-models.js";
 import { INDEX_SCRIPT, INDEX_RULES, TODAY_ROWS, MODEL_ROWS, MODEL_IDS, MODEL_MAX, ACCOUNT_ROWS, readUsage, usageDue, takeUsage, accountLimits, USAGE_MS, BEHIND_MS, BUSY_MS } from "./usage-index.js";
 
@@ -753,6 +752,67 @@ if (zstd) {
   assert.equal(JSON.parse(readFileSync(copy, "utf8")).lent, undefined);
 }
 
+// A rollout of the lent reading moved to its compressed copy, whose stat fails for a moment, is
+// tried again as its own path is; the copy failing in the list and in the lent reading is one
+// path unreadable.
+if (zstd) {
+  const h = place("zst-eio");
+  const a = lines(join(h.codex, "rollout-2026-12-01T10-00-00-z.jsonl"), [meta("z", T, null), turn(T, "gpt-z"), counted(T, 100)]);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  writeFileSync(a + ".zst", zlib.zstdCompressSync(readFileSync(a)));
+  renameSync(a, a + ".gone");
+  const failing = join(base, "stat-eio.cjs");
+  writeFileSync(failing, "const fs = require('fs'), stat = fs.statSync; fs.statSync = function (p) { if (p === " + JSON.stringify(a + ".zst") + ") throw Object.assign(new Error('stat failed'), { code: 'EIO' }); return stat.apply(fs, arguments); };\n");
+  const failed = run({ file: h.file, list: h.list, preload: failing });
+  assert.deepEqual([failed.done, failed.unreadable, modelOf(failed, "codex", null).today], [false, 1, 100]);
+  const again = run({ file: h.file, list: h.list });
+  assert.deepEqual([again.done, again.unreadable, modelOf(again, "codex", "gpt-z")?.today], [true, 0, 100]);
+}
+
+// A rollout that grew fails in the new records' reading and in the lent one: one file unreadable.
+{
+  const h = place("eio-twice");
+  const a = lines(join(h.codex, "rollout-2026-12-01T10-00-00-t.jsonl"), [meta("t", T, null), turn(T, "gpt-x"), counted(T, 100)]);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  appendFileSync(a, counted(T + 1000, 170) + "\n");
+  const failing = join(base, "eio-all.cjs");
+  writeFileSync(failing, "const fs = require('fs'); fs.readSync = () => { throw Object.assign(new Error('read failed'), { code: 'EIO' }); };\n");
+  const u = run({ file: h.file, list: h.list, preload: failing });
+  assert.deepEqual([u.done, u.unreadable], [false, 1]);
+}
+
+// The lent reading's progress keeps the measure it began with: files of other sizes lent one a
+// run, the records as they are, show less left each run and never a smaller whole.
+{
+  const h = place("steps");
+  const fill = JSON.stringify({ type: "filler", v: "x".repeat(2050) });
+  for (let i = 0; i < 4; i++) touch(lines(join(h.dir, "s" + i + ".jsonl"), [answer({ session: "s", id: "s" + i, request: "s" + i, at: T, input: 100, output: 0 }), ...Array(i === 0 ? 1800 : 10).fill(fill)]), NOW - (50 - i) * 1000);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  const shown = [];
+  let m;
+  do {
+    m = run({ file: h.file, list: "[]", preload: clockFile, budget: 1 });
+    shown.push(m.progress);
+  } while (!m.done && shown.length < 20);
+  assert.ok(shown.length >= 3, "over runs: " + shown.length);
+  assert.ok(shown.every((p) => p.bytes === shown[0].bytes), JSON.stringify(shown));
+  assert.ok(shown.slice(1).every((p, i) => p.left < shown[i].left), JSON.stringify(shown));
+}
+
+// A rollout's model is the last turn_context line's before each token_count, past many of them;
+// "turn_context" as a key of another line names none.
+{
+  const h = place("turn-lines");
+  const keyed = JSON.stringify({ timestamp: iso(T), type: "event_msg", payload: { type: "note", turn_context: 1 } });
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-c.jsonl"), [meta("c", T, null), turn(T, "gpt-a"), counted(T, 100), ...Array(500).fill(turn(T, "gpt-a")), turn(T, "gpt-b"), keyed,
+    counted(T + 1000, 150), counted(T + 2000, 180), turn(T, ""), counted(T + 3000, 200)]);
+  const m = run({ file: h.file, list: h.list });
+  assert.deepEqual(["gpt-a", "gpt-b", null].map((model) => modelOf(m, "codex", model)?.all), [100, 80, 20]);
+}
+
 // The lent reading's bytes are in the progress, of a folder off the list too: bytes cover what
 // is left, and what is left shrinks to 0 run by run.
 {
@@ -807,32 +867,51 @@ if (zstd) {
   assert.deepEqual([rest.rest, rest.today], [1, 70]);
 }
 
-// The answer fits what the helper may print: 64 account folders of long paths, 40 models (39 of
-// the longest ids, Opus 5.5 of MODEL_IDS ids) and long projects. The rows name fewer ids, then the least used go into the rest,
-// and every token is in a row.
+// The answer fits what the helper may print and loses nothing shown: 64 account folders of long
+// paths, 40 models (39 of the longest ids, Opus 5.5 of MODEL_IDS ids) and long projects. The
+// folders' rows name their place, readUsage gives their paths back, and the models keep their rows
+// and ids.
+const longModels = () => {
+  const list = [];
+  for (let j = 0; j < MODEL_ROWS - 1; j++) list.push(answer({ session: "w" + j, id: "w" + j, request: "w" + j, at: T, model: "custom-" + String(j).padStart(MODEL_MAX - 7, "x"), input: 100 + j, output: 0, cwd: "/work/" + String(j).padStart(394, "w") }));
+  for (let k = 1; k <= MODEL_IDS; k++) list.push(answer({ session: "o", id: "o" + k, request: "o" + k, at: T, model: OPUS + "-2026110" + k, input: 1000, output: 0 }));
+  return list;
+};
+const longTokens = Array.from({ length: MODEL_ROWS - 1 }, (_, j) => 100 + j).reduce((s, v) => s + v, 0) + 1000 * MODEL_IDS;
 {
   const h = place("wide");
   // Folders that aren't there, of one length wherever the test runs.
   const long = (i) => join("/", "d".repeat(200), "d".repeat(200), "d".repeat(200), "a".repeat(260) + "-" + String(i).padStart(2, "0"));
   const wide = JSON.parse(h.list).concat(Array.from({ length: 62 }, (_, i) => ({ kind: "claude", path: long(i), sessions: null, projects: join(long(i), "projects") })));
-  const list = [];
-  for (let j = 0; j < MODEL_ROWS - 1; j++) list.push(answer({ session: "w" + j, id: "w" + j, request: "w" + j, at: T, model: "custom-" + String(j).padStart(MODEL_MAX - 7, "x"), input: 100 + j, output: 0, cwd: "/work/" + String(j).padStart(394, "w") }));
-  for (let k = 1; k <= MODEL_IDS; k++) list.push(answer({ session: "o", id: "o" + k, request: "o" + k, at: T, model: OPUS + "-2026110" + k, input: 1000, output: 0 }));
-  lines(join(h.dir, "w.jsonl"), list);
-  const r = spawnSync("node", ["-e", INDEX_SCRIPT, h.file, JSON.stringify(INDEX_RULES), JSON.stringify(wide), "60000", String(NOW)], { encoding: "utf8", env });
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.stdout.length <= OUTPUT_MAX && r.stdout.length > OUTPUT_MAX - 2048, "printed " + r.stdout.length);
-  const m = takeUsage(JSON.parse(r.stdout));
-  assert.ok(m, "the answer has the tabs' shape");
-  assert.equal(m.accounts.length, ACCOUNT_ROWS);
-  const want = Array.from({ length: MODEL_ROWS - 1 }, (_, j) => 100 + j).reduce((s, v) => s + v, 0) + 1000 * MODEL_IDS;
-  assert.equal(allModels(m, "today"), want);
-  assert.ok(m.models.some((one) => one.rest > 0), "some summed into the rest");
-  assert.equal(m.models[0].ids.length, 1, "a row names one id");
+  lines(join(h.dir, "w.jsonl"), longModels());
+  const kept = await readUsage({ exec: execReal, now: () => NOW }, h.file, wide, null);
+  assert.equal(kept.fail, null);
+  const m = kept.usage;
+  assert.deepEqual(m.accounts.map((one) => one.path), wide.map((one) => one.path));
+  assert.equal(m.models.filter((one) => one.model !== null).length, MODEL_ROWS);
+  assert.equal(m.models.some((one) => one.rest > 0), false);
+  assert.ok(m.models.some((one) => one.ids.length === MODEL_IDS), "a row keeps its ids");
+  assert.equal(allModels(m, "all"), longTokens);
   const small = run({ file: h.file + ".small", list: h.list });
-  assert.equal(small.models[0].ids.length, MODEL_IDS, "an answer that fits keeps its ids");
-  assert.equal(small.models.some((one) => one.rest > 0), false);
-  assert.equal(allModels(small, "today"), want);
+  assert.equal(allModels(small, "all"), longTokens);
+}
+
+// Past that, the least used models go into their agent's rest row, then the accounts no folder
+// holds go, the last listed first, and every token stays in a row: 30 Codex accounts no folder
+// holds, with long limits.
+{
+  const h = place("wider");
+  lines(join(h.dir, "w.jsonl"), longModels());
+  const huge = { ...LIMITS, primary: { ...LIMITS.primary, note: "z".repeat(2600) } };
+  for (let i = 0; i < 30; i++) lines(join(h.codex, "rollout-2026-12-01T10-00-" + String(i).padStart(2, "0") + "-k.jsonl"), [meta("k" + i, T, "acct-k" + i), counted(T, 10, huge)]);
+  const kept = await readUsage({ exec: execReal, now: () => NOW }, h.file, JSON.parse(h.list), null);
+  assert.equal(kept.fail, null);
+  const m = kept.usage;
+  assert.deepEqual(m.accounts.filter((one) => !one.other).map((one) => one.path), JSON.parse(h.list).map((one) => one.path));
+  const others = m.accounts.filter((one) => one.other).length;
+  assert.ok(others > 0 && others < 30, "accounts no folder holds: " + others);
+  assert.equal(m.models.every((one) => one.model === null), true, "the models went into the rest first");
+  assert.equal(allModels(m, "all"), longTokens + 30 * 10);
 }
 
 // A file of another format is left as it is.

@@ -1354,7 +1354,8 @@ Claude Code agent after it, the tokens count on from where they were.
     by its id, `gpt-6.3-astra`), the most used in the last 30 days first, large token counts in
     short units (`9.2B`); `–` means no use recorded. It counts every session, a Claude Code folder
     you left out and sessions of no known account too. An agent's models unused in the last 30
-    days (and past the 40 most used) share one row, `Other models`, and tokens whose model isn't known (records deleted before
+    days (and past the 40 most used, or the least used of those when their names make the summary
+    too long to hand over) share one row, `Other models`, and tokens whose model isn't known (records deleted before
     the index counted by model) one row, `Unknown model`. A row's tooltip names the agent and the
     model ids; until Herdr gives the agents' icons the names start with the agent's short name
     (`Codex · Unknown model`). When there are more rows than fit, the limits, the sums and the
@@ -1995,9 +1996,15 @@ no file is open.
   says since when it counts. What an index made before it counted by model had counted from
   records deleted since stays in that agent's `Unknown model` row.
 - **What an index made before it counted by model had counted gets its models later, by reading
-  its records once more.** The sums, amounts, chart and lists never change for it. Its split by
-  model can be off when one Codex session wrote several rollout files, or a record changed in
-  between; the rows still add up to the sums. Going back to an older Workbench keeps the index,
+  its records once more.** That reading never changes the sums, amounts, chart and lists. Its
+  split by model can be off when one Codex session wrote several rollout files, or a record changed
+  in between; the rows still add up to the sums.
+- **The sums match an older Workbench's only where both read the same records in a run.** Each
+  run reads for a set time, and this version does a little more work per record (it finds each
+  Codex record's model), so on a busy or slow computer it can stop elsewhere, as an older
+  Workbench does from one computer to a slower one. Then a Codex session that wrote several
+  rollout files can have its tokens on another day, and records deleted before the next run go
+  uncounted. Going back to an older Workbench keeps the index,
   and what that one counts has no model.
 - **Days are this computer's local days**, as `node` gives them.
 - **A response copied into two records with different usage counts once**, as the record read
