@@ -424,7 +424,7 @@ function summary(state) {
   const kindOrder = (one) => (one.path ? 0 : Math.max(0, R.kinds.indexOf(one.kind)));
   accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
-    ok: true, done: state.done, started: index.started, since, today, ends, total: day,
+    ok: true, done: state.done, started: index.started, began, since, today, ends, total: day,
     days: daysBack(R.days).reverse().filter((d) => d === today || d >= chartFrom).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
@@ -469,6 +469,8 @@ export function usageDue(kept, now) {
 const num = (v) => Number.isFinite(v) && v >= 0;
 const numOrNull = (v) => v === null || num(v);
 const textOrNull = (v) => v === null || typeof v === "string";
+// A local date as the helper writes it (dayOf), "YYYY-MM-DD".
+const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const KINDS = new Set(ACCOUNT_READERS.map((one) => one.key));
 // A sum: [tokens, dollars of the priced ones, tokens without a list price].
 const isSum = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
@@ -478,7 +480,8 @@ const ACCOUNT_ROWS = 64;
 
 // takeUsage(value) → the helper's answer when it has the shape the tabs draw, else null:
 //   done       whether the index has read every record there is
-//   started    when the index was first made, ms; since: the first day it counts, or null
+//   started    when the index was first made, ms; began: node's local date of it; since: the
+//              first day it counts, or null (dates are "YYYY-MM-DD")
 //   today      node's local date, "YYYY-MM-DD"; total: today's sum (sums are [tokens, dollars,
 //              tokens without a list price])
 //   ends       when node's local day of today ends, ms: node may run in another time zone than the
@@ -500,7 +503,7 @@ const ACCOUNT_ROWS = 64;
 //              no account (unassigned); limits: a Codex account's last rate limits,
 //              { at, raw }, else null
 export function takeUsage(value) {
-  if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !textOrNull(value.since)) return null;
+  if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !isDay(value.began) || !(value.since === null || isDay(value.since))) return null;
   if (typeof value.today !== "string" || !num(value.ends) || !isSum(value.total)) return null;
   if (!Array.isArray(value.days) || value.days.length < 1 || value.days.length > USAGE_DAYS || !value.days.every(isSum)) return null;
   const { progress } = value;
@@ -514,7 +517,7 @@ export function takeUsage(value) {
   if (!list(value.accounts, ACCOUNT_ROWS, account)) return null;
   const pick = (one, keys) => Object.fromEntries(keys.map((k) => [k, one[k]]));
   return {
-    done: value.done, started: value.started, since: value.since, today: value.today, ends: value.ends, total: value.total, days: value.days,
+    done: value.done, started: value.started, began: value.began, since: value.since, today: value.today, ends: value.ends, total: value.total, days: value.days,
     progress: pick(progress, ["files", "bytes", "left", "read"]), skipped: value.skipped, unreadable: value.unreadable, size: value.size,
     sessions: value.sessions.map((one) => pick(one, ["kind", "project", "start", "account", "tokens", "cost", "unpriced"])), moreSessions: value.moreSessions,
     projects: value.projects.map((one) => pick(one, ["project", "sessions", "tokens", "cost", "unpriced"])), moreProjects: value.moreProjects,

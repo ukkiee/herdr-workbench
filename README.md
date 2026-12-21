@@ -1343,14 +1343,16 @@ Claude Code agent after it, the tokens count on from where they were.
     none in the window's first 10%. A window whose reset has passed shows an empty bar, `—` and
     `reset`, with the share before in its tooltip (`was 4%`). The bar and the share turn yellow from
     75% and red from 90%, as on the Status bar. When a read of an account's limits fails, the reason
-    shows under the values read before. Under the limits, the sums per account, today, 7 days, 30
+    shows under the values read before, whole in its tooltip. Under the limits, the sums per account, today, 7 days, 30
     days and all, apart from what a subscription bills: an account with any sum at a list price, or
     with no use at all, under `At API list prices`, one with tokens and no list price under `Tokens
     without a list price`, whatever its agent, each row the agent's icon and the account, large token
     counts in short units (`9.2B`); `–` means no use recorded. A Codex account no folder is signed in
     to shows as `Another account`, a Claude Code account folder the list no longer has (unticked, or
     gone from disk) as `unlisted · <folder>` with what was counted before, and sessions of no known
-    account as `Unassigned`. When there are more accounts than fit, the limits, the sums and the
+    account as `Unassigned`. A row's tooltip names the agent and the account in full, and for
+    `Unassigned` says why; until Herdr gives the agents' icons the names start with the agent's
+    short name (`Codex · Unassigned`). When there are more accounts than fit, the limits, the sums and the
     notes scroll.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
@@ -1986,7 +1988,7 @@ no file is open.
   price here, and a request in fast mode, get no amount.
 - **Records an agent deleted before the index read them can't be counted.** The Accounts tab
   says since when it counts. Rollouts written before Codex recorded the account in them stay
-  `Codex · Unassigned`.
+  in Codex's `Unassigned` row.
 - **Days are this computer's local days**, as `node` gives them.
 - **A response copied into two records with different usage counts once**, as the record read
   first says.

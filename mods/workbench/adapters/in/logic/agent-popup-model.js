@@ -3,7 +3,7 @@
 // usage index (usage-index.js readUsage), in the copy's language, and what a popup keeps for the
 // next one (the memory at the end). No `herdr`, tested by agent-popup-model.test.mjs.
 
-import { compact, grouped, dollars, clock, ageSpan, percent as percentOf, limitTone, daysAhead } from "./status-face.js";
+import { compact, grouped, dollars, clock, ageSpan, percent as percentOf, limitTone, daysAhead, nextDay } from "./status-face.js";
 import { formatMonthDay, formatWeekday } from "../../../core/i18n/i18n.js";
 import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
 import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
@@ -461,6 +461,15 @@ function accountWords(one, home, t) {
   const folder = home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
   return one.other ? t("status.usage.unlisted", { folder }) : folder;
 }
+// Why a row is unassigned, by its agent (GLOSSARY.md Unassigned): a Claude Code session is put in
+// the account folder whose session-env holds it, a Codex session by the account id in its record.
+export const UNASSIGNED_WHY = { claude: "status.usage.unassignedClaude", codex: "status.usage.unassignedCodex" };
+// A row of sums' named and tip (accountsModel).
+function rowNames(one, label, t) {
+  const reader = readerByKey(one.kind);
+  const why = one.unassigned && UNASSIGNED_WHY[one.kind] ? [t(UNASSIGNED_WHY[one.kind])] : [];
+  return { named: (reader?.short ?? one.kind) + " · " + label, tip: [reader?.name ?? one.kind, label, ...why].join(" · ") };
+}
 
 // A limit window's forecast: where it ends at the pace it was used at up to when it was read
 // (fetchedAt), the share used then over the time gone since the window's start (its reset less its
@@ -513,9 +522,16 @@ function rowTurn(one, fetchedAt, now) {
   const out = paceOf(one, fetchedAt)?.out ?? Infinity;
   return out > now && out < one.resetsAt ? out : one.resetsAt;
 }
-// The first of rowTurn's over an account's windows and models' own limits, or null.
+// When an account's card next changes by the clock alone, after now, or null: the first of
+// rowTurn's over its windows and models' own limits; the next local midnight while a row shows a
+// reset time, whose day words (resetTime) turn then; and the first moment the values are older
+// than LIMITS_STALE_MS, when the card starts to say their age (cardOf).
 function limitsTurn(limits, now) {
-  const turns = [...limits.windows, ...(limits.scoped ?? [])].map((one) => rowTurn(one, limits.fetchedAt, now)).filter((at) => at !== null);
+  const all = [...limits.windows, ...(limits.scoped ?? [])];
+  const turns = all.map((one) => rowTurn(one, limits.fetchedAt, now)).filter((at) => at !== null);
+  if (all.some((one) => one.resetsAt !== null && one.resetsAt > now)) turns.push(nextDay(now));
+  const stale = limits.fetchedAt + LIMITS_STALE_MS + 1;
+  if (stale > now) turns.push(stale);
   return turns.length ? Math.min(...turns) : null;
 }
 // A span of time in two units at most, minutes rounded up so a window about to reset never reads
@@ -609,13 +625,16 @@ const tableOf = (one) => (USAGE_SPANS.some((span) => one[span][0] > one[span][2]
 // accountsModel(view, t, now) → what the Accounts tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
 //   { kind: "accounts", note, limits: { title, hint, accounts: [cardOf's] } or null,
-//     sums: { title, hint, tables: [{ id, title, heads, tips, rows: [{ kind, label, cells }] }] },
+//     sums: { title, hint, tables: [{ id, title, heads, tips, rows: [{ kind, label, named, tip, cells }] }] },
 //     foot: { start, none, notes }, turn }
-// turn: the first time after now a limit's row drawn changes by the clock alone (rowTurn), when
-// the tab is to be drawn again; null for none.
+// turn: the first time after now a card drawn changes by the clock alone (limitsTurn), when the
+// tab is to be drawn again; null for none.
 // limits.hint says how the forecasts are made, for the title's tooltip; sums.hint that the money
 // is apart from what a subscription bills. tables: SUM_TABLES' with any rows, each row in one of
-// them (tableOf), kind its agent, whose icon goes before the label; heads the spans' words; tips a
+// them (tableOf), kind its agent, whose icon goes before the label; named the label after the
+// agent's short name, for a row drawn without the agent's icon, so two agents' rows of the same
+// words stay apart; tip the agent's name and the label in full, and for an unassigned row why
+// (UNASSIGNED_WHY); heads the spans' words; tips a
 // tooltip a heading, a money column's saying its dollars, the sum of its cells, are at API list
 // prices, as the header's money is (a Codex session's header has none); null for a column without
 // dollars and in the tokens table, whose cells leave out the word for tokens that its title says.
@@ -642,7 +661,7 @@ export function accountsModel(view, t, now) {
     const at = card && limits ? limitsTurn(limits, now) : null;
     if (at !== null && (turn === null || at < turn)) turn = at;
     const table = tableOf(one);
-    rows[table].push({ kind: one.kind, label, cells: USAGE_SPANS.map((span) => cellWords(one[span], table === "tokens", t)) });
+    rows[table].push({ kind: one.kind, label, ...rowNames(one, label, t), cells: USAGE_SPANS.map((span) => cellWords(one[span], table === "tokens", t)) });
   }
   const notes = [];
   if (usage.accounts.some((one) => USAGE_SPANS.some((span) => partlyPriced(one[span])))) notes.push(t("status.usage.unpriced"));
@@ -663,16 +682,20 @@ export function accountsModel(view, t, now) {
   };
 }
 
-// When the index began counting, and the first day of the records it found left from before then
-// (usage.since, "YYYY-MM-DD", local), each as a month and day; the start alone without an earlier
-// day.
+// When the index began counting (usage.began) and the first day of the records it found left from
+// before then (usage.since), each as a month and day; the start alone without an earlier day. Both
+// are the helper's local dates, "YYYY-MM-DD": node may run in another time zone than the mod, so
+// they are compared and written as the dates they are, never through the mod's clock.
 function startWords(usage, t) {
-  const date = formatMonthDay(usage.started, t.lang);
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(usage.since ?? "");
-  const since = parts ? new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])).getTime() : null;
-  return since !== null && since < dayStart(usage.started)
-    ? t("status.usage.started", { date, since: formatMonthDay(since, t.lang) })
+  const date = monthDayOf(usage.began, t);
+  return usage.since !== null && usage.since < usage.began
+    ? t("status.usage.started", { date, since: monthDayOf(usage.since, t) })
     : t("status.usage.startedOnly", { date });
+}
+// A "YYYY-MM-DD" date as a month and day: a time on that day of the mod's calendar is written.
+function monthDayOf(day, t) {
+  const [y, m, d] = day.split("-").map(Number);
+  return formatMonthDay(new Date(y, m - 1, d, 12).getTime(), t.lang);
 }
 
 // ---- What a popup keeps for the next one: the session summaries and the Today and Accounts
@@ -766,10 +789,20 @@ export function keptLimits(folders, accounts) {
 // next popup draws them at once; {} until a popup has asked.
 let marksKept = {};
 
-// rememberMarks(programs) keeps the icon of each program that has one, a path and whether it is
-// a one-color glyph; anything that isn't a list of programs keeps what was kept.
-export function rememberMarks(programs) {
-  if (!Array.isArray(programs)) return;
+// The asks for the icons so far, and the ask of the icons kept: popups' asks may answer out of
+// order, and an older one's answer doesn't replace a newer one's.
+let marksAsks = 0;
+let marksAsk = 0;
+// nextMarksAsk() → a number for a new ask, larger than every one before.
+export const nextMarksAsk = () => ++marksAsks;
+
+// rememberMarks(programs, ask) keeps the icon of each program that has one, a path and whether it
+// is a one-color glyph, for the answer to ask (nextMarksAsk's); anything that isn't a list of
+// programs, or answers an ask older than the one kept, keeps what was kept.
+export function rememberMarks(programs, ask) {
+  if (!Number.isInteger(ask)) throw new TypeError("rememberMarks: ask must be nextMarksAsk's number");
+  if (!Array.isArray(programs) || ask < marksAsk) return;
+  marksAsk = ask;
   const marks = {};
   for (const one of programs) {
     if (typeof one?.key === "string" && typeof one.icon === "string" && one.icon) marks[one.key] = { icon: one.icon, tint: one.tint !== false };
@@ -786,4 +819,6 @@ export function forgetPopupMemory() {
   usageKept = null;
   limitsKept = null;
   marksKept = {};
+  marksAsks = 0;
+  marksAsk = 0;
 }

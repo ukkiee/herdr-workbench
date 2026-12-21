@@ -6,13 +6,14 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
-import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, rememberMarks, agentMarks,
+import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, UNASSIGNED_WHY,
   rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
 import { AGENT_READERS } from "../../../core/domain/agent-readers.js";
 import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
+import { nextDay } from "./status-face.js";
 
 const t = translator("en");
 
@@ -339,7 +340,7 @@ const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const T = NOW - 3600000;
 const sum = (tokens, cost, unpriced = 0) => [tokens, cost, unpriced];
 const USAGE = {
-  done: true, started: Date.parse("2026-11-20T09:00:00.000Z"), since: "2026-10-22", today: "2026-12-01", total: sum(1250000, 4.5, 3000),
+  done: true, started: Date.parse("2026-11-20T09:00:00.000Z"), began: "2026-11-20", since: "2026-10-22", today: "2026-12-01", total: sum(1250000, 4.5, 3000),
   // The last 30 days, today last: yesterday $2, 3 days ago $12.30, the other days of the week
   // before today $0.50 but one with nothing, and $0.50 eight days ago.
   days: [...Array.from({ length: 21 }, () => sum(0, 0)), sum(1000, 0.5), sum(1000, 0.5), sum(0, 0), sum(1000, 0.5), sum(1000, 0.5), sum(9e6, 12.3), sum(1000, 0.5), sum(2000, 2), sum(1250000, 4.5, 3000)],
@@ -443,16 +444,20 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const codexOnly = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [USAGE.accounts[2]] } }), limits: null, home: "/home/someone" }, t, NOW);
   assert.deepEqual(codexOnly.sums.tables.map((table) => table.id), ["tokens"], "an empty table isn't drawn");
   // The agent is the row's kind, drawn as its icon before the name: the words leave it out.
+  // named: the words with the agent's short name, for a row drawn without its icon; tip: the agent
+  // in full, and why for an unassigned row.
+  const row = (kind, label, cells, why = null) => ({ kind, label, named: (kind === "claude" ? "Claude · " : "Codex · ") + label,
+    tip: [kind === "claude" ? "Claude Code" : "Codex", label, ...(why ? [why] : [])].join(" · "), cells });
   assert.deepEqual(m.sums.tables[0].rows, [
-    { kind: "claude", label: "~/.claude", cells: ["$4.50", "$30.00", "$70.00", "$99.00"] },
-    { kind: "claude", label: "/elsewhere/.claude-x", cells: ["–", "–", "–", "–"] },
-    { kind: "claude", label: "unlisted · ~/.claude-old", cells: ["–", "–", "$8.00", "$8.00"] },
-    { kind: "claude", label: "unlisted · ~/.claude-work", cells: ["–", "–", "–", "$2.00"] },
+    row("claude", "~/.claude", ["$4.50", "$30.00", "$70.00", "$99.00"]),
+    row("claude", "/elsewhere/.claude-x", ["–", "–", "–", "–"]),
+    row("claude", "unlisted · ~/.claude-old", ["–", "–", "$8.00", "$8.00"]),
+    row("claude", "unlisted · ~/.claude-work", ["–", "–", "–", "$2.00"]),
   ]);
   assert.deepEqual(m.sums.tables[1].rows, [
-    { kind: "codex", label: "~/.codex", cells: ["47K", "47K", "47K", "47K"] },
-    { kind: "codex", label: "Another account", cells: ["–", "–", "5", "5"] },
-    { kind: "codex", label: "Unassigned", cells: ["–", "–", "–", "9M"] },
+    row("codex", "~/.codex", ["47K", "47K", "47K", "47K"]),
+    row("codex", "Another account", ["–", "–", "5", "5"]),
+    row("codex", "Unassigned", ["–", "–", "–", "9M"], "Sessions whose record has no account id"),
   ]);
   // A cell with tokens and no price in a row of the money table keeps the word for tokens, so it
   // doesn't read as dollars.
@@ -479,11 +484,11 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   // Under the tables: the start of the count with the first day left from before it, what a dash
   // means only when one shows, then the notes that apply.
   const monthDay = (ms, lang) => formatMonthDay(ms, lang);
-  const since = new Date(2026, 9, 22).getTime();
-  assert.deepEqual(m.foot, { start: "Counted since " + monthDay(USAGE.started, "en") + " · with records left from " + monthDay(since, "en"), none: "– no use recorded",
+  const began = new Date(2026, 10, 20, 12).getTime(), since = new Date(2026, 9, 22, 12).getTime();
+  assert.deepEqual(m.foot, { start: "Counted since " + monthDay(began, "en") + " · with records left from " + monthDay(since, "en"), none: "– no use recorded",
     notes: ["Dollar sums leave out models without a list price"] });
   const more = accountsModel({ usage: kept({ usage: { ...USAGE, since: null, skipped: 3, unreadable: 1, accounts: [USAGE.accounts[0]] } }), limits: null, home: "/home/someone" }, translator("ko"), NOW);
-  assert.deepEqual(more.foot, { start: monthDay(USAGE.started, "ko") + " 집계 시작", none: null,
+  assert.deepEqual(more.foot, { start: monthDay(began, "ko") + " 집계 시작", none: null,
     notes: ["정가를 모르는 모델은 금액 합계에서 빠집니다", "압축된 Codex 기록 3개를 건너뛰었습니다: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"] }, "no dash, no word for it");
   assert.equal(more.limits, null, "no limits read yet");
 }
@@ -552,16 +557,27 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
 
   // When the tab is to be drawn again: the first time a row changes by the clock alone, the
   // forecast's running out (it turns "may have run out") or else the reset (it turns past).
-  const turn = (windows, fetchedAt = NOW, scoped = []) => accountsModel({ usage: kept(), limits: { "/home/someone/.claude": { at: NOW, limits: { windows, scoped, plan: null, fetchedAt }, fail: null } }, home: "/home/someone" }, t, NOW).turn;
-  assert.equal(turn([{ id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }]), NOW + 50 * MIN, "runs out 50 minutes from now");
-  assert.equal(turn([{ id: "5h", used: 0.4, resetsAt: NOW + 150 * MIN }]), NOW + 150 * MIN, "not before the reset");
-  assert.equal(turn([{ id: "5h", used: 0.75, resetsAt: NOW + 90 * MIN }], NOW - 60 * MIN), NOW + 90 * MIN, "may have run out already: the reset");
-  assert.equal(turn([{ id: "5h", used: 0.9, resetsAt: NOW + 271 * MIN }]), NOW + 271 * MIN, "no forecast: the reset");
-  assert.equal(turn([{ id: "7d", used: 0.5, resetsAt: NOW + 30 * MIN }, { id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }]), NOW + 30 * MIN, "the first of them");
-  assert.equal(turn([{ id: "7d", used: 0.1, resetsAt: NOW + 5 * 1440 * MIN }], NOW, [{ id: "7d", model: "Fable", used: 0.6, resetsAt: NOW + 5 * 1440 * MIN }]), NOW - 2 * 1440 * MIN + 2 * 1440 * MIN / 0.6,
+  // At local noon, read 40 minutes before, so already stale: the rows' own times, each within the
+  // local day.
+  const AT = new Date(2026, 11, 1, 12).getTime();
+  const READ = AT - 40 * MIN;
+  const turn = (windows, fetchedAt = READ, scoped = []) => accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [USAGE.accounts[0]] } }), limits: { "/home/someone/.claude": { at: AT, limits: { windows, scoped, plan: null, fetchedAt }, fail: null } }, home: "/home/someone" }, t, AT).turn;
+  assert.ok(nextDay(AT) - AT > 271 * MIN, "the times below come before AT's local midnight");
+  // 5h from AT - 150 minutes, read 110 minutes in at 50%: all of it 220 minutes in.
+  assert.equal(turn([{ id: "5h", used: 0.5, resetsAt: AT + 150 * MIN }]), AT + 70 * MIN, "runs out 70 minutes from now");
+  assert.equal(turn([{ id: "5h", used: 0.2, resetsAt: AT + 150 * MIN }]), AT + 150 * MIN, "not before the reset");
+  assert.equal(turn([{ id: "5h", used: 0.75, resetsAt: AT + 150 * MIN }]), AT + 150 * MIN, "may have run out already: the reset");
+  assert.equal(turn([{ id: "5h", used: 0.9, resetsAt: AT + 271 * MIN }]), AT + 271 * MIN, "no forecast: the reset");
+  assert.equal(turn([{ id: "7d", used: 0.5, resetsAt: AT + 30 * MIN }, { id: "5h", used: 0.5, resetsAt: AT + 150 * MIN }]), AT + 30 * MIN, "the first of them");
+  assert.equal(turn([{ id: "7d", used: 0.1, resetsAt: AT + 5 * 1440 * MIN }], READ, [{ id: "7d", model: "Fable", used: 0.97, resetsAt: AT + 5 * 1440 * MIN }]), AT - 2 * 1440 * MIN + (2 * 1440 - 40) * MIN / 0.97,
     "a model's own limit counts");
-  assert.equal(turn([{ id: "5h", used: 0.5, resetsAt: null }, { id: "7d", used: 0.5, resetsAt: NOW - 1000 }]), null, "nothing changes by the clock");
-  assert.equal(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, t, NOW).turn, null, "no limits read, the Codex limit without a reset");
+  assert.equal(turn([{ id: "5h", used: 0.5, resetsAt: null }, { id: "7d", used: 0.5, resetsAt: AT - 1000 }]), null, "nothing changes by the clock");
+  // The reset's day words (resetTime) turn at the mod's local midnight, with no row's own time
+  // before it; values read 10 minutes ago turn stale 20 minutes and a millisecond from now.
+  assert.equal(turn([{ id: "7d", used: 0.1, resetsAt: AT + 3 * 1440 * MIN }]), nextDay(AT), "a reset days away: its words at midnight");
+  assert.equal(turn([{ id: "5h", used: 0.5, resetsAt: null }], AT - 10 * MIN), AT + 20 * MIN + 1, "the first moment the card says its age");
+  assert.equal(turn([{ id: "5h", used: 0.5, resetsAt: null }], AT - LIMITS_STALE_MS - 1), null, "already stale, no reset");
+  assert.equal(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, t, NOW).turn, NOW - 2 * MIN + LIMITS_STALE_MS + 1, "the Codex card, read 2 minutes ago, turns stale");
 
   // The row shows the forecast's words only when the limit runs out before the reset; every
   // forecast is in the tooltip.
@@ -655,11 +671,44 @@ for (const lang of ["en", "ko"]) {
 {
   forgetPopupMemory();
   assert.deepEqual(agentMarks(), {});
-  rememberMarks([{ key: "claude", icon: "icons/claude.svg", tint: true }, { key: "codex", icon: "icons/codex.png", tint: false }, { key: "pi", icon: null, tint: true }]);
+  const older = nextMarksAsk(), newer = nextMarksAsk();
+  rememberMarks([{ key: "claude", icon: "icons/claude.svg", tint: true }, { key: "codex", icon: "icons/codex.png", tint: false }, { key: "pi", icon: null, tint: true }], newer);
   assert.deepEqual(agentMarks(), { claude: { icon: "icons/claude.svg", tint: true }, codex: { icon: "icons/codex.png", tint: false } });
-  rememberMarks(undefined);
+  rememberMarks(undefined, nextMarksAsk());
   assert.deepEqual(Object.keys(agentMarks()), ["claude", "codex"]);
+  // Two popups' asks answered out of order: the older ask's answer doesn't replace the newer one's.
+  rememberMarks([{ key: "claude", icon: "icons/old.svg", tint: true }], older);
+  assert.equal(agentMarks().claude.icon, "icons/claude.svg", "an older ask's late answer");
+  assert.throws(() => rememberMarks([], undefined), TypeError, "an answer must say which ask it is");
   forgetPopupMemory();
+}
+
+// Two agents' unassigned rows of the same words: each row's named puts its agent's short name
+// first, for a drawing without the icons, and its tooltip says the agent in full and why the
+// sessions have no account, in that agent's terms, in en and ko.
+{
+  const none = (kind, n) => ({ kind, path: null, other: false, unassigned: true, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(n, 0, n), limits: null });
+  for (const [lang, why] of [["en", ["Sessions whose account folder session-env can't tell", "Sessions whose record has no account id"]], ["ko", ["session-env로 계정 폴더를 정할 수 없는 세션", "기록에 계정 id가 없는 세션"]]]) {
+    const tr = translator(lang);
+    const rows = rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [none("claude", 3000), none("codex", 8000)] } }), limits: null, home: "/home/someone" }, tr, NOW));
+    const word = tr("status.usage.unassigned");
+    assert.deepEqual(rows.map((row) => [row.label, row.named, row.tip]), [
+      [word, "Claude · " + word, "Claude Code · " + word + " · " + why[0]],
+      [word, "Codex · " + word, "Codex · " + word + " · " + why[1]],
+    ], lang);
+  }
+  // Every agent whose sessions the index puts in accounts has its reason.
+  assert.deepEqual(Object.keys(UNASSIGNED_WHY).sort(), AGENT_READERS.filter((one) => one.folder).map((one) => one.key).sort());
+}
+
+// The start of the count and the first day left from before it are the helper's dates, compared
+// and written on its calendar: a helper in Seoul that began at 01:00 on Dec 10 there began on
+// Dec 10, whatever the mod's time zone, and records from Dec 9 are earlier.
+{
+  const start = (began, since) => accountsModel({ usage: kept({ usage: { ...USAGE, started: Date.parse("2026-12-09T16:00:00.000Z"), began, since } }), limits: null, home: "/home/someone" }, t, NOW).foot.start;
+  assert.equal(start("2026-12-10", "2026-12-09"), "Counted since Dec 10 · with records left from Dec 9");
+  assert.equal(start("2026-12-10", "2026-12-10"), "Counted since Dec 10", "nothing from before the start");
+  assert.equal(start("2026-12-10", null), "Counted since Dec 10");
 }
 
 // What a popup remembers for the next one: the last summary per target, the least recently used
@@ -715,7 +764,7 @@ for (const lang of ["en", "ko"]) {
 {
   const card = (ms, tr = t) => accountsModel({ usage: kept(), limits: { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.5, resetsAt: null }], plan: "Ultra", fetchedAt: NOW - ms }, fail: null } }, home: "/home/someone" }, tr, NOW).limits.accounts[0];
   assert.equal(LIMITS_STALE_MS, 30 * 60000);
-  assert.deepEqual([card(LIMITS_STALE_MS - 1000).age, card(LIMITS_STALE_MS).age, card(LIMITS_STALE_MS + 60000).age], [null, null, "31 minutes ago"]);
+  assert.deepEqual([card(LIMITS_STALE_MS - 1000).age, card(LIMITS_STALE_MS).age, card(LIMITS_STALE_MS + 1000).age, card(LIMITS_STALE_MS + 60000).age], [null, null, "30 minutes ago", "31 minutes ago"]);
   assert.deepEqual([card(1017 * 60000).age, card(24 * 3600000).age, card(2 * 86400000 + 5 * 3600000).age], ["16 hours ago", "1 day ago", "2 days ago"]);
   const ko = translator("ko");
   assert.deepEqual([card(19 * 60000, ko).age, card(31 * 60000, ko).age, card(2 * 86400000, ko).age], [null, "31분 전", "2일 전"]);

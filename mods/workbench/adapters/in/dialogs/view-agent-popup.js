@@ -19,7 +19,8 @@
 // while the account folders chosen, the folders found and the local day are the same
 // (agent-popup-model.js usageShown), and reads again as it would without it. That check runs on a
 // draw, so one timer redraws at the drawn answer's ends (dayEnds), and the tick draws Accounts
-// again when one of its limits' rows changes by the clock (a reset or a forecast's time). A tab with nothing
+// again when one of its cards changes by the clock (a reset, a forecast's time, the mod's local
+// midnight under a reset's day words, or its values turning stale). A tab with nothing
 // yet draws its parts' places as faint blocks until its first answer.
 // props: { key, lang, tab, target, head, overlay }: tab the tab it opens on (agent-popup-model.js
 // openingTab: This session without one; the Status bar's limits item opens Accounts, whose reads
@@ -37,7 +38,7 @@ import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-in
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
 import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, openingTab, agentTabs, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
-  usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
+  usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -127,8 +128,8 @@ export default class AgentPopup {
     // draws the tab again then (dayEnds).
     this.endsAt = null;
     this.endsTimer = null;
-    // When a limit's row the Accounts tab drew last changes by the clock alone (accountsModel's
-    // turn), or null: the tick draws the tab again then.
+    // When a card the Accounts tab drew last changes by the clock alone (accountsModel's turn), or
+    // null: the tick draws the tab again then, a read going on or not.
     this.turnAt = null;
     // Whether this popup asked Herdr for the agents' icons (askMarks).
     this.marksAsked = false;
@@ -178,14 +179,17 @@ export default class AgentPopup {
   // The icons Herdr's program table gives the agents (knownAgents' Program icon), asked once a
   // popup, when Accounts first shows: knownAgents checks the shell agents start in, which the other
   // tabs don't need. Until it answers, or when it fails, the names draw the icons an earlier popup
-  // kept (agent-popup-model.js rememberMarks), else the model item's robot.
+  // kept (agent-popup-model.js rememberMarks), else the model item's robot. A popup closed by
+  // then keeps nothing, and an answer to an ask older than the one kept is dropped.
   askMarks(cx) {
     this.marksAsked = true;
     try {
+      const ask = nextMarksAsk();
       spawnOrUndo(cx, () => {}, async (cx) => {
         let programs;
         try { programs = await knownAgents(); } catch { return; }
-        rememberMarks(programs);
+        if (this.closed) return;
+        rememberMarks(programs, ask);
         if (!this.closed) cx.notify();
       });
     } catch { /* refused: the icons kept stay */ }
@@ -535,12 +539,14 @@ function agentMark(t, kind, marks) {
 }
 
 // One row of a table of sums: the agent's icon and the account's name (kind null: none, as in the
-// heading row), then a cell a span, numbers right-aligned; tips: a tooltip a cell or null. head:
-// the table's heading row, its title semibold and the spans' words in muted.
-function spanRow(t, id, kind, label, cells, font, head, tips, marks) {
+// heading row), then a cell a span, numbers right-aligned; tips: a tooltip a cell or null; name: the
+// name's tooltip, or null. A row whose agent has no icon kept gets the name with the agent's short
+// name (agent-popup-model.js accountsModel named): the robot drawn in its place is the same for
+// every agent. head: the table's heading row, its title semibold and the spans' words in muted.
+function spanRow(t, id, kind, label, cells, font, head, tips, marks, name = null) {
   const cell = (i) => (tips[i] ? tip(div(), tips[i], id + "-" + i) : div());
   return h_flex().id(id).h(SUM_ROW_H).flex_none().gap(SUM_GAP).items_center().min_w(0)
-    .child(h_flex().flex_1().min_w(0).gap(CAP_GAP).items_center()
+    .child(tip(h_flex(), name, "agent-name-" + id).flex_1().min_w(0).gap(CAP_GAP).items_center()
       .when(kind !== null, (el) => el.child(agentMark(t, kind, marks)))
       .child(div().flex_1().min_w(0).truncate().when(head, (el) => el.font_semibold()).child(label)))
     .children(cells.map((one, i) => cell(i).w(SPAN_W).flex_none().truncate().text_right()
@@ -585,7 +591,7 @@ function sumsElement(t, sums, font, marks) {
     .child(headRow(t, "agent-sums~title", sums.title, sums.hint))
     .child(v_flex().flex_none().gap(TABLE_GAP).children(sums.tables.map((table) => card(t, v_flex().id("agent-sums-" + table.id))
       .child(spanRow(t, "agent-sums-head-" + table.id, null, table.title, table.heads, null, true, table.tips, marks))
-      .children(table.rows.map((row, i) => spanRow(t, "agent-account-sums-" + table.id + "-" + i, row.kind, row.label, row.cells, font, false, [], marks))))));
+      .children(table.rows.map((row, i) => spanRow(t, "agent-account-sums-" + table.id + "-" + i, row.kind, marks[row.kind] ? row.label : row.named, row.cells, font, false, [], marks, row.tip))))));
 }
 
 // Under the tables, small and muted: when the counting began, with what a dash means at the right
@@ -613,7 +619,8 @@ function limitsElement(t, limits, font, marks) {
 
 // An account's card: the agent's icon, the account semibold, how old the values are when they are
 // stale, the plan in a pill at the right end (the whole line in words in its tooltip, as a long name
-// is cut); a row a window; why the last read failed (alone when there are no values).
+// is cut); a row a window; why the last read failed (alone when there are no values), in full in its
+// tooltip, as a long folder in it pushes the rest past the card's edge.
 function accountCard(t, account, i, font, marks) {
   return card(t, v_flex().id("agent-limit-account-" + i)).gap(CAP_BELOW)
     .child(tip(h_flex().h(CAP_H).flex_none().gap(CAP_GAP).items_center().min_w(0), account.tip, "agent-limit-head-" + i)
@@ -625,7 +632,7 @@ function accountCard(t, account, i, font, marks) {
         .text_size(SMALL).child(account.plan))))
     .when(account.windows.length > 0, (el) => el.child(v_flex().id("agent-limit-rows-" + i).flex_none()
       .children(account.windows.map((one, j) => limitRow(t, one, i + "-" + j, font)))))
-    .when(Boolean(account.fail), (el) => el.child(noteElement(t, "agent-limit-fail-" + i, account.fail)));
+    .when(Boolean(account.fail), (el) => el.child(tip(noteElement(t, "agent-limit-fail-" + i, account.fail), account.fail, "agent-limit-fail-" + i)));
 }
 
 // A window's row, its whole reading in the tooltip: the name, the bar and the share in the Status

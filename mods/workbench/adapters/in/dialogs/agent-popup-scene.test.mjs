@@ -75,6 +75,8 @@ let overlays = [], execs = [];
 const PROGRAMS = [{ key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: true, run: ["claude"], installed: true },
   { key: "codex", name: "Codex", icon: "icons/codex.png", tint: false, run: ["codex"], installed: false }];
 let marksAsked = 0;
+// When set, what knownAgents() answers in place of PROGRAMS: a promise answered by hand.
+let knownAnswer = null;
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
 // The session helper's runs, answered by hand: each is { args, done }.
@@ -105,7 +107,7 @@ const FAKES = {
   herdr: {
     exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => appSettings,
     focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
-    readTextFile: async (path) => files[path] ?? null, appHome: () => "/app", knownAgents: async () => { marksAsked++; return PROGRAMS; },
+    readTextFile: async (path) => files[path] ?? null, appHome: () => "/app", knownAgents: async () => { marksAsked++; return knownAnswer ? knownAnswer() : PROGRAMS; },
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
     openOverlay: (spec) => { overlays.push(spec); return "overlay-" + overlays.length; }, closeOverlay: (id) => { closedOverlays.push(id); },
   },
@@ -127,12 +129,14 @@ Bun.plugin({
 const { default: StatusBar, forgetStatusMemory, loadChoices } = await import("../panels/view-status-bar.js");
 const { usageIndexFile } = await import("../../out/app-files.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
-const { accountsModel, todayModel, agentTabs, popupHead, forgetPopupMemory, recallUsage, rememberUsage, resetTime, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
+const { accountsModel, todayModel, agentTabs, popupHead, forgetPopupMemory, recallUsage, rememberUsage, resetTime, agentMarks, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
 const { textWidth } = await import("../logic/ui-size.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
 const { CODEX_SCRIPT } = await import("../../../core/app/codex-summary.js");
 const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
+const { LIMITS_STALE_MS } = await import("../../../core/app/claude-limits.js");
+const { STATUS_ICONS } = await import("../logic/status-face.js");
 
 function busStandIn() {
   const waits = new Map(), answered = [];
@@ -197,7 +201,7 @@ const SUMMARY = {
 
 // What the index helper printed: one Claude session today, and Codex records of no account.
 const USAGE = {
-  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), ends: dayEnd(clock), total: [1200000, 4.5, 0], days: [[600000, 1.5, 0], [1200000, 4.5, 0]],
+  ok: true, done: true, started: T0 - 86400000, began: new Date(T0 - 86400000).toLocaleDateString("sv-SE"), since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), ends: dayEnd(clock), total: [1200000, 4.5, 0], days: [[600000, 1.5, 0], [1200000, 4.5, 0]],
   progress: { files: 9, bytes: 1e10, left: 0, read: 0 }, skipped: 0, unreadable: 0, size: 5e6, requests: 900, ms: 120,
   sessions: [{ kind: "claude", project: "/work/app", start: T0, account: "/home/someone/.claude", tokens: 1200000, cost: 4.5, unpriced: 0 }], moreSessions: 0,
   projects: [{ project: "/work/app", sessions: 1, tokens: 1200000, cost: 4.5, unpriced: 0 }], moreProjects: 0,
@@ -419,6 +423,8 @@ let spec;
   assert.deepEqual(mark(one(drawn2, "agent-account-sums-tokens-0")), [["image", "icons/codex.png", null]]);
   assert.deepEqual(mark(one(drawn2, "agent-sums-head-money")), [], "no icon in the heading row");
   assert.equal(textOf(one(drawn2, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
+  assert.equal(one(drawn2, "agent-limit-fail-0").calls.tooltip[0], "Claude Code left no usage in /home/someone/.claude.json", "the reason whole, which the line may cut");
+  assert.deepEqual(mark(one(drawn2, "agent-limit-head-0")), [["svg", "icons/claude.svg", COLORS.ansi5]], "the card's first line starts with the agent's icon");
   assert.deepEqual(textOf(one(drawn2, "agent-sums-head-tokens")), "Tokens without a list priceToday7 days30 daysAll");
   assert.equal(textOf(one(drawn2, "agent-account-sums-tokens-0")), "Unassigned––9M9M");
   assert.equal(find(drawn2, "agent-limit-account-1").length, 0, "no limits for sessions of no known account");
@@ -645,7 +651,6 @@ let spec;
 // In en and ko the longest row fits its card.
 {
   const MIN = 60000;
-  const width = AGENT_POPUP.width - 2 * 14 - 2 * 11 - 2;
   for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
     const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN }];
@@ -657,6 +662,9 @@ let spec;
     const usage = { ...USAGE, accounts: [USAGE.accounts[0], { ...USAGE.accounts[0], path: "/home/someone/.claude-old" }] };
     const body = accountsModel({ noNode: null, usage: { at: clock, usage, fail: null, why: null }, limits, home: "/home/someone" }, tr, clock);
     const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body }, null, () => {});
+    // The room in a card's row: the popup less the area's and the card's padding and border, as drawn.
+    const area = one(drawn, "agent-accounts-rows"), box = one(drawn, "agent-limit-account-0");
+    const width = AGENT_POPUP.width - 2 * area.calls.px[0] - 2 * box.calls.px[0] - 2 * box.calls.border[0];
     const title = one(drawn, "agent-limits~title");
     assert.deepEqual([textOf(title), title.calls.tooltip[0]], [tr("status.item.limits") + "i", tr("status.usage.limitsHint")], "how the forecasts are made, behind the i");
     assert.deepEqual([textOf(one(drawn, "agent-limit-plan-0")), find(drawn, "agent-limit-age-0").length], ["Ultra", 0], "the plan in its pill; fresh values say no age");
@@ -681,7 +689,11 @@ let spec;
     assert.equal(textOf(one(drawn, "agent-limit-name-0-2")), "Sonnet");
     const past = one(drawn, "agent-limit-0-3");
     assert.deepEqual([find(past, "agent-limit-fill-").length, textOf(one(past, "agent-limit-percent-0-3")), textOf(one(past, "agent-limit-reset-0-3"))],
-      [0, "—", tr("status.usage.wasReset")], "past the reset: an empty bar, a dash and the words for a reset");
+      [0, "—", tr("status.usage.wasReset")], "past the reset: no fill, a dash and the words for a reset");
+    const track = one(past, "agent-limit-bar-0-3");
+    assert.deepEqual([Boolean(track), track?.calls.flex_1, track?.calls.bg], [true, [], [COLORS.border]], "the empty bar stays in its place");
+    const robot = find(one(drawn, "agent-limit-head-0"), "").filter((n) => n.kind === "svg" || n.kind === "image").map((n) => n.arg);
+    assert.deepEqual(robot, [STATUS_ICONS.model], "no icon kept: the card's line starts with the robot");
     assert.deepEqual([one(past, "agent-limit-name-0-3").calls.text_color, one(past, "agent-limit-percent-0-3").calls.text_color], [[COLORS.muted], [COLORS.muted]]);
     assert.equal(past.calls.tooltip[0], [lang === "en" ? "5-hour" : "5시간", tr("status.usage.before", { percent: 50 }), tr("status.usage.sinceReset")].join(" · "));
     assert.equal(find(drawn, "agent-limit-out-1-0").length, 0, "may have run out: in the tooltip only");
@@ -784,6 +796,14 @@ let spec;
   assert.equal(at(out + 2000), 0, "once");
   assert.equal(forecast(), "may have run out by now");
   assert.equal(find(popup.render(h.cx), "agent-limit-out-").length, 0, "no longer said in the row");
+  // Read a minute before the popup opened: the card turns stale LIMITS_STALE_MS after that, while
+  // an index run the ticks started since goes on.
+  const stale = was - MIN + LIMITS_STALE_MS + 1;
+  assert.equal(at(stale - 1), 0, "not yet stale");
+  assert.equal(popup.running, true, "a read goes on");
+  assert.equal(at(stale), 1, "stale: drawn again");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-limit-age-0")), "30 minutes ago");
+  assert.equal(at(stale + 1000), 0, "once");
   assert.equal(at(reset - 1000), 0, "before the reset");
   assert.equal(at(reset), 1, "at the reset");
   assert.equal(textOf(one(popup.render(h.cx), "agent-limit-reset-0-0")), "reset");
@@ -797,6 +817,90 @@ let spec;
   await new Promise((done) => setTimeout(done, 0));
   clock = was;
   limitsOut = "@@usage\n";
+  forgetPopupMemory();
+}
+
+// The resets' day words go by the mod's calendar: at its local midnight the tab is drawn again
+// once, though the helper's day (usage.ends, in another time zone here) ends hours later and an
+// index run goes on.
+{
+  forgetPopupMemory();
+  runs = [];
+  execs = [];
+  const MIN = 60000, was = clock;
+  const midnight = dayEnd(clock), reset = midnight + 60 * MIN;
+  limitsOut = "@@usage\n" + JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: clock - LIMITS_STALE_MS - MIN, utilization: { seven_day: { utilization: 10, resets_at: iso(reset) } } } }, null, 2).split("\n").slice(1, -1).join("\n") + "\n";
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await h.after0();
+  indexRuns()[0].done(sayJson({ ...USAGE, ends: midnight + 9 * 60 * MIN }));
+  await h.settle();
+  const time = () => textOf(one(popup.render(h.cx), "agent-limit-reset-0-0"));
+  const tr = translator("en");
+  assert.equal(time(), resetTime(reset, clock, tr));
+  assert.ok(time().startsWith("tomorrow "), time());
+  const at = (ms) => { clock = ms; const notified = h.notified; popup.tick(h.cx); return h.notified - notified; };
+  assert.equal(at(midnight - 1000), 0, "before midnight");
+  assert.equal(popup.running, true, "a read goes on");
+  assert.equal(at(midnight), 1, "at the mod's midnight");
+  assert.equal(time(), resetTime(reset, midnight, tr));
+  assert.ok(time().startsWith("today "), time());
+  assert.equal(at(midnight + 1000), 0, "once");
+  popup.close();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  clock = was;
+  limitsOut = "@@usage\n";
+  forgetPopupMemory();
+}
+
+// Two agents' unassigned rows before Herdr's icons come, or when they never do: the same robot,
+// so each name starts with its agent's short name; each row's tooltip names the agent in full and
+// says why its sessions have no account. With the icons the names are the words alone.
+{
+  const none = (kind, n) => ({ kind, path: null, other: false, unassigned: true, today: [0, 0, 0], week: [0, 0, 0], month: [0, 0, 0], all: [n, 0, n], limits: null });
+  const tr = translator("en");
+  const usage = { ...USAGE, accounts: [none("claude", 3000), none("codex", 8000)] };
+  const draw = (marks) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr),
+    body: accountsModel({ noNode: null, usage: { at: clock, usage, fail: null, why: null }, limits: null, home: "/home/someone" }, tr, clock), marks }, null, () => {});
+  const bare = draw({});
+  assert.deepEqual(find(bare, "agent-account-sums-").map(textOf), ["Claude · Unassigned–––3K", "Codex · Unassigned–––8K"]);
+  assert.deepEqual(find(bare, "agent-name-").map((n) => n.calls.tooltip[0]), [
+    "Claude Code · Unassigned · " + tr("status.usage.unassignedClaude"), "Codex · Unassigned · " + tr("status.usage.unassignedCodex")]);
+  const marked = draw({ claude: { icon: "icons/claude.svg", tint: true }, codex: { icon: "icons/codex.png", tint: false } });
+  assert.deepEqual(find(marked, "agent-account-sums-").map(textOf), ["Unassigned–––3K", "Unassigned–––8K"]);
+  assert.equal(find(marked, "agent-name-").length, 2, "the tooltips stay");
+}
+
+// A popup closed before Herdr answers its ask for the icons keeps nothing of the answer; of two
+// popups' asks answered out of order, the newer ask's answer stays.
+{
+  forgetPopupMemory();
+  runs = [];
+  const asks = [];
+  knownAnswer = () => new Promise((done) => asks.push(done));
+  const program = (icon) => [{ key: "claude", name: "Claude Code", icon, tint: true, run: ["claude"], installed: true }];
+  const a = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await a.h.after0();
+  a.popup.close();
+  const b = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await b.h.after0();
+  assert.equal(asks.length, 2);
+  asks[0](program("icons/old.svg"));
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(agentMarks(), {}, "the closed popup's answer isn't kept");
+  // Popup c asks after b; b's answer comes last and is older.
+  const c = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await c.h.after0();
+  asks[2](program("icons/new.svg"));
+  await new Promise((done) => setTimeout(done, 0));
+  asks[1](program("icons/older.svg"));
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(agentMarks(), { claude: { icon: "icons/new.svg", tint: true } }, "the newer ask's answer stays");
+  b.popup.close();
+  c.popup.close();
+  knownAnswer = null;
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
   forgetPopupMemory();
 }
 
@@ -953,7 +1057,9 @@ let spec;
     const drawn = popup.render(h.cx);
     assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits kept, though this popup's read of them failed");
     const account = one(drawn, "agent-limit-account-0");
-    assert.deepEqual(account.children.slice(-2).map((n) => view(n).calls.id?.[0]), ["agent-limit-rows-0", "agent-limit-fail-0"], "the reason under the values");
+    const [rows, reason] = account.children.slice(-2).map(view);
+    assert.deepEqual([rows.calls.id[0], reason.calls.id[0].startsWith("agent-limit-fail-0")], ["agent-limit-rows-0", true], "the reason under the values");
+    assert.equal(reason.calls.tooltip[0], textOf(reason), "the reason whole in its tooltip, with values too");
     assert.equal(textOf(one(drawn, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
     assert.deepEqual(recallUsage().limits, { "/home/someone/.claude": good });
     popup.close();

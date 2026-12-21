@@ -10,7 +10,8 @@
 //   app      what the agent reports itself as (AgentInfo.app): found by it too when the person
 //            added the program to Herdr's table under another key
 //   name     the agent's name ("Claude Code"), for the Settings popup and This session
-//   short    its name before an account folder in Today and Accounts ("Claude · ~/.claude")
+//   short    its name in Today's session rows, and before an account row's name in Accounts while
+//            the agent's icon is missing ("Claude · ~/.claude")
 //   folder   how its account folders' names start under the home: ".claude" finds .claude-work;
 //            null for an agent read without account folders (ACCOUNT_READERS leaves it out)
 //   holds    the folders under an account folder that hold its records, at least one of which

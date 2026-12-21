@@ -95,6 +95,8 @@ const dayStart = (ms, plus = 0) => {
 // daysAhead(at, now) → local days from now's day to at's: 0 today, 1 tomorrow. Rounded, as a day
 // across a clock change is 23 or 25 hours long.
 export const daysAhead = (at, now) => Math.round((dayStart(at) - dayStart(now)) / 86400000);
+// nextDay(now) → the local midnight after now: when every daysAhead counted from now turns.
+export const nextDay = (now) => dayStart(now, 1);
 const resetWords = (at, now, t) => {
   const n = daysAhead(at, now);
   if (n === 0) return clock(at);

@@ -280,7 +280,7 @@ _Avoid_: 데몬, 백그라운드 프로세스(상주하지 않음)
 _Avoid_: 캐시, 사용량 DB
 
 **Unassigned**(미분류):
-계정 폴더를 정할 수 없는 세션의 합계 행. Claude Code는 `session-env/<세션 id>`를 가진 계정 폴더가 없거나 둘 이상일 때, Codex는 rollout에 계정 id가 없을 때다. Codex 계정 id가 어느 계정 폴더의 `auth.json`과도 맞지 않으면 Unassigned가 아니라 "Codex · 다른 계정" 행이고, 계정 폴더 목록에 없는 Claude Code 폴더(체크를 풀었거나 디스크에서 사라진 폴더)의 세션은 "Claude · 목록 밖 · <폴더>" 행이다.
+계정 폴더를 정할 수 없는 세션의 합계 행. Claude Code는 `session-env/<세션 id>`를 가진 계정 폴더가 없거나 둘 이상일 때, Codex는 rollout에 계정 id가 없을 때다. Codex 계정 id가 어느 계정 폴더의 `auth.json`과도 맞지 않으면 Unassigned가 아니라 Codex의 "다른 계정" 행이고, 계정 폴더 목록에 없는 Claude Code 폴더(체크를 풀었거나 디스크에서 사라진 폴더)의 세션은 Claude Code의 "목록 밖 · <폴더>" 행이다. 행의 툴팁이 에이전트별로 미분류인 이유를 말한다.
 _Avoid_: 알 수 없음, 기타
 
 ### 모습
