@@ -116,18 +116,15 @@ export const ANSWER_BYTES = 4 * 1024 * 1024;
 // awk over the window (base: its first byte's offset in the file): the newest n candidates, newest
 // first, as lines "<offset> <length> <request offset> <request length>" (the request line the
 // candidate's requestRef names, "- -" when the window has none before it), then "more" when there
-// are older ones, then "@@read <bytes>" with how many bytes it went through. A request line is one
-// whose "type":"api-request" is a key of the line's own object (top: depth counted outside
-// strings), so one held inside another line (a sub-agent's progress, a tool input) neither names
-// a request nor counts; its "id", and a candidate's "requestRef" when the line holds more than one,
-// are read the same way. A request past the last m before the candidate is not its request line,
-// as takeLine keeps only the last REQUESTS_MAX. answerOf still checks the parsed type and id. With
-// cut 1 the window
-// starts inside a line: that line is no request line, and as a candidate its length is "cut", as
-// its bytes before the window are not in it (and may end in part of a character).
-const CANDIDATES_AWK = String.raw`function top(s, key, i, e, c, d, q, k) { k = length(key); e = length(s); d = 0; q = 0; for (i = 1; i <= e; i++) { c = substr(s, i, 1); if (q) { if (c == "\\") i++; else if (c == "\"") q = 0 } else if (c == "\"") { if (d == 1 && substr(s, i, k) == key) return i; q = 1 } else if (c == "{" || c == "[") d++; else if (c == "}" || c == "]") d-- } return 0 }
-function str(s, p, k, v) { v = substr(s, p + k); return substr(v, 1, index(v, "\"") - 1) }
-{ if (index($0, "\"type\":\"assistant\"") && index($0, "\"usage\"")) { if (!index($0, "\"isSidechain\":true") && !index($0, "\"model\":\"<synthetic>\"")) { c++; o[c] = base + off; l[c] = cut == 1 && NR == 1 ? "cut" : length($0); r[c] = "- -"; p = index($0, "\"requestRef\":\""); if (p && index(substr($0, p + 14), "\"requestRef\":\"")) p = top($0, "\"requestRef\":\""); if (p) { id = str($0, p, 14); if (id in qo && rq - qn[id] < m) r[c] = qo[id] " " ql[id] } } } if (!(cut == 1 && NR == 1) && index($0, "\"type\":\"api-request\"") && top($0, "\"type\":\"api-request\"")) { p = top($0, "\"id\":\""); if (p) { id = str($0, p, 6); rq++; qo[id] = base + off; ql[id] = length($0); qn[id] = rq } } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print "more"; print "@@read", off + 0 }`;
+// are older ones, then "@@read <bytes>" with how many bytes it went through. A line with both a
+// response's and a request's marks is a candidate. Its bytes alone pick the request line (the last
+// line before with "type":"api-request" and that "id", wherever they sit in it) and the candidate's
+// requestRef (its first): answerOf checks the parsed type and id, and docs/design.md says where
+// this can differ from takeLine. Each line is looked at with index and match only, so a long line
+// costs one pass. With cut 1 the window starts inside a line: that line is no request line, and as
+// a candidate its length is "cut", as its bytes before the window are not in it (and may end in
+// part of a character).
+const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = cut == 1 && NR == 1 ? \"cut\" : length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (!(cut == 1 && NR == 1) && index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
 // sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
 // awk, or fewer bytes went through it than the window holds): a look that failed is not one that
 // found nothing; cut is 1 when $start is inside a line (the byte before it is no line break). batch
@@ -142,7 +139,7 @@ export const ANSWER_SH = [
   "win() { tail -c +$((start + 1)) \"$f\" | head -c $((end - start)); }",
   `pick() {`,
   "  cut=0; if [ \"$start\" -gt 0 ] && [ -n \"$(tail -c +$start \"$f\" | head -c 1)\" ]; then cut=1; fi",
-  `  cands=$(win | awk -v base="$start" -v cut="$cut" -v n=${ANSWER_LINES} -v m=${REQUESTS_MAX} '${CANDIDATES_AWK}') || { echo "cannot look through $f" >&2; exit 3; }`,
+  `  cands=$(win | awk -v base="$start" -v cut="$cut" -v n=${ANSWER_LINES} '${CANDIDATES_AWK}') || { echo "cannot look through $f" >&2; exit 3; }`,
   "  case $cands in *\"@@read $((end - start))\"|*\"@@read $((end - start + 1))\") ;; *) echo \"cannot read $f whole\" >&2; exit 3;; esac",
   "}",
   "batch() {",

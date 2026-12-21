@@ -52,14 +52,15 @@ const bin = join(far, "bin");
 mkdirSync(bin);
 writeFileSync(join(bin, "date"), "#!/bin/sh\nprintf '%s\\n' \"$FAR_NOW\"\n");
 chmodSync(join(bin, "date"), 0o755);
-const run = (command, args) => {
-  const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: far, FAR_NOW: String(Math.floor((clock + skew) / 1000)) } });
+// The exec's timeout stops the script as Herdr's does.
+const run = (command, args, timeout) => {
+  const r = spawnSync(command, args, { encoding: "utf8", timeout, env: { PATH: `${bin}:${process.env.PATH}`, HOME: far, FAR_NOW: String(Math.floor((clock + skew) / 1000)) } });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 let exec = async (command, args, options) => {
   calls.push({ command, args, options });
-  if (!held) return run(command, args);
-  return new Promise((resolve) => { held.release = () => resolve(run(command, args)); });
+  if (!held) return run(command, args, options?.timeout);
+  return new Promise((resolve) => { held.release = () => resolve(run(command, args, options?.timeout)); });
 };
 // The clock the bar hands in (clock.js): deadlines rung by hand here.
 let deadlines = [];
@@ -101,19 +102,23 @@ for (const off of [-120000, 120000]) {
 }
 skew = 0;
 
-// A request line that holds a response's marks in its own fields is still the response's request
-// line: the parsed type decides, not the bytes.
+// A request line that holds a response's marks in its own fields is a candidate to awk, not a
+// request line (a known limit, docs/design.md): the response's cache counts from its request's
+// start or from its own time, and the response is still the one read.
 {
   const odd = JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }], params: { note: { type: "assistant", usage: 1 } } });
   session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, [odd, answer("claude-opus-5-5"), ""].join("\n"));
   const read = await readRemoteAgent(port, null, agent, "far");
-  assert.equal(agentValues(read, agent, clock).cache.until, T0 + 3600000, "the cache counts from the request's start");
+  const got = agentValues(read, agent, clock);
+  assert.ok([T0 + 3600000, T0 + 5000 + 3600000].includes(got.cache.until), `until ${got.cache.until}`);
+  assert.equal(got.model.model, "claude-opus-5-5");
   session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 }
 
-// A line that holds a request of the same id inside it (a sub-agent's progress) is no request line:
-// the response's cache still counts from its real request, as the popup and a local read count it.
-// The request named is linked only among the last REQUESTS_MAX (16), and that line doesn't count.
+// A line that holds a request and its response inside it (a sub-agent's progress) is a candidate,
+// not a request line: the response's cache still counts from its real request, as the popup and a
+// local read count it. Past the last 16 requests the popup counts from the response's own time and
+// awk may still link the request it names (a known limit, docs/design.md): either, never another.
 {
   const progress = (id) => JSON.stringify({ type: "progress", data: { request: { type: "api-request", id, timestamp: iso(T0 + 1000) }, answer: { type: "assistant", requestRef: id, message: { usage } } } });
   const late = answer("claude-opus-5-5", { at: T0 + 76000, extra: { promptCacheRequested: "5m" } });
@@ -124,7 +129,26 @@ skew = 0;
   const between = (count) => Array.from({ length: count }, (_, i) => request("x" + i, T0 + 100 + i));
   assert.equal((await cacheOf([request("r1", T0), progress("r1"), late])).until, T0 + 3600000, "a progress line that holds the request");
   assert.equal((await cacheOf([request("r1", T0), ...between(15), progress("x3"), answer("claude-opus-5-5")])).until, T0 + 3600000, "15 requests and a progress line between");
-  assert.equal((await cacheOf([request("r1", T0), ...between(16), answer("claude-opus-5-5")])).until, T0 + 5000 + 3600000, "16 requests between: the response's own time");
+  const far16 = (await cacheOf([request("r1", T0), ...between(16), answer("claude-opus-5-5")])).until;
+  assert.ok([T0 + 5000 + 3600000, T0 + 3600000].includes(far16), `16 requests between: until ${far16}`);
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+}
+
+// Lines of 4 MiB that hold a request's or a response's marks inside them (a sub-agent's progress,
+// a tool input naming another request) cost awk one pass each: the read ends well within
+// REMOTE_MS, the cache counting from the response's own request.
+{
+  const pad = "p".repeat(4 * 1024 * 1024);
+  const progress = JSON.stringify({ type: "progress", data: { request: { type: "api-request", id: "rn", timestamp: iso(T0) } }, pad });
+  const twoRefs = answer("claude-opus-5-5", { id: "m0", ref: "r0", at: T0 - 50000, extra: { message: { model: "claude-opus-5-5", id: "m0", usage,
+    content: [{ type: "tool_use", id: "t", name: "x", input: { requestRef: "rn", pad } }] } } });
+  assert.ok(twoRefs.indexOf('"requestRef":"rn"') > 0 && twoRefs.indexOf('"requestRef":"rn"') < twoRefs.indexOf('"requestRef":"r0"'), "the tool input's requestRef comes first");
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, [request("r0", T0 - 60000), progress, twoRefs, request("r1", T0), answer("claude-opus-5-5"), ""].join("\n"));
+  const began = performance.now();
+  const read = await readRemoteAgent(port, null, agent, "far");
+  const took = performance.now() - began;
+  assert.equal(agentValues(read, agent, clock).cache.until, T0 + 3600000, "the cache counts from the request's start");
+  assert.ok(took < 2000, `the remote read took ${Math.round(took)} ms`);
   session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
 }
 

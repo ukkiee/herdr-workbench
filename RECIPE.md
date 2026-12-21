@@ -2741,12 +2741,17 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   out of the 4), newest first, and they come over with their request lines in that one `exec`
   (each line at most 1 MiB, a request line at most 64 KiB, all of it at most 4 MiB); the newest
   one `JSON.parse` takes for a main-thread response is it: a line that holds one inside it (a
-  sub-agent's progress) is none, and its request line is one whose own object's `type` is
-  `api-request` (depth counted outside strings, so a request held inside another line neither
-  stands for the one of the same id nor counts), named by the response's top-level `requestRef`,
-  and among the last 16 requests before it, as a local read keeps them; `JSON.parse` checks its
-  type and id again. Known limit: a main-thread answer whose tool input holds either
-  of those two texts as it is is no candidate, and the answer before it is taken. When none of the 4 is one and older lines are left, or a newer line can't be
+  sub-agent's progress) is none, and its request line is the last line before it, not itself a candidate, that holds
+  `"type":"api-request"` with the `"id"` the response's first `requestRef` names, both picked by
+  their bytes in one pass a line (counting depth character by character takes longer than the
+  read's 5 or 10 s on a line of 4 MiB in macOS `awk`); `JSON.parse` checks its type and id
+  again, else the response comes alone. Known limits: a main-thread answer whose tool input holds
+  either of those two texts as it is is no candidate, and the answer before it is taken. A
+  response whose tool input names another `requestRef` first, a line holding a request of the
+  same id with no response (a sub-agent's progress), a request line holding a response's marks,
+  an id with a quote or two requests of one id, a request more than 16 back, or a response written
+  after the look whose request lies before the tail first read can give the remote and look-back
+  reads another cache time than the popup: the response's own request's, or its own. When none of the 4 is one and older lines are left, or a newer line can't be
   parsed, is over 1 MiB or past the 4 MiB, the answer is unknown and the model, context and cache
   stay empty: the answer before it is never shown as the last one. A scan that fails (no `awk`, or
   the window not read whole) fails the look, so the answer before shows dim and the next read

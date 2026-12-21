@@ -266,6 +266,27 @@ let record;
   assert.ok(printed < 600 * 1024, "the request line too long is not handed over");
 }
 
+// Lines of 4 MiB that hold a request's or a response's marks inside them (a sub-agent's progress,
+// a tool input naming another request first) cost awk one pass each: the look ends well within
+// its 10 s, and the response before them keeps its own request's start.
+{
+  const huge = join(sub.path, "projects", "-work-my-repo-x", "huge.jsonl");
+  const filler = user("x".repeat(400));
+  const pad = "p".repeat(4 * 1024 * 1024);
+  const progress = JSON.stringify({ type: "progress", data: { request: { type: "api-request", id: "rn", timestamp: iso(T0) } }, pad, timestamp: iso(T0 + 1000) });
+  const twoRefs = answer({ msg: "m0", req: "q0", ref: "r0", at: T0 + 2000, use: u2 })
+    .replace('[{"type":"text","text":"made up"}]', JSON.stringify([{ type: "tool_use", id: "t", name: "x", input: { requestRef: "rn", pad } }]));
+  assert.ok(twoRefs.indexOf('"requestRef":"rn"') > 0 && twoRefs.indexOf('"requestRef":"rn"') < twoRefs.indexOf('"requestRef":"r0"'), "the tool input's requestRef comes first");
+  writeFileSync(huge, [request("r0", T0 - 60000), progress, twoRefs, request("r1", T0 + 5000), answer({ msg: "m1", req: "q1", ref: "r1", at: T0 + 6000, use: u1 }),
+    ...Array.from({ length: 20 }, () => filler), ""].join("\n"));
+  const tail = takeRecord(null, (await readRecord(port, huge, null, { max: 4000 })).chunk);
+  const began = performance.now();
+  const back = await lookBack(port, huge, tail, null);
+  const took = performance.now() - began;
+  assert.deepEqual([back.ok, back.record.last?.at, back.record.last?.cacheFrom], [true, T0 + 6000, T0 + 5000]);
+  assert.ok(took < 2000, `the look took ${Math.round(took)} ms`);
+}
+
 // Without awk the look fails, with the reason: the response before falls back and the next read
 // looks again, rather than the look counting as done.
 {

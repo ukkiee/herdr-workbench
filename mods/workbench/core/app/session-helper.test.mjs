@@ -431,22 +431,28 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     ["a newer request of another lifetime after the one named", [ask("q1", T0, "1h"), ask("q2", T0 + 1000, "5m"), reply("q1", T0 + 2000)], "1h", T0],
     // The request named is found among the last REQUESTS_MAX (16): 15 more after it, it is; 16, not.
     ["15 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], "1h", T0],
-    ["16 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 16 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], null, T0 + 2000],
-    // A line that holds a request inside it (a sub-agent's progress) is no request: it neither
-    // stands for the request of the same id nor counts toward the 16.
+    ["16 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 16 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], null, T0 + 2000, "limit"],
+    // A progress line that holds a request and its response is a candidate, not a request line.
     ["a progress line that holds the request named, then a 5-minute response", [ask("q1", T0, "1h"), nested("q1", T0 + 1000),
       reply("q1", T0 + 76000, { promptCacheRequested: "5m" }, usage({ input: 10, w5: 500 }))], "1h", T0],
     ["15 requests and a progress line between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), nested("x9", T0 + 200),
       reply("q1", T0 + 2000)], "1h", T0],
+    // One that holds the request alone reads as a request line to awk.
+    ["a progress line that holds only the request named", [ask("q1", T0, "1h"), JSON.stringify({ type: "progress", timestamp: iso(T0 + 1000), data: { request: JSON.parse(ask("q1", T0 + 1000, "5m")) } }),
+      reply("q1", T0 + 76000, { promptCacheRequested: "5m" }, usage({ input: 10, w5: 500 }))], "1h", T0, "limit"],
     // The response's own requestRef, though its tool input names another request first.
     ["a tool input's requestRef before the response's own", [ask("q1", T0, "1h"), ask("q2", T0 + 1000, "5m"), JSON.stringify({ type: "assistant", timestamp: iso(T0 + 2000), requestId: "r",
-      message: { id: "m", model: "claude-opus-5-5", usage: usage({ input: 10, output: 1 }), content: [{ type: "tool_use", id: "t", name: "x", input: { requestRef: "q2" } }] }, requestRef: "q1" })], "1h", T0],
+      message: { id: "m", model: "claude-opus-5-5", usage: usage({ input: 10, output: 1 }), content: [{ type: "tool_use", id: "t", name: "x", input: { requestRef: "q2" } }] }, requestRef: "q1" })], "1h", T0, "limit"],
     // A write split that isn't a number tells no lifetime, and nothing throws.
     ["a 1-hour write as a string", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: "3" }, output_tokens: 1 })], null, T0 + 2000],
     ["a 1-hour write as an array", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: [3] }, output_tokens: 1 })], null, T0 + 2000],
     ["a 1-hour write as an object", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: { toString: "x" } }, output_tokens: 1 })], null, T0 + 2000],
   ];
-  for (const [what, lines, ttl, from] of cases) {
+  const barOf = (lines) => {
+    const text = lines.join("\n") + "\n";
+    return takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }).last;
+  };
+  for (const [what, lines, ttl, from, limit] of cases) {
     const file = write(join(base, "life-" + cases.findIndex((one) => one[0] === what) + ".jsonl"), lines);
     const s = takeSummary(summarize(file));
     assert.deepEqual([s.ttl, s.cacheFrom], [ttl, from], what);
@@ -456,7 +462,17 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     // The look before a read (and a remote read, with the same ANSWER_SH) links the request in sh.
     const size = Buffer.byteLength(text);
     const looked = await lookBack({ exec: execWith() }, file, { inode: String(statSync(file).ino), offset: size, start: size, tokens: 0, cost: 0, since: null, whole: false, last: null, seen: [], requests: [] }, null);
-    assert.deepEqual([looked.ok, looked.record.last?.ttl, looked.record.last?.cacheFrom], [true, bar.ttl, bar.cacheFrom], what + ": a look back reads the same");
+    if (!limit) assert.deepEqual([looked.ok, looked.record.last?.ttl, looked.record.last?.cacheFrom], [true, bar.ttl, bar.cacheFrom], what + ": a look back reads the same");
+    else {
+      // A known limit (docs/design.md, Status bar): awk picks the request line by its bytes, so a
+      // look back may differ from the popup, but only between the response with its own request
+      // line and the response alone, never another request's lifetime.
+      const response = lines.findLast((line) => JSON.parse(line).type === "assistant"), ref = JSON.parse(response).requestRef;
+      const own = lines.findLast((line) => { const one = JSON.parse(line); return one.type === "api-request" && one.id === ref; });
+      const allowed = [barOf([own, response]), barOf([response])].map((one) => [one.ttl, one.cacheFrom]);
+      assert.ok(looked.ok, what);
+      assert.ok(allowed.some((one) => one[0] === looked.record.last?.ttl && one[1] === looked.record.last?.cacheFrom), `${what}: a look back reads ${looked.record.last?.ttl} from ${looked.record.last?.cacheFrom}`);
+    }
     const answers = lines.filter((line) => JSON.parse(line).type === "assistant").length;
     assert.deepEqual([s.requests, read.seen.length], [answers, answers], what + ": every response counts");
   }
