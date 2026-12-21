@@ -115,9 +115,6 @@ export default class AgentPopup {
     this.overlay = p.overlay;
     this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
     this.head = p.head ?? null;
-    // What the Status bar's read of this session knows that the summary doesn't (agent-popup-model.js
-    // sessionFacts): the window, where it compacts, the cache's lifetime.
-    this.facts = p.facts ?? null;
     this.tab = openingTab(p.tab);
     // The bar under the pointer in the shown tab's chart, by index, or null.
     this.bar = null;
@@ -342,7 +339,7 @@ export default class AgentPopup {
     const now = this.port.now();
     const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, now);
     if (shown && cx) this.dayEnds(cx, shown.usage, now);
-    const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar, facts: this.facts }, t, now)
+    const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
       : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar, home: this.home }, t, now)
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
     this.turnAt = this.tab === "accounts" || this.tab === "session" ? body.turn ?? null : null;
@@ -478,7 +475,7 @@ function mixRow(t, fresh, read, font) {
         .children(fresh.parts.filter((part) => part.share > 0).map((part) => div().id("agent-fresh-band-" + part.kind).h(MIX_H)
           .w(Math.max(0.5, Math.round(part.share * 1000) / 10) + "%").bg(color(part.kind)))))
       .child(h_flex().id("agent-fresh-legend").h(ROW_H).flex_none().gap(12).items_center().min_w(0)
-        .children(fresh.parts.map((part, i) => h_flex().id("agent-fresh-part-" + part.kind).flex_1().min_w(0).gap(6).items_center()
+        .children(fresh.parts.map((part, i) => h_flex().id("agent-fresh-part-" + part.kind).flex_1().min_w(0).gap(6).items_center().text_size(SMALL)
           .when(i === fresh.parts.length - 1, (el) => el.justify_end())
           .child(div().size(8).flex_none().rounded(4).when(part.known, (el) => el.bg(color(part.kind))).when(!part.known, (el) => el.border(1).border_color(t.muted)))
           .child(div().flex_initial().min_w(0).truncate().child(part.name))
@@ -543,7 +540,7 @@ function sessionList(t, list, font) {
       .children(list.rows.map((row, i) => tip(h_flex().h(LIST_ROW_H).flex_none().gap(8).items_center().min_w(0), row.tip, id + "-" + i)
         .child(div().id(id + "-time-" + i).w(TIME_W).flex_none().truncate().text_size(SMALL).text_color(t.muted).font_family(font ?? "JetBrains Mono").child(row.time))
         .child(row.share === null
-          ? div().id(id + "-why-" + i).flex_1().min_w(0).truncate().when(row.after, (el) => el.text_color(mark)).child(row.why)
+          ? div().id(id + "-why-" + i).flex_1().min_w(0).truncate().text_size(SMALL).when(row.after, (el) => el.text_color(mark)).child(row.why)
           : div().id(id + "-meter-" + i).flex_1().min_w(0).h(METER_BAR_H).rounded(3).overflow_hidden().bg(t.border)
             .child(div().h(METER_BAR_H).w(Math.round(row.share * 1000) / 10 + "%").rounded(3).bg(color)))
         .child(div().id(id + "-tokens-" + i).flex_none().font_family(font ?? "JetBrains Mono").child(row.right)))));

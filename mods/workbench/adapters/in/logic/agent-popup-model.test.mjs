@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sessionFacts, sameBar } from "./agent-popup-model.js";
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
@@ -210,11 +210,9 @@ const FULL = {
   costs: { input: 0.004, write: 2.4, read: 1.2, output: 2 }, main: { tokens: 6000000, cost: 4.8 }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
   compactions: [{ at: at(22, 0), n: 17, trigger: "auto", pre: 340000, post: 31000 }], compacted: 6, hints: { cold: { count: 3, tokens: 330000, cost: 2.64 } },
   known: ALL_KNOWN, model: "claude-opus-5-5", context: 157000, window: 1000000, compactAt: 400000, recent: { at: NOW_S, minutes: [0.5, ...Array(59).fill(0)] },
-  ttl: "1h", requested: null, rewrite: { "5m": 0.785, "1h": 1.256 },
+  ttl: "1h", cacheFrom: at(23, 10), requested: null, rewrite: { "5m": 0.785, "1h": 1.256 },
 };
-// What the Status bar read of the same session: Opus 5.5's window and compaction point, an hour's
-// cache from the last request it saw (23:10) until 00:10.
-const FACTS = { model: "claude-opus-5-5", ttl: "1h", until: at(23, 10) + 3600000, at: at(23, 11) };
+const HOUR = 3600000;
 // Every string of a model but its tooltips', where the dollars go.
 function bodyWords(node, out = []) {
   if (typeof node === "string") out.push(node);
@@ -223,7 +221,7 @@ function bodyWords(node, out = []) {
   return out;
 }
 {
-  const m = sessionModel({ kept: { summary: FULL, fail: null }, facts: FACTS }, t, NOW_S);
+  const m = sessionModel({ kept: { summary: FULL, fail: null } }, t, NOW_S);
   assert.equal(m.kind, "summary");
   assert.deepEqual(bodyWords(m).filter((one) => one.includes("$")), [], "no dollars in the body");
   assert.deepEqual([m.context.used, m.context.of, m.context.share, m.context.mark, m.context.right], ["157K", "/ 1M", 0.157, 0.4, "about 243K to compaction"]);
@@ -231,7 +229,7 @@ function bodyWords(node, out = []) {
   assert.deepEqual([m.cache.state, m.cache.text, m.cache.left, m.cache.hits], ["kept", "Kept (est.)", "about 50 min left", "input hits 95%"]);
   // Writing the 157K context again for an hour on Opus 5.5 ($8 per million): $1.26.
   assert.equal(m.cache.tip, "Assumed kept for 1 hour from the last request · 95% of the input read from the cache\nWritten again once it expires: about $1.26 for the cache write alone (157K tokens)");
-  assert.equal(m.turn, FACTS.until - 50 * 60000 + 1, "drawn again when the minutes left turn 49");
+  assert.equal(m.turn, at(23, 10) + HOUR - 50 * 60000 + 1, "drawn again when the minutes left turn 49");
   // The new tokens: the cache writes, the output and the input, without the cache's reads.
   assert.equal(m.fresh.total, "401K");
   assert.deepEqual(m.fresh.parts.map((one) => [one.kind, one.value, Math.round(one.share * 1000) / 1000]), [["write", "300K", 0.748], ["output", "100K", 0.249], ["input", "1K", 0.002]]);
@@ -244,31 +242,34 @@ function bodyWords(node, out = []) {
     [["write", "Cache write", "max 120K", [[0.02, false], [1, false], [0.83, true]]], ["output", "Output", "max 4K", [[0.08, false], [0.23, false], [1, true]]]]);
   assert.deepEqual(m.chart.axis, { from: "20:50", mid: "request order", to: "23:10" });
   const [writes, outputs] = m.lists;
-  assert.deepEqual(writes.rows.map((row) => [row.time, row.why, row.right]), [["21:26", "first request", "120K"].map((one, i) => (i === 1 ? "new context" : one)), ["yesterday 20:50", "rewrite (est.)", "110K"], ["21:26", "after a compaction", "99K"]]);
-  assert.equal(writes.rows[0].tip, "21:26 · wrote 120,000 tokens\nwhole request 150,500 tokens · $1.20");
+  assert.deepEqual(writes.rows.map((row) => [row.time, row.why, row.right]), [["21:26", "added", "120K"], ["yesterday 20:50", "cold (est.)", "110K"], ["21:26", "compacted", "99K"]]);
+  // Each reason short in the row, in full in its tooltip.
+  assert.equal(writes.rows[0].tip, "New context on a cache still kept\n21:26 · wrote 120,000 tokens\nwhole request 150,500 tokens · $1.20");
+  assert.deepEqual(writes.rows.slice(1).map((row) => row.tip.split("\n")[0]), ["Wrote the cache again after it went cold (an estimate from the times)", "Right after a compaction"]);
   assert.equal(writes.tip, "3 times a request after the cache's lifetime wrote more than it read · 330K · writes $2.64");
   assert.deepEqual(outputs.rows.map((row) => [row.right, row.share]), [["4K", 1], ["2K", 0.5], ["1K", 0.25]], "a bar of the first row's output");
   assert.equal(outputs.rows[2].tip, "21:26 · output 1,000 tokens\nwhole request 150,500 tokens", "no dollars without a price");
   assert.deepEqual([writes.empty, outputs.empty, writes.count], [null, null, "top 3"]);
   // The first request's writes are all it sent.
-  assert.equal(sessionModel({ kept: { summary: { ...FULL, writes: [request({ n: 1 })] }, fail: null }, facts: FACTS }, t, NOW_S).lists[0].rows[0].why, "first request");
+  assert.equal(sessionModel({ kept: { summary: { ...FULL, writes: [request({ n: 1 })] }, fail: null } }, t, NOW_S).lists[0].rows[0].why, "1st request");
   // The bar under the pointer, in a row: its request's time, the row's tokens in full, the mark.
   assert.deepEqual(sessionModel({ kept: { summary: FULL, fail: null }, bar: { row: "write", i: 2 } }, t, NOW_S).chart.axis, { text: "21:00 · Cache write 99,000 tokens · after a compaction" });
   assert.deepEqual(sessionModel({ kept: { summary: FULL, fail: null }, bar: { row: "output", i: 9 } }, t, NOW_S).chart.axis.mid, "request order", "a bar gone from a new summary");
   // In Korean.
-  const k = sessionModel({ kept: { summary: FULL, fail: null }, facts: FACTS }, translator("ko"), NOW_S);
+  const k = sessionModel({ kept: { summary: FULL, fail: null } }, translator("ko"), NOW_S);
   assert.deepEqual([k.context.right, k.cache.text, k.cache.left, k.chart.title, k.chart.note, k.lists[0].rows[1].why], ["압축까지 약 243K", "유지 추정", "약 50분 남음", "본 대화 24회", "8건씩 묶어 최댓값", "재작성 추정"]);
 }
 
-// The cache's state by the clock and by what the summary saw after the bar's read: expired once
-// its time passed; a request newer than the read counts the lifetime again from it.
+// The cache's state by the clock, counted from the last request's start (cacheFrom), not from when
+// its response was written: expired once its lifetime passed.
 {
-  const view = (summary, facts) => sessionModel({ kept: { summary, fail: null }, facts }, t, NOW_S);
-  const gone = view(FULL, { ...FACTS, until: NOW_S - 1 });
+  const view = (summary) => sessionModel({ kept: { summary, fail: null } }, t, NOW_S);
+  const gone = view({ ...FULL, cacheFrom: NOW_S - 1 - HOUR });
   assert.deepEqual([gone.cache.state, gone.cache.text, gone.cache.left, gone.turn], ["cold", "Expired (est.)", null, null]);
-  const newer = view({ ...FULL, last: NOW_S - 60000 }, { ...FACTS, until: NOW_S - 1 });
-  assert.deepEqual([newer.cache.state, newer.cache.left], ["kept", "about 59 min left"]);
-  const one = view(FULL, { ...FACTS, until: NOW_S + 90000 });
+  // The request started an hour and 30 seconds ago and its response came 76 seconds later.
+  const slow = view({ ...FULL, cacheFrom: NOW_S - HOUR - 30000, last: NOW_S - HOUR + 46000 });
+  assert.equal(slow.cache.state, "cold", "timed from the request's start");
+  const one = view({ ...FULL, cacheFrom: NOW_S + 90000 - HOUR });
   assert.deepEqual([one.cache.left, one.turn], ["about 1 min left", NOW_S + 90000], "the last minute turns at the end");
 }
 
@@ -278,24 +279,25 @@ function bodyWords(node, out = []) {
 {
   const codex = { ...FULL, unit: "tokens", totals: { ...FULL.totals, write5m: 0, write1h: 0, cost: null }, costs: null, main: { tokens: 6000000, cost: null }, model: "gpt-test-1", window: 258400,
     compactAt: null, ttl: null, rewrite: null, writes: [], known: { ...ALL_KNOWN, write: false } };
-  const m = sessionModel({ kept: { summary: codex, fail: null }, facts: { model: "gpt-test-1", ttl: null, until: null, at: null } }, t, NOW_S);
+  const m = sessionModel({ kept: { summary: codex, fail: null } }, t, NOW_S);
   assert.deepEqual([m.cache.state, m.cache.text, m.cache.left], ["unknown", "Whether it's kept: unknown", null]);
   assert.equal(m.cache.tip, "This record names no cache lifetime · 100% of the input read from the cache");
   assert.deepEqual([m.context.of, m.context.mark, m.context.right], ["/ 258K", null, "compaction point unknown"]);
   const write = m.fresh.parts.find((one) => one.kind === "write");
   assert.deepEqual([write.value, write.share, write.known, m.fresh.total], ["–", 0, false, "101K"], "the unrecorded writes count nowhere");
   assert.deepEqual([m.chart.rows[0].scale, m.chart.rows[0].bars], ["unrecorded", []]);
-  assert.deepEqual([m.lists[0].rows, m.lists[0].empty], [[], "This agent's record doesn't name these tokens"]);
+  assert.deepEqual([m.lists[0].rows, m.lists[0].empty], [[], "Not in this agent's record"]);
+  assert.match(m.lists[0].tip, / · This agent's record doesn't name these tokens$/);
   assert.equal(m.fresh.tip, "Input outside the cache + cache writes + output\n– not recorded: Cache write", "no dollars without prices");
   // Recorded, and none written: a zero, and the list says no request wrote.
   const zero = sessionModel({ kept: { summary: { ...codex, known: ALL_KNOWN, totals: { ...codex.totals, write1h: 0 } }, fail: null } }, t, NOW_S);
   assert.deepEqual([zero.fresh.parts[0].value, zero.lists[0].empty], ["0", "No request wrote to the cache"]);
-  // The bar's read was of another model (the session switched since): its cache lifetime isn't
-  // taken; the summary's own last request times the cache, and the window is the summary's.
-  const other = sessionModel({ kept: { summary: { ...FULL, ttl: "5m" }, fail: null }, facts: { ...FACTS, model: "claude-fable-5-2" } }, t, NOW_S);
-  assert.deepEqual([other.context.of, other.context.right, other.cache.state, other.cache.tip.split(" · ")[0]], ["/ 1M", "about 243K to compaction", "cold", "Assumed kept for 5 minutes from the last request"]);
+  // A Claude Code record that tells no lifetime (the helper's ttl null): not known, no rewrite line.
+  const untold = sessionModel({ kept: { summary: { ...FULL, ttl: null }, fail: null } }, t, NOW_S);
+  assert.deepEqual([untold.cache.state, untold.cache.left], ["unknown", null]);
+  assert.doesNotMatch(untold.cache.tip, /Written again/);
   // No context yet (after a compaction, before the next response).
-  assert.deepEqual([sessionModel({ kept: { summary: { ...FULL, context: null }, fail: null }, facts: FACTS }, t, NOW_S).context.used], ["unknown"]);
+  assert.deepEqual([sessionModel({ kept: { summary: { ...FULL, context: null }, fail: null } }, t, NOW_S).context.used], ["unknown"]);
   // No reads recorded: no hit rate.
   assert.equal(sessionModel({ kept: { summary: { ...FULL, known: { ...ALL_KNOWN, read: false }, totals: { ...FULL.totals, read: 0 } }, fail: null } }, t, NOW_S).cache.hits, "input hits unknown");
 }
@@ -314,6 +316,7 @@ function bodyWords(node, out = []) {
 // to the next is a change, a new object for the same session bar isn't.
 {
   assert.equal(sameBar(0, 1), false);
+  assert.equal(sameBar(1, 2), false, "two bars past the first");
   assert.equal(sameBar(2, 2), true);
   assert.equal(sameBar(null, 0), false);
   assert.equal(sameBar(0, null), false);
@@ -321,21 +324,20 @@ function bodyWords(node, out = []) {
   assert.deepEqual([sameBar({ row: "write", i: 2 }, { row: "output", i: 2 }), sameBar({ row: "write", i: 2 }, { row: "write", i: 3 })], [false, false]);
 }
 
-// The cache's lifetime and the window come from the last request: a request made after the popup
-// opened (the bar's read, 1 hour, is older) is timed by its own 5 minutes, and is kept while the
-// agent works; a Codex model switched to with no window recorded shows none, whatever the bar read.
+// The cache's lifetime and the window come from the summary's last request: a 5-minute request is
+// timed by its own 5 minutes, with the rewrite at that lifetime; a Codex model switched to with no
+// window recorded shows none.
 {
-  const view = (summary, facts) => sessionModel({ kept: { summary, fail: null }, facts }, t, NOW_S);
-  const opened = { ...FACTS, at: NOW_S - 10 * 60000, until: NOW_S + 50 * 60000 };
-  const after = view({ ...FULL, last: NOW_S - 6 * 60000, ttl: "5m" }, opened);
+  const view = (summary) => sessionModel({ kept: { summary, fail: null } }, t, NOW_S);
+  const after = view({ ...FULL, cacheFrom: NOW_S - 6 * 60000, ttl: "5m" });
   assert.deepEqual([after.cache.state, after.cache.tip.split(" · ")[0]], ["cold", "Assumed kept for 5 minutes from the last request"]);
-  const working = view({ ...FULL, last: NOW_S - 60000, ttl: "5m" }, opened);
+  const working = view({ ...FULL, cacheFrom: NOW_S - 60000, ttl: "5m" });
   assert.deepEqual([working.cache.state, working.cache.left], ["kept", "about 4 min left"]);
   assert.match(working.cache.tip, /about \$0\.79 for the cache write alone/, "the rewrite at the request's own lifetime");
-  const switched = view({ ...FULL, model: "gpt-b", window: null, compactAt: null, ttl: null, rewrite: null }, { model: "gpt-b", ttl: null, until: null, at: NOW_S });
+  const switched = view({ ...FULL, model: "gpt-b", window: null, compactAt: null, ttl: null, cacheFrom: null, rewrite: null });
   assert.deepEqual([switched.context.of, switched.context.share, switched.context.tip.split(" · ")[0]], ["window unknown", null, "window unknown"]);
   // No list price on the request's terms (fast mode): no rewrite line.
-  assert.doesNotMatch(view({ ...FULL, rewrite: { "5m": null, "1h": null } }, FACTS).cache.tip, /Written again/);
+  assert.doesNotMatch(view({ ...FULL, rewrite: { "5m": null, "1h": null } }).cache.tip, /Written again/);
 }
 
 // An OpenCode session whose tokens are all its sub-agents' so far: the main thread's requests name
@@ -350,7 +352,7 @@ function bodyWords(node, out = []) {
 
 // Not recorded apart from zero in the dollars too: a kind no request names has no dollars.
 {
-  const m = sessionModel({ kept: { summary: { ...FULL, known: { ...ALL_KNOWN, write: false }, totals: { ...FULL.totals, write1h: 0 } }, fail: null }, facts: FACTS }, t, NOW_S);
+  const m = sessionModel({ kept: { summary: { ...FULL, known: { ...ALL_KNOWN, write: false }, totals: { ...FULL.totals, write1h: 0 } }, fail: null } }, t, NOW_S);
   assert.match(m.fresh.tip, /writes not recorded · output \$/);
 }
 
@@ -358,22 +360,15 @@ function bodyWords(node, out = []) {
 {
   const one = { ...FULL, requests: 1, per: 1, compacted: 1, sub: { files: 1, requests: 1, tokens: 1, cost: null }, hints: { cold: { count: 1, tokens: 5000, cost: null } },
     bars: [peakBar(1, 1)], spans: [[at(21, 0), at(21, 0), 1]], outputs: [request({ n: 1, output: 1, tokens: 1 })] };
-  const m = sessionModel({ kept: { summary: one, fail: null }, facts: FACTS, bar: { row: "output", i: 0 } }, t, NOW_S);
+  const m = sessionModel({ kept: { summary: one, fail: null }, bar: { row: "output", i: 0 } }, t, NOW_S);
   assert.deepEqual([m.chart.title, m.chart.legend, m.chart.subTip], ["Main thread: 1 request", "1 compaction", "1 sub-agent · 1 request · 1 token"]);
   assert.match(m.chart.axis.text, /Output 1 token$/);
   assert.match(m.lists[1].rows[0].tip, /output 1 token\nwhole request 1 token/);
   assert.match(m.lists[0].tip, /^Once a request/);
   assert.equal(popupHead(null, { totals: { tokens: 1, cost: null } }, t).total, "1 token");
-  assert.equal(sessionModel({ kept: { summary: { ...one, requests: 1200 }, fail: null }, facts: FACTS }, t, NOW_S).chart.title, "Main thread: 1,200 requests");
-}
-
-// sessionFacts: what the bar's read of the same session holds, from status-agent.js agentValues.
-{
-  const values = { model: { model: "claude-opus-5-5" }, context: { used: 1, window: 1000000, compactAt: 400000 }, cache: { ttl: "1h", until: 5, left: 0 } };
-  assert.deepEqual(sessionFacts(values, 3), { model: "claude-opus-5-5", ttl: "1h", until: 5, at: 3 });
-  assert.deepEqual(sessionFacts({ model: null, context: { used: 1, window: 258400, compactAt: null }, cache: { idle: 4, at: 2 } }, 3),
-    { model: null, ttl: null, until: null, at: 3 }, "a Codex cache has no lifetime");
-  assert.equal(sessionFacts(null, 3), null);
+  assert.equal(sessionModel({ kept: { summary: { ...one, requests: 1200 }, fail: null } }, t, NOW_S).chart.title, "Main thread: 1,200 requests");
+  const rewrite = (context) => sessionModel({ kept: { summary: { ...FULL, context }, fail: null } }, t, NOW_S).cache.tip.split("\n")[1];
+  assert.deepEqual([rewrite(1), rewrite(1200)], ["Written again once it expires: about $1.26 for the cache write alone (1 token)", "Written again once it expires: about $1.26 for the cache write alone (1K tokens)"]);
 }
 
 // A session on another machine whose clock is two hours behind this computer's: the helper counts

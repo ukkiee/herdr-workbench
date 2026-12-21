@@ -16,6 +16,7 @@ import { windowOf } from "../domain/claude-models.js";
 import { AGENT_READERS } from "../domain/agent-readers.js";
 import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
 import { costOf } from "../domain/claude-models.js";
+import { takeRecord, answerLife } from "./claude-session.js";
 
 const base = realpathSync(tempDir("session-helper-"));
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -402,6 +403,54 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(takeSummary(noModel), null, "no model");
   assert.equal(takeSummary({ ...raw, ttl: "2h" }), null, "a lifetime");
   assert.equal(takeSummary({ ...raw, rewrite: { "5m": "1" } }), null, "a rewrite's dollars");
+}
+
+// The last request's cache lifetime and start, by the Status bar's rule (claude-session.js
+// takeLine): its request line, linked by requestRef, gives both; else the response's own lifetime
+// from its time; a record that tells none leaves the lifetime unknown (the bar assumes 5 minutes).
+// The helper's copy and takeRecord agree on each record.
+{
+  const ask = (id, at, ttl) => JSON.stringify({ type: "api-request", id, timestamp: iso(at), cacheControl: ttl ? [{ type: "ephemeral", value: { ttl } }] : [], params: { model: "claude-opus-5-5" } });
+  const reply = (ref, at, more = {}, use = { input_tokens: 10, cache_read_input_tokens: 0, output_tokens: 1 }) => JSON.stringify({ type: "assistant", timestamp: iso(at), requestId: "r-" + at, requestRef: ref,
+    message: { id: "m-" + at, model: "claude-opus-5-5", content: [], usage: use }, ...more });
+  const cases = [
+    ["a 1-hour request line, a response that names none", [ask("q1", T0, "1h"), reply("q1", T0 + 2000)], "1h", T0],
+    ["a 5-minute request line, a response that says 1 hour", [ask("q1", T0, "5m"), reply("q1", T0 + 2000, { promptCacheRequested: "1h" }, usage({ input: 10, w1: 500 }))], "5m", T0],
+    ["neither", [reply(undefined, T0 + 2000)], null, T0 + 2000],
+    ["a response 76 seconds after its request", [ask("q0", T0 - 600000, "5m"), ask("q1", T0, "1h"), reply("q1", T0 + 76000)], "1h", T0],
+    ["no request line, a response that says 1 hour", [reply("gone", T0 + 2000, { promptCacheRequested: "1h" })], "1h", T0 + 2000],
+    ["no request line, a 5-minute write", [reply(undefined, T0 + 2000, {}, usage({ input: 10, w5: 500 }))], "5m", T0 + 2000],
+  ];
+  for (const [what, lines, ttl, from] of cases) {
+    const file = write(join(base, "life-" + cases.findIndex((one) => one[0] === what) + ".jsonl"), lines);
+    const s = takeSummary(summarize(file));
+    assert.deepEqual([s.ttl, s.cacheFrom], [ttl, from], what);
+    const text = lines.join("\n") + "\n";
+    const bar = takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }).last;
+    assert.deepEqual([bar.ttl, bar.cacheFrom], [s.ttl ?? "5m", s.cacheFrom], what + ": the Status bar reads the same");
+  }
+  assert.equal(answerLife({ promptCacheRequested: "2h", message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 3 } } } }), "1h");
+}
+
+// The main thread's kinds come from its own requests: a sub-agent that writes to the cache doesn't
+// make the main thread's writes recorded, though the session's totals hold them.
+{
+  const file = join(base, "sub-writes.jsonl");
+  mkdirSync(join(base, "sub-writes", "subagents"), { recursive: true });
+  write(file, [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "m", message: { id: "m", model: "claude-opus-5-5", content: [],
+    usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 1 } } })]);
+  write(join(base, "sub-writes", "subagents", "agent-1.jsonl"), [answer({ id: "s", request: "s", at: T0 + 1000, usage: usage({ input: 1, w5: 700 }) })]);
+  const s = takeSummary(summarize(file));
+  assert.deepEqual([s.known.write, s.totals.write5m, s.sub.requests], [false, 700, 1]);
+}
+
+// A lifetime that isn't one of the two names, as a string, is no summary, and nothing throws.
+{
+  const raw = summarize(write(join(base, "ttl-shape.jsonl"), [answer({ id: "t", request: "t", at: T0, usage: usage({ input: 10, w1: 5 }) })]));
+  assert.ok(takeSummary(raw));
+  assert.equal(takeSummary({ ...raw, ttl: ["5m"] }), null, "an array");
+  assert.equal(takeSummary({ ...raw, ttl: { toString: "5m" } }), null, "an object");
+  assert.equal(takeSummary({ ...raw, cacheFrom: "1" }), null, "a start that isn't a time");
 }
 
 console.log("ok");

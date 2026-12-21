@@ -28,7 +28,7 @@ export const LOOK_BACK = 16 * 1024 * 1024;
 const TIMEOUT = 10000;
 // Responses whose ids are kept to tell a repeated line, and requests kept for their start.
 const SEEN_MAX = 64;
-const REQUESTS_MAX = 16;
+export const REQUESTS_MAX = 16;
 const TTL_NAMES = new Set(["5m", "1h"]);
 
 const firstLine = (text) => String(text ?? "").split("\n").map((line) => line.trim()).find(Boolean)?.slice(0, 200) ?? "";
@@ -252,7 +252,7 @@ function takeLine(record, line) {
     model: message.model, requested: typeof one.requestedModel === "string" ? one.requestedModel : null,
     effort: typeof one.effort === "string" ? one.effort : null, version: typeof one.version === "string" ? one.version : null,
     at, context: tokens.input + tokens.write5m + tokens.write1h + tokens.read,
-    cacheFrom: asked && Number.isFinite(asked.at) ? asked.at : at, ttl: asked?.ttl ?? ttlOf(one, tokens),
+    cacheFrom: asked && Number.isFinite(asked.at) ? asked.at : at, ttl: asked?.ttl ?? answerLife(one) ?? "5m",
   };
 }
 
@@ -295,11 +295,17 @@ export function answerOf(lines) {
   return { done: true };
 }
 
-// The cache's lifetime when the request line isn't read: what the response asked for, else
-// which kind of write it made, else Claude Code's default of five minutes.
-function ttlOf(one, tokens) {
+// answerLife(one) → the cache's lifetime a main-thread response tells when its request line isn't
+// read: what it asked for, else which kind of write its usage split names; null when it tells
+// neither (takeLine then assumes Claude Code's default of five minutes). session-helper.js
+// SESSION_SCRIPT holds a copy for node (its lifeOf), with the request lines it reads the same way;
+// session-helper.test.mjs runs both on the same records.
+export function answerLife(one) {
   if (TTL_NAMES.has(one.promptCacheRequested)) return one.promptCacheRequested;
-  return tokens.write1h > 0 ? "1h" : "5m";
+  const split = one.message?.usage?.cache_creation;
+  if (!split || typeof split !== "object") return null;
+  if (split.ephemeral_1h_input_tokens > 0) return "1h";
+  return split.ephemeral_5m_input_tokens > 0 ? "5m" : null;
 }
 
 // lookBack(port, path, record, before, { back }) → { ok: true, record } or { ok: false, msg, record }

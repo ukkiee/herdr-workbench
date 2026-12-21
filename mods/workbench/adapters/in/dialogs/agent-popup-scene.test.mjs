@@ -200,6 +200,7 @@ const SUMMARY = {
   compactions: [{ at: T0, n: 20, trigger: "auto", pre: 380000, post: 30000 }], compacted: 2,
   hints: { cold: { count: 2, tokens: 250000, cost: 2 } }, known: { input: true, write: true, read: true, output: true },
   model: "claude-opus-5-5", context: 300000, window: null, recent: { at: clock, minutes: [0.5, ...Array(59).fill(0)] },
+  ttl: "1h", cacheFrom: T0, requested: null, rewrite: { "5m": 1.5, "1h": 2.4 },
 };
 // A summary at its fullest: three rows in each list.
 const rows = (n, make) => Array.from({ length: n }, (_, i) => make(i));
@@ -246,9 +247,8 @@ let spec;
   assert.deepEqual(spec.props.target, { path: RECORD_PATH, on: null, address: "t1", kind: "claude" });
   assert.deepEqual(spec.props.head, { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false, version: "2.1.300", tokens: 121302, cost: spec.props.head.cost });
   assert.ok(spec.props.head.cost > 0);
-  // The same read's cache lifetime: the hour its request asked for, from the request's start.
-  assert.deepEqual(spec.props.facts, { model: "claude-opus-5-5", ttl: "1h", until: T0 + 3600000, at: spec.props.facts.at });
-  assert.ok(spec.props.facts.at >= T0 + 5000);
+  // The bar hands over the session's target and its head only: the summary times the cache itself.
+  assert.equal("facts" in spec.props, false);
   press(itemOf("version"), h);
   assert.equal(overlays.length, 1, "the press that closes the popup opens nothing");
 }
@@ -308,8 +308,8 @@ let spec;
   assert.deepEqual([hovered(tabs[1]).bg, hovered(tabs[1]).text_color], [[COLORS.hover], [COLORS.foreground]]);
   assert.equal(tabs[0].calls.hover, undefined, "the tab shown doesn't light up");
   const at = new Date(T0).toTimeString().slice(0, 5), end = new Date(T0 + 20000).toTimeString().slice(0, 5);
-  // The context out of the window the bar read, 100K to the compaction point; the cache kept, by
-  // the bar's read, as an estimate, with its minutes left; the input's hits.
+  // The context out of the window, 100K to the compaction point; the cache kept, from the summary's
+  // last request's start for its hour, as an estimate, with its minutes left; the input's hits.
   assert.equal(textOf(one(drawn, "agent-context")), "Contextiabout 100K to compaction300K/ 1M");
   assert.equal(one(drawn, "agent-context-bar-mark").calls.w[0], 2, "the compaction point's mark across the bar");
   const left = Math.floor((T0 + 3600000 - clock) / 60000);
@@ -317,7 +317,7 @@ let spec;
   assert.equal(one(drawn, "agent-cache-state").calls.text_color[0], COLORS.ansi2);
   // The new tokens without the cache's reads, a dot of each kind's color; the reads apart.
   assert.equal(textOf(one(drawn, "agent-fresh~title")), "New tokens300Ki");
-  assert.deepEqual(find(drawn, "agent-fresh-part-").map(textOf), ["Cache write200K", "Output99K", "Input1K"]);
+  assert.deepEqual(find(drawn, "agent-fresh-part-").map(textOf), ["Write200K", "Output99K", "Input1K"]);
   assert.deepEqual(find(drawn, "agent-fresh-part-").map((n) => view(n.children[0]).calls.bg[0]), [COLORS.accent, COLORS.ansi2, COLORS.ansi3]);
   assert.deepEqual(find(drawn, "agent-fresh-band-").map((n) => n.calls.bg[0]), [COLORS.accent, COLORS.ansi2, COLORS.ansi3]);
   assert.equal(textOf(one(drawn, "agent-read")), "Cache read700K70.0% of all");
@@ -349,7 +349,8 @@ let spec;
   assert.deepEqual(["agent-scale-write", "agent-scale-output"].map((id) => textOf(one(drawn, id))), ["Cache writemax 200K", "Outputmax 9K"]);
   assert.equal(textOf(one(drawn, "agent-chart-axis")), at + "request order" + end);
   // The lists: the largest writes with why, the largest outputs with a bar of the first's share.
-  assert.equal(textOf(one(drawn, "agent-list-write")), "Cache writetop 3" + at + "after a compaction200K");
+  assert.equal(textOf(one(drawn, "agent-list-write")), "Cache writetop 3" + at + "compacted200K");
+  assert.match(one(drawn, "agent-list-write-0").calls.tooltip[0], /^Right after a compaction\n/, "the reason in full in the row's tooltip");
   assert.equal(one(drawn, "agent-list-write-why-0").calls.text_color[0], COLORS.ansi5);
   assert.equal(textOf(one(drawn, "agent-list-output")), "Outputtop 3" + at + "9K");
   assert.equal(one(drawn, "agent-list-output-meter-0").children.map(view)[0].calls.w[0], "100%");
@@ -557,17 +558,17 @@ let spec;
   assert.equal(runs[0].args[3], target.path);
   runs[0].done(sayJson({ ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, write5m: 0, write1h: 0, cost: null }, costs: null,
     main: { tokens: 900000, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null }, writes: [], outputs: SUMMARY.outputs.map((row) => ({ ...row, cost: null })),
-    hints: { cold: null }, known: { ...SUMMARY.known, write: false }, model: "gpt-test-1", context: 129200, window: 258400 }));
+    hints: { cold: null }, known: { ...SUMMARY.known, write: false }, model: "gpt-test-1", context: 129200, window: 258400, ttl: null, cacheFrom: null, rewrite: null }));
   await h.settle();
-  // The bar's read was of a Claude model: the window is the rollout's, and where Codex compacts
-  // and whether its cache is kept aren't known. Its rollout names no cache writes: not a zero.
+  // The window is the rollout's, and where Codex compacts and whether its cache is kept aren't
+  // known. Its rollout names no cache writes: not a zero.
   const drawn = popup.render(h.cx);
   assert.equal(textOf(one(drawn, "agent-context")), "Contexticompaction point unknown129K/ 258K");
   assert.equal(textOf(one(drawn, "agent-cache-state")), "Whether it's kept: unknown");
-  assert.deepEqual(find(drawn, "agent-fresh-part-").map(textOf), ["Cache write–", "Output99K", "Input1K"]);
+  assert.deepEqual(find(drawn, "agent-fresh-part-").map(textOf), ["Write–", "Output99K", "Input1K"]);
   assert.equal(find(drawn, "agent-fresh-band-write").length, 0, "no share of the band");
   assert.deepEqual([find(drawn, "agent-bar-write-").length, textOf(one(drawn, "agent-scale-write"))], [0, "Cache writeunrecorded"]);
-  assert.equal(textOf(one(drawn, "agent-list-write-empty")), "This agent's record doesn't name these tokens");
+  assert.equal(textOf(one(drawn, "agent-list-write-empty")), "Not in this agent's record");
   assert.ok(!textOf(one(drawn, "agent-popup-body")).includes("$"));
   popup.close();
   popup.close();
@@ -1208,6 +1209,27 @@ let spec;
     await h.settle();
     popup.close();
   }
+  // The pointer moving between bars past the first, 1 → 2 → 2 → 1: each move to another bar draws
+  // once, reads that day out and lights its bar; staying on one draws nothing.
+  {
+    const { popup, h } = await openToday();
+    await later();
+    indexRuns()[0].done(sayJson({ ...sums(1200000), days: [[300000, 0.75, 0], [600000, 1.5, 0], [1200000, 4.5, 0]] }));
+    await h.settle();
+    const cols = find(popup.render(h.cx), "agent-daycol-");
+    assert.equal(cols.length, 3);
+    let notified = h.notified;
+    for (const [i, words] of [[1, "yesterday · 600K tok · $1.50"], [2, "today · 1.2M tok · $4.50"], [2, null], [1, "yesterday · 600K tok · $1.50"]]) {
+      cols[i].calls.on_hover[0](true, h.cx);
+      if (words === null) { assert.equal(h.notified, notified, "the same bar draws nothing again"); continue; }
+      assert.equal(h.notified, ++notified, "bar " + i + " draws once");
+      const drawn = popup.render(h.cx);
+      assert.equal(textOf(one(drawn, "agent-today-axis")), words);
+      const lit = find(drawn, "agent-daycol-").map((n) => n.calls.bg?.[0] ?? null);
+      assert.deepEqual(lit.map((bg, j) => j === i ? bg !== null : bg === null), [true, true, true], "bar " + i + " alone lit");
+    }
+    popup.close();
+  }
 }
 
 // Heights, as the stand-in elements record them: a column is its rows and gaps and padding, a
@@ -1226,30 +1248,50 @@ function heightOf(node, own = true) {
   // A summary at its fullest: three rows in each list, sub-agents, and a failure after it, whose
   // note comes first; and one with no rows.
   const fail = { key: "status.agent.slow", args: { seconds: 20 } };
-  const facts = spec.props.facts;
   const draw = (body, tab, tr) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs(tab, null, tr), body }, null, () => {});
   for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
     for (const [kept, what] of [[{ summary: FULL_SUMMARY, fail }, "the fullest summary with a note"], [{ summary: { ...SUMMARY, writes: [], outputs: [] }, fail: null }, "an empty one"]]) {
-      const body = one(draw(sessionModel({ kept, facts }, tr, clock), "session", tr), "agent-popup-body");
+      const body = one(draw(sessionModel({ kept }, tr, clock), "session", tr), "agent-popup-body");
       assert.ok(heightOf(body, false) <= BODY, lang + ", " + what + ": " + heightOf(body, false) + " px in " + BODY);
     }
     // The widest words of the fixed columns fit them: a list's time for every word of a past day
     // (two-digit days ago included), a chart row's scale and a mix part's value for a kind not
     // recorded, which shares its part with the kind's name.
     const { dayWord } = await import("../logic/agent-popup-model.js");
-    const drawn = one(draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null }, facts }, tr, clock), "session", tr), "agent-popup-body");
+    const drawn = one(draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null } }, tr, clock), "session", tr), "agent-popup-body");
     const time = one(drawn, "agent-list-write-time-0");
     for (const n of [0, 1, 2, 3, 12]) {
       const words = n === 0 ? "20:58" : tr("status.agent.dayTime", { day: dayWord(n, tr), time: "20:58" });
       assert.ok(textWidth(words, time.calls.text_size[0]) <= time.calls.w[0], lang + ": " + words + " is " + textWidth(words, time.calls.text_size[0]) + " px in " + time.calls.w[0]);
     }
     const bare = { ...FULL_SUMMARY, known: { ...FULL_SUMMARY.known, write: false }, totals: { ...FULL_SUMMARY.totals, write5m: 0, write1h: 0 } };
-    const unnamed = one(draw(sessionModel({ kept: { summary: bare, fail: null }, facts }, tr, clock), "session", tr), "agent-popup-body");
+    const unnamed = one(draw(sessionModel({ kept: { summary: bare, fail: null } }, tr, clock), "session", tr), "agent-popup-body");
     const column = one(unnamed, "agent-scale-write"), scale = one(unnamed, "agent-scale-value-write");
     assert.ok(textWidth(textOf(scale), scale.calls.text_size[0]) <= column.calls.w[0] - column.calls.pr[0], lang + ": the scale " + textOf(scale) + " fits");
-    const value = textOf(one(unnamed, "agent-fresh-part-write")).slice(tr("status.agent.write").length);
-    assert.ok(textWidth(value, 12.8) <= textWidth(tr("status.agent.write"), 12.8), lang + ": the value " + value + " leaves its part to the kind's name");
+    const value = textOf(one(unnamed, "agent-fresh-part-write")).slice(tr("status.agent.legend.write").length);
+    assert.equal(value, "–", lang);
+    // A cache write row's reason fits what the time, the gaps and the widest tokens leave of the
+    // card; a list's line without rows fits the card.
+    const lists = one(drawn, "agent-session-lists"), card = one(drawn, "agent-list-write-card"), row = one(drawn, "agent-list-write-0");
+    const inner = (spec.width - 2 * drawn.calls.px[0] - lists.calls.gap[0]) / 2 - 2 * card.calls.px[0] - 2;
+    const whySize = one(drawn, "agent-list-write-why-0").calls.text_size[0];
+    const whyRoom = inner - time.calls.w[0] - 2 * row.calls.gap[0] - textWidth("888K", 12.8);
+    for (const key of ["after", "rewrite", "first", "new"]) {
+      const words = tr("status.agent.why." + key);
+      assert.ok(textWidth(words, whySize) <= whyRoom, lang + ": " + words + " is " + textWidth(words, whySize) + " px in " + whyRoom);
+    }
+    for (const key of ["status.agent.listUnrecorded", "status.agent.noWrites", "status.agent.noOutputs"]) {
+      assert.ok(textWidth(tr(key), 12.8) <= inner, lang + ": " + tr(key) + " is " + textWidth(tr(key), 12.8) + " px in " + inner);
+    }
+    // Each kind of the new tokens' legend, its dot, name and widest tokens, fits a third of the row.
+    const legend = one(drawn, "agent-fresh-legend"), part = one(drawn, "agent-fresh-part-write");
+    const third = (spec.width - 2 * drawn.calls.px[0] - one(drawn, "agent-read").calls.w[0] - one(drawn, "agent-fresh").calls.pr[0] - 2 * legend.calls.gap[0]) / 3;
+    for (const kind of ["write", "output", "input"]) {
+      const size = part.calls.text_size[0], name = tr("status.agent.legend." + kind);
+      const width = 8 + 2 * part.calls.gap[0] + textWidth(name, size) + textWidth("888K", size);
+      assert.ok(width <= third, lang + ": " + name + " 888K is " + width + " px in " + third);
+    }
     const today = one(draw(todayModel({ usage: { at: clock, usage: { ...USAGE, days: rows(30, () => [1, 1, 0]), sessions: rows(6, () => USAGE.sessions[0]), moreSessions: 3, projects: rows(6, () => USAGE.projects[0]), moreProjects: 2 },
       fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" } }, tr), "today", tr), "agent-today");
     assert.ok(heightOf(today, false) <= BODY, lang + ", Today at its fullest with a note: " + heightOf(today, false));
@@ -1259,7 +1301,7 @@ function heightOf(node, own = true) {
   const tr = translator("en");
   const parts = (el, id) => one(el, id).children.map((c) => heightOf(view(c)));
   const skeleton = parts(draw(sessionModel({ kept: null }, tr, clock), "session", tr), "agent-popup-skeleton");
-  const drawn = draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null }, facts }, tr, clock), "session", tr);
+  const drawn = draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null } }, tr, clock), "session", tr);
   assert.deepEqual(parts(drawn, "agent-popup-body"), skeleton);
   assert.equal(one(draw(sessionModel({ kept: null }, tr, clock), "session", tr), "agent-popup-skeleton").calls.gap[0], one(drawn, "agent-popup-body").calls.gap[0], "the skeleton's gap is the parts'");
   const usage = { at: clock, usage: USAGE, fail: null, why: null };
@@ -1267,9 +1309,8 @@ function heightOf(node, own = true) {
     "the line and the days' chart");
 }
 
-// Spacing: one gap between the blocks of every tab, and a smaller one under a block's title. A
-// line a summary doesn't have leaves no place: the cold cache's line is the block's last, and the
-// costly requests' title follows it at the gap.
+// Spacing: one gap between the blocks of every tab, and a smaller one under a block's title, and
+// rows closer still.
 // boxOf(node, id) → [top, bottom] of the first element whose id starts with id, laid out as
 // heightOf measures (a row's children at its top).
 function boxOf(node, id, y = 0) {
@@ -1289,7 +1330,7 @@ function boxOf(node, id, y = 0) {
   const tr = translator("en");
   const draw = (body, tab) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs(tab, null, tr), body }, null, () => {});
   const after = (el, above, below) => boxOf(el, below)[0] - boxOf(el, above)[1];
-  const session = one(draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null }, facts: spec.props.facts }, tr, clock), "session"), "agent-popup-body");
+  const session = one(draw(sessionModel({ kept: { summary: FULL_SUMMARY, fail: null } }, tr, clock), "session"), "agent-popup-body");
   const gap = session.calls.gap[0];
   assert.ok(gap >= 10 && gap <= 14, "a gap of about 12 px: " + gap);
   assert.deepEqual([after(session, "agent-session-top", "agent-mix"), after(session, "agent-mix", "agent-chart"), after(session, "agent-chart-axis", "agent-session-lists"),

@@ -200,4 +200,18 @@ const NOW = T0 + 2 * HOUR + 30000;
   assert.deepEqual([after.context, s.context], [100, 100], "the active branch's context");
   assert.deepEqual([after.tokens, s.totals.tokens], [9110, 9110], "every branch's tokens");
 }
+// The session's kinds come from its own calls: a task result's sub-agent usage names cache writes
+// the session's calls don't, so its writes stay unrecorded; an output only its orchestration names
+// is recorded.
+{
+  const own = (id, at, u) => entry(id, null, at, { type: "message", message: { role: "assistant", content: [], api: "openai-responses", provider: "openai", model: "gpt-test-1", usage: u, stopReason: "stop", timestamp: at } });
+  const file = join(base, "kinds.jsonl");
+  writeFileSync(file, [
+    JSON.stringify({ type: "session", version: 3, id: "k", timestamp: iso(T0), cwd: "/w" }),
+    own("k1", T0 + 1000, { input: 10, cacheRead: 0, totalTokens: 17, orchestration: { output: 7 } }),
+    entry("kt", "k1", T0 + 1200, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [], details: { usage: usage(1, 1, 0, 50) }, isError: false, timestamp: T0 + 1200 } }),
+  ].join("\n") + "\n");
+  const s = takeSummary(summarize(OMP_SCRIPT, file));
+  assert.deepEqual([s.known.write, s.totals.write5m, s.known.output, s.outputs.map((one) => one.output)], [false, 50, true, [7]]);
+}
 console.log("ok");

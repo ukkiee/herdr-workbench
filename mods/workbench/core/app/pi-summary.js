@@ -12,7 +12,7 @@
 //   count the active messages only, so its numbers can be lower.
 // - A task tool's result keeps under details.usage the sum of its sub-agents' calls: those count in
 //   the session's totals and as sub-agent requests (sub), not as one request of the session's own,
-//   so no bar, costliest request or average holds them. Their number is the sum of the requests
+//   so no bar, listed request or average holds them. Their number is the sum of the requests
 //   each of details.results[] names, else one for each result, else one.
 // - A call's tokens are the totalTokens the agent wrote, else its input, output (reasoning
 //   inside), cache read and cache write. omp puts orchestration tokens some providers report apart
@@ -25,8 +25,9 @@
 //   (session-helper.js).
 // - omp writes an amount of money per call, subscriptions included; it isn't used.
 // - omp records no cache lifetime, so no cache goes cold here.
-// - A kind counts as recorded (known) when a call's usage names its field (input, cacheWrite,
-//   cacheRead, output).
+// - A kind counts as recorded (known) when a call of the session's own names its field in its usage
+//   (input, cacheWrite, cacheRead, output) or in its orchestration (input, cacheRead, output),
+//   which add to the same kinds; a task result's sub-agent usage doesn't.
 
 import { SHAPE_SCRIPT } from "./summary-shape.js";
 
@@ -61,7 +62,7 @@ function contextOf(m) {
   return Math.max(0, sent - n(s && s.historyRewriteTokensRemoved));
 }
 const main = [], compactions = [], breaks = [];
-// Which kinds a call's usage names at all (session-helper.js takeSummary known).
+// Which kinds a call of the session's own names at all (session-helper.js takeSummary known).
 const named = { input: false, write: false, read: false, output: false };
 const sub = { requests: 0, tokens: 0, t: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 } };
 let model = null, context = null, contextModel = null, compacted = 0;
@@ -93,25 +94,27 @@ function onBranch() {
   contextModel = null;
 }
 const place = () => main.length;
-function kinds(u) {
-  if (Number.isFinite(u.input)) named.input = true;
-  if (Number.isFinite(u.cacheWrite)) named.write = true;
-  if (Number.isFinite(u.cacheRead)) named.read = true;
-  if (Number.isFinite(u.output)) named.output = true;
+function kinds(u, own) {
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
   const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
+  if (own) {
+    if (Number.isFinite(u.input) || Number.isFinite(o.input)) named.input = true;
+    if (Number.isFinite(u.cacheWrite)) named.write = true;
+    if (Number.isFinite(u.cacheRead) || Number.isFinite(o.cacheRead)) named.read = true;
+    if (Number.isFinite(u.output) || Number.isFinite(o.output)) named.output = true;
+  }
   const t = { input: n(u.input) + n(o.input), write5m: write - w1, write1h: w1, read: n(u.cacheRead) + n(o.cacheRead), output: n(u.output) + n(o.output) };
   return { t, tokens: n(u.totalTokens) || t.input + t.write5m + t.write1h + t.read + t.output };
 }
 function request(at, u, from) {
   if (!u || typeof u !== "object") return;
-  const { t, tokens } = kinds(u);
+  const { t, tokens } = kinds(u, true);
   if (!tokens) return;
   main.push({ at: Number.isFinite(at) ? at : null, model: String(from || model || "?").slice(0, 60), t, tokens, cost: null });
 }
 function subRequests(details) {
   const u = details.usage;
-  const { t, tokens } = kinds(u);
+  const { t, tokens } = kinds(u, false);
   if (!tokens) return;
   const results = Array.isArray(details.results) ? details.results : [];
   const named = results.filter((one) => one && Number.isFinite(one.requests) && one.requests >= 0);

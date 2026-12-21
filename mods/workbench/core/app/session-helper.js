@@ -16,11 +16,17 @@
 // - The helper prices requests with SUMMARY_RULES, made from claude-models.js's table, but
 //   applies them with its own copy of costOf and tokensOf (it runs in node, apart from the mod).
 //   session-helper.test.mjs compares the two on the same usages.
+// - The last request's cache lifetime and start (ttl, cacheFrom) follow the Status bar's rule
+//   (claude-session.js takeLine): the request line its response names (requestRef), among the
+//   last REQUESTS_MAX of the record, gives both; without one, the response's own lifetime
+//   (claude-session.js answerLife, copied here as lifeOf) from the time it was written. Where the
+//   Status bar assumes five minutes, the summary leaves the lifetime null (not known).
+//   session-helper.test.mjs runs both on the same records.
 // - The cache is taken as gone cold when a request comes after its predecessor's cache lifetime
 //   and writes more than it reads: the record names no cache miss. Times are those the responses
 //   were written at, so a gap near the lifetime can go either way.
-// - A kind of token counts as recorded (known) when a request's usage has a number in its field,
-//   so a record that never names cache writes is told apart from one that wrote none.
+// - A kind of token counts as recorded (known) when a main-thread request's usage has a number in
+//   its field, so a record that never names cache writes is told apart from one that wrote none.
 
 import { runHelper } from "./node-helper.js";
 import { CODEX_SCRIPT } from "./codex-summary.js";
@@ -29,6 +35,7 @@ import { OPENCODE_SCRIPT } from "./opencode-summary.js";
 import { SHAPE_SCRIPT } from "./summary-shape.js";
 import { priceRules, windowOf } from "../domain/claude-models.js";
 import { readerByKey } from "../domain/agent-readers.js";
+import { REQUESTS_MAX } from "./claude-session.js";
 
 // While the popup shows the tab, the record is summed up again this often, ms: a session grows
 // by a request every few seconds to minutes, and each run starts a node process. A run whose
@@ -50,14 +57,14 @@ const COMPACTIONS = 20;
 const RECENT_SLOTS = 60;
 
 // What the helper prices with and how large its lists are: one JSON argument.
-export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, compactions: COMPACTIONS, slots: RECENT_SLOTS };
+export const SUMMARY_RULES = { ...priceRules(), bars: BARS, top: TOP, compactions: COMPACTIONS, slots: RECENT_SLOTS, requests: REQUESTS_MAX };
 
 // Run as `node -e SESSION_SCRIPT <record> <rules> <stamp or ""> [<now ms>]`. Prints one JSON line:
 //   { ok: true, missing: true }                 no record at that path
 //   { ok: true, same: true, stamp }             the records didn't change since stamp
 //   { ok: true, stamp, requests, unit, per, bars, spans, writes, outputs, first, last, totals, costs,
-//     main, sub, compactions, compacted, hints, known, model, context, window, recent, ttl, requested,
-//     rewrite }   see takeSummary
+//     main, sub, compactions, compacted, hints, known, model, context, window, recent, ttl, cacheFrom,
+//     requested, rewrite }   see takeSummary
 export const SESSION_SCRIPT = String.raw`
 const fs = require("fs");
 const path = require("path");
@@ -94,13 +101,30 @@ const seen = new Set();
 const main = [], compactions = [];
 const totals = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 };
 const costs = { input: 0, write: 0, read: 0, output: 0 };
-// Which kinds a request's usage names at all (session-helper.js takeSummary known).
+// Which kinds a main-thread request's usage names at all (session-helper.js takeSummary known).
 const named = { input: false, write: false, read: false, output: false };
 // The main-thread requests that come right after a compaction, by index: every one, not only the
 // last ones the answer lists.
 const after = new Set();
 const sub = { files: 0, requests: 0, tokens: 0, cost: 0, priced: true };
 let priced = true, cost = 0, compacted = 0;
+// The last request lines of the main record, { id, at, ttl }, as claude-session.js takeLine keeps them.
+const asks = [];
+function ask(line) {
+  const o = parse(line);
+  if (!o || o.type !== "api-request" || typeof o.id !== "string") return;
+  const ttl = o.cacheControl?.[0]?.value?.ttl;
+  asks.push({ id: o.id, at: Date.parse(o.timestamp), ttl: ttl === "5m" || ttl === "1h" ? ttl : null });
+  if (asks.length > R.requests) asks.shift();
+}
+// claude-session.js answerLife.
+function lifeOf(o) {
+  if (o.promptCacheRequested === "5m" || o.promptCacheRequested === "1h") return o.promptCacheRequested;
+  const split = o.message && o.message.usage && o.message.usage.cache_creation;
+  if (!split || typeof split !== "object") return null;
+  if (split.ephemeral_1h_input_tokens > 0) return "1h";
+  return split.ephemeral_5m_input_tokens > 0 ? "5m" : null;
+}
 function note(u) {
   if (Number.isFinite(u.input_tokens)) named.input = true;
   const split = u.cache_creation && typeof u.cache_creation === "object" ? u.cache_creation : null;
@@ -119,6 +143,10 @@ function take(line, inSub) {
     if (compactions.length > R.compactions) compactions.shift();
     return;
   }
+  if (line.includes('"type":"api-request"')) {
+    if (!inSub) ask(line);
+    return;
+  }
   if (!line.includes('"type":"assistant"')) return;
   const o = parse(line);
   const msg = o && o.type === "assistant" ? o.message : null;
@@ -126,7 +154,6 @@ function take(line, inSub) {
   const id = msg.id + "|" + o.requestId;
   if (seen.has(id)) return;
   seen.add(id);
-  note(msg.usage);
   const t = tokensOf(msg.usage), rate = rateOf(msg.model, t, msg.usage);
   const parts = rate ? partsOf(t, rate, msg.usage) : null;
   const one = parts ? costOf(parts) : null;
@@ -139,9 +166,12 @@ function take(line, inSub) {
     if (one === null) sub.priced = false;
     return;
   }
-  const asked = o.promptCacheRequested;
-  const life = asked === "1h" || asked === "5m" ? asked : t.write1h > 0 ? "1h" : "5m";
-  main.push({ at: Date.parse(o.timestamp), model: String(msg.model).slice(0, 60), cost: one, tokens, t, ttl: life === "1h" ? HOUR : FIVE, life, parts,
+  note(msg.usage);
+  const at = Date.parse(o.timestamp);
+  const asked = asks.find((q) => q.id === o.requestRef);
+  const life = (asked && asked.ttl) || lifeOf(o);
+  const from = asked && Number.isFinite(asked.at) ? asked.at : at;
+  main.push({ at, model: String(msg.model).slice(0, 60), cost: one, tokens, t, ttl: life === "1h" ? HOUR : FIVE, life, from, parts,
     requested: typeof o.requestedModel === "string" ? o.requestedModel.slice(0, 60) : null, terms: { speed: msg.usage.speed, inference_geo: msg.usage.inference_geo } });
 }
 async function each(at, inSub) {
@@ -204,7 +234,7 @@ async function run() {
     sub: { files: sub.files, requests: sub.requests, tokens: sub.tokens, cost: sub.priced ? round(sub.cost) : null },
     compactions, compacted, hints: { cold }, known: named, model: lastOne ? lastOne.model : null,
     context: lastOne ? lastOne.t.input + lastOne.t.write5m + lastOne.t.write1h + lastOne.t.read : null, window: null,
-    ttl: lastOne ? lastOne.life : null, requested: lastOne ? lastOne.requested : null, rewrite: lastOne ? rewriteOf(lastOne) : null,
+    ttl: lastOne ? lastOne.life : null, cacheFrom: lastOne && Number.isFinite(lastOne.from) ? lastOne.from : null, requested: lastOne ? lastOne.requested : null, rewrite: lastOne ? rewriteOf(lastOne) : null,
     recent: { at: NOW, minutes: shape.minutes },
   };
 }
@@ -351,8 +381,11 @@ const request = (one) => num(one?.n) && numOrNull(one.at) && typeof one.after ==
 //                       read), or null with no request
 //   window              the model's context window as the record names it (a Codex rollout), or
 //                       null; readSummary sets it, with compactAt, as the Agent Section reads them
-//   ttl, requested      the last main-thread request's cache lifetime ("5m" | "1h") and the model it
-//                       asked for (a Claude Code record's; null elsewhere, and when absent)
+//   ttl, cacheFrom      the last main-thread request's cache lifetime ("5m" | "1h") and when the
+//                       cache it wrote starts to count, ms: its request line's start, else the
+//                       response's time (a Claude Code record's, as the Status bar reads them; null
+//                       elsewhere, and ttl null when the record tells no lifetime)
+//   requested           the model the last main-thread request asked for (Claude Code; else null)
 //   rewrite             { "5m", "1h" }: dollars to write the last request's context to the cache
 //                       again at each lifetime on that request's terms, null without a list price;
 //                       null for no Claude Code request
@@ -375,11 +408,11 @@ export function takeSummary(value) {
   if (!hints || !(cold === null || (num(cold?.count) && num(cold.tokens) && numOrNull(cold.cost)))) return null;
   if (!known || !COST_KINDS.every((k) => typeof known[k] === "boolean")) return null;
   if (!(typeof value.model === "string" || value.model === null)) return null;
-  const { ttl = null, requested = null, rewrite = null } = value;
-  if (!(ttl === null || Object.hasOwn(TTL_NAMES, ttl)) || !(requested === null || typeof requested === "string")) return null;
+  const { ttl = null, cacheFrom = null, requested = null, rewrite = null } = value;
+  if (!(ttl === null || (typeof ttl === "string" && Object.hasOwn(TTL_NAMES, ttl))) || !numOrNull(cacheFrom) || !(requested === null || typeof requested === "string")) return null;
   if (!(rewrite === null || (numOrNull(rewrite["5m"]) && numOrNull(rewrite["1h"])))) return null;
   return {
     requests, unit, per, bars, spans, writes, outputs, first, last, totals, costs, main, sub, compactions, compacted,
-    hints: { cold }, known, model: value.model, context, window: value.window, recent, ttl, requested, rewrite: rewrite && { "5m": rewrite["5m"], "1h": rewrite["1h"] },
+    hints: { cold }, known, model: value.model, context, window: value.window, recent, ttl, cacheFrom, requested, rewrite: rewrite && { "5m": rewrite["5m"], "1h": rewrite["1h"] },
   };
 }

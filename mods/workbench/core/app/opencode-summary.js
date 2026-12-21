@@ -8,7 +8,7 @@
 // - A request is a response with tokens (an assistant message) or a compaction's own model call
 //   with tokens, in the session and in sub-agents' sessions (sessions under this one, at any depth)
 //   alike. Sub-agents' requests count in the session's totals and as sub-agent requests (sub), not
-//   in the bars, costliest requests or average.
+//   in the bars, the lists or the average.
 // - A fork holds copies of its parent's settled messages, with their usage, and starts its token
 //   columns at 0 (projectFork in packages/core/src/session/projector.ts of OpenCode 2.5.1): the
 //   copies, those up to the parent's last message before (or at) the fork's boundary, else those

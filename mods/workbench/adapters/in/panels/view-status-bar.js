@@ -73,7 +73,7 @@ import { statusPort } from "../../../core/ports/status-port.js";
 import { MOD } from "../../../core/ports/mod-name.js";
 import { statusItems, readStatus, dueRead, systemKept, ages, sectionsOn, FAST_MS, STUCK_MS } from "../../../core/app/status-read.js";
 import { summaryTarget } from "../../../core/app/session-helper.js";
-import { noteFocus, activeAgent, machineOf, readsNow, agentValues } from "../../../core/app/status-agent.js";
+import { noteFocus, activeAgent, machineOf, readsNow } from "../../../core/app/status-agent.js";
 import { NO_CHOICES, NO_FOLDERS, STATUS_KEY, FOLDERS_KEY, takeSettings, takeFolders, choose, savedWith, withPending, unsent, shownOf, foldersOf, addedFolder } from "../../../core/app/status-settings.js";
 import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
@@ -81,7 +81,7 @@ import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.
 import { keepFaces, heldFaces, heldMatch, heldOf, forgetHeld } from "../logic/status-held.js";
 import { SYSTEM_POPUP } from "../logic/system-cells.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
-import { AGENT_POPUP, agentHead, sessionFacts } from "../logic/agent-popup-model.js";
+import { AGENT_POPUP, agentHead } from "../logic/agent-popup-model.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressAbove, zoomOf } from "../logic/ui-size.js";
 import { oneTimer, spawnOrUndo, each } from "../logic/later.js";
@@ -751,10 +751,7 @@ export default class StatusBar extends WidgetHost {
         this.soon.after(cx, 0, (cx) => this.tick(cx));
         return;
       }
-      // The window, the compaction point and the cache's lifetime of the same read, whichever items
-      // the bar shows: This session draws them beside the summary (agent-popup-model.js sessionFacts).
-      const facts = sessionFacts(agentValues(state, agent, this.port.now()), state.at);
-      this.openPopup(e, AGENT_POPUP, { view: "agent-popup", tab, target: summaryTarget(state, agent.program?.name ?? null), head, facts }, "left");
+      this.openPopup(e, AGENT_POPUP, { view: "agent-popup", tab, target: summaryTarget(state, agent.program?.name ?? null), head }, "left");
     };
   }
 }
