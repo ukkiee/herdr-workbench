@@ -489,13 +489,14 @@ export default class Budget extends View {
 `;
 
 // The Agent popup's Today and Accounts tabs at their fullest: USAGE_DAYS days with the pointer on
-// one, TODAY_ROWS sessions and projects with how many more, the index behind; and more account rows than the tab is tall, among them a
-// Claude folder off the list, with every note.
+// one, TODAY_ROWS sessions and projects with how many more, the index behind; and more limits'
+// cards than the tab is tall, with every note, over the most model rows an answer holds
+// (MODEL_ROWS ids, some unused in 30 days, and each agent's rest and Unknown model).
 const usagePopupHarness = (tab) => () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
 import { todayModel, accountsModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
-import { TODAY_ROWS, USAGE_DAYS } from "./core/app/usage-index.js";
+import { TODAY_ROWS, USAGE_DAYS, MODEL_ROWS } from "./core/app/usage-index.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const NOW = 1765000000000;
@@ -508,8 +509,14 @@ const USAGE = {
   progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
   sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
-  accounts: Array.from({ length: 13 }, (_, i) => ({ kind: i < 9 ? "claude" : "codex", path: i < 11 ? "/home/someone/.agent-folder-" + i : null, other: i === 8 || i === 11, unassigned: i === 12,
-    today: sum(i + 1), week: sum(i + 2), month: sum(i + 3), all: sum(i + 40), limits: i >= 9 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),
+  models: [
+    ...Array.from({ length: MODEL_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", model: i % 2 ? "gpt-6." + i + "-astra" : "claude-opus-5-" + i, rest: 0,
+      ids: i % 2 ? ["gpt-6." + i + "-astra"] : ["claude-opus-5-" + i, "claude-opus-5-" + i + "-20261120", "claude-opus-5-" + i + "[1m]"],
+      today: 1234567 * i, week: 2345678 * i, month: i % 7 === 6 ? 0 : 3456789 * i, all: 4567890 * (i + 40) })),
+    ...["claude", "codex"].flatMap((kind) => [{ kind, model: null, ids: [], rest: 7, today: 0, week: 0, month: 0, all: 9e9 }, { kind, model: null, ids: [], rest: 0, today: 0, week: 0, month: 5e6, all: 8e9 }]),
+  ],
+  accounts: Array.from({ length: 12 }, (_, i) => ({ kind: i < 9 ? "claude" : "codex", path: i < 11 ? "/home/someone/.agent-folder-" + i : null, other: i === 8 || i === 11,
+    limits: i >= 9 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),
 };
 const LIMITS = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["/home/someone/.agent-folder-" + i, { at: NOW, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: NOW + 7200000 }, { id: "7d", used: 0.744, resetsAt: NOW + 259200000 }], scoped: [{ id: "7d", model: "Fable", used: 0.617, resetsAt: NOW + 259200000 }], plan: "Max", fetchedAt: NOW - 9000000 }, fail: null }]));
 const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
@@ -523,7 +530,7 @@ export default class Budget extends View {
     const body = "${tab}" === "today" ? todayModel(view, tr, NOW) : accountsModel(view, tr, NOW);
     if (body.kind !== "${tab}") throw new Error("the ${tab} tab drew " + body.kind + ", not its sums");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs("${tab}", null, tr), body }, "JetBrains Mono", () => {});
-    const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.sums.tables.reduce((sum, table) => sum + table.rows.length, 0);
+    const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.sums.rows.length;
     throw new Error(\`[budget] \${Date.now() - start} ms, \${items} items\`);
   }
 }

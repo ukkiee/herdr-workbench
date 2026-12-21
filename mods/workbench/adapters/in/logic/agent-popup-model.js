@@ -5,11 +5,12 @@
 
 import { compact, grouped, dollars, clock, ageSpan, leftPercent, limitTone, daysAhead, nextDay } from "./status-face.js";
 import { formatMonthDay, formatWeekday } from "../../../core/i18n/i18n.js";
-import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
+import { LIMITS_STALE_MS, WINDOW_IDS } from "../../../core/app/claude-limits.js";
 import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
-import { usageDue } from "../../../core/app/usage-index.js";
+import { usageDue, MODEL_SPANS } from "../../../core/app/usage-index.js";
+import { modelName } from "../../../core/domain/claude-models.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
-import { readerByKey } from "../../../core/domain/agent-readers.js";
+import { ACCOUNT_READERS, readerByKey } from "../../../core/domain/agent-readers.js";
 
 // The popup's size, px: the Agent Section's items open it (view-status-bar.js).
 export const AGENT_POPUP = { width: 560, height: 470 };
@@ -304,16 +305,9 @@ function savingLines(summary, t) {
 function amountWords(tokens, cost, unpriced, t) {
   return tokens > unpriced ? t("status.usage.amount", { tokens: compact(tokens), cost: money(cost) }) : compact(tokens);
 }
-// A sum in one cell: its dollars when any of its tokens had a list price, else its tokens, bare in
-// the tokens table (bare: its title names them); NONE for none, which the notes under the tables
-// explain.
+// A cell of the models' table: its tokens, or NONE for none, which the line under the table explains.
 const NONE = "–";
-function cellWords(sum, bare, t) {
-  if (!sum[0]) return NONE;
-  if (sum[0] > sum[2]) return money(sum[1]);
-  return bare ? compact(sum[0]) : t("status.usage.tokens", { tokens: compact(sum[0]) });
-}
-const partlyPriced = (sum) => sum[2] > 0 && sum[2] < sum[0];
+const cellWords = (tokens) => (tokens > 0 ? compact(tokens) : NONE);
 // A record's folder in a few words: its last two parts.
 function placeOf(project, t) {
   if (!project) return t("status.usage.noFolder");
@@ -447,28 +441,75 @@ function sessionWords(one, now, t) {
   return reader?.tagged ? t("status.usage.agentSession", { ...words, agent: reader.short }) : t("status.usage.session", words);
 }
 
-// The columns of the Accounts tab after the account's name, in order.
-export const USAGE_SPANS = ["today", "week", "month", "all"];
+// The columns of the Accounts tab's models' table after the model's name, in order: the index's
+// spans (usage-index.js MODEL_SPANS).
+export const USAGE_SPANS = MODEL_SPANS;
 const SPAN_WORDS = { today: "status.usage.today", week: "status.usage.week", month: "status.usage.month", all: "status.usage.all" };
 
-// An account's name: its folder, the home folder written ~, or what stands for it. The agent isn't
-// in the words: its icon goes before them (kind). A Claude folder the last read of the account
-// folders didn't list says so before its folder, which a long path's cut end would hide. The name
-// doesn't say why: the folder may be unticked or still ticked and gone.
-function accountWords(one, home, t) {
-  if (one.unassigned) return t("status.usage.unassigned");
-  if (!one.path) return t("status.usage.otherAccount");
-  const folder = home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
-  return one.other ? t("status.usage.unlisted", { folder }) : folder;
+// An account's name on its card: its folder, the home folder written ~, or for a Codex account no
+// folder is signed in to, words that say so. The agent isn't in the words: its icon goes before them.
+function accountWords(one, home) {
+  if (!one.path) return null;
+  return home && one.path.startsWith(home + "/") ? "~" + one.path.slice(home.length) : one.path;
 }
-// Why a row is unassigned, by its agent (GLOSSARY.md Unassigned): a Claude Code session is put in
-// the account folder whose session-env holds it, a Codex session by the account id in its record.
-export const UNASSIGNED_WHY = { claude: "status.usage.unassignedClaude", codex: "status.usage.unassignedCodex" };
-// A row of sums' named and tip (accountsModel).
-function rowNames(one, label, t) {
-  const reader = readerByKey(one.kind);
-  const why = one.unassigned && UNASSIGNED_WHY[one.kind] ? [t(UNASSIGNED_WHY[one.kind])] : [];
-  return { named: (reader?.short ?? one.kind) + " · " + label, tip: [reader?.name ?? one.kind, label, ...why].join(" · ") };
+
+// modelTable(models, t) → the rows of the Accounts tab's models' table from the index's model rows
+// (usage-index.js takeUsage models): [{ kind, label, named, tip, cells }].
+//   - Ids of one agent that modelName gives one name (a date-stamped id, "[1m]") are one row,
+//     named so; an id it doesn't know keeps the id.
+//   - Rows by tokens in the last 30 days, then in all, most first.
+//   - An agent's models with none in the last 30 days, and the ids the index summed past its
+//     limit (rest), are one row "Other models" whose tip names them.
+//   - Tokens of no model named are one row "Unknown model" an agent.
+//   Those two come after every model's row, an agent's together, in the agent reader table's order.
+// kind the agent, whose icon goes before the label; named the label after the agent's short name,
+// for a row drawn without the agent's icon, so two agents' rows of one name stay apart; tip the
+// agent's name and the ids, the models or why.
+export function modelTable(models, t) {
+  const blank = (kind) => ({ kind, ids: [], names: [], rest: 0, today: 0, week: 0, month: 0, all: 0 });
+  const add = (row, one) => { for (const span of USAGE_SPANS) row[span] += one[span]; };
+  const named = new Map(), other = new Map(), unknown = new Map();
+  const of = (map, key, kind) => map.get(key) ?? map.set(key, blank(kind)).get(key);
+  for (const one of models) {
+    if (one.model === null) {
+      const row = of(one.rest ? other : unknown, one.kind, one.kind);
+      row.rest += one.rest;
+      add(row, one);
+      continue;
+    }
+    const name = modelName(one.model);
+    const row = of(named, one.kind + "\n" + name, one.kind);
+    row.name = name;
+    row.ids.push(...one.ids);
+    add(row, one);
+  }
+  const shown = [];
+  for (const row of named.values()) {
+    if (row.month > 0) { shown.push(row); continue; }
+    const rest = of(other, row.kind, row.kind);
+    rest.names.push(row.name);
+    add(rest, row);
+  }
+  shown.sort((a, b) => b.month - a.month || b.all - a.all);
+  const agentOrder = (kind) => { const at = ACCOUNT_READERS.findIndex((one) => one.key === kind); return at < 0 ? ACCOUNT_READERS.length : at; };
+  const kinds = [...new Set([...other.keys(), ...unknown.keys()])].sort((a, b) => agentOrder(a) - agentOrder(b));
+  const rowOf = (row, label, about) => {
+    const reader = readerByKey(row.kind);
+    return { kind: row.kind, label, named: (reader?.short ?? row.kind) + " · " + label, tip: [reader?.name ?? row.kind, ...about].join(" · "),
+      cells: USAGE_SPANS.map((span) => cellWords(row[span])) };
+  };
+  const rows = shown.map((row) => rowOf(row, row.name, [row.ids.join(", ")]));
+  for (const kind of kinds) {
+    const rest = other.get(kind);
+    if (rest) {
+      const names = rest.names.join(", ");
+      const more = rest.rest ? t("status.usage.moreModels", { n: rest.rest }) : "";
+      rows.push(rowOf(rest, t("status.usage.otherModels"), [names && more ? names + " " + more : names || more]));
+    }
+    const none = unknown.get(kind);
+    if (none) rows.push(rowOf(none, t("status.usage.unknownModel"), [t("status.usage.unknownModelWhy")]));
+  }
+  return rows;
 }
 
 // A limit window's forecast: where it ends at the pace it was used at up to when it was read
@@ -484,6 +525,10 @@ function windowLength(id) {
   const parts = /^(\d+)([mhd])$/.exec(id);
   return parts ? Number(parts[1]) * UNIT_MS[parts[2]] : null;
 }
+// How long the card of an account no folder holds stays after the record its limits came from:
+// the longest limit window. Past it every window has reset since, so none of the values the card
+// would show is still right. The account's tokens count in the table all the same.
+export const OTHER_CARD_MS = Math.max(...WINDOW_IDS.map(windowLength));
 // A window's name in a word: "Weekly" for 7 days (ko "주간"), else its length ("5-hour", ko
 // "5시간"); an id of another shape as it is.
 const NAME_UNITS = { m: "status.usage.window.m", h: "status.usage.window.h", d: "status.usage.window.d" };
@@ -622,32 +667,18 @@ function cardOf(one, label, limits, fail, now, t) {
   return { kind: one.kind, label, plan: limits.plan ?? null, age: gone > LIMITS_STALE_MS ? t("status.usage.ago", { age: ago }) : null, tip, fail: why, windows: windowRows(limits, now, t) };
 }
 
-// The sums' two tables, in this order: an account any of whose sums had a list price goes in
-// "money", one with tokens and no price in "tokens"; one with nothing at all in "money", its
-// cells dashes either way.
-const SUM_TABLES = [["money", "status.usage.moneyTable"], ["tokens", "status.usage.tokensTable"]];
-const tableOf = (one) => (USAGE_SPANS.some((span) => one[span][0] > one[span][2]) || !USAGE_SPANS.some((span) => one[span][0] > 0) ? "money" : "tokens");
-
 // accountsModel(view, t, now) → what the Accounts tab shows:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "accounts" }
 //   { kind: "accounts", note, limits: { title, hint, accounts: [cardOf's] } or null,
-//     sums: { title, hint, tables: [{ id, title, heads, tips, rows: [{ kind, label, named, tip, cells }] }] },
-//     foot: { start, none, notes }, turn }
-// turn: the first time after now a card drawn changes by the clock alone (limitsTurn), when the
-// tab is to be drawn again; null for none.
+//     sums: { title, head, heads, rows: [modelTable's] }, foot: { start, none, notes }, turn }
+// turn: the first time after now a card drawn changes by the clock alone (limitsTurn) or goes
+// (OTHER_CARD_MS), when the tab is to be drawn again; null for none.
 // limits.title says the rows' shares are what is left; limits.hint, for its tooltip, that they are as
-// of each reading and how the forecasts are made; sums.hint that the money
-// is apart from what a subscription bills. tables: SUM_TABLES' with any rows, each row in one of
-// them (tableOf), kind its agent, whose icon goes before the label; named the label after the
-// agent's short name, for a row drawn without the agent's icon, so two agents' rows of the same
-// words stay apart; tip the agent's name and the label in full, and for an unassigned row why
-// (UNASSIGNED_WHY); heads the spans' words; tips a
-// tooltip a heading, a money column's saying its dollars, the sum of its cells, are at API list
-// prices, as the header's money is (a Codex session's header has none); null for a column without
-// dollars and in the tokens table, whose cells leave out the word for tokens that its title says.
+// of each reading and how the forecasts are made. sums: the tokens of this computer by agent and
+// model, head the name column's heading and heads the spans' words.
 // foot: start when the index began counting and from when the records left before it count;
 // none what a dash in a cell means, only when one shows, else null; notes the other lines under
-// the tables, each only when it applies.
+// the table, each only when it applies.
 // view: { noNode, usage, limits, home }: usage readUsage's kept; limits usage-index.js
 // accountLimits' for the Claude account folders; home the home folder.
 export function accountsModel(view, t, now) {
@@ -656,35 +687,29 @@ export function accountsModel(view, t, now) {
   const { usage, fail } = view.usage;
   const cards = [];
   let turn = null;
-  const rows = { money: [], tokens: [] };
   for (const one of usage.accounts) {
-    const label = accountWords(one, view.home, t);
+    const label = accountWords(one, view.home) ?? t("status.usage.otherAccount");
     // A folder off the list isn't read (agent-accounts.js), so it has no limits.
     const where = readerByKey(one.kind)?.limits;
     const read = where === "account" && one.path && !one.other ? view.limits?.[one.path] ?? null : null;
     const limits = where === "record" ? codexLimits(one.limits) : read?.limits ?? null;
-    const card = one.unassigned ? null : cardOf(one, label, limits, read?.fail ?? null, now, t);
+    // An account no folder holds whose last record is older than OTHER_CARD_MS draws no card; one
+    // drawn is drawn again the first moment it is.
+    const hides = one.other && limits ? limits.fetchedAt + OTHER_CARD_MS + 1 : null;
+    if (hides !== null && hides <= now) continue;
+    const card = cardOf(one, label, limits, read?.fail ?? null, now, t);
     if (card) cards.push(card);
-    const at = card && limits ? limitsTurn(limits, now) : null;
-    if (at !== null && (turn === null || at < turn)) turn = at;
-    const table = tableOf(one);
-    rows[table].push({ kind: one.kind, label, ...rowNames(one, label, t), cells: USAGE_SPANS.map((span) => cellWords(one[span], table === "tokens", t)) });
+    for (const at of [card && limits ? limitsTurn(limits, now) : null, hides]) if (at !== null && (turn === null || at < turn)) turn = at;
   }
+  const rows = modelTable(usage.models, t);
   const notes = [];
-  if (usage.accounts.some((one) => USAGE_SPANS.some((span) => partlyPriced(one[span])))) notes.push(t("status.usage.unpriced"));
   if (usage.skipped) notes.push(t("status.usage.skipped", { n: usage.skipped }));
   if (usage.unreadable) notes.push(t("status.usage.unreadable", { n: usage.unreadable }));
-  const dashed = [...rows.money, ...rows.tokens].some((row) => row.cells.includes(NONE));
-  const priced = (span) => usage.accounts.some((one) => one[span][0] > one[span][2]);
-  const moneyTips = USAGE_SPANS.map((span) => (priced(span) ? t("status.listPriced", { cost: money(usage.accounts.reduce((sum, one) => sum + one[span][1], 0)) }) : null));
-  const heads = USAGE_SPANS.map((span) => t(SPAN_WORDS[span]));
-  const tables = SUM_TABLES.filter(([id]) => rows[id].length > 0)
-    .map(([id, title]) => ({ id, title: t(title), heads, tips: id === "money" ? moneyTips : USAGE_SPANS.map(() => null), rows: rows[id] }));
   return {
     kind: "accounts", note: usageNote(usage, fail, t),
     limits: cards.length ? { title: t("status.usage.limitsTitle"), hint: t("status.usage.limitsHint"), accounts: cards } : null,
-    sums: { title: t("status.usage.sumsTitle"), hint: t("status.usage.sumsHint"), tables },
-    foot: { start: startWords(usage, t), none: dashed ? t("status.usage.noUse") : null, notes },
+    sums: { title: t("status.usage.sumsTitle"), head: t("status.usage.modelHead"), heads: USAGE_SPANS.map((span) => t(SPAN_WORDS[span])), rows },
+    foot: { start: startWords(usage, t), none: rows.some((row) => row.cells.includes(NONE)) ? t("status.usage.noUse") : null, notes },
     turn,
   };
 }
