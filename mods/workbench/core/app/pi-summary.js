@@ -64,6 +64,8 @@ function contextOf(m) {
 const main = [], compactions = [], breaks = [];
 // Which kinds a call of the session's own names at all (session-helper.js takeSummary known).
 const named = { input: false, write: false, read: false, output: false };
+// The same for every request counted, sub-agents' too (session-helper.js takeSummary knownAll).
+const namedAll = { input: false, write: false, read: false, output: false };
 const sub = { requests: 0, tokens: 0, t: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 } };
 let model = null, context = null, contextModel = null, compacted = 0;
 // Pi's context is the active branch's (see pi-session.js takeBranch): id → its parent and what it
@@ -94,28 +96,35 @@ function onBranch() {
   contextModel = null;
 }
 const place = () => main.length;
-function kinds(u, own) {
+// Which kinds usage u names with a number, noted into to: only for a request counted (one with
+// tokens), so an error's empty usage names nothing.
+function note(to, u) {
+  const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
+  if (Number.isFinite(u.input) || Number.isFinite(o.input)) to.input = true;
+  if (Number.isFinite(u.cacheWrite)) to.write = true;
+  if (Number.isFinite(u.cacheRead) || Number.isFinite(o.cacheRead)) to.read = true;
+  if (Number.isFinite(u.output) || Number.isFinite(o.output)) to.output = true;
+}
+function kinds(u) {
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
   const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
-  if (own) {
-    if (Number.isFinite(u.input) || Number.isFinite(o.input)) named.input = true;
-    if (Number.isFinite(u.cacheWrite)) named.write = true;
-    if (Number.isFinite(u.cacheRead) || Number.isFinite(o.cacheRead)) named.read = true;
-    if (Number.isFinite(u.output) || Number.isFinite(o.output)) named.output = true;
-  }
   const t = { input: n(u.input) + n(o.input), write5m: write - w1, write1h: w1, read: n(u.cacheRead) + n(o.cacheRead), output: n(u.output) + n(o.output) };
   return { t, tokens: n(u.totalTokens) || t.input + t.write5m + t.write1h + t.read + t.output };
 }
 function request(at, u, from) {
   if (!u || typeof u !== "object") return;
-  const { t, tokens } = kinds(u, true);
+  const { t, tokens } = kinds(u);
   if (!tokens) return;
+  note(named, u);
+  note(namedAll, u);
   main.push({ at: Number.isFinite(at) ? at : null, model: String(from || model || "?").slice(0, 60), t, tokens, cost: null });
 }
 function subRequests(details) {
   const u = details.usage;
-  const { t, tokens } = kinds(u, false);
+  if (!u || typeof u !== "object") return;
+  const { t, tokens } = kinds(u);
   if (!tokens) return;
+  note(namedAll, u);
   const results = Array.isArray(details.results) ? details.results : [];
   const named = results.filter((one) => one && Number.isFinite(one.requests) && one.requests >= 0);
   sub.requests += named.length ? named.reduce((s, one) => s + one.requests, 0) : Math.max(1, results.length);
@@ -183,7 +192,7 @@ async function run() {
   return {
     ok: true, stamp, requests: main.length, unit: "tokens", per: shape.per, bars: shape.bars, spans: shape.spans, writes: shape.writes, outputs: shape.outputs,
     first: timeOf(main[0]), last: timeOf(last), totals, costs: null, main: { tokens: mainTokens, cost: null }, sub: { files: 0, requests: sub.requests, tokens: sub.tokens, cost: null },
-    compactions, compacted, hints: { cold: null }, known: named, model: contextModel || model || (last ? last.model : null), context, window: null,
+    compactions, compacted, hints: { cold: null }, known: named, knownAll: namedAll, model: contextModel || model || (last ? last.model : null), context, window: null,
     recent: { at: NOW, minutes: shape.minutes },
   };
 }

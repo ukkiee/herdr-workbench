@@ -179,12 +179,12 @@ const tokenWords = (tokens, t) => t("status.agent.totalTokens", { n: tokens, tok
 const amountOf = (value, unit) => (unit === "cost" ? money(value) : compact(value));
 // The tokens of each kind, every request's.
 const kindsOf = (totals) => ({ input: totals.input, write: totals.write5m + totals.write1h, read: totals.read, output: totals.output });
-// Whether the session's whole make-up records each kind: a request read names it, or the totals
-// hold some of it (an OpenCode session whose tokens are all its sub-agents'). The chart and the
-// lists, of the requests read, go by the requests' known alone.
+// Whether the session's whole make-up records each kind: a request read names it, a sub-agent's
+// too (knownAll), or the totals hold some of it (an OpenCode session whose tokens are all its
+// sub-agents'). The chart and the lists, of the main thread's requests, go by known alone.
 const wholeKnown = (summary) => {
-  const values = kindsOf(summary.totals);
-  return Object.fromEntries(Object.keys(values).map((kind) => [kind, summary.known[kind] || values[kind] > 0]));
+  const values = kindsOf(summary.totals), named = summary.knownAll ?? summary.known;
+  return Object.fromEntries(Object.keys(values).map((kind) => [kind, named[kind] || values[kind] > 0]));
 };
 // A share as a percent with one decimal: "96.7".
 const tenths = (part, whole) => (100 * share(part, whole)).toFixed(1);
@@ -344,8 +344,10 @@ function chartPart(summary, bar, when, now, t) {
 }
 
 // Why a request wrote what it did to the cache, from its own numbers: right after a compaction;
-// else after the cache went cold (the helper's cold, an estimate from the times); else the first
-// request, which writes all it sends; else new context on a cache still kept.
+// else after the cache went cold (the helper's cold, an estimate from the times); else the
+// session's first request; else new context. Only what the record shows: a first request may read
+// a cache an earlier session wrote, and a request that isn't cold may follow one whose lifetime
+// isn't known.
 // whyOf gives the reason's words: [short, for the column beside the time; in full, for the row's
 // tooltip].
 const WHY_WORDS = {

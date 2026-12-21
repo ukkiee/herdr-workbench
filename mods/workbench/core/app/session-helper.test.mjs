@@ -420,14 +420,30 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     ["a response 76 seconds after its request", [ask("q0", T0 - 600000, "5m"), ask("q1", T0, "1h"), reply("q1", T0 + 76000)], "1h", T0],
     ["no request line, a response that says 1 hour", [reply("gone", T0 + 2000, { promptCacheRequested: "1h" })], "1h", T0 + 2000],
     ["no request line, a 5-minute write", [reply(undefined, T0 + 2000, {}, usage({ input: 10, w5: 500 }))], "5m", T0 + 2000],
+    ["no request line, no lifetime asked for, a 1-hour write alone", [reply(undefined, T0 + 2000, {}, usage({ input: 10, w1: 500 }))], "1h", T0 + 2000],
+    // A response's tool input that holds a request's or a compaction's type is a response all the same.
+    ["a tool input that reads as a request line", [ask("q1", T0, "1h"), reply("q1", T0 + 2000, {}, usage({ input: 10, w1: 20000 })), ask("q2", T0 + 60000, "5m"),
+      reply("q2", T0 + 62000, { message: { id: "m-nested", model: "claude-opus-5-5", usage: usage({ input: 1, read: 20000, output: 1 }),
+        content: [{ type: "tool_use", id: "tool-x", name: "save", input: { type: "api-request", id: "q2", next: { type: "system", subtype: "compact_boundary" } } }] } })], "5m", T0 + 60000],
+    // The response names a request older than the newest: its own lifetime counts.
+    ["a newer request of another lifetime after the one named", [ask("q1", T0, "1h"), ask("q2", T0 + 1000, "5m"), reply("q1", T0 + 2000)], "1h", T0],
+    // The request named is found among the last REQUESTS_MAX (16): 15 more after it, it is; 16, not.
+    ["15 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], "1h", T0],
+    ["16 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 16 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], null, T0 + 2000],
+    // A write split that isn't a number tells no lifetime, and nothing throws.
+    ["a 1-hour write as a string", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: "3" }, output_tokens: 1 })], null, T0 + 2000],
+    ["a 1-hour write as an array", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: [3] }, output_tokens: 1 })], null, T0 + 2000],
+    ["a 1-hour write as an object", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: { toString: "x" } }, output_tokens: 1 })], null, T0 + 2000],
   ];
   for (const [what, lines, ttl, from] of cases) {
     const file = write(join(base, "life-" + cases.findIndex((one) => one[0] === what) + ".jsonl"), lines);
     const s = takeSummary(summarize(file));
     assert.deepEqual([s.ttl, s.cacheFrom], [ttl, from], what);
     const text = lines.join("\n") + "\n";
-    const bar = takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }).last;
+    const read = takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }), bar = read.last;
     assert.deepEqual([bar.ttl, bar.cacheFrom], [s.ttl ?? "5m", s.cacheFrom], what + ": the Status bar reads the same");
+    const answers = lines.filter((line) => JSON.parse(line).type === "assistant").length;
+    assert.deepEqual([s.requests, read.seen.length], [answers, answers], what + ": every response counts");
   }
   assert.equal(answerLife({ promptCacheRequested: "2h", message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 3 } } } }), "1h");
 }
@@ -442,6 +458,62 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   write(join(base, "sub-writes", "subagents", "agent-1.jsonl"), [answer({ id: "s", request: "s", at: T0 + 1000, usage: usage({ input: 1, w5: 700 }) })]);
   const s = takeSummary(summarize(file));
   assert.deepEqual([s.known.write, s.totals.write5m, s.sub.requests], [false, 700, 1]);
+}
+
+// A session on another machine: its record's times are by that machine's clock, and the cache is
+// timed by this computer's, moved by how far the helper's now was from when its answer came. Here
+// the helper runs by the real clock and this computer's is set two minutes off it either way; the
+// run's own time is the slack.
+{
+  const ask = JSON.stringify({ type: "api-request", id: "q1", timestamp: iso(T0), cacheControl: [{ type: "ephemeral", value: { ttl: "5m" } }] });
+  const reply = JSON.stringify({ type: "assistant", timestamp: iso(T0 + 2000), requestId: "r", requestRef: "q1", message: { id: "m", model: "claude-opus-5-5", content: [], usage: usage({ input: 10, w5: 50, output: 1 }) } });
+  const file = write(join(base, "remote-clock.jsonl"), [ask, reply]);
+  const was = clock;
+  for (const off of [-120000, 120000]) {
+    clock = Date.now() + off;
+    const there = await readSummary(port, { path: file, on: "far", address: "t9", kind: "claude" }, null);
+    assert.ok(Math.abs(there.summary.cacheFrom - (T0 + off)) < 5000, `a clock off by ${off} ms: ${there.summary.cacheFrom - T0}`);
+    const here = await readSummary(port, { path: file, on: null, address: "t9", kind: "claude" }, null);
+    assert.equal(here.summary.cacheFrom, T0, "this computer's record is by its own clock");
+  }
+  clock = was;
+}
+
+// A request wrote the cache again after it went cold only when it started past the known lifetime
+// of the request before, counted from that one's start; with no lifetime known, neither way.
+{
+  const ask = (id, at, ttl) => JSON.stringify({ type: "api-request", id, timestamp: iso(at), cacheControl: ttl ? [{ type: "ephemeral", value: { ttl } }] : [] });
+  const reply = (ref, at, use) => JSON.stringify({ type: "assistant", timestamp: iso(at), requestId: "r-" + at, requestRef: ref, message: { id: "m-" + at, model: "claude-opus-5-5", content: [], usage: use } });
+  const cold = usage({ input: 10, w5: 20000, output: 1 });
+  const cases = [
+    ["no lifetime known, 6 minutes on", [reply(undefined, T0, usage({ input: 10, read: 5, output: 1 })), reply(undefined, T0 + 360000, cold)], false],
+    ["5 minutes, the next started at 4 and answered at 6", [ask("q1", T0, "5m"), reply("q1", T0 + 1000, usage({ input: 10, w5: 5, output: 1 })), ask("q2", T0 + 240000, "5m"), reply("q2", T0 + 360000, cold)], false],
+    ["5 minutes, the answer before took 2, the next started at 6", [ask("q1", T0, "5m"), reply("q1", T0 + 120000, usage({ input: 10, w5: 5, output: 1 })), ask("q2", T0 + 360000, "5m"), reply("q2", T0 + 362000, cold)], true],
+  ];
+  for (const [what, lines, gone] of cases) {
+    const s = takeSummary(summarize(write(join(base, "cold-" + cases.findIndex((one) => one[0] === what) + ".jsonl"), lines)));
+    assert.deepEqual([s.hints.cold?.count ?? 0, s.writes[0].cold], [gone ? 1 : 0, gone], what);
+  }
+}
+
+// The session's whole make-up goes by every request counted (knownAll): a zero only a sub-agent's
+// request names is a zero there, while the main thread's kinds stay unrecorded.
+{
+  const file = join(base, "sub-zero.jsonl");
+  mkdirSync(join(base, "sub-zero", "subagents"), { recursive: true });
+  write(file, [result("t", "x", T0)]);
+  write(join(base, "sub-zero", "subagents", "agent-1.jsonl"), [answer({ id: "z", request: "z", at: T0 + 1000, usage: usage({ input: 10, output: 2 }) })]);
+  const s = takeSummary(summarize(file));
+  assert.deepEqual([s.requests, s.known, s.knownAll], [0, { input: false, write: false, read: false, output: false }, { input: true, write: true, read: true, output: true }]);
+}
+
+// A start that isn't a whole ms a Date can hold is no summary.
+{
+  const raw = summarize(write(join(base, "from-shape.jsonl"), [answer({ id: "f", request: "f", at: T0, usage: usage({ input: 10, w1: 5 }) })]));
+  assert.ok(takeSummary(raw));
+  assert.equal(takeSummary({ ...raw, cacheFrom: 1e30 }), null, "past what a Date holds");
+  assert.equal(takeSummary({ ...raw, cacheFrom: T0 + 0.5 }), null, "a part of a ms");
+  assert.equal(takeSummary({ ...raw, knownAll: { input: "yes" } }), null, "knownAll that isn't flags");
 }
 
 // A lifetime that isn't one of the two names, as a string, is no summary, and nothing throws.

@@ -213,5 +213,20 @@ const NOW = T0 + 2 * HOUR + 30000;
   ].join("\n") + "\n");
   const s = takeSummary(summarize(OMP_SCRIPT, file));
   assert.deepEqual([s.known.write, s.totals.write5m, s.known.output, s.outputs.map((one) => one.output)], [false, 50, true, [7]]);
+  assert.equal(s.knownAll.write, true, "the session's whole make-up names the sub-agents' writes");
+}
+// Only calls counted name kinds: an error's empty usage that names cache fields leaves them
+// unrecorded; zeros only a task result's usage names are recorded in the whole make-up alone.
+{
+  const own = (id, at, u) => entry(id, null, at, { type: "message", message: { role: "assistant", content: [], api: "anthropic-messages", provider: "anthropic", model: "claude-opus-5-5", usage: u, stopReason: "stop", timestamp: at } });
+  const file = join(base, "kinds-zero.jsonl");
+  writeFileSync(file, [
+    JSON.stringify({ type: "session", version: 3, id: "z", timestamp: iso(T0), cwd: "/w" }),
+    own("z1", T0 + 1000, { input: 10, output: 2, totalTokens: 12 }),
+    own("z2", T0 + 2000, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 }),
+    entry("zt", "z1", T0 + 3000, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [], details: { usage: usage(5, 5, 0, 0) }, isError: false, timestamp: T0 + 3000 } }),
+  ].join("\n") + "\n");
+  const s = takeSummary(summarize(OMP_SCRIPT, file));
+  assert.deepEqual([s.requests, s.known, s.knownAll], [1, { input: true, write: false, read: false, output: true }, { input: true, write: true, read: true, output: true }]);
 }
 console.log("ok");

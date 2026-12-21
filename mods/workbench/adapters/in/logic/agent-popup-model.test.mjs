@@ -244,7 +244,7 @@ function bodyWords(node, out = []) {
   const [writes, outputs] = m.lists;
   assert.deepEqual(writes.rows.map((row) => [row.time, row.why, row.right]), [["21:26", "added", "120K"], ["yesterday 20:50", "cold (est.)", "110K"], ["21:26", "compacted", "99K"]]);
   // Each reason short in the row, in full in its tooltip.
-  assert.equal(writes.rows[0].tip, "New context on a cache still kept\n21:26 · wrote 120,000 tokens\nwhole request 150,500 tokens · $1.20");
+  assert.equal(writes.rows[0].tip, "New context written to the cache\n21:26 · wrote 120,000 tokens\nwhole request 150,500 tokens · $1.20");
   assert.deepEqual(writes.rows.slice(1).map((row) => row.tip.split("\n")[0]), ["Wrote the cache again after it went cold (an estimate from the times)", "Right after a compaction"]);
   assert.equal(writes.tip, "3 times a request after the cache's lifetime wrote more than it read · 330K · writes $2.64");
   assert.deepEqual(outputs.rows.map((row) => [row.right, row.share]), [["4K", 1], ["2K", 0.5], ["1K", 0.25]], "a bar of the first row's output");

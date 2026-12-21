@@ -46,8 +46,14 @@ writeFileSync(join(far, ".claude.json"), "{}");
 let calls = [];
 // held: when set, the exec's answer waits for held.release().
 let held = null;
+// The machine's clock: its date prints the bar's clock moved by skew, ms, as date +%s does.
+let skew = 0;
+const bin = join(far, "bin");
+mkdirSync(bin);
+writeFileSync(join(bin, "date"), "#!/bin/sh\nprintf '%s\\n' \"$FAR_NOW\"\n");
+chmodSync(join(bin, "date"), 0o755);
 const run = (command, args) => {
-  const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: process.env.PATH, HOME: far } });
+  const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: far, FAR_NOW: String(Math.floor((clock + skew) / 1000)) } });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 let exec = async (command, args, options) => {
@@ -85,6 +91,25 @@ assert.deepEqual([values.tokens, values.limits], [null, null]);
 assert.ok(deadlines.length === 1 && deadlines[0].ms === REMOTE_MS && deadlines[0].stopped, "the deadline was let go once exec answered");
 // The state holds the last answer alone, not the record's lines.
 assert.deepEqual(Object.keys(state.record), ["last"]);
+
+// The machine's clock two minutes behind this computer's, or ahead: its record's times are by its
+// clock, and the cache is timed by this computer's, from when the request started here.
+for (const off of [-120000, 120000]) {
+  skew = off;
+  const there = await readRemoteAgent(port, null, agent, "far");
+  assert.deepEqual(agentValues(there, agent, clock).cache, { ttl: "1h", until: T0 - off + 3600000, left: 3600000 - 60000 - off }, `a clock off by ${off} ms`);
+}
+skew = 0;
+
+// A request line that holds a response's marks in its own fields is still the response's request
+// line: the parsed type decides, not the bytes.
+{
+  const odd = JSON.stringify({ type: "api-request", id: "r1", timestamp: iso(T0), cacheControl: [{ value: { type: "ephemeral", ttl: "1h" } }], params: { note: { type: "assistant", usage: 1 } } });
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0, [odd, answer("claude-opus-5-5"), ""].join("\n"));
+  const read = await readRemoteAgent(port, null, agent, "far");
+  assert.equal(agentValues(read, agent, clock).cache.until, T0 + 3600000, "the cache counts from the request's start");
+  session(".claude", 35780, "aaaa-1111", "/home/someone/app", T0);
+}
 
 // Of several account folders whose sessions/ name the pid, the session updated last; a folder
 // linked to another is the same one. The newer session's record has no answer yet: the name alone
@@ -221,7 +246,7 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   }
   let printed = 0;
   const there = { ...port, exec: async (command, args) => {
-    const r = spawnSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { PATH: process.env.PATH, HOME: many } });
+    const r = spawnSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { PATH: `${bin}:${process.env.PATH}`, HOME: many, FAR_NOW: String(Math.floor(clock / 1000)) } });
     printed = Buffer.byteLength(r.stdout ?? "");
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } };
@@ -255,7 +280,7 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   writeFileSync(join(shims, "wc"), "#!/bin/sh\necho 'wc: stdin: read error' >&2; exit 1\n");
   chmodSync(join(shims, "wc"), 0o755);
   const noSize = { ...port, exec: async (command, args) => {
-    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far } });
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${bin}:${process.env.PATH}`, HOME: far, FAR_NOW: String(Math.floor(clock / 1000)) } });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } };
   const locked = await readRemoteAgent(noSize, before, agent, "far");
@@ -280,7 +305,7 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   ].join("\n"));
   chmodSync(join(shims, "tail"), 0o755);
   const shimmed = { ...port, exec: async (command, args) => {
-    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far, TAIL_COUNT: count } });
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${bin}:${process.env.PATH}`, HOME: far, FAR_NOW: String(Math.floor(clock / 1000)), TAIL_COUNT: count } });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } };
   const short = await readRemoteAgent(shimmed, before, agent, "far");
@@ -305,7 +330,7 @@ assert.deepEqual([again.fail, calls.length], [null, 2]);
   ].join("\n"));
   chmodSync(join(shims, "tail"), 0o755);
   const shimmed = { ...port, exec: async (command, args) => {
-    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${process.env.PATH}`, HOME: far, TAIL_COUNT: count } });
+    const r = spawnSync(command, args, { encoding: "utf8", env: { PATH: `${shims}:${bin}:${process.env.PATH}`, HOME: far, FAR_NOW: String(Math.floor(clock / 1000)), TAIL_COUNT: count } });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   } };
   const late = await readRemoteAgent(shimmed, before, agent, "far");
