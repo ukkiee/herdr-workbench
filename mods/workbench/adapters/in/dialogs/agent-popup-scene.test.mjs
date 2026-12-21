@@ -511,6 +511,93 @@ let spec;
   popup.close();
 }
 
+// The keys, through the handler render puts on the popup. ←/→ move between the tabs and stop at
+// the ends; with a modifier they are another keystroke and do nothing. Tab walks the chart: the
+// newest cache write lit and read out in the axis's place, a frame over the row walked; ←/→,
+// Home/End move along the row and ↓ to the other; Tab or Shift-Tab again ends the walk, and ←/→
+// move the tabs again. The pointer on a bar wins over the keys, and leaving the chart clears the
+// bar. A tab change ends the walk; Today walks its days; Accounts has nothing to walk. Esc closes.
+{
+  execs = []; runs = []; closedOverlays = [];
+  const { popup, h } = openPopup(spec);
+  await h.after0();
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await h.settle();
+  const key = (keystroke) => view(popup.render(h.cx)).calls.on_key_down[0]({ key: keystroke.split("-").pop(), keystroke, modifiers: {} }, h.cx);
+  const shown = () => find(popup.render(h.cx), "agent-tab-").filter((n) => n.calls.aria_selected?.[0]).map((n) => n.calls.id[0]);
+  const axis = () => textOf(one(popup.render(h.cx), "agent-chart-axis"));
+  const read = (i, words) => new Date(T0 + i * 400 + (words.startsWith("Output") ? 200 : 0)).toTimeString().slice(0, 5) + " · " + words;
+  const framed = (id) => find(one(popup.render(h.cx), id), "agent-chart-walk").length;
+
+  assert.deepEqual(shown(), ["agent-tab-session"]);
+  key("left");
+  assert.deepEqual(shown(), ["agent-tab-session"], "the first tab stops ←");
+  key("right");
+  assert.deepEqual(shown(), ["agent-tab-today"]);
+  key("cmd-right");
+  key("shift-right");
+  assert.deepEqual(shown(), ["agent-tab-today"], "a modified → is not →");
+  key("right");
+  key("right");
+  assert.deepEqual(shown(), ["agent-tab-accounts"], "the last tab stops →");
+  key("left");
+  key("left");
+  assert.deepEqual(shown(), ["agent-tab-session"]);
+
+  assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "no frame before Tab");
+  key("tab");
+  assert.equal(axis(), read(44, "Cache write 2,000 tokens"), "Tab lights the newest bar of the first row");
+  assert.deepEqual(find(popup.render(h.cx), "agent-col-write-")[44].calls.bg, [COLORS.hover], "lit as the pointer lights it");
+  assert.deepEqual([framed("agent-bars-write"), framed("agent-bars-output")], [1, 0], "a frame over the row walked");
+  key("left");
+  assert.equal(axis(), read(43, "Cache write 2,000 tokens"));
+  assert.deepEqual(shown(), ["agent-tab-session"], "← moves the bar, not the tab");
+  key("home");
+  const notified = h.notified;
+  key("left");
+  assert.equal(h.notified, notified, "the first bar stops ←");
+  assert.equal(axis(), read(0, "Cache write 2,000 tokens"));
+  key("end");
+  key("down");
+  assert.equal(axis(), read(44, "Output 500 tokens"));
+  assert.deepEqual([framed("agent-bars-write"), framed("agent-bars-output")], [0, 1], "the frame follows the row");
+  key("cmd-left");
+  assert.equal(axis(), read(44, "Output 500 tokens"), "a modified ← moves nothing");
+  key("shift-tab");
+  assert.ok(one(popup.render(h.cx), "agent-chart-axis-from"), "Shift-Tab ends the walk: the axis's ends again");
+  assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0);
+  key("right");
+  assert.deepEqual(shown(), ["agent-tab-today"], "→ moves the tabs again");
+  key("left");
+
+  key("tab");
+  find(popup.render(h.cx), "agent-col-write-")[10].calls.on_hover[0](true, h.cx);
+  assert.equal(axis(), read(10, "Cache write 200,000 tokens · after a compaction"), "the pointer wins");
+  key("right");
+  assert.equal(axis(), read(11, "Cache write 2,000 tokens"), "the keys go on from the pointer's bar");
+  one(popup.render(h.cx), "agent-bars-write").calls.on_hover[0](false, h.cx);
+  assert.ok(one(popup.render(h.cx), "agent-chart-axis-from"), "leaving the chart clears the bar");
+  key("tab");
+  assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "Tab ends the walk");
+
+  key("tab");
+  press(find(popup.render(h.cx), "agent-tab-today")[0], h);
+  assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "a tab change ends the walk");
+  key("right");
+  assert.deepEqual(shown(), ["agent-tab-accounts"]);
+  key("tab");
+  assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "nothing to walk on Accounts");
+  key("left");
+  assert.deepEqual(shown(), ["agent-tab-today"]);
+  key("tab");
+  assert.equal(framed("agent-days"), 1, "Today walks its days");
+  assert.match(textOf(one(popup.render(h.cx), "agent-today-axis")), /^today · /);
+
+  key("escape");
+  assert.deepEqual(closedOverlays, ["overlay-1"]);
+  popup.close();
+}
+
 // Another session: nothing of the last one shows; its places are drawn faint until it is read.
 {
   runs = [];

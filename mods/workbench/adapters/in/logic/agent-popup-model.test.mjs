@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar } from "./agent-popup-model.js";
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
@@ -237,7 +237,7 @@ function bodyWords(node, out = []) {
   assert.deepEqual([m.read.value, m.read.share, m.read.tip], ["6M", "93.7% of all", "93.7% of all tokens · $1.20 at API list prices"]);
   assert.deepEqual([m.chart.title, m.chart.note, m.chart.legend, m.chart.sub], ["Main thread: 24 requests", "largest of every 8", "6 compactions", null]);
   assert.equal(m.chart.legendTip, t("status.agent.markTip") + " · last compaction 340K → 31K");
-  assert.equal(m.chart.tip, t("status.agent.chartTip") + "\n$0.20 a request on average · $0.50 in the last hour");
+  assert.equal(m.chart.tip, t("status.agent.chartTip") + "\n$0.20 a request on average · $0.50 in the last hour\n" + t("status.agent.chartKeys"));
   assert.deepEqual(m.chart.rows.map((row) => [row.kind, row.label, row.scale, row.bars.map((bar) => [Math.round(bar.share * 100) / 100, bar.marked])]),
     [["write", "Cache write", "max 120K", [[0.02, false], [1, false], [0.83, true]]], ["output", "Output", "max 4K", [[0.08, false], [0.23, false], [1, true]]]]);
   assert.deepEqual(m.chart.axis, { from: "20:50", mid: "request order", to: "23:10" });
@@ -389,7 +389,7 @@ function bodyWords(node, out = []) {
   };
   const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1", kind: "claude" }, null);
   assert.equal(kept.fail, null);
-  assert.match(sessionModel({ kept }, t, here + 60000).chart.tip, / · \$1\.00 in the last hour$/);
+  assert.match(sessionModel({ kept }, t, here + 60000).chart.tip, / · \$1\.00 in the last hour\nTab: read the bars by keyboard/);
 }
 
 // The usage tabs. Sums are [tokens, dollars, tokens without a list price].
@@ -459,7 +459,7 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual(m.chart.bars.slice(-2).map((bar) => [bar.today, bar.on]), [[false, false], [true, false]]);
   assert.deepEqual([m.chart.bars[26].share, m.chart.bars[28].share, m.chart.bars[29].share], [1, 2000 / 9e6, 1250000 / 9e6], "shares of the tallest day's tokens");
   assert.deepEqual([m.chart.bars[23], m.chart.bars[24].empty], [{ share: 0, empty: true, today: false, on: false }, false], "a day with nothing is a blank, a day with a little is not");
-  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use\nAmounts are at API list prices"]);
+  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use\nAmounts are at API list prices\nTab: read the bars by keyboard · ←/→: move"]);
   assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t, NOW).chart.axis, { text: "3 days ago · 9M tok · $12.30" });
   assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko"), NOW).chart.axis, { text: "오늘 · 토큰 1.3M · $4.50 + 정가 없는 토큰 3K" });
   assert.deepEqual(todayModel({ usage: kept(), bar: 23 }, t, NOW).chart.axis, { text: "6 days ago · 0 tok" });
@@ -514,12 +514,12 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   const slow = { fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" };
   const notKnown = [[{ done: false, progress: { files: 40, bytes: 2e10, left: 7.5e9 } }], [{ skipped: 1 }], [{ unreadable: 1 }], [{}, slow]];
   for (const [over, run] of notKnown) {
-    assert.equal(zero(over, run).chart.tip, "A blank day had no use in the records read\nAmounts are at API list prices", JSON.stringify(over));
+    assert.equal(zero(over, run).chart.tip, "A blank day had no use in the records read\nAmounts are at API list prices\nTab: read the bars by keyboard · ←/→: move", JSON.stringify(over));
     assert.deepEqual(zero(over, { ...run, bar: 1 }).chart.axis, { text: "today · Not known yet" }, JSON.stringify(over));
   }
-  assert.equal(none.chart.tip, "A blank day had no use\nAmounts are at API list prices");
+  assert.equal(none.chart.tip, "A blank day had no use\nAmounts are at API list prices\nTab: read the bars by keyboard · ←/→: move");
   assert.deepEqual(zero({}, { bar: 1 }).chart.axis, { text: "today · No use" });
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "빈칸은 읽은 기록에 사용 없음\n금액은 API 정가 환산", "tokens today, some records not read");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "빈칸은 읽은 기록에 사용 없음\n금액은 API 정가 환산\nTab: 키보드로 막대 보기 · ←/→: 옮기기", "tokens today, some records not read");
   // Some records not read after a run that failed for a long reason: the line says the records
   // first, as a long reason is cut at the line's end; the tooltip has the reason and the counts.
   const broken = { key: "status.usage.broken", args: { file: "/Users/someone/" + "deep/".repeat(40) + "usage-index.json" } };
@@ -948,6 +948,56 @@ const rowsOf = (m) => m.sums.rows;
   const sessions = [{ ...USAGE.sessions[0], start: evening.getTime() }];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, sessions } }) }, t, NOW);
   assert.match(m.sessions.rows[0].tip, / · started yesterday 21:26 · /);
+}
+
+// ←/→ between the tabs: the nearest tab that is not off that way, nothing past either end (no
+// wrapping), nothing when every tab is off.
+{
+  const tabs = (on, off = []) => ["session", "today", "accounts"].map((id) => ({ id, on: id === on, off: off.includes(id) }));
+  assert.deepEqual([stepTab(tabs("today"), -1), stepTab(tabs("today"), 1)], ["session", "accounts"]);
+  assert.equal(stepTab(tabs("session", ["today"]), 1), "accounts", "an off tab is passed over");
+  assert.equal(stepTab(tabs("accounts", ["today"]), -1), "session");
+  assert.equal(stepTab(tabs("session", ["today", "accounts"]), 1), null, "nothing to move to");
+  assert.deepEqual([stepTab(tabs("session"), -1), stepTab(tabs("accounts"), 1)], [null, null], "the ends stop");
+  const noNode = agentTabs("today", { key: "status.agent.noNode", args: {} }, t);
+  assert.deepEqual([stepTab(noNode, -1), stepTab(noNode, 1)], [null, null], "every tab off");
+  assert.throws(() => stepTab(tabs("today"), 0), TypeError);
+}
+
+// The bars the keyboard walks: This session's rows with bars, Today's days, none elsewhere.
+{
+  const bars = (n) => Array.from({ length: n }, () => ({ share: 1 }));
+  const session = { kind: "summary", chart: { rows: [{ kind: "write", bars: bars(45) }, { kind: "output", bars: [] }] } };
+  assert.deepEqual(chartLanes(session), [{ row: "write", count: 45 }], "a kind not recorded has no bars to walk");
+  assert.deepEqual(chartLanes({ kind: "today", chart: { bars: bars(3) } }), [{ row: null, count: 3 }]);
+  for (const kind of ["line", "skeleton", "accounts"]) assert.deepEqual(chartLanes({ kind }), [], kind);
+  assert.deepEqual(chartLanes({ kind: "today", chart: { bars: [] } }), []);
+  assert.equal(startBar([]), null);
+}
+
+// Walking Today's days: Tab lights the newest; ←/→ one day, stopping at both ends; Home/End the
+// first and the last; ↑/↓ stay; from no day (the pointer left the chart), any key lights the newest.
+{
+  const days = [{ row: null, count: 3 }];
+  assert.equal(startBar(days), 2);
+  assert.deepEqual(["left", "right", "home", "end", "up", "down"].map((key) => stepBar(days, 1, key)), [0, 2, 0, 2, 1, 1]);
+  assert.deepEqual([stepBar(days, 0, "left"), stepBar(days, 2, "right")], [0, 2], "the ends stop");
+  assert.deepEqual([stepBar(days, null, "left"), stepBar(days, 7, "left")], [2, 2], "from no day, the newest");
+  assert.throws(() => stepBar(days, 1, "pageup"), TypeError);
+}
+
+// Walking This session's two rows: the newest cache write first; ↓/↑ the same column of the other
+// row, stopping at the last and the first row.
+{
+  const rows = [{ row: "write", count: 45 }, { row: "output", count: 45 }];
+  assert.deepEqual(startBar(rows), { row: "write", i: 44 });
+  assert.deepEqual(stepBar(rows, { row: "write", i: 10 }, "down"), { row: "output", i: 10 });
+  assert.deepEqual(stepBar(rows, { row: "output", i: 10 }, "down"), { row: "output", i: 10 });
+  assert.deepEqual(stepBar(rows, { row: "write", i: 10 }, "up"), { row: "write", i: 10 });
+  assert.deepEqual(stepBar(rows, { row: "output", i: 10 }, "left"), { row: "output", i: 9 });
+  assert.deepEqual(stepBar(rows, { row: "output", i: 10 }, "home"), { row: "output", i: 0 });
+  assert.deepEqual(stepBar(rows, 3, "left"), { row: "write", i: 44 }, "a day's index is no bar of a row");
+  assert.deepEqual([walkedLane(rows, { row: "output", i: 0 }), walkedLane(rows, { row: "output", i: 45 }), walkedLane(rows, null)], [1, -1, -1]);
 }
 
 console.log("ok");

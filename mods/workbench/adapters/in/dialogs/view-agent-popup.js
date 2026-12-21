@@ -37,7 +37,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, BAR_KEYS, chartLanes, startBar, walkedLane, stepBar, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -116,8 +116,11 @@ export default class AgentPopup {
     this.target = p.target ?? { none: { key: "status.agent.noSession", args: {} } };
     this.head = p.head ?? null;
     this.tab = openingTab(p.tab);
-    // The bar under the pointer in the shown tab's chart, by index, or null.
+    // The bar lit in the shown tab's chart (sameBar's), or null, and what lit it: "pointer" or "keys".
     this.bar = null;
+    this.barBy = null;
+    // Whether the keyboard walks the shown chart's bars (Tab) rather than the tabs.
+    this.walking = false;
     // What an earlier popup kept for this session, drawn at once and read again by the first run
     // (agent-popup-model.js nextRun). Its stamp is left behind: the stamp sees sub-agent records
     // only by count, total size and newest time, so a popup's first run reads the records whole,
@@ -286,6 +289,7 @@ export default class AgentPopup {
     if (this.noNode || id === this.tab) return;
     this.tab = id;
     this.bar = null;
+    this.walking = false;
     cx.notify();
     this.tick(cx);
   }
@@ -295,7 +299,41 @@ export default class AgentPopup {
   point(bar, cx) {
     if (sameBar(this.bar, bar)) return;
     this.bar = bar;
+    this.barBy = "pointer";
     cx.notify();
+  }
+
+  // A key on the popup, other than Esc (Herdr's overlay.close takes that first and closes it).
+  // ←/→ move between the tabs; Tab walks the shown chart's bars, where ←/→, Home/End and ↑/↓ move
+  // the lit bar, until Tab or Shift-Tab again. A key with a modifier is another keystroke and none
+  // of these. lanes: chartLanes of the body drawn; tabs: agentTabs drawn. Whether it took the key.
+  keyDown(keystroke, lanes, tabs, cx) {
+    if (keystroke === "tab" || keystroke === "shift-tab") {
+      if (this.walking) {
+        this.walking = false;
+        if (this.barBy === "keys") this.bar = null;
+      } else {
+        if (keystroke === "shift-tab" || lanes.length === 0) return false;
+        this.walking = true;
+        this.bar = startBar(lanes);
+        this.barBy = "keys";
+      }
+      cx.notify();
+      return true;
+    }
+    if (this.walking && BAR_KEYS.includes(keystroke)) {
+      const next = stepBar(lanes, this.bar, keystroke);
+      if (!sameBar(next, this.bar)) {
+        this.bar = next;
+        this.barBy = "keys";
+        cx.notify();
+      }
+      return true;
+    }
+    if (keystroke !== "left" && keystroke !== "right") return false;
+    const id = stepTab(tabs, keystroke === "left" ? -1 : 1);
+    if (id !== null) this.pick(id, cx);
+    return true;
   }
 
   // The sums drawn are of the day the helper read them on: when that day ends the tab is drawn
@@ -344,26 +382,34 @@ export default class AgentPopup {
         : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
     this.turnAt = this.tab === "accounts" || this.tab === "session" ? body.turn ?? null : null;
     const summary = headSummary({ tab: this.tab, summary: this.kept?.summary ?? null, recalled: this.recalledSummary });
-    const model = { head: popupHead(this.head, summary, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body, marks: agentMarks() };
+    // A tab drawn without bars (its first read, a failure, a chart of none) ends the walk.
+    const lanes = chartLanes(body);
+    if (lanes.length === 0) this.walking = false;
+    const walk = this.walking ? lanes[Math.max(0, walkedLane(lanes, this.bar))].row : undefined;
+    const model = { head: popupHead(this.head, summary, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body, marks: agentMarks(), walk };
     return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, cx) => this.point(bar, cx))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
-        if (e.key !== "escape") return;
-        closeOverlay(this.overlay);
-        cx.stop_propagation();
+        if (e.key === "escape") {
+          closeOverlay(this.overlay);
+          cx.stop_propagation();
+          return;
+        }
+        if (this.keyDown(e.keystroke, lanes, model.tabs, cx)) cx.stop_propagation();
       });
   }
 }
 
-// The popup for a model ({ head, icon, tabs, body, marks }: agent-popup-model.js popupHead,
+// The popup for a model ({ head, icon, tabs, body, marks, walk }: agent-popup-model.js popupHead,
 // agentTabs, and sessionModel, todayModel or accountsModel; icon the bar's head, for the agent's
-// icon; marks agentMarks', the agents' icons for Accounts, absent for none). pick(id, cx): a press on a tab that
+// icon; marks agentMarks', the agents' icons for Accounts, absent for none; walk, while the keyboard
+// walks the chart, the lane it is on: This session's kind, null for Today's days; absent when it doesn't). pick(id, cx): a press on a tab that
 // is not off. point(bar, cx): the pointer came onto a chart's bar (its index) or left the chart (null).
 export function agentPopupElement(t, model, font, pick, point = () => {}) {
   return v_flex().id("agent-popup").w(AGENT_POPUP.width).h(AGENT_POPUP.height).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
     .child(headElement(t, model.head, model.icon, font))
     .child(tabsElement(t, model.tabs, pick))
-    .child(bodyElement(t, model.body, font, point, model.marks ?? {}));
+    .child(bodyElement(t, model.body, font, point, model.marks ?? {}, model.walk));
 }
 
 function headElement(t, head, icon, font) {
@@ -391,14 +437,14 @@ function tabsElement(t, tabs, pick) {
       .child(tab.label)));
 }
 
-function bodyElement(t, body, font, point, marks) {
+function bodyElement(t, body, font, point, marks, walk) {
   if (body.kind === "line") {
     return v_flex().id("agent-popup-line").h(BODY_H).flex_none().px(PAD).items_center().justify_center().text_color(t.muted)
       .when(body.dim, (el) => el.opacity(0.8))
       .child(div().text_center().child(body.text));
   }
   if (body.kind === "skeleton") return skeletonElement(t, body);
-  if (body.kind === "today") return todayElement(t, body, font, point);
+  if (body.kind === "today") return todayElement(t, body, font, point, walk);
   if (body.kind === "accounts") return accountsElement(t, body, font, marks);
   // The note (a failed rerun) comes first, in the warning color, its reason in its tooltip. Then
   // the context and the cache side by side, the new tokens beside the cache's reads, the chart,
@@ -409,7 +455,7 @@ function bodyElement(t, body, font, point, marks) {
       .child(contextElement(t, body.context, font))
       .child(cacheElement(t, body.cache)))
     .child(mixRow(t, body.fresh, body.read, font))
-    .child(sessionChart(t, body.chart, font, point))
+    .child(sessionChart(t, body.chart, font, point, walk))
     .child(h_flex().id("agent-session-lists").flex_none().gap(PAD).items_start().min_w(0)
       .children(body.lists.map((list) => sessionList(t, list, font))));
 }
@@ -491,7 +537,7 @@ function mixRow(t, fresh, read, font) {
 // the sub-agents' tokens apart, and at the right the compactions' legend (a square of the mark's
 // color with the words). Under it a row of bars a kind, its name and scale on the left, each bar
 // in a column as tall as the row that the pointer reads; under them the axis.
-function sessionChart(t, chart, font, point) {
+function sessionChart(t, chart, font, point, walk) {
   const mark = t[MARK_COLOR] ?? t.accent;
   return v_flex().id("agent-chart").flex_none().gap(TITLE_GAP)
     .child(h_flex().id("agent-chart-head").h(ROW_H).flex_none().gap(8).items_center().min_w(0)
@@ -505,11 +551,11 @@ function sessionChart(t, chart, font, point) {
         .child(div().id("agent-legend-mark").size(8).flex_none().rounded(1).bg(mark))
         .child(div().flex_none().child(chart.legend)))))
     .child(v_flex().flex_none().gap(2)
-      .children(chart.rows.map((row) => peakRow(t, row, font, point, mark)))
+      .children(chart.rows.map((row) => peakRow(t, row, font, point, mark, walk === row.kind)))
       .child(axisElement(t, "agent-chart-axis", chart.axis, SCALE_W)));
 }
 
-function peakRow(t, row, font, point, mark) {
+function peakRow(t, row, font, point, mark, walked) {
   const color = t[KIND_COLORS[row.kind]] ?? t.accent;
   return h_flex().id("agent-row-" + row.kind).h(PEAK_H).flex_none().items_end().min_w(0)
     .child(v_flex().id("agent-scale-" + row.kind).w(SCALE_W).h(PEAK_H).flex_none().pr(6).justify_center()
@@ -520,8 +566,13 @@ function peakRow(t, row, font, point, mark) {
       .children(row.bars.map((bar, i) => v_flex().id("agent-col-" + row.kind + "-" + i).flex_1().min_w(0).h(PEAK_H).justify_end().rounded(1)
         .when(bar.on, (el) => el.bg(t.hover))
         .on_hover((over, cx) => { if (over) point({ row: row.kind, i }, cx); })
-        .child(div().id("agent-bar-" + row.kind + "-" + i).h(Math.max(1, Math.round(bar.share * PEAK_H))).w_full().rounded(1).bg(bar.marked ? mark : color)))));
+        .child(div().id("agent-bar-" + row.kind + "-" + i).h(Math.max(1, Math.round(bar.share * PEAK_H))).w_full().rounded(1).bg(bar.marked ? mark : color))))
+      .when(walked, (el) => el.relative().child(walkFrame(t))));
 }
+
+// The frame around the bars the keyboard walks. Laid over them rather than as their border, so the
+// bars keep their place and the tab its height when the walk starts and ends.
+const walkFrame = (t) => div().id("agent-chart-walk").absolute().inset_0().rounded(2).border(1).border_color(t.accent);
 
 // A list: its title semibold with how many rows it shows, what it ranks by in its tooltip; then a
 // card of rows: the time muted, the reason (after a compaction in the mark's color) or a bar of the
@@ -637,7 +688,7 @@ function noteElement(t, id, note) {
 // a day with nothing a blank; under them the first day's word with a circled "i" saying what a
 // blank means, and today's, or the day under the pointer read out. Then the projects and the
 // sessions side by side.
-function todayElement(t, body, font, point) {
+function todayElement(t, body, font, point, walk) {
   const { chart } = body;
   return v_flex().id("agent-today").h(BODY_H).flex_none().px(PAD).py(10).gap(BLOCK_GAP).overflow_hidden()
     .when(Boolean(body.note), (el) => el.child(tip(warnElement(t, "agent-usage-note", body.note), body.noteTip, "agent-usage-note")))
@@ -650,7 +701,8 @@ function todayElement(t, body, font, point) {
             .when(bar.on, (el) => el.bg(t.hover))
             .on_hover((over, cx) => { if (over) point(i, cx); })
             .when(!bar.empty, (el) => el.child(div().id("agent-day-" + i).h(Math.max(1, Math.round(bar.share * DAYS_H))).w_full().rounded(1).bg(t.accent)
-              .when(!bar.today, (day) => day.opacity(PAST_DAY)))))))
+              .when(!bar.today, (day) => day.opacity(PAST_DAY))))))
+          .when(walk === null, (el) => el.relative().child(walkFrame(t))))
         .child(todayAxis(t, chart))))
     .when(body.projects.rows.length > 0 || body.sessions.rows.length > 0, (el) => el.child(h_flex().id("agent-today-lists").flex_none().gap(PAD).items_start()
       .child(todayList(t, "agent-projects", body.projects, font))

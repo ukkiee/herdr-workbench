@@ -70,6 +70,65 @@ export function agentTabs(tab, noNode, t) {
   return AGENT_TABS.map((id) => ({ id, label: t(TAB_WORDS[id]), on: id === tab, off: Boolean(noNode) }));
 }
 
+// stepTab(tabs, dir) → the id of the tab ← (dir -1) or → (dir 1) moves to from the one shown:
+// the nearest that is not off that way, or null at the end (the keys don't wrap). tabs: agentTabs'.
+// A TypeError for another dir.
+export function stepTab(tabs, dir) {
+  if (dir !== 1 && dir !== -1) throw new TypeError("not a direction: " + String(dir));
+  const at = tabs.findIndex((one) => one.on);
+  if (at < 0) return null;
+  for (let i = at + dir; i >= 0 && i < tabs.length; i += dir) if (!tabs[i].off) return tabs[i].id;
+  return null;
+}
+
+// ---- Walking a chart's bars by keyboard (view-agent-popup.js): Tab starts on the last bar.
+// The keys that move the bar while the keyboard walks a chart.
+export const BAR_KEYS = ["left", "right", "home", "end", "up", "down"];
+
+// chartLanes(body) → the rows of bars the keyboard can walk in a body (sessionModel's or
+// todayModel's): [{ row, count }], row This session's kind, or null for Today's days. [] for a
+// body without bars: a line, a skeleton, Accounts, or a chart of none (a kind not recorded has none).
+export function chartLanes(body) {
+  if (body?.kind === "summary") return body.chart.rows.filter((row) => row.bars.length > 0).map((row) => ({ row: row.kind, count: row.bars.length }));
+  if (body?.kind === "today") return body.chart.bars.length > 0 ? [{ row: null, count: body.chart.bars.length }] : [];
+  return [];
+}
+
+// A bar of a lane as the models take it (sameBar's): Today's an index, This session's { row, i }.
+const barOf = (lane, i) => (lane.row === null ? i : { row: lane.row, i });
+
+// startBar(lanes) → the bar Tab lights: the last (newest) of the first lane; null without lanes.
+export function startBar(lanes) {
+  return lanes.length ? barOf(lanes[0], lanes[0].count - 1) : null;
+}
+
+// walkedLane(lanes, bar) → the index in lanes of bar's lane, or -1 when bar is none of their bars
+// (null, a bar past the end after a new summary, the other tab's kind).
+export function walkedLane(lanes, bar) {
+  const row = bar !== null && typeof bar === "object" ? bar.row : null;
+  const i = typeof bar === "number" ? bar : bar?.i;
+  const lane = lanes.findIndex((one) => one.row === row);
+  return lane >= 0 && Number.isInteger(i) && i >= 0 && i < lanes[lane].count ? lane : -1;
+}
+
+// stepBar(lanes, bar, key) → the bar key (one of BAR_KEYS) moves to: ←/→ one bar, Home/End the
+// first and the last, ↑/↓ the same column of the lane above or below; bar itself at an end (no
+// wrapping). From no bar of the lanes (the pointer left the chart), any of them lights startBar.
+// A TypeError for another key.
+export function stepBar(lanes, bar, key) {
+  if (!BAR_KEYS.includes(key)) throw new TypeError("not a bar key: " + String(key));
+  const lane = walkedLane(lanes, bar);
+  if (lane < 0) return startBar(lanes);
+  const i = typeof bar === "number" ? bar : bar.i;
+  const last = lanes[lane].count - 1;
+  if (key === "up" || key === "down") {
+    const next = Math.min(lanes.length - 1, Math.max(0, lane + (key === "up" ? -1 : 1)));
+    return barOf(lanes[next], Math.min(i, lanes[next].count - 1));
+  }
+  const to = key === "home" ? 0 : key === "end" ? last : Math.min(last, Math.max(0, i + (key === "left" ? -1 : 1)));
+  return barOf(lanes[lane], to);
+}
+
 // agentHead(items) → what the Agent popup's header shows of the bar's Agent items
 // (status-read.js statusItems): { name, effort, agent, icon, tint, version, tokens, cost }, each
 // null when its item has no value; null when the model item has none.
@@ -324,6 +383,7 @@ function chartPart(summary, bar, when, now, t) {
     tip.push(t("status.agent.averages", { average, hour: amountOf(hour, unit) }));
   }
   const last = summary.compactions[summary.compactions.length - 1];
+  tip.push(t("status.agent.chartKeys"));
   const legendTip = [t("status.agent.markTip")];
   if (last?.pre && last?.post) legendTip.push(t("status.agent.lastCompaction", { pre: compact(last.pre), post: compact(last.post) }));
   const subAmount = sub.cost === null ? tokenWords(sub.tokens, t) : t("status.agent.total", { n: sub.tokens, tokens: compact(sub.tokens), cost: money(sub.cost) });
@@ -509,7 +569,7 @@ export function todayModel(view, t, now) {
     chart: {
       bars: days.map((one, i) => ({ share: share(one[0], most), empty: one[0] === 0, today: i === last, on: i === on })),
       axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayRead(on) },
-      tip: t(whole ? "status.usage.chartTip" : "status.usage.chartTipRead") + "\n" + t("status.usage.chartMoney"),
+      tip: [t(whole ? "status.usage.chartTip" : "status.usage.chartTipRead"), t("status.usage.chartMoney"), t("status.usage.chartKeys")].join("\n"),
     },
     projects: listOf("projects", usage.projects, usage.moreProjects, (one) => projectRow(one, view.home, t), t),
     sessions: listOf("sessions", usage.sessions, usage.moreSessions, (one, i, all) => sessionRow(one, all, view.home, now, t), t),
