@@ -92,9 +92,13 @@ const dayStart = (ms, plus = 0) => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus).getTime();
 };
+// daysAhead(at, now) → local days from now's day to at's: 0 today, 1 tomorrow. Rounded, as a day
+// across a clock change is 23 or 25 hours long.
+export const daysAhead = (at, now) => Math.round((dayStart(at) - dayStart(now)) / 86400000);
 const resetWords = (at, now, t) => {
-  if (dayStart(at) === dayStart(now)) return clock(at);
-  if (dayStart(at) === dayStart(now, 1)) return t("status.resetTomorrow", { time: clock(at) });
+  const n = daysAhead(at, now);
+  if (n === 0) return clock(at);
+  if (n === 1) return t("status.resetTomorrow", { time: clock(at) });
   return t("status.resetOn", { date: formatMonthDay(at, t.lang), time: clock(at) });
 };
 // Limits used this much warn, and this much more show in the bad color.

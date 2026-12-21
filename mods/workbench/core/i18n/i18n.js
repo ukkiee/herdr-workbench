@@ -164,6 +164,10 @@ const MONTH_DAY = {
   en: (d) => `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]} ${d.getDate()}`,
   ko: (d) => `${d.getMonth() + 1}월 ${d.getDate()}일`,
 };
+const WEEKDAY = {
+  en: (d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()],
+  ko: (d) => ["일", "월", "화", "수", "목", "금", "토"][d.getDay()],
+};
 const WORDS = {
   en: { moments: "Moments ago", minutes: (n) => `${n} ${n === 1 ? "minute" : "minutes"} ago`, today: "Today", yesterday: "Yesterday", sep: ", " },
   ko: { moments: "방금 전", minutes: (n) => `${n}분 전`, today: "오늘", yesterday: "어제", sep: " " },
@@ -180,6 +184,11 @@ export function formatDateTime(seconds, lang) {
 // formatMonthDay(ms, lang) → the local month and day without the year: "Dec 19" | "12월 19일".
 export function formatMonthDay(ms, lang) {
   return MONTH_DAY[known(lang)](new Date(ms));
+}
+
+// formatWeekday(ms, lang) → the local day of the week, short: "Wed" | "수".
+export function formatWeekday(ms, lang) {
+  return WEEKDAY[known(lang)](new Date(ms));
 }
 
 // formatDay(seconds, lang, now?) → the local day: "Today" | "오늘", "Yesterday" | "어제",
