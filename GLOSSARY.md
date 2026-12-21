@@ -271,6 +271,10 @@ _Avoid_: 프로필, 설정 폴더, config dir
 Agent 항목을 누르면 그 위에 뜨는 560×470 팝업. 머리줄에 에이전트 아이콘, 모델과 effort, 에이전트와 버전, 세션의 토큰과 금액을 두고, 이 세션(This session), 오늘(Today), 계정(Accounts) 세 탭을 둔다. 탭의 값은 node 도우미가 읽어 요약만 돌려준다. node가 없으면 세 탭이 모두 꺼진다.
 _Avoid_: 사용량 창, 에이전트 창
 
+**New tokens**(새 토큰):
+이 세션 탭에서 세션이 새로 보낸 토큰: 캐시 밖 입력, 캐시 쓰기, 출력의 합(`agent-popup-model.js` `FRESH_KINDS`). 캐시 읽기는 같은 컨텍스트를 요청마다 다시 세는 것이라 빼고 옆에 따로 둔다.
+_Avoid_: 총 토큰(캐시 읽기를 품은 합과 헷갈림)
+
 **Node helper**(node 도우미):
 mod가 쥐기에 너무 큰 기록을 읽어 JSON 한 줄의 요약만 돌려주는 스크립트. `sh -c`가 `node`를 찾아 `node -e`로 돌리며, 설치하거나 남기는 파일이 없다. 기계마다 한 번에 하나, 사본의 시계로 상한, 출력 크기 상한을 둔다(`node-helper.js`). 이 세션 탭의 세션 도우미(`session-helper.js`)와 Usage index의 색인 도우미(`usage-index.js`)가 있다.
 _Avoid_: 데몬, 백그라운드 프로세스(상주하지 않음)
