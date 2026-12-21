@@ -493,7 +493,8 @@ function windowName(id, t) {
   return parts ? t(NAME_UNITS[parts[2]], { n: Number(parts[1]) }) : id;
 }
 // forecastOf(one, fetchedAt, now, t) → { kind, text } or null:
-//   "reset"    the whole limit isn't reached before the reset: the share used by then
+//   "reset"    the whole limit isn't reached before the reset: the share left by then, as the rows
+//              count it (leftPercent)
 //   "out"      it is reached after now and before the reset: how long until then
 //   "unknown"  it was reached before now by that pace: whether it ran out isn't known
 // null without a length or a reset, once the reset has passed, at all of the limit used, or for a
@@ -501,7 +502,7 @@ function windowName(id, t) {
 function forecastOf(one, fetchedAt, now, t) {
   const pace = one.resetsAt !== null && one.resetsAt > now ? paceOf(one, fetchedAt) : null;
   if (!pace) return null;
-  if (pace.out >= one.resetsAt) return { kind: "reset", text: t("status.usage.atReset", { percent: Math.round(pace.atReset * 100) }) };
+  if (pace.out >= one.resetsAt) return { kind: "reset", text: t("status.usage.atReset", { percent: leftPercent(pace.atReset) }) };
   if (pace.out > now) return { kind: "out", text: t("status.usage.runsOut", { time: durationWords(pace.out - now, t) }) };
   return { kind: "unknown", text: t("status.usage.outUnknown") };
 }
@@ -560,29 +561,38 @@ export function resetTime(at, now, t) {
 
 // What a window past its reset shows in place of its share.
 const NO_SHARE = "—";
+// The whole percent of a limit left: 100 less the percent used as the Status bar's limits tooltip
+// rounds it (status-face.js percent), so the two screens' numbers of a window add up to 100. Kept
+// within 0 to 100, as a share read can pass the limit.
+const leftPercent = (used) => 100 - Math.min(100, Math.max(0, percentOf(used)));
 // A limit window's row: { name, share, percent, tone, time, forecast, out, past, tip }. name the
-// window in a word, a model's own limit its model's name; share the bar's fill (at most 1); tone the
-// Status bar's warning color, null below it; time its reset (resetTime), "" without one; forecast
-// forecastOf's; out its words when it runs out before the reset ("out"), else null. tip the window in full,
-// the share used, the reset and any forecast: the forecasts other than "out" show there only.
-// Once the reset has passed the value read is of a window that ended (past): an empty bar, a dash
-// for the share and "reset" for the time, the share before in the tip, so the old share doesn't
-// pass for the use now. fetchedAt: when the limits were read.
+// window in a word, a model's own limit its model's name; share the bar's fill, the share left
+// (leftPercent, so the bar and the number agree), full when none is used; percent the percent left;
+// tone the Status bar's warning color for the same window, null below it: the Status bar warns by
+// the share used (limitTone), so the color here goes by 100 less the percent left; time its reset
+// (resetTime), "" without one; forecast forecastOf's; out its words when it runs out before the
+// reset ("out"), else null. tip the window in full, the share left, the reset and any forecast: the
+// forecasts other than "out" show there only.
+// Once the reset has passed the value read is of a window that ended (past): a dash for the share
+// and "reset" for the time, the share left before in the tip, so the old share doesn't pass for the
+// use now; the screen draws it apart from a window with nothing left. fetchedAt: when the limits
+// were read.
 function windowRow(one, model, fetchedAt, now, t) {
   const span = windowName(one.id, t);
   const full = model ? t("status.usage.windowModel", { model, span }) : span;
   const name = model ?? span;
   if (one.resetsAt !== null && one.resetsAt <= now) {
     return { name, share: 0, percent: NO_SHARE, tone: null, time: t("status.usage.wasReset"), forecast: null, out: null, past: true,
-      tip: [full, t("status.usage.before", { percent: percentOf(one.used) }), t("status.usage.sinceReset")].join(" · ") };
+      tip: [full, t("status.usage.before", { percent: leftPercent(one.used) }), t("status.usage.sinceReset")].join(" · ") };
   }
   const forecast = forecastOf(one, fetchedAt, now, t);
   const time = one.resetsAt === null ? "" : resetTime(one.resetsAt, now, t);
-  const tip = [t("status.usage.used", { name: full, percent: percentOf(one.used) })];
+  const left = leftPercent(one.used);
+  const tip = [t("status.usage.left", { name: full, percent: left })];
   if (time) tip.push(t("status.usage.resetsAt", { time }));
   if (forecast) tip.push(forecast.text);
   return {
-    name, share: Math.min(1, Math.max(0, one.used)), percent: percentOf(one.used) + "%", tone: limitTone(one.used), time,
+    name, share: left / 100, percent: left + "%", tone: limitTone((100 - left) / 100), time,
     forecast, out: forecast?.kind === "out" ? forecast.text : null, past: false, tip: tip.join(" · "),
   };
 }
@@ -629,7 +639,8 @@ const tableOf = (one) => (USAGE_SPANS.some((span) => one[span][0] > one[span][2]
 //     foot: { start, none, notes }, turn }
 // turn: the first time after now a card drawn changes by the clock alone (limitsTurn), when the
 // tab is to be drawn again; null for none.
-// limits.hint says how the forecasts are made, for the title's tooltip; sums.hint that the money
+// limits.title says the rows' shares are what is left; limits.hint, for its tooltip, that they are as
+// of each reading, how the forecasts are made, and that the Status bar shows the share used; sums.hint that the money
 // is apart from what a subscription bills. tables: SUM_TABLES' with any rows, each row in one of
 // them (tableOf), kind its agent, whose icon goes before the label; named the label after the
 // agent's short name, for a row drawn without the agent's icon, so two agents' rows of the same
@@ -675,7 +686,7 @@ export function accountsModel(view, t, now) {
     .map(([id, title]) => ({ id, title: t(title), heads, tips: id === "money" ? moneyTips : USAGE_SPANS.map(() => null), rows: rows[id] }));
   return {
     kind: "accounts", note: usageNote(usage, fail, t),
-    limits: cards.length ? { title: t("status.item.limits"), hint: t("status.usage.limitsHint"), accounts: cards } : null,
+    limits: cards.length ? { title: t("status.usage.limitsTitle"), hint: t("status.usage.limitsHint"), accounts: cards } : null,
     sums: { title: t("status.usage.sumsTitle"), hint: t("status.usage.sumsHint"), tables },
     foot: { start: startWords(usage, t), none: dashed ? t("status.usage.noUse") : null, notes },
     turn,

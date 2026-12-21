@@ -1331,18 +1331,20 @@ Claude Code agent after it, the tokens count on from where they were.
     use, never `$0.00`; then the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each. Open across midnight, the tab drops the day before's sums
     at midnight and reads again.
-  - **Accounts**: first each account's usage limits, in a card per account: the agent's icon, the
+  - **Accounts**: first what is left of each account's usage limits, under `Limits left`, in a card per account: the agent's icon, the
     account's folder, the plan, and how old the values are (`2 days ago`) only once they are over 30
     minutes old. A row a window: its name (`Weekly`, `5-hour`, or the model's name, `Fable`, when
-    Claude Code keeps a model's own weekly limit), a bar of the share used, the share (`42%`), and
+    Claude Code keeps a model's own weekly limit), a bar of the share left, full when none is used, the
+    share left (`58%`; the Status bar shows the share used, so the same window reads `42%` there), and
     when it resets by the day (`today 06:56`, `tomorrow 06:56`, `Wed 06:56`, later the date). When,
     at the pace up to when the value was read, the limit runs out before the reset, the row says so
     in yellow (`runs out in about 3h 10m`); every forecast is in the row's tooltip with the share and
-    the reset: `about 80% at the reset`, or `may have run out by now` when at that pace it ran out
+    the reset: `about 20% left at reset`, or `may have run out by now` when at that pace it ran out
     after the value was read. The circled `i` by the title says the forecasts are estimates; there is
-    none in the window's first 10%. A window whose reset has passed shows an empty bar, `—` and
-    `reset`, with the share before in its tooltip (`was 4%`). The bar and the share turn yellow from
-    75% and red from 90%, as on the Status bar. When a read of an account's limits fails, the reason
+    none in the window's first 10%. A window whose reset has passed shows `—` and `reset` with no bar,
+    so it doesn't read as one with nothing left, and the share left before in its tooltip (`4% left
+    before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, as the
+    Status bar does from 75% and 90% used. When a read of an account's limits fails, the reason
     shows under the values read before, whole in its tooltip. Under the limits, the sums per account, today, 7 days, 30
     days and all, apart from what a subscription bills: an account with any sum at a list price, or
     with no use at all, under `At API list prices`, one with tokens and no list price under `Tokens

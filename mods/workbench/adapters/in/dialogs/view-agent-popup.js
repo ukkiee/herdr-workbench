@@ -606,7 +606,7 @@ function footElement(t, foot) {
     .children(foot.notes.map((note, i) => line("agent-accounts-foot-" + i).child(note)));
 }
 
-// The accounts' limits: the title with a circled "i" whose tooltip says how the forecasts are made,
+// The accounts' limits: the title with a circled "i" whose tooltip says what the shares are and how the forecasts are made,
 // then a card an account (accountCard).
 function limitsElement(t, limits, font, marks) {
   return v_flex().id("agent-limits").flex_none().gap(CARD_TITLE_GAP)
@@ -635,15 +635,16 @@ function accountCard(t, account, i, font, marks) {
     .when(Boolean(account.fail), (el) => el.child(tip(noteElement(t, "agent-limit-fail-" + i, account.fail), account.fail, "agent-limit-fail-" + i)));
 }
 
-// A window's row, its whole reading in the tooltip: the name, the bar and the share in the Status
-// bar's warning colors (the accent below them), the words of running out in the warning color when
-// the forecast says so, and the reset, muted. A window past its reset: the name, an empty bar, the
-// dash and the words for a reset, all muted.
+// A window's row, its whole reading in the tooltip: the name, the bar filled by the share left and
+// the share left in the Status bar's warning colors (the accent above them), the words of running out
+// in the warning color when the forecast says so, and the reset, muted. A window past its reset: the
+// name, the dash and the words for a reset, all muted, and no groove where the bar goes, only its
+// room: an empty groove is what a window with nothing left shows.
 function limitRow(t, one, key, font) {
   const tone = one.past ? t.muted : one.tone ? t[TONE_COLORS[one.tone]] ?? t.accent : t.accent;
   return tip(h_flex().h(METER_H).flex_none().gap(METER_GAP).items_center().min_w(0), one.tip, "agent-limit-" + key)
     .child(div().id("agent-limit-name-" + key).w(LIMIT_NAME_W).flex_none().truncate().when(one.past, (el) => el.text_color(t.muted)).child(one.name))
-    .child(div().id("agent-limit-bar-" + key).flex_1().min_w(0).h(LIMIT_BAR_H).rounded(3).overflow_hidden().bg(t.border)
+    .child(div().id("agent-limit-bar-" + key).flex_1().min_w(0).h(LIMIT_BAR_H).rounded(3).overflow_hidden().when(!one.past, (el) => el.bg(t.border))
       .when(one.share > 0, (el) => el.child(div().id("agent-limit-fill-" + key).h(LIMIT_BAR_H).w(Math.round(one.share * 1000) / 10 + "%").rounded(3).bg(tone))))
     .child(div().id("agent-limit-percent-" + key).w(LIMIT_PCT_W).flex_none().text_right().font_family(font ?? "JetBrains Mono").text_color(tone).child(one.percent))
     .when(Boolean(one.out), (el) => el.child(div().id("agent-limit-out-" + key).flex_none().text_color(t[OUT_COLOR] ?? t.foreground).child(one.out)))

@@ -644,16 +644,17 @@ let spec;
   assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
 }
 
-// A limit's row: the window's name, the bar, the share, the words of running out when the forecast
-// says so, and the reset by its day, the whole reading in its tooltip; from 75% and 90% the Status
-// bar's colors on the bar and the share, the accent below; running out in the warning color. Past
-// its reset: an empty bar, a dash and "reset", muted. A stale account says how old its values are.
-// In en and ko the longest row fits its card.
+// A limit's row: the window's name, the bar, the share left, the words of running out when the
+// forecast says so, and the reset by its day, the whole reading in its tooltip; from 25% and 10% left
+// the Status bar's colors on the bar and the share, the accent above; running out in the warning
+// color. Past its reset: a dash and "reset", muted, and no groove, apart from a window with nothing
+// left. A stale account says how old its values are. In en and ko the longest row fits its card.
 {
   const MIN = 60000;
   for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
-    const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN }];
+    const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN },
+      { id: "1d", used: 1, resetsAt: clock + 150 * MIN }];
     // The model's own 7-day limit read with 23 hours 59 minutes left at 87%: a forecast of running
     // out in hours and minutes, the longest words a row holds.
     const scoped = [{ id: "7d", model: "Sonnet", used: 0.87, resetsAt: clock + (23 * 60 + 59) * MIN }];
@@ -666,36 +667,41 @@ let spec;
     const area = one(drawn, "agent-accounts-rows"), box = one(drawn, "agent-limit-account-0");
     const width = AGENT_POPUP.width - 2 * area.calls.px[0] - 2 * box.calls.px[0] - 2 * box.calls.border[0];
     const title = one(drawn, "agent-limits~title");
-    assert.deepEqual([textOf(title), title.calls.tooltip[0]], [tr("status.item.limits") + "i", tr("status.usage.limitsHint")], "how the forecasts are made, behind the i");
+    assert.deepEqual([textOf(title), title.calls.tooltip[0]], [tr("status.usage.limitsTitle") + "i", tr("status.usage.limitsHint")], "how the forecasts are made, behind the i");
     assert.deepEqual([textOf(one(drawn, "agent-limit-plan-0")), find(drawn, "agent-limit-age-0").length], ["Ultra", 0], "the plan in its pill; fresh values say no age");
     assert.equal(textOf(one(drawn, "agent-limit-age-1")), tr("status.usage.ago", { age: tr("status.ageHours", { n: 1 }) }), "an hour old: stale, so it says so");
     const out = one(drawn, "agent-limit-0-0");
     assert.equal(textOf(one(out, "agent-limit-name-0-0")), lang === "en" ? "5-hour" : "5시간");
-    assert.equal(textOf(one(out, "agent-limit-percent-0-0")), "92%");
+    assert.equal(textOf(one(out, "agent-limit-percent-0-0")), "8%");
     assert.deepEqual(one(out, "agent-limit-percent-0-0").calls.text_right, []);
     assert.deepEqual(one(out, "agent-limit-fill-0-0").calls.bg, [COLORS.ansi1]);
-    assert.deepEqual(one(out, "agent-limit-fill-0-0").calls.w, ["92%"]);
+    assert.deepEqual(one(out, "agent-limit-fill-0-0").calls.w, ["8%"]);
     assert.deepEqual(one(out, "agent-limit-percent-0-0").calls.text_color, [COLORS.ansi1]);
     // 150 of 300 minutes gone at 92%: all of it 163.04 minutes after the start, minutes rounded up.
     assert.equal(textOf(one(out, "agent-limit-out-0-0")), tr("status.usage.runsOut", { time: tr("status.usage.spanMinutes", { m: 14 }) }));
     assert.deepEqual(one(out, "agent-limit-out-0-0").calls.text_color, [COLORS.ansi3]);
     assert.equal(textOf(one(out, "agent-limit-reset-0-0")), resetTime(clock + 150 * MIN, clock, tr));
-    assert.ok(out.calls.tooltip[0].startsWith(lang === "en" ? "5-hour 92% used · " : "5시간 92% 사용 · "), out.calls.tooltip[0]);
+    assert.ok(out.calls.tooltip[0].startsWith(lang === "en" ? "5-hour 8% left · " : "5시간 8% 남음 · "), out.calls.tooltip[0]);
     const calm = one(drawn, "agent-limit-0-1");
     assert.deepEqual([one(calm, "agent-limit-fill-0-1").calls.bg, one(calm, "agent-limit-percent-0-1").calls.text_color], [[COLORS.accent], [COLORS.accent]]);
-    // 6 days and 1 minute of 7 gone at 30%: 35% by the reset, in the tooltip only.
+    // 6 days and 1 minute of 7 gone at 30%: 35% used by the reset, 65% left, in the tooltip only.
     assert.equal(find(calm, "agent-limit-out-").length, 0, "no running out, no words in the row");
-    assert.ok(calm.calls.tooltip[0].endsWith(tr("status.usage.atReset", { percent: 35 })), calm.calls.tooltip[0]);
+    assert.ok(calm.calls.tooltip[0].endsWith(tr("status.usage.atReset", { percent: 65 })), calm.calls.tooltip[0]);
     assert.equal(textOf(one(drawn, "agent-limit-name-0-2")), "Sonnet");
     const past = one(drawn, "agent-limit-0-3");
     assert.deepEqual([find(past, "agent-limit-fill-").length, textOf(one(past, "agent-limit-percent-0-3")), textOf(one(past, "agent-limit-reset-0-3"))],
       [0, "—", tr("status.usage.wasReset")], "past the reset: no fill, a dash and the words for a reset");
     const track = one(past, "agent-limit-bar-0-3");
-    assert.deepEqual([Boolean(track), track?.calls.flex_1, track?.calls.bg], [true, [], [COLORS.border]], "the empty bar stays in its place");
+    assert.deepEqual([Boolean(track), track?.calls.flex_1, track?.calls.bg], [true, [], undefined], "the bar's room stays, with no groove");
+    // A window with nothing left: an empty groove, 0% in the bad color, apart from the one past its reset.
+    const spent = one(drawn, "agent-limit-0-4");
+    assert.deepEqual([find(spent, "agent-limit-fill-").length, one(spent, "agent-limit-bar-0-4").calls.bg, textOf(one(spent, "agent-limit-percent-0-4")), one(spent, "agent-limit-percent-0-4").calls.text_color],
+      [0, [COLORS.border], "0%", [COLORS.ansi1]], "nothing left: the groove, empty, and 0%");
     const robot = find(one(drawn, "agent-limit-head-0"), "").filter((n) => n.kind === "svg" || n.kind === "image").map((n) => n.arg);
     assert.deepEqual(robot, [STATUS_ICONS.model], "no icon kept: the card's line starts with the robot");
     assert.deepEqual([one(past, "agent-limit-name-0-3").calls.text_color, one(past, "agent-limit-percent-0-3").calls.text_color], [[COLORS.muted], [COLORS.muted]]);
     assert.equal(past.calls.tooltip[0], [lang === "en" ? "5-hour" : "5시간", tr("status.usage.before", { percent: 50 }), tr("status.usage.sinceReset")].join(" · "));
+    assert.equal(past.calls.tooltip[0], lang === "en" ? "5-hour · 50% left before the reset · use since the reset unknown" : "5시간 · 초기화 전 50% 남음 · 초기화 이후 사용량 미확인");
     assert.equal(find(drawn, "agent-limit-out-1-0").length, 0, "may have run out: in the tooltip only");
     // The widest rows: the fixed columns, the words of running out, the bar at its least, and the gaps.
     for (const key of ["0-0", "0-2"]) {
@@ -1055,7 +1061,7 @@ let spec;
     indexRuns()[0].done(sayJson(sums(1200000)));
     await h.settle();
     const drawn = popup.render(h.cx);
-    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits kept, though this popup's read of them failed");
+    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "60%", "the limits kept, though this popup's read of them failed");
     const account = one(drawn, "agent-limit-account-0");
     const [rows, reason] = account.children.slice(-2).map(view);
     assert.deepEqual([rows.calls.id[0], reason.calls.id[0].startsWith("agent-limit-fail-0")], ["agent-limit-rows-0", true], "the reason under the values");
@@ -1088,7 +1094,7 @@ let spec;
     indexRuns()[0].done(sayJson(sums(1200000)));
     await h.settle();
     const drawn = popup.render(h.cx);
-    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits the popup before read, though this popup's read of them failed");
+    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "60%", "the limits the popup before read, though this popup's read of them failed");
     assert.equal(textOf(one(drawn, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
     popup.close();
     await later();

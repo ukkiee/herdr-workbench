@@ -13,7 +13,7 @@ import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
 import { AGENT_READERS } from "../../../core/domain/agent-readers.js";
 import { LIMITS_STALE_MS } from "../../../core/app/claude-limits.js";
-import { nextDay } from "./status-face.js";
+import { nextDay, windowTip } from "./status-face.js";
 
 const t = translator("en");
 
@@ -465,7 +465,7 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.deepEqual(rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [mixed] } }), limits: null, home: "/home/someone" }, t, NOW))[0].cells,
     ["3K tok", "$30.00", "$70.00", "$99.00"]);
   // Only the accounts with limits or a reason they have none; a folder off the list isn't read.
-  assert.deepEqual([m.limits.title, m.limits.hint], ["Usage limits", "Projected at each account's average pace until it was read"]);
+  assert.deepEqual([m.limits.title, m.limits.hint], ["Limits left", "Left as of each account's reading · projected at its average pace until then · the Status bar shows the share used"]);
   assert.deepEqual(m.limits.accounts.map((one) => [one.kind, one.label, one.plan, one.age, one.fail, one.windows.length]), [
     ["claude", "~/.claude", "Max", "3 hours ago", null, 1],
     ["claude", "/elsewhere/.claude-x", null, null, "No usage file for this account: /elsewhere/.claude-x/.claude.json", 0],
@@ -477,8 +477,9 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const failed = { ...limits["/home/someone/.claude"], fail: { key: "status.limitsFailed", args: { detail: "boom" } } };
   const both = accountsModel({ usage: kept(), limits: { ...limits, "/home/someone/.claude": failed }, home: "/home/someone" }, t, NOW).limits.accounts[0];
   assert.deepEqual([both.windows.length, both.age, both.fail], [1, "3 hours ago", "Couldn't read the account's usage: boom"]);
-  // A window without a reset time: its share and color, no reset and no forecast.
-  assert.deepEqual(m.limits.accounts[0].windows[0], { name: "Weekly", share: 0.744, percent: "74%", tone: null, time: "", forecast: null, out: null, past: false, tip: "Weekly 74% used" });
+  // A window without a reset time: its share left and color, no reset and no forecast.
+  assert.deepEqual(m.limits.accounts[0].windows[0], { name: "Weekly", share: 0.26, percent: "26%", tone: null, time: "", forecast: null, out: null, past: false, tip: "Weekly 26% left" });
+  assert.deepEqual([m.limits.title, accountsModel({ usage: kept(), limits, home: "/home/someone" }, translator("ko"), NOW).limits.title], ["Limits left", "남은 한도"]);
   assert.deepEqual(rowsOf(accountsModel({ usage: kept(), limits, home: "/home/someone" }, translator("ko"), NOW)).map((row) => row.label).slice(2, 7),
     ["목록 밖 · ~/.claude-old", "목록 밖 · ~/.claude-work", "~/.codex", "다른 계정", "미분류"]);
   // Under the tables: the start of the count with the first day left from before it, what a dash
@@ -507,35 +508,37 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.equal(resetTime(new Date(2027, 0, 2, 6, 56).getTime(), new Date(2026, 11, 31, 22, 0).getTime(), ko), "토 06:56", "across a year");
 }
 
-// A limit window's row: the window named in a word, the reset by its day, and the whole reading in
-// the tooltip; past its reset an empty bar, a dash and "reset", the share before in the tooltip.
+// A limit window's row: the window named in a word, the share left, the reset by its day, and the
+// whole reading in the tooltip; past its reset a dash and "reset", the share left before in the tooltip.
 {
   const H = 3600000, MIN = 60000;
   const one = (window, tr = t, fetchedAt = NOW) => accountsModel({ usage: kept(), limits: { "/home/someone/.claude": { at: NOW, limits: { windows: [window], plan: null, fetchedAt }, fail: null } }, home: "/home/someone" }, tr, NOW).limits.accounts[0].windows[0];
   const ko = translator("ko");
   const resets = NOW + 2 * H + 13 * MIN;
   assert.equal(one({ id: "7d", used: 0.5, resetsAt: resets }).time, resetTime(resets, NOW, t));
-  assert.equal(one({ id: "7d", used: 0.5, resetsAt: resets }).tip, "Weekly 50% used · resets " + resetTime(resets, NOW, t) + " · about 51% at the reset");
-  assert.equal(one({ id: "7d", used: 0.5, resetsAt: resets }, ko).tip, "주간 50% 사용 · " + resetTime(resets, NOW, ko) + " 초기화 · 초기화 직전 약 51%");
-  assert.equal(one({ id: "5h", used: 0.9, resetsAt: NOW + 280 * MIN }).tip, "5-hour 90% used · resets " + resetTime(NOW + 280 * MIN, NOW, t), "no forecast before a tenth of the window had gone");
+  // 15% used with 2 h 13 min of 7 days left: about 15.3% by the reset, 85% left now and 85% then.
+  assert.equal(one({ id: "7d", used: 0.15, resetsAt: resets }).tip, "Weekly 85% left · resets " + resetTime(resets, NOW, t) + " · about 85% left at reset");
+  assert.equal(one({ id: "7d", used: 0.5, resetsAt: resets }).tip, "Weekly 50% left · resets " + resetTime(resets, NOW, t) + " · about 49% left at reset");
+  assert.equal(one({ id: "7d", used: 0.5, resetsAt: resets }, ko).tip, "주간 50% 남음 · " + resetTime(resets, NOW, ko) + " 초기화 · 초기화 때 약 49% 남음");
+  assert.equal(one({ id: "5h", used: 0.9, resetsAt: NOW + 280 * MIN }).tip, "5-hour 10% left · resets " + resetTime(NOW + 280 * MIN, NOW, t), "no forecast before a tenth of the window had gone");
   assert.deepEqual([one({ id: "5h", used: 0.5, resetsAt: null }).name, one({ id: "5h", used: 0.5, resetsAt: null }, ko).name, one({ id: "7d", used: 0.5, resetsAt: null }, ko).name, one({ id: "1d", used: 0.5, resetsAt: null }).name],
     ["5-hour", "5시간", "주간", "1-day"]);
 
-  // Past its reset the share read is of a window that ended: an empty bar, a dash, "reset", and
-  // no forecast; the tooltip says the share before and that the use since is unknown.
-  assert.deepEqual(one({ id: "7d", used: 0.04, resetsAt: NOW - 1000 }), { name: "Weekly", share: 0, percent: "—", tone: null, time: "reset", forecast: null, out: null, past: true,
-    tip: "Weekly · was 4% · use since the reset unknown" });
+  // Past its reset the share read is of a window that ended: a dash, "reset", and no forecast; the
+  // tooltip says the share left before and that the use since is unknown.
+  assert.deepEqual(one({ id: "7d", used: 0.96, resetsAt: NOW - 1000 }), { name: "Weekly", share: 0, percent: "—", tone: null, time: "reset", forecast: null, out: null, past: true,
+    tip: "Weekly · 4% left before the reset · use since the reset unknown" });
   const pastKo = one({ id: "7d", used: 0.96, resetsAt: NOW - 1000 }, ko);
-  assert.deepEqual([pastKo.percent, pastKo.time, pastKo.tip], ["—", "초기화됨", "주간 · 이전 96% · 초기화 이후 사용량 미확인"]);
+  assert.deepEqual([pastKo.percent, pastKo.time, pastKo.tip], ["—", "초기화됨", "주간 · 초기화 전 4% 남음 · 초기화 이후 사용량 미확인"]);
 
   // The forecast, at the pace up to the reading (5h: 300 minutes; read at NOW, the window started
   // 300 minutes before its reset): the share by the reset, the time it runs out, or that it may
   // have run out already.
   const forecast = (used, leftMinutes, tr = t, fetchedAt = NOW, id = "5h") => one({ id, used, resetsAt: NOW + leftMinutes * MIN }, tr, fetchedAt).forecast;
-  // 150 of 300 minutes gone, 40% used: 80% by the reset.
-  assert.deepEqual(forecast(0.4, 150), { kind: "reset", text: "about 80% at the reset" });
-  assert.deepEqual(forecast(0.4, 150, ko), { kind: "reset", text: "초기화 직전 약 80%" });
-  assert.deepEqual(forecast(0.5, 150), { kind: "reset", text: "about 100% at the reset" }, "all of it right at the reset");
+  // 150 of 300 minutes gone, 40% used: 80% used by the reset, 20% left.
+  assert.deepEqual(forecast(0.4, 150), { kind: "reset", text: "about 20% left at reset" });
+  assert.deepEqual(forecast(0.4, 150, ko), { kind: "reset", text: "초기화 때 약 20% 남음" });
+  assert.deepEqual(forecast(0.5, 150), { kind: "reset", text: "about 0% left at reset" }, "all of it right at the reset");
   // 150 minutes gone, 75% used: all of it 200 minutes after the start, 50 minutes from now.
   assert.deepEqual(forecast(0.75, 150), { kind: "out", text: "runs out in about 50m" });
   assert.deepEqual(forecast(0.75, 150, ko), { kind: "out", text: "약 50분 뒤 소진" });
@@ -553,7 +556,7 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.equal(forecast(1, 150), null, "all of it used");
   assert.equal(forecast(0.5, -1), null, "past its reset");
   assert.equal(forecast(0.5, 150, t, NOW, "7d_opus"), null, "a window of an unknown length");
-  assert.deepEqual(forecast(0, 150), { kind: "reset", text: "about 0% at the reset" }, "nothing used");
+  assert.deepEqual(forecast(0, 150), { kind: "reset", text: "about 100% left at reset" }, "nothing used");
 
   // When the tab is to be drawn again: the first time a row changes by the clock alone, the
   // forecast's running out (it turns "may have run out") or else the reset (it turns past).
@@ -584,14 +587,22 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const row = (used, leftMinutes, fetchedAt = NOW) => one({ id: "5h", used, resetsAt: NOW + leftMinutes * MIN }, t, fetchedAt);
   assert.deepEqual([row(0.75, 150).out, row(0.4, 150).out, row(0.75, 90, NOW - 60 * MIN).out, row(0.9, 271).out], ["runs out in about 50m", null, null, null]);
   assert.match(row(0.75, 150).tip, / · runs out in about 50m$/);
-  assert.match(row(0.4, 150).tip, / · about 80% at the reset$/);
+  assert.match(row(0.4, 150).tip, / · about 20% left at reset$/);
   assert.match(row(0.75, 90, NOW - 60 * MIN).tip, / · may have run out by now$/);
-  assert.equal(one({ id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }, ko).tip, "5시간 75% 사용 · " + resetTime(NOW + 150 * MIN, NOW, ko) + " 초기화 · 약 50분 뒤 소진");
+  assert.equal(one({ id: "5h", used: 0.75, resetsAt: NOW + 150 * MIN }, ko).tip, "5시간 25% 남음 · " + resetTime(NOW + 150 * MIN, NOW, ko) + " 초기화 · 약 50분 뒤 소진");
 
-  // The color: the Status bar's, from 75% and from 90% used.
-  const tone = (used) => one({ id: "7d", used, resetsAt: null }).tone;
-  assert.deepEqual([tone(0.74), tone(0.75), tone(0.89), tone(0.9), tone(1.2)], [null, "warn", "warn", "bad", "bad"]);
-  assert.equal(one({ id: "7d", used: 1.2, resetsAt: null }).share, 1, "the bar stops full");
+  // The share left, 100 less the percent used the Status bar's tooltip shows, its bar's fill and
+  // its color: the Status bar's warnings from 75% and 90% used, so from 25% and 10% left.
+  const left = (used) => { const row = one({ id: "7d", used, resetsAt: null }); return [row.percent, row.share, row.tone]; };
+  assert.deepEqual([0, 0.15, 0.74, 0.75, 0.89, 0.9, 0.996, 1, 1.2].map(left), [
+    ["100%", 1, null], ["85%", 0.85, null], ["26%", 0.26, null], ["25%", 0.25, "warn"], ["11%", 0.11, "warn"],
+    ["10%", 0.1, "bad"], ["0%", 0, "bad"], ["0%", 0, "bad"], ["0%", 0, "bad"]]);
+  // The Status bar's tooltip still says the share used, the same window's percent left here adding
+  // up to 100 with it.
+  for (const [used, usedWords, leftWords] of [[0.15, "15", "85%"], [0.996, "100", "0%"], [0.744, "74", "26%"]]) {
+    assert.equal(windowTip({ id: "7d", used, resetsAt: null }, NOW, t), "7d limit " + usedWords + "% used");
+    assert.equal(left(used)[0], leftWords);
+  }
 }
 
 // A model's own 7-day limit (claude-limits.js scoped): a row right after the 7-day window, which
@@ -603,10 +614,10 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const windows = [{ id: "5h", used: 0.1, resetsAt: NOW + H }, { id: "7d", used: 0.87, resetsAt: NOW + 57 * H }];
   const fable = { id: "7d", model: "Fable", used: 0.617, resetsAt: NOW + 57 * H };
   assert.deepEqual(scopedRows({ windows, scoped: [fable] }).map((row) => [row.name, row.percent, row.time]),
-    [["5-hour", "10%", resetTime(NOW + H, NOW, t)], ["Weekly", "87%", resetTime(NOW + 57 * H, NOW, t)], ["Fable", "62%", resetTime(NOW + 57 * H, NOW, t)]]);
+    [["5-hour", "90%", resetTime(NOW + H, NOW, t)], ["Weekly", "13%", resetTime(NOW + 57 * H, NOW, t)], ["Fable", "38%", resetTime(NOW + 57 * H, NOW, t)]]);
   assert.deepEqual(scopedRows({ windows, scoped: [fable] }, translator("ko")).map((row) => row.name), ["5시간", "주간", "Fable"]);
-  assert.match(scopedRows({ windows, scoped: [fable] })[2].tip, /^Fable Weekly 62% used · resets /);
-  assert.match(scopedRows({ windows, scoped: [fable] }, translator("ko"))[2].tip, /^Fable 주간 62% 사용 · /);
+  assert.match(scopedRows({ windows, scoped: [fable] })[2].tip, /^Fable Weekly 38% left · resets /);
+  assert.match(scopedRows({ windows, scoped: [fable] }, translator("ko"))[2].tip, /^Fable 주간 38% 남음 · /);
   assert.deepEqual(scopedRows({ windows: [windows[0]], scoped: [fable] }).map((row) => row.name), ["5-hour", "Fable"]);
   assert.deepEqual(scopedRows({ windows }).map((row) => row.name), ["5-hour", "Weekly"], "no list read: the windows alone");
 }
@@ -616,7 +627,7 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const resets = Math.round((NOW + 150 * 60000) / 1000);
   const codex = { ...USAGE.accounts[2], limits: { at: NOW - 60000, raw: { primary: { used_percent: 56, window_minutes: 300, resets_at: resets }, secondary: { used_percent: 10, window_minutes: 10080, resets_at: null }, plan_type: "plus" } } };
   const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [codex] } }), limits: null, home: "/home/someone" }, t, NOW);
-  assert.deepEqual(m.limits.accounts[0].windows.map((one) => [one.name, one.percent, one.time, one.forecast?.kind ?? null]), [["5-hour", "56%", resetTime(NOW + 150 * 60000, NOW, t), "out"], ["Weekly", "10%", "", null]]);
+  assert.deepEqual(m.limits.accounts[0].windows.map((one) => [one.name, one.percent, one.time, one.forecast?.kind ?? null]), [["5-hour", "44%", resetTime(NOW + 150 * 60000, NOW, t), "out"], ["Weekly", "90%", "", null]]);
   assert.deepEqual([m.limits.accounts[0].kind, m.limits.accounts[0].plan, m.limits.accounts[0].age], ["codex", "Plus", null]);
 }
 
@@ -632,7 +643,7 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   const limits = { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.5, resetsAt: NOW + 57 * H }], scoped, plan: null, fetchedAt: NOW }, fail: null } };
   const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [claude, codex] } }), limits, home: "/home/someone" }, t, NOW);
   assert.deepEqual(m.sums.tables.map((table) => [table.id, table.rows.map((row) => [row.kind, row.label])]), [["money", [["codex", "~/.codex"]]], ["tokens", [["claude", "~/.claude"]]]]);
-  assert.deepEqual(m.limits.accounts[0].windows.map((row) => [row.name, row.percent]), [["Weekly", "50%"], ["Fable", "60%"], ["Sonnet", "20%"]]);
+  assert.deepEqual(m.limits.accounts[0].windows.map((row) => [row.name, row.percent]), [["Weekly", "50%"], ["Fable", "40%"], ["Sonnet", "80%"]]);
 }
 
 // The tab a popup opens on: This session without one, the tab given, a TypeError for any other.
