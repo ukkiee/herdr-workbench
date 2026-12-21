@@ -738,7 +738,9 @@ function summary(state) {
       if (since === null || d < since) since = d;
     }
     const t = s.d[today];
-    if (!t || !charted) continue;
+    // A response whose usage is all zeros leaves a day's sum of no tokens: that session didn't use
+    // any today, so it isn't in today's lists nor in their counts.
+    if (!t || !charted || !(t[0] > 0)) continue;
     plus(day, t);
     sessions.push({ kind: s.k, project: s.p, start: s.s, account: row.path, tokens: t[0], cost: t[1], unpriced: t[2] });
     const p = projects.get(s.p) || { project: s.p, sessions: 0, tokens: 0, cost: 0, unpriced: 0 };
@@ -753,7 +755,7 @@ function summary(state) {
   // watched with nothing used is a day of zero.
   const began = dayOf(index.started);
   const chartFrom = first !== null && first < began ? first : began;
-  const order = (a, b) => b.cost - a.cost || b.tokens - a.tokens;
+  const order = (a, b) => b.tokens - a.tokens || b.cost - a.cost;
   sessions.sort(order);
   const listed = [...projects.values()].sort(order);
   // The folders, and an account of no folder for its limits' card only while it has used tokens.
@@ -923,7 +925,7 @@ export const MODEL_SPANS = ["today", "week", "month", "all"];
 //   skipped    compressed Codex records this node can't read (no zstd); unreadable: files or
 //              folders that couldn't be read
 //   size       the index file's bytes
-//   sessions   today's sessions, costliest first, at most TODAY_ROWS: [{ kind, project, start,
+//   sessions   today's sessions, most tokens first (then dollars), at most TODAY_ROWS: [{ kind, project, start,
 //              account, tokens, cost, unpriced }]; moreSessions how many more
 //   projects   today's projects alike: [{ project, sessions, tokens, cost, unpriced }]; moreProjects
 //   accounts   [{ kind, path, other, limits }], at most ACCOUNT_ROWS: the account folders, then

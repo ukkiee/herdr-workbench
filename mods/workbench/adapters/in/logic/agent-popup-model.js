@@ -301,19 +301,9 @@ function savingLines(summary, t) {
 
 // ---- Today and Accounts: the usage index's sums, [tokens, dollars, tokens without a list price]
 
-// A sum in words: its tokens, and its dollars when any of them had a list price.
-function amountWords(tokens, cost, unpriced, t) {
-  return tokens > unpriced ? t("status.usage.amount", { tokens: compact(tokens), cost: money(cost) }) : compact(tokens);
-}
 // A cell of the models' table: its tokens, or NONE for none, which the line under the table explains.
 const NONE = "–";
 const cellWords = (tokens) => (tokens > 0 ? compact(tokens) : NONE);
-// A record's folder in a few words: its last two parts.
-function placeOf(project, t) {
-  if (!project) return t("status.usage.noFolder");
-  const parts = project.split("/").filter(Boolean);
-  return parts.slice(-2).join("/") || "/";
-}
 // A number of bytes in a few characters: 18.0 GB, 512 MB, 64 KB.
 export function bytesWords(n) {
   if (n >= 1e9) return (n / 1e9).toFixed(1) + " GB";
@@ -370,75 +360,134 @@ function usageLine(view, shape, t) {
   return { kind: "skeleton", shape };
 }
 
-// todayModel(view, t) → what the Today tab shows:
+// todayModel(view, t, now) → what the Today tab shows, every amount in tokens:
 //   { kind: "line", text, dim } or { kind: "skeleton", shape: "today" }
-//   { kind: "today", note, line, tip, chart: { bars, axis }, sessions: { title, note, rows }, projects: { title, note, rows } }
-// tip: that today's dollars are at API list prices, as the header's money is (a Codex session's
-// header has none), then what "+" in the line leaves out; null when the line says neither.
-// view: { noNode, usage, bar }: usage readUsage's kept; bar the index of the day's bar under the
-// pointer, or null.
-// The line: today, yesterday and the average of the days before today, up to 7 (a day with
-// nothing counts as zero; an index younger than a week averages the days it has). The chart: a
-// bar a day, today's the last (today), as shares of the tallest; in the axis's row the first
-// day's word and today's, or the day under the pointer with its sum. Dollars when any day had a
-// list price or none was used, else tokens. In dollars a day's tokens without a list price aren't
-// $0.00: a day with only those says it has no list price, a day with both its dollars and "+"
-// (the line's tip says what "+" leaves out), the bar under the pointer both amounts; the average
-// is of the dollars, with "+" alike. now: the time drawn at, for the sessions' start.
+//   { kind: "today", note, noteTip, today, average, chart, projects, sessions }
+// note: that some records couldn't be read, first so a long failure can't push it out of the line,
+// then how far the index is behind or why the last run failed (usageNote), joined; noteTip the
+// failure in full and the counts of what wasn't read, or null.
+// today: { label, value, state, tip }. state "tokens" with today's tokens; "none" when the index is
+// whole, every record was read and today has none; "unknown" when today has none but the index is
+// behind, some records weren't read or the last run failed, so zero isn't stated as a fact. tip:
+// what is counted (ACCOUNT_READERS' agents on this computer) and today's dollars at API list prices,
+// with the tokens without a list price they leave out.
+// average: { label, value, tip } of the days before today, up to 7, a day with nothing counting as
+// zero (an index younger than a week averages the days it has); tip yesterday's tokens and that
+// rule. null for an index of today alone.
+// chart: a bar a day, today's the last: { share, empty, today, on }, share of the tallest day's
+// tokens, empty for a day with none (drawn as a blank, never as a sliver); axis the first day's word
+// and today's, or the bar under the pointer read out (its day word, tokens and dollars; today's
+// value as the head line says it, so an unknown day isn't read out as zero); tip what a blank means,
+// only of the records read unless the index is whole, and that the dollars are at API list prices.
+// projects and sessions: listOf's. now: the time drawn at, for the sessions' start.
+// view: { noNode, usage, bar, home }: usage readUsage's kept; bar the index of the day's bar under
+// the pointer, or null; home the home folder, written ~ in the rows' tooltips.
 export function todayModel(view, t, now) {
   const line = usageLine(view, "today", t);
   if (line) return line;
   const { usage, fail } = view.usage;
   const days = usage.days;
   const last = days.length - 1;
-  const priced = !(days.some((sum) => sum[0] > 0) && days.every((sum) => sum[0] === sum[2]));
-  const value = (sum) => (priced ? sum[1] : sum[0]);
-  const words = (n) => (priced ? money(n) : t("status.usage.tokens", { tokens: compact(Math.round(n)) }));
-  const short = (sum) => (!priced || !sum[2] ? words(value(sum)) : sum[0] === sum[2] ? t("status.usage.noListPrice") : t("status.usage.pricedPlus", { amount: money(sum[1]) }));
-  const long = (sum) => (!priced || !sum[2] ? words(value(sum))
-    : sum[0] === sum[2] ? t("status.usage.unpricedTokens", { tokens: compact(sum[2]) }) : t("status.usage.withUnpriced", { amount: money(sum[1]), tokens: compact(sum[2]) }));
-  const dayWords = (i, amount) => t("status.usage.dayAmount", { day: dayWord(last - i, t), amount: amount(days[i]) });
-  const parts = [dayWords(last, short)];
+  const tokens = (n) => t("status.usage.tokens", { tokens: compact(Math.round(n)) });
+  const partial = usage.skipped > 0 || usage.unreadable > 0;
+  const todayTokens = days[last][0];
+  const whole = usage.done && !partial && !fail;
+  const state = todayTokens > 0 ? "tokens" : whole ? "none" : "unknown";
+  const value = state === "tokens" ? tokens(todayTokens) : t(state === "none" ? "status.usage.noneToday" : "status.usage.unknownToday");
+  const scope = t("status.usage.scope", { agents: ACCOUNT_READERS.map((one) => one.name).join(t("status.usage.agentsJoin")) });
   const before = days.slice(Math.max(0, last - 7), last);
-  if (before.length) {
-    parts.push(dayWords(last - 1, short));
-    const mean = [0, 1, 2].map((k) => before.reduce((sum, one) => sum + one[k], 0) / before.length);
-    parts.push(t("status.usage.average", { n: before.length, amount: short(mean) }));
-  }
-  const unpriced = priced && [days[last], ...before].some((sum) => sum[2] > 0);
-  const listed = priced && days[last][0] > days[last][2] ? t("status.listPriced", { cost: money(days[last][1]) }) : null;
-  const most = Math.max(0, ...days.map(value));
+  const mean = before.reduce((all, one) => all + one[0], 0) / Math.max(1, before.length);
+  const most = Math.max(0, ...days.map((one) => one[0]));
   const on = Number.isInteger(view.bar) && view.bar >= 0 && view.bar <= last ? view.bar : null;
-  const more = (n) => (n ? t("status.usage.more", { n }) : null);
+  const dayRead = (i) => [dayWord(last - i, t), i === last ? value : tokens(days[i][0]), shortMoney(days[i], t)].filter(Boolean).join(" · ");
+  const lastRun = usageNote(usage, fail, t);
+  const notes = [partial ? t("status.usage.partial") : null, lastRun].filter(Boolean);
+  const noteWhy = [fail ? lastRun : null, usage.skipped ? t("status.usage.skipped", { n: usage.skipped }) : null, usage.unreadable ? t("status.usage.unreadable", { n: usage.unreadable }) : null].filter(Boolean);
   return {
     kind: "today",
-    note: usageNote(usage, fail, t),
-    line: parts.join(" · "),
-    tip: [listed, unpriced ? t("status.usage.unpriced") : null].filter(Boolean).join("\n") || null,
+    note: notes.length ? notes.join(" · ") : null,
+    noteTip: noteWhy.length ? noteWhy.join("\n") : null,
+    today: { label: t("status.usage.today"), value, state, tip: [scope, longMoney(days[last], t)].filter(Boolean).join("\n") },
+    average: before.length ? {
+      label: t("status.usage.averageLabel", { n: before.length }), value: tokens(mean),
+      tip: t("status.usage.averageTip", { amount: tokens(before[before.length - 1][0]) }),
+    } : null,
     chart: {
-      bars: days.map((sum, i) => ({ share: share(value(sum), most), today: i === last, on: i === on })),
-      axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayWords(on, long) },
+      bars: days.map((one, i) => ({ share: share(one[0], most), empty: one[0] === 0, today: i === last, on: i === on })),
+      axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayRead(on) },
+      tip: t(whole ? "status.usage.chartTip" : "status.usage.chartTipRead") + "\n" + t("status.usage.chartMoney"),
     },
-    sessions: {
-      title: t("status.usage.sessions"), note: more(usage.moreSessions),
-      rows: usage.sessions.map((one) => ({
-        left: sessionWords(one, now, t),
-        right: amountWords(one.tokens, one.cost, one.unpriced, t),
-      })),
-    },
-    projects: {
-      title: t("status.usage.projects"), note: more(usage.moreProjects),
-      rows: usage.projects.map((one) => ({ left: t("status.usage.project", { place: placeOf(one.project, t), n: one.sessions }), right: amountWords(one.tokens, one.cost, one.unpriced, t) })),
-    },
+    projects: listOf("projects", usage.projects, usage.moreProjects, (one) => projectRow(one, view.home, t), t),
+    sessions: listOf("sessions", usage.sessions, usage.moreSessions, (one, i, all) => sessionRow(one, all, view.home, now, t), t),
   };
 }
 
-// A session row of Today: where and when it began, and the agent's name for an entry of the agent
-// reader table that is tagged.
-function sessionWords(one, now, t) {
-  const words = { place: placeOf(one.project, t), time: one.start === null ? "–" : pastTime(one.start, now, t) };
+// A day's or a row's dollars at API list prices in a tooltip, with the tokens without a list price
+// they leave out; those tokens alone when none had one; null for no tokens. sum: [tokens, dollars,
+// tokens without a list price].
+function longMoney(sum, t) {
+  if (!sum[0]) return null;
+  if (sum[0] === sum[2]) return t("status.usage.unpricedTokens", { tokens: compact(sum[2]) });
+  const priced = t("status.listPriced", { cost: money(sum[1]) });
+  return sum[2] ? priced + " · " + t("status.usage.unpricedLeft", { tokens: compact(sum[2]) }) : priced;
+}
+// The same in the few words of a bar read out under the chart.
+function shortMoney(sum, t) {
+  if (!sum[0]) return null;
+  if (sum[0] === sum[2]) return t("status.usage.unpricedTokens", { tokens: compact(sum[2]) });
+  return sum[2] ? t("status.usage.withUnpriced", { amount: money(sum[1]), tokens: compact(sum[2]) }) : money(sum[1]);
+}
+
+// A list of today, projects or sessions, as the helper ranks them (usage-index.js: by tokens, then
+// dollars): { title, count, tip, rows }. count says how many rows show; tip how many there were
+// today. rows: [{ prefix, name, tag, sub, right, tip }] (row(one, i, all)).
+const LIST_WORDS = {
+  projects: { title: "status.usage.projects", of: "status.usage.projectsOf", all: "status.usage.projectsAll" },
+  sessions: { title: "status.usage.sessions", of: "status.usage.sessionsOf", all: "status.usage.sessionsAll" },
+};
+function listOf(kind, items, more, row, t) {
+  const words = LIST_WORDS[kind];
+  const total = items.length + more;
+  return {
+    title: t(words.title), count: t("status.usage.top", { n: items.length }),
+    tip: more ? t(words.of, { n: items.length, total }) : t(words.all, { total }),
+    rows: items.map((one, i) => row(one, i, items)),
+  };
+}
+
+// A record's folder in full, the home folder written ~; words for none.
+function fullPlace(project, home, t) {
+  if (!project) return t("status.usage.noFolder");
+  return home && project.startsWith(home + "/") ? "~" + project.slice(home.length) : project;
+}
+// A record's folder's last part, and the part before it: the row draws that faint before the name.
+function placeParts(project, t) {
+  const parts = (project ?? "").split("/").filter(Boolean);
+  if (!project) return { prefix: "", name: t("status.usage.noFolder") };
+  if (!parts.length) return { prefix: "", name: "/" };
+  return { prefix: parts.length > 1 ? parts[parts.length - 2] + "/" : "", name: parts[parts.length - 1] };
+}
+const sumOf = (one) => [one.tokens, one.cost, one.unpriced];
+
+// A project's row: its folder's last two parts, its tokens; in the tooltip the folder in full, how
+// many sessions, the tokens and the dollars.
+function projectRow(one, home, t) {
+  const facts = [t("status.usage.projectSessions", { n: one.sessions }), t("status.usage.tokens", { tokens: compact(one.tokens) }), longMoney(sumOf(one), t)];
+  return { ...placeParts(one.project, t), tag: null, sub: null, right: compact(one.tokens),
+    tip: fullPlace(one.project, home, t) + "\n" + facts.filter(Boolean).join(" · ") };
+}
+
+// A session's row: its folder's last part, the agent's short name for an entry of the agent reader
+// table that is tagged, and its start under the name only when another row shows the same name;
+// its tokens. In the tooltip the folder in full, the agent, the start, the tokens and the dollars.
+function sessionRow(one, all, home, now, t) {
+  const { name } = placeParts(one.project, t);
   const reader = readerByKey(one.kind);
-  return reader?.tagged ? t("status.usage.agentSession", { ...words, agent: reader.short }) : t("status.usage.session", words);
+  const started = t("status.usage.startedAt", { time: one.start === null ? "–" : pastTime(one.start, now, t) });
+  const twin = all.some((other) => other !== one && placeParts(other.project, t).name === name);
+  const facts = [reader?.name ?? one.kind, started, t("status.usage.tokens", { tokens: compact(one.tokens) }), longMoney(sumOf(one), t)];
+  return { prefix: "", name, tag: reader?.tagged ? reader.short : null, sub: twin ? started : null, right: compact(one.tokens),
+    tip: fullPlace(one.project, home, t) + "\n" + facts.filter(Boolean).join(" · ") };
 }
 
 // The columns of the Accounts tab's models' table after the model's name, in order: the index's
