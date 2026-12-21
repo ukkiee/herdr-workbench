@@ -511,8 +511,9 @@ const USAGE = {
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
   models: [
     ...Array.from({ length: MODEL_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", model: i % 2 ? "gpt-6." + i + "-astra" : "claude-opus-5-" + i, rest: 0,
+      ids: i % 2 ? ["gpt-6." + i + "-astra"] : ["claude-opus-5-" + i, "claude-opus-5-" + i + "-20261120", "claude-opus-5-" + i + "[1m]"],
       today: 1234567 * i, week: 2345678 * i, month: i % 7 === 6 ? 0 : 3456789 * i, all: 4567890 * (i + 40) })),
-    ...["claude", "codex"].flatMap((kind) => [{ kind, model: null, rest: 7, today: 0, week: 0, month: 0, all: 9e9 }, { kind, model: null, rest: 0, today: 0, week: 0, month: 5e6, all: 8e9 }]),
+    ...["claude", "codex"].flatMap((kind) => [{ kind, model: null, ids: [], rest: 7, today: 0, week: 0, month: 0, all: 9e9 }, { kind, model: null, ids: [], rest: 0, today: 0, week: 0, month: 5e6, all: 8e9 }]),
   ],
   accounts: Array.from({ length: 12 }, (_, i) => ({ kind: i < 9 ? "claude" : "codex", path: i < 11 ? "/home/someone/.agent-folder-" + i : null, other: i === 8 || i === 11,
     limits: i >= 9 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),

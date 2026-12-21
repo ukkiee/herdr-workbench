@@ -480,7 +480,7 @@ export function modelTable(models, t) {
     const name = modelName(one.model);
     const row = of(named, one.kind + "\n" + name, one.kind);
     row.name = name;
-    row.ids.push(one.model);
+    row.ids.push(...one.ids);
     add(row, one);
   }
   const shown = [];

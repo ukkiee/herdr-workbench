@@ -339,7 +339,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const T = NOW - 3600000;
 const sum = (tokens, cost, unpriced = 0) => [tokens, cost, unpriced];
-const model = (kind, id, [today, week, month, all]) => ({ kind, model: id, rest: 0, today, week, month, all });
+const model = (kind, id, [today, week, month, all]) => ({ kind, model: id, ids: id === null ? [] : [id], rest: 0, today, week, month, all });
 const USAGE = {
   done: true, started: Date.parse("2026-11-20T09:00:00.000Z"), began: "2026-11-20", since: "2026-10-22", today: "2026-12-01", total: sum(1250000, 4.5, 3000),
   // The last 30 days, today last: yesterday $2, 3 days ago $12.30, the other days of the week

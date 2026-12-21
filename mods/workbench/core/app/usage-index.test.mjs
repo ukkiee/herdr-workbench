@@ -12,7 +12,7 @@ import { join } from "node:path";
 import zlib from "node:zlib";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAccounts } from "./agent-accounts.js";
-import { INDEX_SCRIPT, INDEX_RULES, TODAY_ROWS, MODEL_ROWS, readUsage, usageDue, takeUsage, accountLimits, USAGE_MS, BEHIND_MS, BUSY_MS } from "./usage-index.js";
+import { INDEX_SCRIPT, INDEX_RULES, TODAY_ROWS, MODEL_ROWS, MODEL_IDS, MODEL_MAX, ACCOUNT_ROWS, readUsage, usageDue, takeUsage, accountLimits, USAGE_MS, BEHIND_MS, BUSY_MS } from "./usage-index.js";
 
 const base = realpathSync(tempDir("usage-index-"));
 const home = join(base, "home");
@@ -99,9 +99,9 @@ const zstd = typeof zlib.zstdCompressSync === "function";
 if (zstd) writeFileSync(join(codexA, "sessions", "2026", "05", "04", "rollout-2026-05-04T10-00-00-z.jsonl.zst"), zlib.zstdCompressSync(Buffer.from([meta("z", NOW - 200 * DAY, null), counted(NOW - 200 * DAY, 70)].join("\n") + "\n")));
 
 const indexFile = join(base, "app", "workbench", "usage-index.json");
-function run({ budget = 60000, file = indexFile, now = NOW, preload = null, list = folders, rules = INDEX_RULES } = {}) {
+function run({ budget = 60000, file = indexFile, now = NOW, preload = null, list = folders, rules = INDEX_RULES, tz = "UTC" } = {}) {
   const args = [...(preload ? ["-r", preload] : []), "-e", INDEX_SCRIPT, file, JSON.stringify(rules), list, String(budget), String(now)];
-  const r = spawnSync("node", args, { encoding: "utf8", env });
+  const r = spawnSync("node", args, { encoding: "utf8", env: { ...env, TZ: tz } });
   assert.equal(r.status, 0, r.stderr);
   const value = JSON.parse(r.stdout.trim());
   return value.broken ? value : takeUsage(value);
@@ -293,28 +293,57 @@ assert.ok(lefts.slice(0, -1).every((left, i) => left > 0 && (i === 0 || left < l
 assert.equal(step.progress.left, 0);
 assert.deepEqual(step.total, once.total);
 assert.equal(step.total[0], 6000 * 2000);
-// While a v 1 index is read again over runs, a session read in part keeps v 1's sum of the day:
-// nothing drops out meanwhile, and once read whole none of it is Unknown model.
+// v 1's index of the same records. v 1 kept the sums, places, keys and Codex running totals as
+// this format does, without the tokens by model and without a rollout's model at its place.
+function asV1(file) {
+  const o = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(o.lent, undefined);
+  const files = Object.fromEntries(Object.entries(o.files).map(([at, e]) => [at, e.slice(0, Math.min(e.length, 4))]));
+  writeFileSync(file, JSON.stringify({ v: 1, started: o.started, files, keys: o.keys, codex: o.codex, sessions: o.sessions, limits: o.limits }));
+}
+// Each agent's tokens of a day by model add up to its sessions' tokens of that day, every day of
+// the index: on a copy, run once with each day as today.
+function balanced(file, options = {}) {
+  const days = new Set(Object.values(JSON.parse(readFileSync(file, "utf8")).sessions).flatMap((s) => Object.keys(s.d)));
+  const copy = file + ".check";
+  for (const d of days) {
+    writeFileSync(copy, readFileSync(file));
+    const usage = run({ ...options, file: copy, budget: 1, now: Date.parse(d + "T12:00:00.000Z") });
+    const saved = JSON.parse(readFileSync(copy, "utf8"));
+    for (const kind of ["claude", "codex"]) {
+      const want = Object.values(saved.sessions).filter((s) => s.k === kind).reduce((sum, s) => sum + (s.d[d] ? s.d[d][0] : 0), 0);
+      const got = usage.models.filter((one) => one.kind === kind).reduce((sum, one) => sum + one.today, 0);
+      assert.equal(got, want, kind + "'s models on " + d);
+    }
+  }
+  rmSync(copy, { force: true });
+}
+// While v 1's files are lent their models over runs, the sums stay v 1's and the models add up to
+// them, the part not read yet as Unknown model; once read whole none of it is.
 {
   const file = join(big, "moving.json");
-  const v1 = { v: 1, started: NOW, files: {}, keys: "", codex: {}, limits: {}, sessions: { g: { k: "claude", a: null, p: "/work/" + pad, s: T, d: { "2026-12-01": once.total } } } };
-  writeFileSync(file, JSON.stringify(v1));
-  const totals = [];
+  writeFileSync(file, readFileSync(join(big, "once.json")));
+  asV1(file);
+  const totals = [], unknown = [];
   let moving;
   do {
     moving = runBig(file, 1);
     totals.push(moving.total[0]);
-    assert.equal(allModels(moving, "today"), 6000 * 2000, "the models' sum while read again");
+    unknown.push(modelOf(moving, "claude", null)?.today ?? 0);
+    assert.equal(allModels(moving, "today"), 6000 * 2000, "the models' sum while lent");
+    if (!moving.done) balanced(file, { list: bigAccounts });
   } while (!moving.done && totals.length < 20);
-  assert.ok(totals.length >= 3, "read over runs: " + totals.length);
-  assert.ok(totals.every((n) => n === 6000 * 2000), "today's sum while read again: " + totals);
+  assert.ok(totals.length >= 3, "lent over runs: " + totals.length);
+  assert.ok(unknown[0] > 0 && unknown[0] < 6000 * 2000, "part lent after the first run: " + unknown);
+  assert.ok(totals.every((n) => n === 6000 * 2000), "today's sum while lent: " + totals);
   assert.equal(modelOf(moving, "claude", null), undefined);
   assert.equal(modelOf(moving, "claude", OPUS).today, 6000 * 2000);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).lent, undefined, "the lent state dropped once done");
 }
 
-// Models: a Claude response counts for the model it names, a date-stamped id apart from the
-// plain one (the popup joins them by name); a Codex token_count for the last turn_context before
-// it in its rollout, or for no model named before the first.
+// Models: a Claude response counts for the model it names, the ids of one name (a date-stamped
+// id and the plain one) in one row, the most used id first; a Codex token_count for the last
+// turn_context before it in its rollout, or for no model named before the first.
 const modelsHome = join(base, "models");
 const mProjects = join(modelsHome, ".claude", "projects", "-m");
 mkdirSync(mProjects, { recursive: true });
@@ -336,20 +365,21 @@ const modelsList = JSON.stringify([
 {
   const m = run({ file: join(modelsHome, "index.json"), list: modelsList });
   const tokens = (kind, model) => { const one = modelOf(m, kind, model); return one && [one.today, one.week, one.month, one.all]; };
-  assert.deepEqual(tokens("claude", "claude-opus-5-5-20261120"), [2000, 2000, 2000, 2000]);
+  assert.deepEqual(tokens("claude", "claude-opus-5-5-20261120"), [2000, 2000, 3000, 3000], "29 days ago is the first day of the 30");
+  assert.deepEqual(modelOf(m, "claude", "claude-opus-5-5-20261120").ids, ["claude-opus-5-5-20261120", OPUS]);
   assert.deepEqual(tokens("claude", "claude-sonnet-5-5"), [1000, 1000, 1000, 1000]);
-  assert.deepEqual(tokens("claude", OPUS), [0, 0, 1000, 1000], "29 days ago is the first day of the 30");
+  assert.equal(tokens("claude", OPUS), undefined);
   assert.deepEqual(tokens("claude", "claude-haiku-5-5"), [0, 0, 0, 100], "30 days ago is before them");
   assert.deepEqual(tokens("codex", null), [100, 100, 100, 100], "before the first turn_context");
   assert.deepEqual(tokens("codex", "gpt-a"), [200, 200, 200, 200]);
   assert.deepEqual(tokens("codex", "gpt-b"), [700, 700, 700, 700]);
   assert.equal(tokens("claude", null), undefined);
-  // At most so many ids; an agent's others are summed in one row that says how many.
-  assert.equal(MODEL_ROWS, INDEX_RULES.models);
+  // At most so many names; an agent's others are summed in one row that says how many.
+  assert.deepEqual([INDEX_RULES.models, INDEX_RULES.ids, INDEX_RULES.idMax, INDEX_RULES.accounts], [MODEL_ROWS, MODEL_IDS, MODEL_MAX, ACCOUNT_ROWS]);
   const few = run({ file: join(modelsHome, "few.json"), list: modelsList, rules: { ...INDEX_RULES, models: 3 } });
-  assert.deepEqual(few.models.filter((one) => one.model !== null).map((one) => one.model).sort(), ["claude-opus-5-5-20261120", OPUS, "claude-sonnet-5-5"].sort());
+  assert.deepEqual(few.models.filter((one) => one.model !== null).map((one) => one.model), ["claude-opus-5-5-20261120", "claude-sonnet-5-5", "gpt-b"]);
   const rest = (kind) => few.models.find((one) => one.kind === kind && one.rest > 0);
-  assert.deepEqual([rest("codex").rest, rest("codex").today, rest("codex").all], [2, 900, 900]);
+  assert.deepEqual([rest("codex").rest, rest("codex").today, rest("codex").all], [1, 200, 200]);
   assert.deepEqual([rest("claude").rest, rest("claude").month, rest("claude").all], [1, 0, 100]);
   for (const span of ["today", "week", "month", "all"]) assert.equal(allModels(few, span), allModels(m, span), span + " kept whole");
 }
@@ -375,62 +405,207 @@ const modelsList = JSON.stringify([
   assert.equal(modelOf(m, "codex", null), undefined, "no token after the first run lost its model");
 }
 
-// An index of the format before models (v 1) is read again from the start. A session whose
-// record is still there counts by model; one whose record was deleted keeps its v 1 sums as
-// Unknown model, with its account. The start, every span's sum and Today's values stay v 1's.
-{
-  const home3 = join(base, "moved");
-  const claudeM = join(home3, ".claude");
-  mkdirSync(join(claudeM, "projects", "-kept"), { recursive: true });
-  mkdirSync(join(home3, ".codex", "sessions"), { recursive: true });
-  lines(join(claudeM, "projects", "-kept", "kept.jsonl"), [
-    answer({ session: "kept", id: "k1", request: "k1", at: T, cwd: "/work/kept" }),
-    answer({ session: "kept", id: "k2", request: "k2", at: NOW - 10 * DAY, cwd: "/work/kept" }),
-  ]);
-  lines(join(home3, ".codex", "sessions", "rollout-2026-12-01T10-00-00-cm.jsonl"), [meta("cm", T, "acct-m"), turn(T, "gpt-a"), counted(T, 300)]);
+// A place of its own for each case: a Claude folder and a Codex one.
+function place(name) {
+  const root = join(base, name);
+  const claude = join(root, ".claude"), dir = join(claude, "projects", "-p"), codex = join(root, ".codex", "sessions");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(codex, { recursive: true });
   const list = JSON.stringify([
-    { kind: "claude", path: claudeM, sessions: null, projects: join(claudeM, "projects") },
-    { kind: "codex", path: join(home3, ".codex"), sessions: join(home3, ".codex", "sessions"), projects: null },
+    { kind: "claude", path: claude, sessions: null, projects: join(claude, "projects") },
+    { kind: "codex", path: join(root, ".codex"), sessions: codex, projects: null },
   ]);
-  const day = (ms) => iso(ms).slice(0, 10);
-  const limits = { "codex:acct-m": { at: 5, raw: { primary: null, secondary: null, plan_type: "plus" } } };
-  const v1 = { v: 1, started: NOW - 20 * DAY, files: {}, keys: "", codex: { cm: 300 }, limits, sessions: {
-    kept: { k: "claude", a: claudeM, p: "/work/kept", s: NOW - 10 * DAY, d: { [day(T)]: [2000, ONE, 0], [day(NOW - 10 * DAY)]: [2000, ONE, 0] } },
-    gone: { k: "claude", a: claudeM, p: "/work/gone", s: NOW - 3 * DAY, d: { [day(T)]: [500, 0.01, 0], [day(NOW - 3 * DAY)]: [700, 0, 700] } },
-    "x:cm": { k: "codex", a: "codex:acct-m", p: "/work/tool", s: T, d: { [day(T)]: [300, 0, 300] } },
-  } };
-  const file = join(home3, "index.json");
-  writeFileSync(file, JSON.stringify(v1));
-  const check = (m) => {
-    assert.equal(m.started, v1.started);
-    assert.deepEqual(modelOf(m, "claude", OPUS) && [modelOf(m, "claude", OPUS).today, modelOf(m, "claude", OPUS).all], [2000, 4000]);
-    assert.deepEqual([modelOf(m, "claude", null).today, modelOf(m, "claude", null).all], [500, 1200], "the deleted record's sums");
-    assert.equal(modelOf(m, "codex", "gpt-a").today, 300);
-    const spans = { today: [day(T)], week: [day(T), day(NOW - 3 * DAY)], month: Object.keys(v1.sessions.kept.d).concat(day(NOW - 3 * DAY)) };
-    for (const [span, days] of Object.entries(spans)) {
-      const want = Object.values(v1.sessions).reduce((sum, s) => sum + days.reduce((n, d) => n + (s.d[d] ? s.d[d][0] : 0), 0), 0);
-      assert.equal(allModels(m, span), want, span + " as v 1");
-    }
-    assert.equal(allModels(m, "all"), 2000 + 2000 + 500 + 700 + 300);
-    assert.equal(m.total[0], 2800);
-    near(m.total[1], ONE + 0.01, "today's dollars as v 1");
-    const last = m.days.length - 1;
-    assert.equal(m.days.length, 21, "from the day v 1 began");
-    assert.deepEqual(m.days[last], m.total);
-    assert.deepEqual(m.days[last - 3], [700, 0, 700], "three days ago");
-    assert.equal(m.days[last - 10][0], 2000, "ten days ago");
-    assert.deepEqual(m.sessions.map((one) => [one.project, one.tokens, one.account]), [["/work/kept", 2000, claudeM], ["/work/gone", 500, claudeM], ["/work/tool", 300, null]]);
-    assert.equal(m.accounts.find((one) => one.other && one.kind === "codex").limits.at, 5, "v 1's limits");
+  return { dir, codex, list, file: join(root, "index.json") };
+}
+const touch = (path, ms) => utimesSync(path, ms / 1000, ms / 1000);
+
+// From v 1: a forked record whose copy of a response v 1 counted is read under another session.
+// v 1 counted the response for A (2,000) and the fork's own one (500) for B; the sums go on as v 1
+// would, and the copy isn't counted again nor makes Unknown model.
+{
+  const h = place("fork");
+  touch(lines(join(h.dir, "A.jsonl"), [answer({ session: "A", id: "r1", request: "r1", at: T })]), T);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  touch(lines(join(h.dir, "B.jsonl"), [answer({ session: "B", id: "r1", request: "r1", at: T }), answer({ session: "B", id: "r2", request: "r2", at: T + 1000, input: 250, output: 250 })]), T + 2000);
+  const m = run({ file: h.file, list: h.list });
+  assert.deepEqual(m.sessions.map((one) => one.tokens), [2000, 500]);
+  assert.equal(m.total[0], 2500);
+  near(m.total[1], ONE * 1.25, "today's dollars as v 1");
+  assert.deepEqual([modelOf(m, "claude", OPUS).today, modelOf(m, "claude", OPUS).all], [2500, 2500]);
+  assert.equal(modelOf(m, "claude", null), undefined, "no Unknown model");
+  assert.equal(m.done, true);
+  balanced(h.file, { list: h.list });
+}
+
+// From v 1: one of a session's two records of a day is deleted and the other gets a new response.
+// The sums are v 1's 700 + 300 and the new 900; the deleted 700 is Unknown model.
+{
+  const h = place("deleted");
+  const gone = lines(join(h.dir, "s.jsonl"), [answer({ session: "s", id: "a", request: "a", at: T, input: 350, output: 350 })]);
+  mkdirSync(join(h.dir, "s", "subagents"), { recursive: true });
+  const kept = lines(join(h.dir, "s", "subagents", "agent-1.jsonl"), [answer({ session: "s", id: "b", request: "b", at: T + 1000, input: 150, output: 150 })]);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  rmSync(gone);
+  appendFileSync(kept, answer({ session: "s", id: "c", request: "c", at: T + 2000, input: 450, output: 450 }) + "\n");
+  const m = run({ file: h.file, list: h.list });
+  assert.equal(m.total[0], 1900);
+  near(m.total[1], 950 * (4 + 20) / 1e6, "today's dollars");
+  assert.equal(modelOf(m, "claude", OPUS).today, 1200);
+  assert.equal(modelOf(m, "claude", null).today, 700);
+  balanced(h.file, { list: h.list });
+}
+
+// From v 1: a folder taken off the list while moving and ticked again, and a compressed rollout a
+// node with no zstd skips and a later one reads, count once.
+{
+  const h = place("unticked");
+  lines(join(h.dir, "k.jsonl"), [answer({ session: "k", id: "k", request: "k", at: T })]);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  const off = run({ file: h.file, list: JSON.stringify([JSON.parse(h.list)[1]]) });
+  assert.equal(modelOf(off, "claude", OPUS).all, 2000, "lent its model off the list too");
+  const back = run({ file: h.file, list: h.list });
+  assert.equal(back.total[0], 2000);
+  assert.equal(allModels(back, "all"), 2000);
+  balanced(h.file, { list: h.list });
+}
+if (zstd) {
+  const h = place("zst");
+  writeFileSync(join(h.codex, "rollout-2026-12-01T10-00-00-z.jsonl.zst"), zlib.zstdCompressSync(Buffer.from([meta("z", T, null), turn(T, "gpt-a"), counted(T, 1250)].join("\n") + "\n")));
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  const without = run({ file: h.file, list: h.list, preload: noZstd });
+  assert.equal(without.skipped, 1);
+  assert.equal(without.total[0], 1250);
+  assert.equal(modelOf(without, "codex", null).all, 1250, "a file this node can't read is Unknown model");
+  const later = run({ file: h.file, list: h.list });
+  assert.equal(later.total[0], 1250);
+  assert.equal(allModels(later, "all"), 1250);
+  balanced(h.file, { list: h.list });
+}
+
+// From v 1: one Codex session in two rollouts, yesterday's (gpt-x, running total 100) and
+// today's (gpt-y, 140), both counted by v 1. The days stay 100 and 40, and the models go with them.
+{
+  const h = place("rollouts");
+  const Y = T - DAY;
+  touch(lines(join(h.codex, "rollout-2026-11-30T10-00-00-q.jsonl"), [meta("q", Y, null), turn(Y, "gpt-x"), counted(Y, 100)]), Y);
+  run({ file: h.file, list: h.list });
+  touch(lines(join(h.codex, "rollout-2026-12-01T10-00-00-q.jsonl"), [meta("q", T, null), turn(T, "gpt-y"), counted(T, 140)]), T);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  const m = run({ file: h.file, list: h.list });
+  assert.deepEqual(m.days.map((one) => one[0]), [100, 40]);
+  assert.deepEqual([modelOf(m, "codex", "gpt-x").today, modelOf(m, "codex", "gpt-x").all], [0, 100]);
+  assert.deepEqual([modelOf(m, "codex", "gpt-y").today, modelOf(m, "codex", "gpt-y").all], [40, 40]);
+  assert.equal(modelOf(m, "codex", null), undefined);
+  // It goes on with the model at v 1's place: a later turn_context-less growth is gpt-y's.
+  appendFileSync(join(h.codex, "rollout-2026-12-01T10-00-00-q.jsonl"), counted(T + 1000, 200) + "\n");
+  assert.equal(modelOf(run({ file: h.file, list: h.list }), "codex", "gpt-y").today, 100);
+  balanced(h.file, { list: h.list });
+}
+
+// From v 1 counted in another time zone: the lent models of a day moved past v 1's sums are cut to
+// them, so a day never holds more by model than its sums. v 1 counted in UTC 2,000 on 11-30 and
+// 2,000 on 12-01; in Seoul both responses are of 12-01, lent 4,000 against v 1's 2,000.
+{
+  const h = place("zone");
+  lines(join(h.dir, "z.jsonl"), [answer({ session: "z", id: "z1", request: "z1", at: Date.parse("2026-11-30T20:00:00.000Z") }), answer({ session: "z", id: "z2", request: "z2", at: Date.parse("2026-12-01T05:00:00.000Z") })]);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  const m = run({ file: h.file, list: h.list, tz: "Asia/Seoul" });
+  assert.equal(allModels(m, "all"), 4000);
+  assert.equal(modelOf(m, "claude", OPUS).all, 2000, "12-01's lent 4,000 cut to v 1's 2,000");
+  assert.equal(modelOf(m, "claude", null).all, 2000, "11-30 has no lent model");
+  balanced(h.file, { list: h.list, tz: "Asia/Seoul" });
+}
+
+// A model row is the ids of one name, then the limit: 39 models of 220 tokens, Opus 5.5 200 and
+// its "[1m]" 70 are 40 names, Opus first with 270.
+{
+  const h = place("names");
+  const many = [];
+  for (let i = 0; i < 39; i++) many.push(answer({ session: "n", id: "n" + i, request: "n" + i, at: T, model: "model-" + i, input: 110, output: 110 }));
+  many.push(answer({ session: "n", id: "o1", request: "o1", at: T, model: OPUS, input: 100, output: 100 }));
+  many.push(answer({ session: "n", id: "o2", request: "o2", at: T, model: OPUS + "[1m]", input: 35, output: 35 }));
+  lines(join(h.dir, "n.jsonl"), many);
+  const m = run({ file: h.file, list: h.list });
+  const named = m.models.filter((one) => one.model !== null);
+  assert.equal(named.length, MODEL_ROWS);
+  assert.deepEqual([named[0].model, named[0].ids, named[0].today], [OPUS, [OPUS, OPUS + "[1m]"], 270]);
+  assert.equal(m.models.some((one) => one.rest > 0), false);
+}
+
+// A Codex turn_context that names no model: what grows after it is of no model named.
+{
+  const h = place("turns");
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-t.jsonl"), [meta("t", T, null), counted(T, 10), turn(T, "gpt-x"), counted(T + 1, 110), turn(T + 2), counted(T + 3, 310)]);
+  const m = run({ file: h.file, list: h.list });
+  assert.equal(modelOf(m, "codex", "gpt-x").all, 100);
+  assert.equal(modelOf(m, "codex", null).all, 210);
+}
+
+// Model ids that name a property every object has count as any other, read back from the index too.
+{
+  const h = place("own");
+  const ids = ["constructor", "toString", "__proto__", "gpt-xyz"];
+  const record = lines(join(h.dir, "o.jsonl"), ids.map((id, i) => answer({ session: "o", id: "o" + i, request: "o" + i, at: T, model: id, input: 50, output: 50 })));
+  run({ file: h.file, list: h.list });
+  appendFileSync(record, answer({ session: "o", id: "o9", request: "o9", at: T, model: "constructor", input: 50, output: 50 }) + "\n");
+  const m = run({ file: h.file, list: h.list });
+  assert.deepEqual(ids.map((id) => modelOf(m, "claude", id)?.today), [200, 100, 100, 100]);
+  assert.equal(modelOf(m, "claude", null), undefined);
+  balanced(h.file, { list: h.list });
+}
+
+// A Codex account no folder holds has its limits' card only once it has used tokens, and the
+// accounts never pass ACCOUNT_ROWS.
+{
+  const h = place("others");
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-i.jsonl"), [meta("i", T, "acct-idle"), JSON.stringify({ timestamp: iso(T), type: "event_msg", payload: { type: "token_count", info: null, rate_limits: LIMITS } })]);
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-u.jsonl"), [meta("u", T, "acct-used"), counted(T, 50, LIMITS)]);
+  const m = run({ file: h.file, list: h.list });
+  assert.deepEqual(m.accounts.map((one) => [one.kind, one.other]), [["claude", false], ["codex", false], ["codex", true]]);
+  for (let i = 0; i < 70; i++) lines(join(h.codex, "rollout-2026-12-01T11-00-00-a" + i + ".jsonl"), [meta("a" + i, T, "acct-" + i), counted(T, 10, LIMITS)]);
+  const many = run({ file: h.file, list: h.list });
+  assert.ok(many, "the answer has the tabs' shape");
+  assert.equal(many.accounts.length, ACCOUNT_ROWS);
+}
+
+// A session's dollars of a day add each request's, rounded to millionths after each: Opus 5.5's
+// 738 input tokens are $0.002952, then Haiku 5.5's 20,475 are $0.0020475: $0.005.
+{
+  const h = place("cents");
+  lines(join(h.dir, "c.jsonl"), [answer({ session: "c", id: "p1", request: "p1", at: T, input: 738, output: 0 }), answer({ session: "c", id: "p2", request: "p2", at: T + 1000, model: "claude-haiku-5-5", input: 20475, output: 0 })]);
+  assert.equal(run({ file: h.file, list: h.list }).total[1], 0.005);
+}
+
+// takeUsage takes the model rows the helper makes and no more: MODEL_ROWS of a model, ids of
+// MODEL_MAX at most, MODEL_IDS of them led by the row's model, one rest and one Unknown row an agent.
+{
+  const row = (model, ids = model === null ? [] : [model], rest = 0, kind = "claude") => ({ kind, model, ids, rest, today: 1, week: 1, month: 1, all: 1 });
+  const full = { ok: true, ...u, models: [...Array.from({ length: MODEL_ROWS }, (_, i) => row("m" + i)), row(null, [], 3), row(null), row(null, [], 2, "codex"), row(null, [], 0, "codex")] };
+  assert.ok(takeUsage(full));
+  const bad = {
+    "a model row past MODEL_ROWS": [...full.models.slice(1, MODEL_ROWS), row("a"), row("b"), row(null)],
+    "an id past MODEL_MAX": [row("x".repeat(MODEL_MAX + 1))],
+    "more ids than MODEL_IDS": [row("m", Array.from({ length: MODEL_IDS + 1 }, (_, i) => (i ? "m" + i : "m")))],
+    "ids not led by the model": [row("m", ["n", "m"])],
+    "two rest rows of an agent": [row(null, [], 1), row(null, [], 2)],
+    "two Unknown rows of an agent": [row(null), row(null)],
+    "ids on a row of no model": [row(null, ["m"])],
   };
-  check(run({ file, list }));
-  const saved = JSON.parse(readFileSync(file, "utf8"));
-  assert.equal(saved.v, 2);
-  assert.ok(Object.values(saved.sessions).every((s) => !("o" in s)), "v 1's sums dropped once read whole");
-  check(run({ file, list }));
-  // A file of another format is left as it is.
-  const other = join(home3, "v3.json");
-  writeFileSync(other, JSON.stringify({ ...v1, v: 3 }));
-  assert.deepEqual(run({ file: other, list }), { ok: true, broken: true });
+  for (const [why, models] of Object.entries(bad)) assert.equal(takeUsage({ ...full, models }), null, why);
+  assert.ok(takeUsage({ ...full, models: [row("x".repeat(MODEL_MAX))] }), "an id of MODEL_MAX");
+}
+
+// A file of another format is left as it is.
+{
+  const other = join(base, "v3.json");
+  writeFileSync(other, JSON.stringify({ v: 3, started: NOW, files: {}, keys: "", codex: {}, sessions: {}, limits: {} }));
+  assert.deepEqual(run({ file: other }), { ok: true, broken: true });
 }
 
 // A file that isn't the index is left as it is.

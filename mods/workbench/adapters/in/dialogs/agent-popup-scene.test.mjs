@@ -207,12 +207,12 @@ const USAGE = {
   projects: [{ project: "/work/app", sessions: 1, tokens: 1200000, cost: 4.5, unpriced: 0 }], moreProjects: 0,
   accounts: [{ kind: "claude", path: "/home/someone/.claude", other: false, limits: null }],
   models: [
-    { kind: "claude", model: "claude-opus-5-5", rest: 0, today: 1200000, week: 1200000, month: 1200000, all: 1200000 },
-    { kind: "codex", model: "gpt-6.3-astra", rest: 0, today: 0, week: 0, month: 9e6, all: 9e6 },
+    { kind: "claude", model: "claude-opus-5-5", ids: ["claude-opus-5-5"], rest: 0, today: 1200000, week: 1200000, month: 1200000, all: 1200000 },
+    { kind: "codex", model: "gpt-6.3-astra", ids: ["gpt-6.3-astra"], rest: 0, today: 0, week: 0, month: 9e6, all: 9e6 },
   ],
 };
 // A model's row of the index's answer: tokens [today, 7 days, 30 days, all].
-const modelRow = (kind, model, [today, week, month, all]) => ({ kind, model, rest: 0, today, week, month, all });
+const modelRow = (kind, model, [today, week, month, all]) => ({ kind, model, ids: model === null ? [] : [model], rest: 0, today, week, month, all });
 
 // The bar follows a Claude Code agent in front.
 files = { "/home/someone/.claude/sessions/4242.json": JSON.stringify({ pid: 4242, sessionId: "1111-2222", cwd: "/work/app", version: "2.1.300" }) };
@@ -911,8 +911,8 @@ let spec;
 }
 
 // Before the first answer, the faint blocks take the tab's shape: limits, then the header and the
-// account rows, at the tab's height; each part as tall as the part it stands for in a tab with one
-// account of two windows and three rows of money, so nothing moves when that answer comes.
+// model rows, at the tab's height; each part as tall as the part it stands for in a tab with one
+// account of two windows and three model rows, so nothing moves when that answer comes.
 {
   const tr = translator("en");
   const frame = (body) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body }, null, () => {});

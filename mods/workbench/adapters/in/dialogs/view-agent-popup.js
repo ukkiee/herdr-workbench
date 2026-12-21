@@ -82,7 +82,7 @@ const INFO_W = 13;
 // bar's is as wide in every row, so the shares and the resets line up across the cards: the name's
 // fits "Weekly", the share's "100%", the reset's "12월 28일 06:56".
 const METER_H = 20, METER_GAP = 12, LIMIT_NAME_W = 48, LIMIT_BAR_H = 6, LIMIT_PCT_W = 39, RESET_W = 92;
-// A row of a table of sums, and its columns of spans, SUM_GAP apart; the account's name takes the rest.
+// A row of the table of sums, and its columns of spans, SUM_GAP apart; the model's name takes the rest.
 const SUM_ROW_H = 26, SPAN_W = 82, SUM_GAP = 8;
 // The Accounts tab's scrolling area's id, which its scrollbar shares.
 const ACCOUNTS_ID = "agent-accounts-rows";
@@ -592,7 +592,7 @@ function sumsElement(t, sums, font, marks) {
       .children(sums.rows.map((row, i) => spanRow(t, "agent-model-sums-" + i, row.kind, marks[row.kind] ? row.label : row.named, row.cells, font, false, marks, row.tip))));
 }
 
-// Under the tables, small and muted: when the counting began, with what a dash means at the right
+// Under the table, small and muted: when the counting began, with what a dash means at the right
 // end when one shows; then the notes that apply, a line each.
 function footElement(t, foot) {
   const line = (id) => div().id(id).h(ROW_H).flex_none().truncate().text_size(SMALL).text_color(t.muted);
