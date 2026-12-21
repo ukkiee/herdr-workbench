@@ -1742,8 +1742,9 @@ the tab does.
     rows. Rows by tokens in the last 30 days, most first, then by all. After them, an agent's
     together in the agent reader table's order: `Other models` (ko `그 밖의 모델`), the agent's
     models with no tokens in the last 30 days and the names the index summed past `MODEL_ROWS` (40),
-    or the least used of those when the summary is still too long for the helper's answer
-    (`OUTPUT_MAX`) with each row naming one id, its tooltip naming them (`Claude Code · Sonnet 4.5, Haiku 4.5 and 3 more`, ko `… 외 3개`); and
+    or the least used of those when the whole summary, the accounts' limits with it, is still too
+    long for the helper's answer (`OUTPUT_MAX`) with each row naming one id; its tooltip names the
+    models unused in 30 days and only counts those the summary left unnamed (`Claude Code · Sonnet 4.5, Haiku 4.5 and 3 more`, ko `… 외 3개`); and
     `Unknown model` (ko `모델 미상`), tokens of records that name no model (a Codex turn before its
     first `turn_context`), and tokens counted without a model (before the index counted by model, or
     by an older Workbench) whose records weren't read again yet or are gone since, its tooltip
@@ -9039,7 +9040,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     and model name, the agent's icon and the name with no `Claude ·` or `Codex ·` (`Opus 5.5` once
     however many dated ids it ran under, a Codex model by its id such as `gpt-6.3-astra`), the most
     used in 30 days first, four token counts each; resting on a row shows the agent and its ids;
-    `Other models` (`그 밖의 모델`) holds the models unused in 30 days and those the summary summed past its limits, its tooltip naming them, and
+    `Other models` (`그 밖의 모델`) holds the models unused in 30 days and those the summary summed past its limits, its tooltip naming the models unused in 30 days and only counting the ones the summary summed (`외 1개`), and
     `Unknown model` (`모델 미상`) the tokens of no model named or counted without one from records not read again yet or gone since; under them `Counted since <date> · with records left from <date>` and `– no use recorded` at
     the right when a dash shows; the shares and the resets stand in the same columns in every card; a
     model with billions of tokens reads `9.2B` on one line, no cell wraps onto the row under it;

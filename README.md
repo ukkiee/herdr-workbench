@@ -1354,9 +1354,11 @@ Claude Code agent after it, the tokens count on from where they were.
     by its id, `gpt-6.3-astra`), the most used in the last 30 days first, large token counts in
     short units (`9.2B`); `–` means no use recorded. It counts every session, a Claude Code folder
     you left out and sessions of no known account too. An agent's models unused in the last 30
-    days (and past the 40 most used, or the least used of those when their names make the summary
-    too long to hand over) share one row, `Other models`, and tokens whose model isn't known (records deleted before
-    the index counted by model) one row, `Unknown model`. A row's tooltip names the agent and the
+    days and past the 40 most used share one row, `Other models`; when the whole summary, the
+    accounts' limits with it, is too large to hand over, the least used of the 40 join that row too.
+    Its tooltip names the models unused in 30 days and only counts those the summary left unnamed
+    (`and 3 more`). Tokens whose model isn't known (records deleted before the index counted by
+    model) share one row, `Unknown model`. A row's tooltip names the agent and the
     model ids; until Herdr gives the agents' icons the names start with the agent's short name
     (`Codex · Unknown model`). When there are more rows than fit, the limits, the sums and the
     notes scroll.

@@ -330,7 +330,8 @@ function scan(buf, start, stop, marker, take, ctx) {
 // upto names, when there is one; "turn_context" inside another line is passed over. turns.next:
 // the first "turn_context" at or past turns.seen. The marks are found forward, each once, and the
 // next one past upto is kept for the next call: a search back would cross the bytes between a
-// turn and its token counts again.
+// turn and its token counts again. A line is parsed once however many marks it holds: one line
+// can quote "turn_context" thousands of times.
 function turnBefore(buf, upto, turns, ctx) {
   if (turns.next >= 0 && turns.next < turns.seen) turns.next = buf.indexOf(TURN, turns.seen);
   const marks = [];
@@ -345,6 +346,7 @@ function turnBefore(buf, upto, turns, ctx) {
       if (ctx.lent) ctx.entry[4] = ctx.model;
       break;
     }
+    while (k > 0 && marks[k - 1] >= from) k--;
   }
   turns.seen = upto;
 }
@@ -529,7 +531,9 @@ function run() {
   // Unknown model. A rollout lent to where its index entry still stands with no model known there
   // leaves the entry that model. The progress measures it by what it had to read when it began
   // (L.bytes), what is left by the files still to lend, so it only moves on while the records
-  // don't change; a file given up or gone counts as read.
+  // don't change; a file given up or gone counts as read. The lent state, and with it that measure,
+  // stays until the new records are read too: folded while they are still behind, the next run's
+  // measure would lose L.bytes and the progress would go back.
   const L = index.lent;
   let lentBytes = 0;
   if (L) {
@@ -565,8 +569,9 @@ function run() {
         if (L.files[one.at]) left += le[1] - le[2];
       }
     }
-    if (Object.keys(L.files).length === 0) fold();
-    else L.keys = textOf(lent);
+    const lentAll = Object.keys(L.files).length === 0;
+    if (lentAll && !behind) fold();
+    else L.keys = lentAll ? "" : textOf(lent);
   }
   const claude = ACCOUNTS.filter((a) => a.kind === "claude");
   for (const id of Object.keys(index.sessions)) {
@@ -718,7 +723,7 @@ function summary(state) {
 // lose least first, each step only while it is still too long:
 //   1. the rows of a Claude folder off the list go (they draw no card: no limits are read for it);
 //   2. a row of a folder the helper was given names it by its place in ACCOUNTS (folder), not its
-//      path: readUsage gives the path back, so nothing shown is lost;
+//      path, where that is shorter: readUsage gives the path back, so nothing shown is lost;
 //   3. the model rows name one id each (the rest are for a tooltip);
 //   4. the least used named model rows go into their agent's rest row, one at a time; every token
 //      stays in some row;
@@ -732,7 +737,9 @@ function fit(answer) {
   if (fits()) return answer;
   answer.accounts = answer.accounts.map((one) => {
     const i = one.other ? -1 : ACCOUNTS.findIndex((a) => a.path === one.path);
-    return i < 0 ? one : { kind: one.kind, path: null, folder: i, other: false, limits: one.limits };
+    if (i < 0) return one;
+    const placed = { kind: one.kind, path: null, folder: i, other: false, limits: one.limits };
+    return JSON.stringify(placed).length < JSON.stringify(one).length ? placed : one;
   });
   if (fits()) return answer;
   for (const row of answer.models) if (row.ids.length > 1) row.ids = row.ids.slice(0, 1);

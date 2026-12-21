@@ -802,6 +802,28 @@ if (zstd) {
   assert.ok(shown.slice(1).every((p, i) => p.left < shown[i].left), JSON.stringify(shown));
 }
 
+// The progress keeps the lent reading's measure until the new records are read too: a file v 1
+// read is gone before the lent reading, so it has nothing to lend, while new records are read one
+// a run; what is shown read never goes back.
+{
+  const h = place("gone-measure");
+  const gone = lines(join(h.dir, "g.jsonl"), [answer({ session: "g", id: "g", request: "g", at: T, input: 100, output: 0 }), JSON.stringify({ type: "filler", v: "x".repeat(100000) })]);
+  run({ file: h.file, list: h.list });
+  asV1(h.file);
+  renameSync(gone, gone + ".gone");
+  for (let i = 0; i < 4; i++) touch(lines(join(h.dir, "n" + i + ".jsonl"), [answer({ session: "n", id: "n" + i, request: "n" + i, at: T, input: 100, output: 0 })]), NOW - (10 + i) * 1000);
+  const shown = [];
+  let m;
+  do {
+    m = run({ file: h.file, list: h.list, preload: clockFile, budget: 1 });
+    shown.push(m.progress);
+  } while (!m.done && shown.length < 20);
+  const part = (p) => (p.bytes - p.left) / p.bytes;
+  assert.ok(shown.length >= 3, "over runs: " + shown.length);
+  assert.ok(shown.slice(1).every((p, i) => part(p) >= part(shown[i])), JSON.stringify(shown));
+  assert.equal(JSON.parse(readFileSync(h.file, "utf8")).lent, undefined, "the lent state dropped once done");
+}
+
 // A rollout's model is the last turn_context line's before each token_count, past many of them;
 // "turn_context" as a key of another line names none.
 {
@@ -811,6 +833,20 @@ if (zstd) {
     counted(T + 1000, 150), counted(T + 2000, 180), turn(T, ""), counted(T + 3000, 200)]);
   const m = run({ file: h.file, list: h.list });
   assert.deepEqual(["gpt-a", "gpt-b", null].map((model) => modelOf(m, "codex", model)?.all), [100, 80, 20]);
+}
+
+// A line quoting "turn_context" many times is parsed once, and what follows it is the model of the
+// turn_context line before it.
+{
+  const h = place("turn-quoted");
+  const quoted = JSON.stringify({ timestamp: iso(T), type: "response_item", payload: { type: "message", id: "quoted-line", role: "user", content: Array(50).fill({ type: "input_text", text: "turn_context" }) } });
+  lines(join(h.codex, "rollout-2026-12-01T10-00-00-q.jsonl"), [meta("q", T, null), turn(T, "gpt-q"), quoted, counted(T, 100)]);
+  const counter = join(base, "parses.cjs");
+  writeFileSync(counter, "const parse = JSON.parse; let n = 0; JSON.parse = function (text) { if (typeof text === 'string' && text.includes('quoted-line')) n++; return parse.apply(this, arguments); }; process.on('exit', () => process.stderr.write('parsed ' + n));");
+  const r = spawnSync("node", ["-r", counter, "-e", INDEX_SCRIPT, h.file, JSON.stringify(INDEX_RULES), h.list, "60000", String(NOW)], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr.trim(), "parsed 1");
+  assert.equal(modelOf(takeUsage(JSON.parse(r.stdout.trim())), "codex", "gpt-q").all, 100);
 }
 
 // The lent reading's bytes are in the progress, of a folder off the list too: bytes cover what
@@ -912,6 +948,30 @@ const longTokens = Array.from({ length: MODEL_ROWS - 1 }, (_, j) => 100 + j).red
   assert.ok(others > 0 && others < 30, "accounts no folder holds: " + others);
   assert.equal(m.models.every((one) => one.model === null), true, "the models went into the rest first");
   assert.equal(allModels(m, "all"), longTokens + 30 * 10);
+}
+
+// A folder's row names its place only where that is shorter than its path: an answer one character
+// too long, with 26 short paths and one long one, fits by placing the long one alone and keeps
+// every path, model and id.
+{
+  const h = place("short-paths");
+  const projectsOf = join(h.dir, "..");
+  const short = Array.from({ length: 26 }, (_, i) => "/s/" + String.fromCharCode(97 + i)).concat("/" + "l".repeat(150))
+    .map((path, i) => ({ kind: "claude", path, sessions: null, projects: i === 0 ? projectsOf : path + "/projects" }));
+  lines(join(h.dir, "s.jsonl"), [OPUS, OPUS + "-20261101", "claude-sonnet-5"].map((model, i) => answer({ session: "s", id: "s" + i, request: "s" + i, at: T, model, input: 100 + i, output: 0 })));
+  const helper = (file, outMax) => {
+    const r = spawnSync("node", ["-r", clockFile, "-e", INDEX_SCRIPT, file, JSON.stringify({ ...INDEX_RULES, outMax }), JSON.stringify(short), "60000", String(NOW)], { encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const whole = helper(h.file, 1e9);
+  const outMax = whole.length + 16 - 1;
+  const cut = helper(h.file + ".cut", outMax);
+  assert.ok(cut.length + 16 <= outMax, cut.length + " of " + outMax);
+  const was = JSON.parse(whole), now = JSON.parse(cut);
+  assert.deepEqual(now.accounts.map((one) => one.path), short.map((one, i) => (i < 26 ? one.path : null)));
+  assert.deepEqual(now.models, was.models);
+  assert.ok(was.models.some((one) => one.ids.length > 1), "a row of two ids");
 }
 
 // A file of another format is left as it is.
