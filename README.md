@@ -1202,16 +1202,19 @@ the agent's.
   session's record, from when the bar first follows it, and the tooltip then says from when it
   counts. When those bytes hold no answer (one tool result can be larger), the bar looks up to
   16 MiB further back for the last one and counts from it.
-- **Usage limits**: the share used of the subscription's 7-day limit (`7d 40%`), as the agent
-  last fetched it, and the meter shows it. Without a 7-day value, the 5-hour one shows instead.
-  The 5-hour share joins the text once it reaches 75% (`7d 40% · 5h 82%`). It turns yellow from
-  75% and red from 90% of the most used one. The tooltip lists every limit, the one on the bar
-  first, with when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
+- **Usage limits**: the share left of the subscription's 7-day limit (`7d 60%`), as the agent
+  last fetched it, and the meter shows it, full when none is used. Without a 7-day value, the
+  longest limit there is shows instead (such as the 5-hour one). Another limit joins the text once 25% or less of it is left
+  (`7d 60% · 5h 18%`). It turns yellow from 25% left and red from 10% left of the one with the
+  least left, by the same marks as the Accounts tab. The tooltip lists every limit, the one on the bar
+  first, with what is left and when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
   plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
   days: `16 hours`). The value never dims, however old it is and after a failed read: the
-  tooltip says how old it is, and a limit whose reset has passed says so (`reset 06:59`). When a
+  tooltip says how old it is, and a limit whose reset has passed says its share was the one left
+  before that reset (`4% left before the 06:59 reset`). When a
   read fails, the tooltip gives the reason first, then the limits read before and how long ago
-  they were fetched.
+  they were fetched. Pressing it opens the Agent popup on Accounts, where each account's limits
+  are laid out.
 - **Version**: the agent's version.
 
 Claude Code starts a session's record with its first message. Until then the model item shows the
@@ -1280,7 +1283,8 @@ read for it. Pressing it opens the Agent popup, its header the name once; This s
 `This tab doesn't read <name> records`, and Today and Accounts work as for any agent. Back on a
 Claude Code agent after it, the tokens count on from where they were.
 
-- **Press an Agent item** to open the Agent popup right above it, with three tabs. It needs
+- **Press an Agent item** to open the Agent popup right above it, with three tabs, on This
+  session; the usage limits item opens it on Accounts. It needs
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A
   press after the agent's terminal started another program (Codex in place of Claude Code, or
   Claude Code again) opens nothing and reads the agent again.
@@ -1329,17 +1333,32 @@ Claude Code agent after it, the tokens count on from where they were.
     use, never `$0.00`; then the tokens of this computer's agents today and their list-price amount, by
     session and by project, 6 of each. Open across midnight, the tab drops the day before's sums
     at midnight and reads again.
-  - **Accounts**: first each account's usage limits, a row a window: a small bar of the share
-    used, the share (`42%`), the time to the reset (`resets in 2h 13m`, `reset` once it has
-    passed, the exact time in the tooltip) and the pace, the share used against the share of the
-    window gone (`Fast pace`, `On pace`, `Easy pace`; none in the window's first 10%). The bar
-    and the share turn yellow from 75% and red from 90%, as on the Status bar. When a read of an
-    account's limits fails, the reason shows under the values read before. Under the limits, per
-    account, today, 7 days, 30 days and all, large token counts in short units (`9.2B`). A Codex account no folder is signed in to shows as
-    `Codex · another account`, a Claude Code account folder the list no longer has
-    (unticked, or gone from disk) as `Claude · unlisted · <folder>` with what was counted
-    before, and sessions of no known account as `Claude · Unassigned` or `Codex · Unassigned`. When there are more accounts than fit,
-    the limits, the rows and the notes scroll.
+  - **Accounts**: first what is left of each account's usage limits, under `Limits left`, in a card per account: the agent's icon, the
+    account's folder, the plan, and how old the values are (`2 days ago`) only once they are over 30
+    minutes old. A row a window: its name (`Weekly`, `5-hour`, or the model's name, `Fable`, when
+    Claude Code keeps a model's own weekly limit), a bar of the share left, full when none is used, the
+    share left (`58%`, as the Status bar shows it), and
+    when it resets by the day (`today 06:56`, `tomorrow 06:56`, `Wed 06:56`, later the date). When,
+    at the pace up to when the value was read, the limit runs out before the reset, the row says so
+    in yellow (`runs out in about 3h 10m`); every forecast is in the row's tooltip with the share and
+    the reset: `about 20% left at reset`, or `may have run out by now` when at that pace it ran out
+    after the value was read. The circled `i` by the title says the forecasts are estimates; there is
+    none in the window's first 10%. A window whose reset has passed shows `—` and `reset` with no bar,
+    so it doesn't read as one with nothing left, and the share left before in its tooltip (`4% left
+    before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, the
+    Status bar's marks; the Status bar item takes the color of its limit with the least left, so it
+    can differ from a row here. When a read of an account's limits fails, the reason
+    shows under the values read before, whole in its tooltip. Under the limits, the sums per account, today, 7 days, 30
+    days and all, apart from what a subscription bills: an account with any sum at a list price, or
+    with no use at all, under `At API list prices`, one with tokens and no list price under `Tokens
+    without a list price`, whatever its agent, each row the agent's icon and the account, large token
+    counts in short units (`9.2B`); `–` means no use recorded. A Codex account no folder is signed in
+    to shows as `Another account`, a Claude Code account folder the list no longer has (unticked, or
+    gone from disk) as `unlisted · <folder>` with what was counted before, and sessions of no known
+    account as `Unassigned`. A row's tooltip names the agent and the account in full, and for
+    `Unassigned` says why; until Herdr gives the agents' icons the names start with the agent's
+    short name (`Codex · Unassigned`). When there are more accounts than fit, the limits, the sums and the
+    notes scroll.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
   records the agents delete. The first index reads every record there is and takes a few runs;
@@ -1974,7 +1993,7 @@ no file is open.
   price here, and a request in fast mode, get no amount.
 - **Records an agent deleted before the index read them can't be counted.** The Accounts tab
   says since when it counts. Rollouts written before Codex recorded the account in them stay
-  `Codex · Unassigned`.
+  in Codex's `Unassigned` row.
 - **Days are this computer's local days**, as `node` gives them.
 - **A response copied into two records with different usage counts once**, as the record read
   first says.

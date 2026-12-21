@@ -70,6 +70,13 @@ let found = FOUND;
 // What reading an account's limits prints (claude-limits.js LIMITS_SCRIPT): none by default.
 let limitsOut = "@@usage\n";
 let overlays = [], execs = [];
+// What Herdr's knownAgents() answers, and how many times it was asked: the program table's
+// entries the Accounts tab draws the agents' icons from.
+const PROGRAMS = [{ key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: true, run: ["claude"], installed: true },
+  { key: "codex", name: "Codex", icon: "icons/codex.png", tint: false, run: ["codex"], installed: false }];
+let marksAsked = 0;
+// When set, what knownAgents() answers in place of PROGRAMS: a promise answered by hand.
+let knownAnswer = null;
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
 // The session helper's runs, answered by hand: each is { args, done }.
@@ -100,7 +107,7 @@ const FAKES = {
   herdr: {
     exec: (...args) => { execs.push(args); return answer(...args); }, window: () => win, theme: () => COLORS, settings: () => appSettings,
     focused: () => ws.focused, agents: () => ws.agents, spaces: () => ws.spaces, terminals: () => ws.terminals, home: () => "/home/someone",
-    readTextFile: async (path) => files[path] ?? null, appHome: () => "/app",
+    readTextFile: async (path) => files[path] ?? null, appHome: () => "/app", knownAgents: async () => { marksAsked++; return knownAnswer ? knownAnswer() : PROGRAMS; },
     shared: () => null, setShared: () => {}, localStorage: { getItem: () => null, setItem: () => {} },
     openOverlay: (spec) => { overlays.push(spec); return "overlay-" + overlays.length; }, closeOverlay: (id) => { closedOverlays.push(id); },
   },
@@ -122,12 +129,14 @@ Bun.plugin({
 const { default: StatusBar, forgetStatusMemory, loadChoices } = await import("../panels/view-status-bar.js");
 const { usageIndexFile } = await import("../../out/app-files.js");
 const { default: AgentPopup, agentPopupElement } = await import("./view-agent-popup.js");
-const { accountsModel, todayModel, agentTabs, popupHead, forgetPopupMemory, recallUsage, rememberUsage, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
+const { accountsModel, todayModel, agentTabs, popupHead, forgetPopupMemory, recallUsage, rememberUsage, resetTime, agentMarks, AGENT_POPUP } = await import("../logic/agent-popup-model.js");
 const { textWidth } = await import("../logic/ui-size.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 const { SESSION_SCRIPT, REREAD_MS } = await import("../../../core/app/session-helper.js");
 const { CODEX_SCRIPT } = await import("../../../core/app/codex-summary.js");
 const { INDEX_SCRIPT, USAGE_MS, BEHIND_MS } = await import("../../../core/app/usage-index.js");
+const { LIMITS_STALE_MS } = await import("../../../core/app/claude-limits.js");
+const { STATUS_ICONS } = await import("../logic/status-face.js");
 
 function busStandIn() {
   const waits = new Map(), answered = [];
@@ -192,7 +201,7 @@ const SUMMARY = {
 
 // What the index helper printed: one Claude session today, and Codex records of no account.
 const USAGE = {
-  ok: true, done: true, started: T0 - 86400000, since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), ends: dayEnd(clock), total: [1200000, 4.5, 0], days: [[600000, 1.5, 0], [1200000, 4.5, 0]],
+  ok: true, done: true, started: T0 - 86400000, began: new Date(T0 - 86400000).toLocaleDateString("sv-SE"), since: "2026-11-01", today: new Date(clock).toLocaleDateString("sv-SE"), ends: dayEnd(clock), total: [1200000, 4.5, 0], days: [[600000, 1.5, 0], [1200000, 4.5, 0]],
   progress: { files: 9, bytes: 1e10, left: 0, read: 0 }, skipped: 0, unreadable: 0, size: 5e6, requests: 900, ms: 120,
   sessions: [{ kind: "claude", project: "/work/app", start: T0, account: "/home/someone/.claude", tokens: 1200000, cost: 4.5, unpriced: 0 }], moreSessions: 0,
   projects: [{ project: "/work/app", sessions: 1, tokens: 1200000, cost: 4.5, unpriced: 0 }], moreProjects: 0,
@@ -400,15 +409,27 @@ let spec;
   assert.equal(indexRuns().length, 2);
   assert.deepEqual(execs.map((one) => one[1][3]), ["/home/someone/.claude.json"]);
   drawn2 = popup.render(h.cx);
-  assert.deepEqual(textOf(one(drawn2, "agent-accounts-head")), "AccountToday7 days30 daysAll");
+  assert.equal(textOf(one(drawn2, "agent-sums~title")), "Usage on this computerApart from subscription billing");
+  assert.deepEqual(textOf(one(drawn2, "agent-sums-head-money")), "At API list pricesToday7 days30 daysAll");
   // The money columns' headings say the dollars are at API list prices, in a tooltip.
-  assert.deepEqual(find(drawn2, "agent-accounts-head-").map((n) => [textOf(n), n.calls.tooltip?.[0]]),
+  assert.deepEqual(find(drawn2, "agent-sums-head-money-").map((n) => [textOf(n), n.calls.tooltip?.[0]]),
     [["Today", "$4.50 at API list prices"], ["7 days", "$4.50 at API list prices"], ["30 days", "$4.50 at API list prices"], ["All", "$4.50 at API list prices"]]);
-  assert.equal(textOf(one(drawn2, "agent-account-sums-0")), "Claude · ~/.claude$4.50$4.50$4.50$4.50");
+  assert.equal(textOf(one(drawn2, "agent-account-sums-money-0")), "~/.claude$4.50$4.50$4.50$4.50");
+  // The agent's icon before the name, as Herdr's program table gives it: Claude Code's glyph in
+  // the header's color, Codex's picture as it is.
+  assert.equal(marksAsked, 1, "asked once, when Accounts showed");
+  const mark = (row) => find(row, "").filter((n) => n.kind === "svg" || n.kind === "image").map((n) => [n.kind, n.arg, n.calls.text_color?.[0] ?? null]);
+  assert.deepEqual(mark(one(drawn2, "agent-account-sums-money-0")), [["svg", "icons/claude.svg", COLORS.ansi5]]);
+  assert.deepEqual(mark(one(drawn2, "agent-account-sums-tokens-0")), [["image", "icons/codex.png", null]]);
+  assert.deepEqual(mark(one(drawn2, "agent-sums-head-money")), [], "no icon in the heading row");
   assert.equal(textOf(one(drawn2, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
-  assert.equal(textOf(one(drawn2, "agent-account-sums-1")), "Codex · Unassigned––9M tok9M tok");
+  assert.equal(one(drawn2, "agent-limit-fail-0").calls.tooltip[0], "Claude Code left no usage in /home/someone/.claude.json", "the reason whole, which the line may cut");
+  assert.deepEqual(mark(one(drawn2, "agent-limit-head-0")), [["svg", "icons/claude.svg", COLORS.ansi5]], "the card's first line starts with the agent's icon");
+  assert.deepEqual(textOf(one(drawn2, "agent-sums-head-tokens")), "Tokens without a list priceToday7 days30 daysAll");
+  assert.equal(textOf(one(drawn2, "agent-account-sums-tokens-0")), "Unassigned––9M9M");
   assert.equal(find(drawn2, "agent-limit-account-1").length, 0, "no limits for sessions of no known account");
-  assert.equal(textOf(one(drawn2, "agent-accounts-foot-0")).startsWith("Counted since "), true);
+  assert.equal(textOf(one(drawn2, "agent-accounts-foot-start")).startsWith("Counted since "), true);
+  assert.equal(textOf(one(drawn2, "agent-accounts-foot-none")), "– no use recorded", "a dash shows, so its meaning does");
   // Within USAGE_MS no run; after it, the index again.
   clock += USAGE_MS - 1000;
   await h.tick();
@@ -613,48 +634,285 @@ let spec;
   assert.ok(area, "the rows sit in their own area");
   assert.deepEqual(area.calls.overflow_y_scroll, []);
   assert.deepEqual(find(area, "agent-account-sums-").length, 9);
-  assert.equal(textOf(one(area, "agent-limit-head-8")), "Claude · ~/.claude-8Max plan · as of 0s ago");
-  assert.equal(one(area, "agent-limit-head-8").calls.tooltip[0], "Claude · ~/.claude-8 · Max plan · as of 0s ago", "the whole line, which a long name cuts");
-  assert.ok(one(area, "agent-accounts-foot-0"), "the notes scroll with the rows");
+  assert.equal(textOf(one(area, "agent-limit-head-8")), "~/.claude-8Max", "fresh values: no age");
+  assert.equal(one(area, "agent-limit-head-8").calls.tooltip[0], "Claude Code · ~/.claude-8 · Max plan · as of 0 seconds ago", "the whole line in words, which a long name cuts");
+  assert.deepEqual(one(area, "agent-limit-account-8").calls.border, [1], "an account a card");
+  assert.ok(one(area, "agent-accounts-foot-start"), "the notes scroll with the rows");
   const order = area.children.map(view).map((node) => node?.calls.id?.[0]);
   assert.deepEqual(order.slice(0, 2), ["agent-limits", "agent-accounts-table"], "the limits above the sums");
   const bars = find(tab, "").filter((node) => node.kind === "scrollbar");
   assert.deepEqual(bars.map((node) => node.arg), ["agent-accounts-rows"]);
 }
 
-// A limit's row: the bar, the share, the time left with the exact reset in its tooltip, the pace
-// in words; from 75% and 90% the Status bar's colors on the bar and the share, and a fast pace in
-// the warning color with its word. In en and ko the longest row fits the popup's width.
+// A limit's row: the window's name, the bar, the share left, the words of running out when the
+// forecast says so, and the reset by its day, the whole reading in its tooltip; from 25% and 10% left
+// the Status bar's colors on the bar and the share, the accent above; running out in the warning
+// color. Past its reset: a dash and "reset", muted, and no groove, apart from a window with nothing
+// left. A stale account says how old its values are. In en and ko the longest row fits its card.
 {
   const MIN = 60000;
-  const width = AGENT_POPUP.width - 2 * 14;
   for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
-    const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN }];
-    const body = accountsModel({ noNode: null, usage: { at: clock, usage: USAGE, fail: null, why: null }, limits: { "/home/someone/.claude": { at: clock, limits: { windows, plan: null, fetchedAt: clock }, fail: null } }, home: "/home/someone" }, tr, clock);
+    const windows = [{ id: "5h", used: 0.92, resetsAt: clock + 150 * MIN }, { id: "7d", used: 0.3, resetsAt: clock + (23 * 60 + 59) * MIN }, { id: "5h", used: 0.5, resetsAt: clock - MIN },
+      { id: "1d", used: 1, resetsAt: clock + 150 * MIN }];
+    // The model's own 7-day limit read with 23 hours 59 minutes left at 87%: a forecast of running
+    // out in hours and minutes, the longest words a row holds.
+    const scoped = [{ id: "7d", model: "Sonnet", used: 0.87, resetsAt: clock + (23 * 60 + 59) * MIN }];
+    const limits = { "/home/someone/.claude": { at: clock, limits: { windows, scoped, plan: "Ultra", fetchedAt: clock }, fail: null },
+      "/home/someone/.claude-old": { at: clock, limits: { windows: [{ id: "5h", used: 0.95, resetsAt: clock + 90 * MIN }], plan: null, fetchedAt: clock - 60 * MIN }, fail: null } };
+    const usage = { ...USAGE, accounts: [USAGE.accounts[0], { ...USAGE.accounts[0], path: "/home/someone/.claude-old" }] };
+    const body = accountsModel({ noNode: null, usage: { at: clock, usage, fail: null, why: null }, limits, home: "/home/someone" }, tr, clock);
     const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body }, null, () => {});
-    const fast = one(drawn, "agent-limit-0-0");
-    assert.equal(textOf(one(fast, "agent-limit-percent-0-0")), "92%");
-    assert.deepEqual(one(fast, "agent-limit-fill-0-0").calls.bg, [COLORS.ansi1]);
-    assert.deepEqual(one(fast, "agent-limit-percent-0-0").calls.text_color, [COLORS.ansi1]);
-    assert.equal(textOf(one(fast, "agent-limit-pace-0-0")), tr("status.usage.paceFast"));
-    assert.deepEqual(one(fast, "agent-limit-pace-0-0").calls.text_color, [COLORS.ansi3]);
-    assert.match(one(fast, "agent-limit-left-0-0").calls.tooltip[0], /^5h /);
+    // The room in a card's row: the popup less the area's and the card's padding and border, as drawn.
+    const area = one(drawn, "agent-accounts-rows"), box = one(drawn, "agent-limit-account-0");
+    const width = AGENT_POPUP.width - 2 * area.calls.px[0] - 2 * box.calls.px[0] - 2 * box.calls.border[0];
+    const title = one(drawn, "agent-limits~title");
+    assert.deepEqual([textOf(title), title.calls.tooltip[0]], [tr("status.usage.limitsTitle") + "i", tr("status.usage.limitsHint")], "how the forecasts are made, behind the i");
+    assert.deepEqual([textOf(one(drawn, "agent-limit-plan-0")), find(drawn, "agent-limit-age-0").length], ["Ultra", 0], "the plan in its pill; fresh values say no age");
+    assert.equal(textOf(one(drawn, "agent-limit-age-1")), tr("status.usage.ago", { age: tr("status.ageHours", { n: 1 }) }), "an hour old: stale, so it says so");
+    const out = one(drawn, "agent-limit-0-0");
+    assert.equal(textOf(one(out, "agent-limit-name-0-0")), lang === "en" ? "5-hour" : "5시간");
+    assert.equal(textOf(one(out, "agent-limit-percent-0-0")), "8%");
+    assert.deepEqual(one(out, "agent-limit-percent-0-0").calls.text_right, []);
+    assert.deepEqual(one(out, "agent-limit-fill-0-0").calls.bg, [COLORS.ansi1]);
+    assert.deepEqual(one(out, "agent-limit-fill-0-0").calls.w, ["8%"]);
+    assert.deepEqual(one(out, "agent-limit-percent-0-0").calls.text_color, [COLORS.ansi1]);
+    // 150 of 300 minutes gone at 92%: all of it 163.04 minutes after the start, minutes rounded up.
+    assert.equal(textOf(one(out, "agent-limit-out-0-0")), tr("status.usage.runsOut", { time: tr("status.usage.spanMinutes", { m: 14 }) }));
+    assert.deepEqual(one(out, "agent-limit-out-0-0").calls.text_color, [COLORS.ansi3]);
+    assert.equal(textOf(one(out, "agent-limit-reset-0-0")), resetTime(clock + 150 * MIN, clock, tr));
+    assert.ok(out.calls.tooltip[0].startsWith(lang === "en" ? "5-hour 8% left · " : "5시간 8% 남음 · "), out.calls.tooltip[0]);
     const calm = one(drawn, "agent-limit-0-1");
-    assert.deepEqual(one(calm, "agent-limit-fill-0-1").calls.bg, [COLORS.accent]);
-    assert.equal(textOf(one(drawn, "agent-limit-left-0-2")), tr("status.usage.resetDone"));
-    assert.equal(find(drawn, "agent-limit-pace-0-2").length, 0, "no pace past the reset");
-    // The widest row: every fixed column, the time left and the pace, with the gaps between them.
-    const row = one(drawn, "agent-limit-0-1");
-    const parts = row.children.map(view);
-    const used = parts.reduce((sum, part) => sum + (part.calls.w ? part.calls.w[0] : textWidth(textOf(part), 12.8)), 0) + row.calls.gap[0] * (parts.length - 1);
-    assert.ok(used <= width, lang + ": " + used + " px of " + width);
-    assert.equal(textOf(one(row, "agent-limit-left-0-1")), lang === "en" ? "resets in 23h 59m" : "23시간 59분 뒤 초기화");
+    assert.deepEqual([one(calm, "agent-limit-fill-0-1").calls.bg, one(calm, "agent-limit-percent-0-1").calls.text_color], [[COLORS.accent], [COLORS.accent]]);
+    // 6 days and 1 minute of 7 gone at 30%: 35% used by the reset, 65% left, in the tooltip only.
+    assert.equal(find(calm, "agent-limit-out-").length, 0, "no running out, no words in the row");
+    assert.ok(calm.calls.tooltip[0].endsWith(tr("status.usage.atReset", { percent: 65 })), calm.calls.tooltip[0]);
+    assert.equal(textOf(one(drawn, "agent-limit-name-0-2")), "Sonnet");
+    const past = one(drawn, "agent-limit-0-3");
+    assert.deepEqual([find(past, "agent-limit-fill-").length, textOf(one(past, "agent-limit-percent-0-3")), textOf(one(past, "agent-limit-reset-0-3"))],
+      [0, "—", tr("status.usage.wasReset")], "past the reset: no fill, a dash and the words for a reset");
+    const track = one(past, "agent-limit-bar-0-3");
+    assert.deepEqual([Boolean(track), track?.calls.flex_1, track?.calls.bg], [true, [], undefined], "the bar's room stays, with no groove");
+    // A window with nothing left: an empty groove, 0% in the bad color, apart from the one past its reset.
+    const spent = one(drawn, "agent-limit-0-4");
+    assert.deepEqual([find(spent, "agent-limit-fill-").length, one(spent, "agent-limit-bar-0-4").calls.bg, textOf(one(spent, "agent-limit-percent-0-4")), one(spent, "agent-limit-percent-0-4").calls.text_color],
+      [0, [COLORS.border], "0%", [COLORS.ansi1]], "nothing left: the groove, empty, and 0%");
+    const robot = find(one(drawn, "agent-limit-head-0"), "").filter((n) => n.kind === "svg" || n.kind === "image").map((n) => n.arg);
+    assert.deepEqual(robot, [STATUS_ICONS.model], "no icon kept: the card's line starts with the robot");
+    assert.deepEqual([one(past, "agent-limit-name-0-3").calls.text_color, one(past, "agent-limit-percent-0-3").calls.text_color], [[COLORS.muted], [COLORS.muted]]);
+    assert.equal(past.calls.tooltip[0], [lang === "en" ? "5-hour" : "5시간", tr("status.usage.before", { percent: 50 }), tr("status.usage.sinceReset")].join(" · "));
+    assert.equal(past.calls.tooltip[0], lang === "en" ? "5-hour · 50% left before the reset · use since the reset unknown" : "5시간 · 초기화 전 50% 남음 · 초기화 이후 사용량 미확인");
+    assert.equal(find(drawn, "agent-limit-out-1-0").length, 0, "may have run out: in the tooltip only");
+    // The widest rows: the fixed columns, the words of running out, the bar at its least, and the gaps.
+    for (const key of ["0-0", "0-2"]) {
+      const row = one(drawn, "agent-limit-" + key);
+      const parts = row.children.map(view);
+      const used = parts.reduce((sum, part) => sum + (part.calls.w && typeof part.calls.w[0] === "number" ? part.calls.w[0] : part.calls.flex_1 ? 40 : textWidth(textOf(part), 12.8)), 0) + row.calls.gap[0] * (parts.length - 1);
+      assert.ok(used <= width, lang + " " + key + ": " + used + " px of " + width);
+    }
+    // The longest reset words fit their column.
+    const longest = [resetTime(new Date(2026, 11, 22, 6, 56).getTime(), new Date(2026, 11, 21, 9).getTime(), tr), resetTime(new Date(2026, 11, 28, 6, 56).getTime(), new Date(2026, 11, 21, 9).getTime(), tr)];
+    const resetW = one(drawn, "agent-limit-reset-0-0").calls.w[0];
+    for (const words of longest) assert.ok(textWidth(words, 11.5) <= resetW, lang + ": " + words + " is " + textWidth(words, 11.5) + " px in " + resetW);
+    assert.ok(textWidth(tr("status.usage.window.week"), 12.8) <= one(drawn, "agent-limit-name-0-0").calls.w[0], lang + ": the week's name fits");
   }
 }
 
+// Opened from the Status bar's limits item (props.tab "accounts"): the popup starts on Accounts,
+// and its first tick lists the account folders, runs the index and reads the Claude account's
+// limits, as a press on the tab does; the session summary doesn't run.
+{
+  forgetPopupMemory();
+  // A run an earlier scene left out holds this computer's helper (node-helper.js busy): answered.
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  runs = [];
+  execs = [];
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  const first = popup.render(h.cx);
+  assert.deepEqual(find(first, "agent-tab-").filter((n) => n.calls.aria_selected?.[0]).map((n) => n.calls.id[0]), ["agent-tab-accounts"]);
+  assert.ok(one(first, "agent-popup-skeleton"), "Accounts' places, faint, before its first answer");
+  await h.after0();
+  assert.equal(indexRuns().length, 1);
+  indexRuns()[0].done(sayJson(USAGE));
+  await h.settle();
+  assert.deepEqual(execs.filter((one) => one[1][1].startsWith("f=$1")).map((one) => one[1][3]), ["/home/someone/.claude.json"]);
+  assert.equal(helperRuns().length, 0, "no session summary");
+  assert.ok(one(popup.render(h.cx), "agent-account-sums-money-0"));
+  popup.close();
+  forgetPopupMemory();
+}
+
+// An earlier popup kept this session's summary, and the session went on since. Opened on Accounts,
+// which doesn't read the summary again, the header sums up the bar's head, not the summary kept.
+// This session draws the summary kept, and the header with it, until its own read replaces both.
+{
+  forgetPopupMemory();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  runs = [];
+  const before = openPopup(spec);
+  await before.h.after0();
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await before.h.settle();
+  const keptTotal = textOf(one(before.popup.render(before.h.cx), "agent-popup-total"));
+  assert.equal(keptTotal, "1M tokens · $6.50");
+  before.popup.close();
+
+  runs = [];
+  const head = { ...spec.props.head, tokens: 2100000, cost: 0.45 };
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts", head } });
+  const total = () => textOf(one(popup.render(h.cx), "agent-popup-total"));
+  assert.equal(total(), "2.1M tokens · $0.45", "the bar's, not the summary kept");
+  press(find(popup.render(h.cx), "agent-tab-session")[0], h);
+  assert.equal(helperRuns().length, 1, "This session reads the summary again");
+  assert.equal(total(), keptTotal, "the summary the tab draws");
+  helperRuns()[0].done(sayJson({ ...SUMMARY, stamp: "77:9900:1:0:0:0", totals: { ...SUMMARY.totals, tokens: 2200000, cost: 7 } }));
+  await h.settle();
+  assert.equal(total(), "2.2M tokens · $7.00");
+  press(find(popup.render(h.cx), "agent-tab-accounts")[0], h);
+  assert.equal(total(), "2.2M tokens · $7.00", "this popup's own read, on any tab");
+  popup.close();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  forgetPopupMemory();
+}
+
+// Open on Accounts while a limit's forecast says it runs out and then its window resets: the tick
+// draws the tab again once at each, as nothing is read then; a clock set back before a draw sets
+// the time again.
+{
+  forgetPopupMemory();
+  runs = [];
+  execs = [];
+  const MIN = 60000, was = clock;
+  limitsOut = "@@usage\n" + JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: clock - MIN, utilization: { five_hour: { utilization: 90, resets_at: iso(clock + 60 * MIN) } } } }, null, 2).split("\n").slice(1, -1).join("\n") + "\n";
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await h.after0();
+  indexRuns()[0].done(sayJson(USAGE));
+  await h.settle();
+  const forecast = () => one(popup.render(h.cx), "agent-limit-0-0").calls.tooltip[0].split(" · ").pop();
+  assert.equal(textOf(one(popup.render(h.cx), "agent-limit-out-0-0")), "runs out in about 26m");
+  assert.match(forecast(), /^runs out in about 26m$/);
+  // 239 of 300 minutes gone at 90% when read: all of it 265.56 minutes after the start.
+  const out = was - 240 * MIN + 239 * MIN / 0.9, reset = was + 60 * MIN;
+  const at = (ms) => { clock = ms; const notified = h.notified; popup.tick(h.cx); return h.notified - notified; };
+  assert.equal(at(out - 1000), 0, "before the forecast's time");
+  assert.equal(at(out + 1000), 1, "past it");
+  assert.equal(at(out + 2000), 0, "once");
+  assert.equal(forecast(), "may have run out by now");
+  assert.equal(find(popup.render(h.cx), "agent-limit-out-").length, 0, "no longer said in the row");
+  // Read a minute before the popup opened: the card turns stale LIMITS_STALE_MS after that, while
+  // an index run the ticks started since goes on.
+  const stale = was - MIN + LIMITS_STALE_MS + 1;
+  assert.equal(at(stale - 1), 0, "not yet stale");
+  assert.equal(popup.running, true, "a read goes on");
+  assert.equal(at(stale), 1, "stale: drawn again");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-limit-age-0")), "30 minutes ago");
+  assert.equal(at(stale + 1000), 0, "once");
+  assert.equal(at(reset - 1000), 0, "before the reset");
+  assert.equal(at(reset), 1, "at the reset");
+  assert.equal(textOf(one(popup.render(h.cx), "agent-limit-reset-0-0")), "reset");
+  assert.equal(forecast(), "use since the reset unknown");
+  assert.equal(at(reset + 60 * MIN), 0, "nothing left to change");
+  clock = out - 5000;
+  assert.match(forecast(), /^runs out in /, "the clock set back");
+  assert.equal(at(out + 1000), 1, "drawn again past the forecast's time");
+  popup.close();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  clock = was;
+  limitsOut = "@@usage\n";
+  forgetPopupMemory();
+}
+
+// The resets' day words go by the mod's calendar: at its local midnight the tab is drawn again
+// once, though the helper's day (usage.ends, in another time zone here) ends hours later and an
+// index run goes on.
+{
+  forgetPopupMemory();
+  runs = [];
+  execs = [];
+  const MIN = 60000, was = clock;
+  const midnight = dayEnd(clock), reset = midnight + 60 * MIN;
+  limitsOut = "@@usage\n" + JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: clock - LIMITS_STALE_MS - MIN, utilization: { seven_day: { utilization: 10, resets_at: iso(reset) } } } }, null, 2).split("\n").slice(1, -1).join("\n") + "\n";
+  const { popup, h } = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await h.after0();
+  indexRuns()[0].done(sayJson({ ...USAGE, ends: midnight + 9 * 60 * MIN }));
+  await h.settle();
+  const time = () => textOf(one(popup.render(h.cx), "agent-limit-reset-0-0"));
+  const tr = translator("en");
+  assert.equal(time(), resetTime(reset, clock, tr));
+  assert.ok(time().startsWith("tomorrow "), time());
+  const at = (ms) => { clock = ms; const notified = h.notified; popup.tick(h.cx); return h.notified - notified; };
+  assert.equal(at(midnight - 1000), 0, "before midnight");
+  assert.equal(popup.running, true, "a read goes on");
+  assert.equal(at(midnight), 1, "at the mod's midnight");
+  assert.equal(time(), resetTime(reset, midnight, tr));
+  assert.ok(time().startsWith("today "), time());
+  assert.equal(at(midnight + 1000), 0, "once");
+  popup.close();
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  clock = was;
+  limitsOut = "@@usage\n";
+  forgetPopupMemory();
+}
+
+// Two agents' unassigned rows before Herdr's icons come, or when they never do: the same robot,
+// so each name starts with its agent's short name; each row's tooltip names the agent in full and
+// says why its sessions have no account. With the icons the names are the words alone.
+{
+  const none = (kind, n) => ({ kind, path: null, other: false, unassigned: true, today: [0, 0, 0], week: [0, 0, 0], month: [0, 0, 0], all: [n, 0, n], limits: null });
+  const tr = translator("en");
+  const usage = { ...USAGE, accounts: [none("claude", 3000), none("codex", 8000)] };
+  const draw = (marks) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr),
+    body: accountsModel({ noNode: null, usage: { at: clock, usage, fail: null, why: null }, limits: null, home: "/home/someone" }, tr, clock), marks }, null, () => {});
+  const bare = draw({});
+  assert.deepEqual(find(bare, "agent-account-sums-").map(textOf), ["Claude · Unassigned–––3K", "Codex · Unassigned–––8K"]);
+  assert.deepEqual(find(bare, "agent-name-").map((n) => n.calls.tooltip[0]), [
+    "Claude Code · Unassigned · " + tr("status.usage.unassignedClaude"), "Codex · Unassigned · " + tr("status.usage.unassignedCodex")]);
+  const marked = draw({ claude: { icon: "icons/claude.svg", tint: true }, codex: { icon: "icons/codex.png", tint: false } });
+  assert.deepEqual(find(marked, "agent-account-sums-").map(textOf), ["Unassigned–––3K", "Unassigned–––8K"]);
+  assert.equal(find(marked, "agent-name-").length, 2, "the tooltips stay");
+}
+
+// A popup closed before Herdr answers its ask for the icons keeps nothing of the answer; of two
+// popups' asks answered out of order, the newer ask's answer stays.
+{
+  forgetPopupMemory();
+  runs = [];
+  const asks = [];
+  knownAnswer = () => new Promise((done) => asks.push(done));
+  const program = (icon) => [{ key: "claude", name: "Claude Code", icon, tint: true, run: ["claude"], installed: true }];
+  const a = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await a.h.after0();
+  a.popup.close();
+  const b = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await b.h.after0();
+  assert.equal(asks.length, 2);
+  asks[0](program("icons/old.svg"));
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(agentMarks(), {}, "the closed popup's answer isn't kept");
+  // Popup c asks after b; b's answer comes last and is older.
+  const c = openPopup({ props: { ...spec.props, tab: "accounts" } });
+  await c.h.after0();
+  asks[2](program("icons/new.svg"));
+  await new Promise((done) => setTimeout(done, 0));
+  asks[1](program("icons/older.svg"));
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(agentMarks(), { claude: { icon: "icons/new.svg", tint: true } }, "the newer ask's answer stays");
+  b.popup.close();
+  c.popup.close();
+  knownAnswer = null;
+  for (const run of runs) run.done({ code: 1, stdout: "", stderr: "done" });
+  await new Promise((done) => setTimeout(done, 0));
+  forgetPopupMemory();
+}
+
 // Before the first answer, the faint blocks take the tab's shape: limits, then the header and the
-// account rows, at the tab's height.
+// account rows, at the tab's height; each part as tall as the part it stands for in a tab with one
+// account of two windows and three rows of money, so nothing moves when that answer comes.
 {
   const tr = translator("en");
   const frame = (body) => agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body }, null, () => {});
@@ -664,6 +922,11 @@ let spec;
   assert.deepEqual(skeleton.children.map(view).map((node) => node.calls.id?.[0]), ["agent-skeleton-limits", "agent-skeleton-table"]);
   assert.equal(find(skeleton, "agent-skeleton-limit-").length, 2, "an account's two windows");
   assert.equal(textOf(skeleton), "");
+  const three = { ...USAGE, accounts: [0, 1, 2].map((i) => ({ ...USAGE.accounts[0], path: "/home/someone/.claude-" + i })) };
+  const two = { "/home/someone/.claude-0": { at: clock, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: clock + 3600000 }, { id: "7d", used: 0.5, resetsAt: clock + 86400000 }], plan: "Max", fetchedAt: clock }, fail: null } };
+  const answered = one(frame(accountsModel({ noNode: null, usage: { at: clock, usage: three, fail: null, why: null }, limits: two, home: "/home/someone" }, tr, clock)), "agent-accounts-rows");
+  const heights = (el) => el.children.map(view).filter(Boolean).slice(0, 2).map((part) => heightOf(part));
+  assert.deepEqual(heights(skeleton), heights(answered));
 }
 
 // What a popup leaves the next one of Today and Accounts: the last good index answer, for the
@@ -798,9 +1061,11 @@ let spec;
     indexRuns()[0].done(sayJson(sums(1200000)));
     await h.settle();
     const drawn = popup.render(h.cx);
-    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits kept, though this popup's read of them failed");
+    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "60%", "the limits kept, though this popup's read of them failed");
     const account = one(drawn, "agent-limit-account-0");
-    assert.deepEqual(account.children.slice(-2).map((n) => view(n).calls.id?.[0]), ["agent-limit-0-0", "agent-limit-fail-0"], "the reason under the values");
+    const [rows, reason] = account.children.slice(-2).map(view);
+    assert.deepEqual([rows.calls.id[0], reason.calls.id[0].startsWith("agent-limit-fail-0")], ["agent-limit-rows-0", true], "the reason under the values");
+    assert.equal(reason.calls.tooltip[0], textOf(reason), "the reason whole in its tooltip, with values too");
     assert.equal(textOf(one(drawn, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
     assert.deepEqual(recallUsage().limits, { "/home/someone/.claude": good });
     popup.close();
@@ -829,7 +1094,7 @@ let spec;
     indexRuns()[0].done(sayJson(sums(1200000)));
     await h.settle();
     const drawn = popup.render(h.cx);
-    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "40%", "the limits the popup before read, though this popup's read of them failed");
+    assert.equal(find(drawn, "agent-limit-percent-0-0").map(textOf)[0], "60%", "the limits the popup before read, though this popup's read of them failed");
     assert.equal(textOf(one(drawn, "agent-limit-fail-0")), "Claude Code left no usage in /home/someone/.claude.json");
     popup.close();
     await later();
@@ -1001,12 +1266,17 @@ function boxOf(node, id, y = 0) {
   assert.equal(after(today, "agent-sessions~title", "agent-sessions-0"), title);
   const folder = "/home/someone/.claude";
   const accounts = draw(accountsModel({ noNode: null, usage: { at: clock, usage: USAGE, fail: null, why: null }, limits: { [folder]: { at: clock, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: null }], plan: "Max", fetchedAt: clock }, fail: null } }, home: "/home/someone" }, tr, clock), "accounts");
+  // Accounts' parts, cards, sit further apart, at one gap of their own, and their titles at one.
   const area = one(accounts, "agent-accounts-rows");
-  assert.equal(area.calls.gap[0], gap, "Accounts' blocks at the same gap");
-  assert.equal(one(accounts, "agent-accounts").calls.gap[0], gap);
-  assert.equal(after(area, "agent-limits", "agent-accounts-head"), gap);
-  assert.equal(after(area, "agent-account-sums-" + (USAGE.accounts.length - 1), "agent-accounts-foot-0"), gap, "the notes follow the table; the rest of the height is under them");
-  assert.equal(after(area, "agent-limits~title", "agent-limit-account-0"), title);
+  const part = area.calls.gap[0];
+  assert.ok(part > gap, "Accounts' parts further apart than the other tabs' blocks: " + part);
+  assert.equal(one(accounts, "agent-accounts").calls.gap[0], gap, "the note over the area at the tab's gap");
+  assert.equal(after(area, "agent-limits", "agent-accounts-table"), part);
+  assert.equal(after(area, "agent-accounts-table", "agent-accounts-foot"), part, "the notes follow the tables; the rest of the height is under them");
+  const cardTitle = after(area, "agent-limits~title", "agent-limit-account-0");
+  assert.ok(cardTitle > 0 && cardTitle < part);
+  assert.equal(after(area, "agent-sums~title", "agent-sums-money"), cardTitle, "both titles at one gap over their cards");
+  assert.ok(after(area, "agent-sums-money", "agent-sums-tokens") > 0, "the tables' cards apart");
 }
 
 // Accounts: a cell never breaks its line, and a long sum of tokens fits its column in en and ko;
@@ -1021,21 +1291,21 @@ function boxOf(node, id, y = 0) {
     const limits = { [folder(0)]: { at: clock, limits: { windows: [{ id: "5h", used: 0.04, resetsAt: clock + 60000 }, { id: "7d", used: 1, resetsAt: clock + 3600000 }], plan: "Max", fetchedAt: clock }, fail: null },
       [folder(1)]: { at: clock, limits: { windows: [{ id: "7d", used: 0.49, resetsAt: clock + 86400000 * 3 }], plan: null, fetchedAt: clock }, fail: null } };
     const drawn = agentPopupElement(COLORS, { head: popupHead(spec.props.head, null, tr), icon: spec.props.head, tabs: agentTabs("accounts", null, tr), body: accountsModel({ noNode: null, usage: { at: clock, usage: many, fail: null, why: null }, limits, home: "/home/someone" }, tr, clock) }, null, () => {});
-    const sumRows = [one(drawn, "agent-accounts-head"), ...find(drawn, "agent-account-sums-")];
-    const cells = sumRows.flatMap((row) => row.children.map(view));
+    const sumRows = [one(drawn, "agent-sums-head-money"), ...find(drawn, "agent-account-sums-")];
+    const cells = sumRows.flatMap((row) => row.children.map(view).slice(1));
     assert.ok(cells.every((cell) => cell.calls.truncate), lang + ": no cell breaks its line");
     const longest = tr("status.usage.tokens", { tokens: compact(999.94e12) });
     const span = sumRows[1].children.map(view)[1].calls.w[0];
     assert.ok(textWidth(longest, 12.8) <= span, lang + ": " + longest + " is " + textWidth(longest, 12.8) + " px in " + span);
-    assert.equal(textOf(one(drawn, "agent-account-sums-2")).includes(tr("status.usage.tokens", { tokens: "9.2B" })), true, lang + ": " + textOf(one(drawn, "agent-account-sums-2")));
-    const columns = (row) => row.children.map(view).slice(0, 3).map((part) => [part.calls.w?.[0], Boolean(part.calls.text_right)]);
-    const limitRows = find(drawn, "agent-limit-").filter((n) => /^agent-limit-\d+-\d+$/.test(n.calls.id[0]));
+    assert.equal(textOf(one(drawn, "agent-account-sums-tokens-0")).includes("9.2B"), true, lang + ": " + textOf(one(drawn, "agent-account-sums-tokens-0")));
+    const columns = (row) => row.children.map(view).map((part) => [part.calls.w?.[0] ?? (part.calls.flex_1 ? "rest" : null), Boolean(part.calls.text_right)]);
+    const limitRows = find(drawn, "agent-limit-").filter((n) => /^agent-limit-\d+-\d+~/.test(n.calls.id[0]));
     assert.equal(limitRows.length, 3);
     assert.ok(limitRows.every((row) => JSON.stringify(columns(row)) === JSON.stringify(columns(limitRows[0])) && row.calls.gap[0] === limitRows[0].calls.gap[0]), lang + ": the same columns in every row");
+    assert.deepEqual(columns(limitRows[0]).map(([w]) => typeof w), ["number", "string", "number", "number"], "name, the bar in the rest, share, reset");
     const [, , pct] = limitRows[0].children.map(view);
-    assert.ok(!pct.calls.text_right, "the share starts right after the bar");
+    assert.ok(pct.calls.text_right, "the share right-aligned, so the shares line up");
     assert.ok(textWidth("100%", 12.8) <= pct.calls.w[0], "the widest share fits its column");
-    assert.ok(limitRows[0].calls.gap[0] <= 10, "the share about 8 px after the bar");
   }
 }
 

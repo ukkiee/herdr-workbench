@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, appendF
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAccounts } from "./agent-accounts.js";
-import { findRollout, readRollout, takeRollout, limitsOf, headOf } from "./codex-session.js";
+import { findRollout, readRollout, takeRollout, limitsOf, headOf, planName } from "./codex-session.js";
 
 const home = realpathSync(tempDir("codex-session-"));
 const day = join(home, ".codex", "sessions", "2026", "12", "01");
@@ -93,7 +93,7 @@ try {
   assert.deepEqual(record.turn, { model: "gpt-test-1", effort: "high" });
   assert.equal(record.model, "gpt-test-1");
   assert.deepEqual(record.usage, { at: T0 + 5000, tokens: 30200, context: 30200, window: 258400 });
-  assert.deepEqual(limitsOf(record.limits), { windows: [{ id: "7d", used: 0.11, resetsAt: 1796000000 * 1000 }], plan: "pro", fetchedAt: T0 + 5000 });
+  assert.deepEqual(limitsOf(record.limits), { windows: [{ id: "7d", used: 0.11, resetsAt: 1796000000 * 1000 }], plan: "Pro 200", fetchedAt: T0 + 5000 });
 
   // Lines added since: only they are read; a new turn's model and effort, the running totals.
   const before = statSync(own).size;
@@ -170,5 +170,15 @@ try {
   assert.equal(headOf(meta("x", "exec"), null).cli, false);
 } finally {
   for (const child of holders) child.kill();
+}
+
+// A plan id as Codex records it shows by the name Codex itself gives it; an id with no known
+// name shows as recorded.
+{
+  const shown = ["free", "go", "plus", "pro", "prolite", "promax"].map(planName);
+  assert.deepEqual(shown, ["Free", "Go", "Plus", "Pro 200", "Pro 100", "Pro 500"]);
+  assert.deepEqual(["team", "business", "toString"].map(planName), ["team", "business", "toString"]);
+  const raw = (plan_type) => ({ at: T0, raw: { primary: { used_percent: 5, window_minutes: 300, resets_at: null }, plan_type } });
+  assert.deepEqual([limitsOf(raw("prolite")).plan, limitsOf(raw("enterprise")).plan, limitsOf(raw("")).plan, limitsOf(raw(undefined)).plan], ["Pro 100", "enterprise", null, null]);
 }
 console.log("ok");

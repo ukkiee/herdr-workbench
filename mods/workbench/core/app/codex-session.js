@@ -190,10 +190,18 @@ function takeLine(record, line) {
   if (raw && typeof raw === "object") record.limits = { at, raw };
 }
 
+// Codex records the plan as an id (rate_limits.plan_type); these are the names Codex shows for
+// those ids on its own screens. The id stays as recorded in the usage index, so the names are
+// applied when it is read.
+export const CODEX_PLANS = Object.freeze({ free: "Free", go: "Go", plus: "Plus", pro: "Pro 200", prolite: "Pro 100", promax: "Pro 500" });
+
+// planName(id) → the name Codex shows for a plan id, or the id itself when the table has none.
+export const planName = (id) => (Object.hasOwn(CODEX_PLANS, id) ? CODEX_PLANS[id] : id);
+
 // limitsOf(limits) → the limits item's value in the shape claude-limits.js gives,
 // { windows: [{ id, used, resetsAt }], plan, fetchedAt }, from takeRollout's limits; null when
 // it has no window in the shape read. Windows go shortest first, named by their length ("5h",
-// "7d"); fetchedAt is when the response that carried them was recorded.
+// "7d"); plan is planName's; fetchedAt is when the response that carried them was recorded.
 export function limitsOf(limits) {
   const raw = limits?.raw;
   if (!raw) return null;
@@ -205,7 +213,7 @@ export function limitsOf(limits) {
   }
   if (!windows.length) return null;
   windows.sort((a, b) => a.minutes - b.minutes);
-  return { windows: windows.map(({ id, used, resetsAt }) => ({ id, used, resetsAt })), plan: typeof raw.plan_type === "string" && raw.plan_type ? raw.plan_type : null, fetchedAt: limits.at };
+  return { windows: windows.map(({ id, used, resetsAt }) => ({ id, used, resetsAt })), plan: typeof raw.plan_type === "string" && raw.plan_type ? planName(raw.plan_type) : null, fetchedAt: limits.at };
 }
 
 const windowName = (minutes) => (minutes % 1440 === 0 ? `${minutes / 1440}d` : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`);

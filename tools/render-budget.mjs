@@ -504,14 +504,14 @@ const AT = new Date(NOW);
 const TODAY = AT.getFullYear() + "-" + String(AT.getMonth() + 1).padStart(2, "0") + "-" + String(AT.getDate()).padStart(2, "0");
 const sum = (k) => [1234567 * k, 3.21 * k, k % 3 ? 0 : 1000];
 const USAGE = {
-  done: false, started: NOW - 40 * 86400000, since: "2026-05-04", today: TODAY, total: sum(9), days: Array.from({ length: USAGE_DAYS }, (_, i) => sum(i % 5)),
+  done: false, started: NOW - 40 * 86400000, began: "2026-05-10", since: "2026-05-04", today: TODAY, total: sum(9), days: Array.from({ length: USAGE_DAYS }, (_, i) => sum(i % 5)),
   progress: { files: 9000, bytes: 2.2e10, left: 7.9e9 }, skipped: 12, unreadable: 3, size: 5.4e6,
   sessions: Array.from({ length: TODAY_ROWS }, (_, i) => ({ kind: i % 2 ? "codex" : "claude", project: "/home/someone/personal/a-rather-long-project-name/worktree-" + i, start: NOW - i * 600000, account: null, tokens: 9e6 - i, cost: 30 - i, unpriced: 0 })), moreSessions: 14,
   projects: Array.from({ length: TODAY_ROWS }, (_, i) => ({ project: "/home/someone/personal/project-" + i, sessions: 3, tokens: 2e7 - i, cost: 50 - i, unpriced: i })), moreProjects: 4,
   accounts: Array.from({ length: 13 }, (_, i) => ({ kind: i < 9 ? "claude" : "codex", path: i < 11 ? "/home/someone/.agent-folder-" + i : null, other: i === 8 || i === 11, unassigned: i === 12,
     today: sum(i + 1), week: sum(i + 2), month: sum(i + 3), all: sum(i + 40), limits: i >= 9 ? { at: NOW - 60000, raw: { primary: { used_percent: 24, window_minutes: 300, resets_at: null }, secondary: { used_percent: 70, window_minutes: 10080, resets_at: null }, plan_type: "prolite" } } : null })),
 };
-const LIMITS = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["/home/someone/.agent-folder-" + i, { at: NOW, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: NOW + 7200000 }, { id: "7d", used: 0.744, resetsAt: NOW + 259200000 }], plan: "Max", fetchedAt: NOW - 9000000 }, fail: null }]));
+const LIMITS = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["/home/someone/.agent-folder-" + i, { at: NOW, limits: { windows: [{ id: "5h", used: 0.2, resetsAt: NOW + 7200000 }, { id: "7d", used: 0.744, resetsAt: NOW + 259200000 }], scoped: [{ id: "7d", model: "Fable", used: 0.617, resetsAt: NOW + 259200000 }], plan: "Max", fetchedAt: NOW - 9000000 }, fail: null }]));
 const HEAD = { name: "Opus 5.5", effort: "high", agent: "Claude Code", icon: null, tint: true, version: "2.1.300", tokens: 103722000, cost: 92.41 };
 
 export default class Budget extends View {
@@ -523,7 +523,7 @@ export default class Budget extends View {
     const body = "${tab}" === "today" ? todayModel(view, tr, NOW) : accountsModel(view, tr, NOW);
     if (body.kind !== "${tab}") throw new Error("the ${tab} tab drew " + body.kind + ", not its sums");
     agentPopupElement(t, { head: popupHead(HEAD, null, tr), icon: HEAD, tabs: agentTabs("${tab}", null, tr), body }, "JetBrains Mono", () => {});
-    const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.rows.length;
+    const items = body.kind === "today" ? body.sessions.rows.length + body.projects.rows.length : body.sums.tables.reduce((sum, table) => sum + table.rows.length, 0);
     throw new Error(\`[budget] \${Date.now() - start} ms, \${items} items\`);
   }
 }

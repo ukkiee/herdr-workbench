@@ -92,20 +92,31 @@ const dayStart = (ms, plus = 0) => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus).getTime();
 };
+// daysAhead(at, now) → local days from now's day to at's: 0 today, 1 tomorrow. Rounded, as a day
+// across a clock change is 23 or 25 hours long.
+export const daysAhead = (at, now) => Math.round((dayStart(at) - dayStart(now)) / 86400000);
+// nextDay(now) → the local midnight after now: when every daysAhead counted from now turns.
+export const nextDay = (now) => dayStart(now, 1);
 const resetWords = (at, now, t) => {
-  if (dayStart(at) === dayStart(now)) return clock(at);
-  if (dayStart(at) === dayStart(now, 1)) return t("status.resetTomorrow", { time: clock(at) });
+  const n = daysAhead(at, now);
+  if (n === 0) return clock(at);
+  if (n === 1) return t("status.resetTomorrow", { time: clock(at) });
   return t("status.resetOn", { date: formatMonthDay(at, t.lang), time: clock(at) });
 };
-// Limits used this much warn, and this much more show in the bad color.
-const LIMIT_WARN = 0.75, LIMIT_BAD = 0.9;
-// limitTone(used) → a limit window's warning color (TONE_COLORS), or null; used a share.
-export const limitTone = (used) => (used >= LIMIT_BAD ? "bad" : used >= LIMIT_WARN ? "warn" : null);
-// windowTip(one, now, t) → a limit window in words: its share used and its reset, by the day it
-// falls on, or that the reset has passed. one: { id, used, resetsAt } (claude-limits.js).
+// leftPercent(used) → the whole percent of a limit left: 100 less the percent used, kept within
+// 0 to 100, as a share read can pass the limit. The Status bar and the Agent popup's Accounts tab
+// both show a window by it, so the two screens agree.
+export const leftPercent = (used) => 100 - Math.min(100, Math.max(0, percent(used)));
+// Limits with this whole percent left or less warn, and with this or less show in the bad color.
+const LEFT_WARN = 25, LEFT_BAD = 10;
+// limitTone(left) → the warning color (TONE_COLORS) of a limit window with leftPercent left, or null.
+export const limitTone = (left) => (left <= LEFT_BAD ? "bad" : left <= LEFT_WARN ? "warn" : null);
+// windowTip(one, now, t) → a limit window in words: its share left and its reset, by the day it
+// falls on, or that the reset has passed, the share then being the one before it.
+// one: { id, used, resetsAt } (claude-limits.js).
 export const windowTip = (one, now, t) => (one.resetsAt === null
-  ? t("status.limitsWindowOnly", { window: one.id, percent: percent(one.used) })
-  : t(one.resetsAt <= now ? "status.limitsWindowReset" : "status.limitsWindow", { window: one.id, percent: percent(one.used), time: resetWords(one.resetsAt, now, t) }));
+  ? t("status.limitsWindowOnly", { window: one.id, percent: leftPercent(one.used) })
+  : t(one.resetsAt <= now ? "status.limitsWindowReset" : "status.limitsWindow", { window: one.id, percent: leftPercent(one.used), time: resetWords(one.resetsAt, now, t) }));
 
 // The cache item's time left: whole minutes, seconds in the last one.
 const left = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)}m` : ms > 0 ? `${Math.ceil(ms / 1000)}s` : "0m");
@@ -183,23 +194,23 @@ const FACES = {
       tip: v.since === null ? words : `${words} · ${t("status.since", { time: clock(v.since) })}`,
     };
   },
-  // The text and the meter are the 7-day limit's, which every plan has, else the longest there
-  // is (the windows go shortest first). Another window joins the text once it warns, so the
-  // color, the most used window's, has its reason on the bar. The tooltip lists them all, the
-  // one on the bar first. Claude Code fetches them only every few hours, so a dim item would be dim
+  // The text and the meter are the share left of the 7-day limit, which every plan has, else of
+  // the longest there is (the windows go shortest first): a full meter for none used. Another
+  // window joins the text once it warns, so the color, the window with the least left, has its
+  // reason on the bar. The tooltip lists them all, the one on the bar first. Claude Code fetches them only every few hours, so a dim item would be dim
   // most of the time: the item stays bright, and a window whose reset has passed says so.
   limits: (v, t) => {
-    const most = Math.max(...v.windows.map((one) => one.used));
+    const least = Math.min(...v.windows.map((one) => leftPercent(one.used)));
     // The clock the values were read by: fetchedAt + age is later when the fetch is stamped ahead
     // of it, as age stops at 0.
     const now = v.readAt;
     const main = v.windows.find((one) => one.id === "7d") ?? v.windows[v.windows.length - 1];
     const rest = v.windows.filter((one) => one !== main);
-    const words = (one) => `${one.id} ${percent(one.used)}%`;
+    const words = (one) => `${one.id} ${leftPercent(one.used)}%`;
     const windows = [main, ...rest].map((one) => windowTip(one, now, t));
     return {
-      text: [main, ...rest.filter((one) => one.used >= LIMIT_WARN)].map(words).join(" · "), share: main.used,
-      tone: limitTone(most), aged: true, bright: true,
+      text: [main, ...rest.filter((one) => limitTone(leftPercent(one.used)) !== null)].map(words).join(" · "), share: leftPercent(main.used) / 100,
+      tone: limitTone(least), aged: true, bright: true,
       tip: [...windows, ...(v.plan ? [t("status.limitsPlan", { plan: v.plan })] : []), t("status.fetched", { agent: v.agent, age: ageSpan(v.age, t) })].join(" · "),
     };
   },

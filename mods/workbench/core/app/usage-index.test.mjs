@@ -117,6 +117,9 @@ assert.equal(u.done, true);
 assert.equal(u.today, "2026-12-01");
 assert.equal(u.ends, Date.parse("2026-12-02T00:00:00.000Z"), "the end of node's local day, not this process's");
 assert.equal(u.started, NOW);
+assert.equal(u.began, new Date(NOW).toISOString().slice(0, 10), "the day it began on node's calendar, which runs in UTC here");
+assert.ok(takeUsage({ ok: true, ...u }));
+assert.equal(takeUsage({ ok: true, ...u, began: "12/01/2026" }), null, "a start day not of the helper's shape");
 assert.equal(u.since, zstd ? "2026-05-15" : "2026-10-22");
 assert.deepEqual(u.accounts.map((one) => [one.kind, one.path, one.other, one.unassigned]), [
   ["claude", claudeA, false, false], ["claude", claudeB, false, false], ["codex", codexA, false, false], ["codex", codexB, false, false],

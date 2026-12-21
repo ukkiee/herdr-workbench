@@ -85,9 +85,11 @@ function topKeys(text) {
 }
 
 // limitsOf(found, file) → { ok: true, limits } or { ok: false, msg }:
-//   limits  { windows: [{ id: "5h" | "7d", used, resetsAt }], plan, fetchedAt }: used a share
-//           (1 = all of the limit), resetsAt ms or null; plan the plan's name or null; a window
-//           Claude Code gives none for is left out
+//   limits  { windows: [{ id: "5h" | "7d", used, resetsAt }], scoped: [{ id: "7d", model, used,
+//           resetsAt }], plan, fetchedAt }: used a share (1 = all of the limit), resetsAt ms or
+//           null; plan the plan's name or null; a window Claude Code gives none for is left out.
+//           scoped the 7-day limits of one model (scopedOf), apart from windows so the Status
+//           bar's limits item, which reads windows, stays as it is
 //   msg     status.limitsNoKey without cachedUsageUtilization, status.limitsShape when it has
 //           no fetch time or no window in the shape read
 export function limitsOf(found, file) {
@@ -100,10 +102,29 @@ export function limitsOf(found, file) {
     const one = utilization[key];
     if (one === null || one === undefined) continue;
     if (!Number.isFinite(one.utilization)) return failure("status.limitsShape", { file });
-    const resetsAt = typeof one.resets_at === "string" ? Date.parse(one.resets_at) : NaN;
-    windows.push({ id, used: one.utilization / 100, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null });
+    windows.push({ id, used: one.utilization / 100, resetsAt: resetOf(one.resets_at) });
   }
   if (windows.length === 0) return failure("status.limitsShape", { file });
   const plan = found.oauthAccount?.planDisplayName;
-  return { ok: true, limits: { windows, plan: typeof plan === "string" && plan ? plan : null, fetchedAt } };
+  return { ok: true, limits: { windows, scoped: scopedOf(utilization.limits), plan: typeof plan === "string" && plan ? plan : null, fetchedAt } };
+}
+
+const resetOf = (text) => {
+  const at = typeof text === "string" ? Date.parse(text) : NaN;
+  return Number.isFinite(at) ? at : null;
+};
+
+// scopedOf(list) → [{ id: "7d", model, used, resetsAt }]: the entries of utilization.limits whose
+// kind is "weekly_scoped", with the model's name in scope.model.display_name and a percent, in
+// their order. The list is newer than the windows and optional: without it, or for an entry of
+// another shape, that limit is left out rather than the whole read failing.
+function scopedOf(list) {
+  if (!Array.isArray(list)) return [];
+  const scoped = [];
+  for (const one of list) {
+    const model = one?.scope?.model?.display_name;
+    if (one?.kind !== "weekly_scoped" || typeof model !== "string" || !model || !Number.isFinite(one.percent)) continue;
+    scoped.push({ id: "7d", model, used: one.percent / 100, resetsAt: resetOf(one.resets_at) });
+  }
+  return scoped;
 }
