@@ -1204,9 +1204,9 @@ the agent's.
   16 MiB further back for the last one and counts from it.
 - **Usage limits**: the share left of the subscription's 7-day limit (`7d 60%`), as the agent
   last fetched it, and the meter shows it, full when none is used. Without a 7-day value, the
-  5-hour one shows instead. Another limit joins the text once 25% or less of it is left
+  longest limit there is shows instead (such as the 5-hour one). Another limit joins the text once 25% or less of it is left
   (`7d 60% · 5h 18%`). It turns yellow from 25% left and red from 10% left of the one with the
-  least left, the same as the Accounts tab. The tooltip lists every limit, the one on the bar
+  least left, by the same marks as the Accounts tab. The tooltip lists every limit, the one on the bar
   first, with what is left and when it resets (`06:59` today, `tomorrow 06:59`, else the date too), then the
   plan and how long ago the value was fetched (seconds under a minute, then minutes, hours,
   days: `16 hours`). The value never dims, however old it is and after a failed read: the
@@ -1345,8 +1345,9 @@ Claude Code agent after it, the tokens count on from where they were.
     after the value was read. The circled `i` by the title says the forecasts are estimates; there is
     none in the window's first 10%. A window whose reset has passed shows `—` and `reset` with no bar,
     so it doesn't read as one with nothing left, and the share left before in its tooltip (`4% left
-    before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, as the
-    Status bar does. When a read of an account's limits fails, the reason
+    before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, the
+    Status bar's marks; the Status bar item takes the color of its limit with the least left, so it
+    can differ from a row here. When a read of an account's limits fails, the reason
     shows under the values read before, whole in its tooltip. Under the limits, the sums per account, today, 7 days, 30
     days and all, apart from what a subscription bills: an account with any sum at a list price, or
     with no use at all, under `At API list prices`, one with tokens and no list price under `Tokens

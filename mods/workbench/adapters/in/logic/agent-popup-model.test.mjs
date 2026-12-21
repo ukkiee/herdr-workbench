@@ -594,14 +594,14 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   // The share left, 100 less the whole percent used, its bar's fill and its color: from 25% and
   // from 10% left.
   const left = (used) => { const row = one({ id: "7d", used, resetsAt: null }); return [row.percent, row.share, row.tone]; };
-  assert.deepEqual([0, 0.15, 0.74, 0.75, 0.89, 0.9, 0.996, 1, 1.2].map(left), [
-    ["100%", 1, null], ["85%", 0.85, null], ["26%", 0.26, null], ["25%", 0.25, "warn"], ["11%", 0.11, "warn"],
+  assert.deepEqual([-0.15, 0, 0.15, 0.74, 0.75, 0.89, 0.9, 0.996, 1, 1.2].map(left), [
+    ["100%", 1, null], ["100%", 1, null], ["85%", 0.85, null], ["26%", 0.26, null], ["25%", 0.25, "warn"], ["11%", 0.11, "warn"],
     ["10%", 0.1, "bad"], ["0%", 0, "bad"], ["0%", 0, "bad"], ["0%", 0, "bad"]]);
   // The Status bar shows the same window with the same percent left and the same color, in its
   // text and its tooltip, either side of each mark.
   const bar = (used) => faceOf({ id: "limits", section: "agent", state: "shown",
     value: { windows: [{ id: "7d", used, resetsAt: null }], plan: null, fetchedAt: NOW, age: 0, readAt: NOW, agent: "Claude Code" } }, t);
-  for (const used of [0, 0.15, 0.744, 0.745, 0.894, 0.895, 0.996, 1]) {
+  for (const used of [-0.15, 0, 0.15, 0.744, 0.745, 0.894, 0.895, 0.996, 1]) {
     const [percent, , tone] = left(used);
     assert.deepEqual([bar(used).text, bar(used).tone], ["7d " + percent, tone], String(used));
     assert.equal(windowTip({ id: "7d", used, resetsAt: null }, NOW, t), "7d limit " + percent + " left", String(used));

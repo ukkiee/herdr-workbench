@@ -217,10 +217,12 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   // The share left is 100 less the whole percent used, so it turns where that percent rounds:
   // the text, the meter's cells out of six (a full meter for none used) and the color, each side
   // of the 25% and 10% marks.
+  // The cells count the percent shown, not the share read: 75.1% used shows 25% left, 1.5 cells
+  // that round to 2. A share read below 0 shows as none used.
   const weekLeft = (used) => { const one = face([seven(used)]); return [one.text, one.cells, one.tone]; };
-  assert.deepEqual([0, 0.15, 0.744, 0.745, 0.894, 0.895, 0.996, 1, 1.2].map(weekLeft), [
-    ["7d 100%", 6, null], ["7d 85%", 5, null], ["7d 26%", 2, null], ["7d 25%", 2, "warn"], ["7d 11%", 1, "warn"],
-    ["7d 10%", 1, "bad"], ["7d 0%", 0, "bad"], ["7d 0%", 0, "bad"], ["7d 0%", 0, "bad"]]);
+  assert.deepEqual([-0.15, 0, 0.15, 0.744, 0.745, 0.751, 0.894, 0.895, 0.996, 1, 1.2].map(weekLeft), [
+    ["7d 100%", 6, null], ["7d 100%", 6, null], ["7d 85%", 5, null], ["7d 26%", 2, null], ["7d 25%", 2, "warn"], ["7d 25%", 2, "warn"],
+    ["7d 11%", 1, "warn"], ["7d 10%", 1, "bad"], ["7d 0%", 0, "bad"], ["7d 0%", 0, "bad"], ["7d 0%", 0, "bad"]]);
   // Only the 7-day window.
   const weekOnly = face([seven(0.36)]);
   assert.deepEqual([weekOnly.text, weekOnly.cells, weekOnly.tone, weekOnly.tip], ["7d 64%", 4, null, "7d limit 64% left, resets Dec 5 09:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);
@@ -231,6 +233,9 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
   const marked = face([five(0.75), seven(0.4)]);
   assert.deepEqual([marked.text, marked.cells, marked.tone], ["7d 60% · 5h 25%", 4, "warn"]);
   assert.deepEqual([face([five(0.74), seven(0.4)]).text, face([five(0.74), seven(0.4)]).tone], ["7d 60%", null]);
+  // It joins by the percent left it shows: 74.5% used rounds to 75, so 25% left.
+  const rounded = face([five(0.745), seven(0.4)]);
+  assert.deepEqual([rounded.text, rounded.cells, rounded.tone], ["7d 60% · 5h 25%", 4, "warn"]);
   const past = face([five(0.92), seven(0.4)]);
   assert.deepEqual([past.text, past.cells, past.tone, past.tip], ["7d 60% · 5h 8%", 4, "bad",
     "7d limit 60% left, resets Dec 5 09:00 · 5h limit 8% left, resets 13:00 · Max plan · Fetched by Claude Code 5 minutes ago"]);

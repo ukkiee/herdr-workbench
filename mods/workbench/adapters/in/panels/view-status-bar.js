@@ -93,7 +93,7 @@ export const BAR_HEIGHT = 26;
 const ICON = 12, TEXT = 12, CELL_W = 3, CELL_H = 8, CELL_GAP = 2;
 // The widest an item's text gets, in px, past which its end is cut with an ellipsis (the
 // tooltip keeps it whole): about 33 characters of the bar's monospaced 12 px type, more than a
-// common branch name takes and about twice the widest other item's text ("5h 82% · 7d 41%").
+// common branch name takes and about twice the widest other item's text ("7d 59% · 5h 18%").
 const TEXT_MAX = 240;
 // A Section's icons in one color of the theme: the Agent Section's magenta and the System
 // Section's cyan; the Git Section's branch in the accent.

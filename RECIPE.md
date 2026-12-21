@@ -1257,11 +1257,13 @@ is then the bar's top. An item only as tall as its text would put the popup that
     is the `totalTokens` it wrote, orchestration tokens in; a task result's sub-agent usage counts
     too. OpenCode's is the sum of its session's token columns and those of every session under it
     (`parent_id`, any depth).
-  - Usage limits (`gauge.svg`): `7d 87%`, the share left of the 7-day window (the 5-hour one
-    when there is no 7-day value), and another window after it once 25% or less of it is left
+  - Usage limits (`gauge.svg`): `7d 87%`, the share left of the 7-day window (else of the longest
+    window there is, such as the 5-hour one), and another window after it once 25% or less of it is left
     (`7d 60% · 5h 18%`); the meter is the shown window's share left, full when none is used;
     `ansi3` from 25% and `ansi1` from 10% left of the window with the least left. The share
-    left (`leftPercent`) and the color (`limitTone`) are the Accounts tab's for the same window.
+    left (`leftPercent`) and the warning marks (`limitTone`) are the Accounts tab's for each window;
+    the item's one color is its least-left window's, so it can differ from the Accounts tab's bar for
+    the window shown (40% used of 7d and 82% of 5h: a yellow item, an `accent` weekly bar).
   - Version (`tag.svg`): `2.1.345`.
 - **Agent tooltips**: `{agent} · {name} ({model}) · effort {effort}`;
   `Context {used} of {window} tokens · compacts near {compact}` (or without the compaction, or
@@ -1697,7 +1699,7 @@ the tab does.
     day it falls on: `today 06:56`, `tomorrow 06:56`, a weekday from 2 to 6 days ahead (`Wed 06:56`),
     later the date (`Dec 28 06:56`); ko `오늘 06:56`, `내일 06:56`, `수 06:56`, `12월 28일 06:56`;
     nothing without a reset time. The share and its bar are `accent`, `ansi3` from 25% left, `ansi1`
-    from 10% left: the Status bar's color for the same window, through `limitTone`. The days are counted as the Status bar's
+    from 10% left, through `limitTone`, the Status bar's marks; the Status bar item takes the color of its window with the least left, so it can differ from this row's. The days are counted as the Status bar's
     limits tooltip counts them, whose words stay its own (a bare time today, no weekday): in its
     sentence a bare time reads as today's, while here the rows' times stand in one column, so each
     names its day. The row's tooltip: `{window} {percent}% left · resets {time} · {forecast}` (ko
@@ -9020,8 +9022,9 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     minutes, the plan in a pill at the right, no email; a row a window with its name (`Weekly`,
     `5-hour`, a model's name such as `Fable` for a Claude account whose `.claude.json` has a model's own
     weekly limit), a bar filling the row, filled by the share left, the share left right-aligned (the same
-    percent and color as the Status bar shows for the same window; yellow from 25% left, red
-    from 10% left) and the
+    percent as the Status bar shows for the same window, and the same marks: yellow from 25% left, red
+    from 10% left; the Status bar item takes the color of its window with the least left, so it can
+    differ from this row's) and the
     reset at the right as `today 06:56`, `tomorrow 06:56`, `Wed 06:56` or `Dec 28 06:56` (`오늘`, `내일`,
     `수`, `12월 28일`); `runs out in about <time>` in yellow between the share and the reset only when
     the forecast says so; resting on a row shows `Weekly 85% left · resets Wed 06:56 · about 32% left at
