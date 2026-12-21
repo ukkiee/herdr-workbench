@@ -1309,8 +1309,8 @@ Claude Code agent after it, the tokens count on from where they were.
     rollout names for that request's model (none when it names none), no cache gone cold (Codex records no cache
     lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
     compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
-    prices, as the tooltips of the header's amount, Today's line and Accounts' column headings
-    say (the header has no amount for a Codex session). For an omp session on this computer,
+    prices, as the tooltips of the header's amount and Today's line say (the header has no
+    amount for a Codex session). For an omp session on this computer,
     the same in tokens from its whole record: every model call it records counts, a branch left
     behind in its session tree too, and its auxiliary calls, each call by the total omp wrote; its
     task tool's sub-agent usage counts in the totals and as sub-agent requests, not as one request
@@ -1348,16 +1348,17 @@ Claude Code agent after it, the tokens count on from where they were.
     before the reset`). The bar and the share turn yellow from 25% left and red from 10% left, the
     Status bar's marks; the Status bar item takes the color of its limit with the least left, so it
     can differ from a row here. When a read of an account's limits fails, the reason
-    shows under the values read before, whole in its tooltip. Under the limits, the sums per account, today, 7 days, 30
-    days and all, apart from what a subscription bills: an account with any sum at a list price, or
-    with no use at all, under `At API list prices`, one with tokens and no list price under `Tokens
-    without a list price`, whatever its agent, each row the agent's icon and the account, large token
-    counts in short units (`9.2B`); `–` means no use recorded. A Codex account no folder is signed in
-    to shows as `Another account`, a Claude Code account folder the list no longer has (unticked, or
-    gone from disk) as `unlisted · <folder>` with what was counted before, and sessions of no known
-    account as `Unassigned`. A row's tooltip names the agent and the account in full, and for
-    `Unassigned` says why; until Herdr gives the agents' icons the names start with the agent's
-    short name (`Codex · Unassigned`). When there are more accounts than fit, the limits, the sums and the
+    can differ from a row here. When a read of an account's limits fails, the reason
+    shows under the values read before, whole in its tooltip. Under the limits, the tokens this
+    computer's agents used by model, today, 7 days, 30 days and all, in one table with no money:
+    a row per agent and model, the agent's icon and the model's name (`Opus 5.5`, a Codex model
+    by its id, `gpt-6.3-astra`), the most used in the last 30 days first, large token counts in
+    short units (`9.2B`); `–` means no use recorded. It counts every session, a Claude Code folder
+    you left out and sessions of no known account too. An agent's models unused in the last 30
+    days share one row, `Other models`, and tokens whose model isn't known (records deleted before
+    the index counted by model) one row, `Unknown model`. A row's tooltip names the agent and the
+    model ids; until Herdr gives the agents' icons the names start with the agent's short name
+    (`Codex · Unknown model`). When there are more rows than fit, the limits, the sums and the
     notes scroll.
 
   Today and Accounts read the usage index, which Workbench keeps so the sums outlive the
@@ -1444,7 +1445,7 @@ count once.
 
 The Status bar settings list them under the Agent Section, each with its kind and whether it
 was found or added. Untick one to leave it out, tick it to put it back; what the usage index
-counted for a Claude Code folder you left out stays in the Accounts tab under its folder's name.
+counted for a Claude Code folder you left out still counts in the Accounts tab's models.
 **Add Folder…** opens
 the system's folder picker, and a folder you pick is added even if the settings close meanwhile; a folder that holds no session records (`sessions/` or
 `projects/`), or is already in the list through a link, isn't added, and the line under the list
@@ -1703,8 +1704,8 @@ no file is open.
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
   - In the same folder, `usage-index.json`, the usage index, written only by the Agent popup's
-    node helper (to a temporary name, then renamed): per session and per local day its tokens
-    and list-price amount, with the session's project folder and account (an account folder's
+    node helper (to a temporary name, then renamed): per session, per local day and per model its
+    tokens and list-price amount, with the session's project folder and account (an account folder's
     path, or the Codex account id its rollout names), how far each record file was read, and
     an 8-byte key per response counted so none counts twice. It grows with the records: about
     5 MB for about 22 GB of records. Nothing deletes it; remove it and the next run indexes
@@ -1992,8 +1993,8 @@ no file is open.
 - **Amounts are API list prices**, not what a subscription is billed. A model with no list
   price here, and a request in fast mode, get no amount.
 - **Records an agent deleted before the index read them can't be counted.** The Accounts tab
-  says since when it counts. Rollouts written before Codex recorded the account in them stay
-  in Codex's `Unassigned` row.
+  says since when it counts. What an index made before it counted by model had counted from
+  records deleted since stays in that agent's `Unknown model` row.
 - **Days are this computer's local days**, as `node` gives them.
 - **A response copied into two records with different usage counts once**, as the record read
   first says.

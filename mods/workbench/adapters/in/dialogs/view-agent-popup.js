@@ -68,10 +68,10 @@ const SMALL = 11.5;
 // 31 px) at this height.
 const TAB_H = 22, TAB_PX = 8, TAB_RADIUS = 5;
 // The Accounts tab, px. SECTION_GAP between the limits, the sums and the notes, CARD_TITLE_GAP
-// under the limits' and the sums' titles. Each account's limits and each table of sums sit in a
+// under the limits' and the sums' titles. Each account's limits and the table of sums sit in a
 // card: CARD_PX and CARD_PY inside a 1 px border with CARD_RADIUS corners, CARD_GAP between the
-// accounts' cards, TABLE_GAP between the tables.
-const SECTION_GAP = 16, CARD_TITLE_GAP = 8, CARD_GAP = 7, TABLE_GAP = 10, CARD_PX = 11, CARD_PY = 6, CARD_RADIUS = 8;
+// accounts' cards.
+const SECTION_GAP = 16, CARD_TITLE_GAP = 8, CARD_GAP = 7, CARD_PX = 11, CARD_PY = 6, CARD_RADIUS = 8;
 // A card's first line: the agent's icon in a MARK_W box, the account, how old its values are, and
 // the plan in a pill at the right end, CAP_GAP apart; CAP_BELOW over the window rows.
 const CAP_H = 20, CAP_GAP = 9, CAP_BELOW = 4, MARK_W = 16, MARK_ICON = 14, PILL_PX = 8, PILL_RADIUS = 10;
@@ -87,8 +87,8 @@ const SUM_ROW_H = 26, SPAN_W = 82, SUM_GAP = 8;
 // The Accounts tab's scrolling area's id, which its scrollbar shares.
 const ACCOUNTS_ID = "agent-accounts-rows";
 // The Accounts tab's columns of sums (agent-popup-model.js USAGE_SPANS), and what its skeleton
-// draws: one account's two windows and a person's few account folders' rows of sums.
-const USAGE_COLUMNS = USAGE_SPANS.length, SKELETON_WINDOWS = 2, SKELETON_ACCOUNTS = 3;
+// draws: one account's two windows and a few models' rows of sums.
+const USAGE_COLUMNS = USAGE_SPANS.length, SKELETON_WINDOWS = 2, SKELETON_MODELS = 3;
 const BODY_H = AGENT_POPUP.height - HEAD_H - TABS_H;
 const PAD = 14;
 // The colors of the token mix (agent-popup-model.js MIX), and of a bar after a compaction.
@@ -445,7 +445,7 @@ function skeletonElement(t, body) {
   }
   if (body.shape === "accounts") {
     // Each part as tall as the part it stands for: the limits' title and one account's card of
-    // SKELETON_WINDOWS windows, the sums' title and a table of SKELETON_ACCOUNTS rows.
+    // SKELETON_WINDOWS windows, the sums' title and the models' table of SKELETON_MODELS rows.
     const bar = (width) => div().h(8).w(width).max_w_full().rounded(4).bg(t.border);
     const right = (width, w) => div().w(w).flex_none().flex().justify_end().child(bar(width));
     const sums = (width) => h_flex().h(SUM_ROW_H).flex_none().gap(SUM_GAP).items_center().min_w(0)
@@ -466,10 +466,10 @@ function skeletonElement(t, body) {
             .child(right(28, LIMIT_PCT_W))
             .child(right(60, RESET_W)))))))
       .child(v_flex().id("agent-skeleton-table").flex_none().gap(CARD_TITLE_GAP)
-        .child(h_flex().h(ROW_H).flex_none().gap(8).items_center().min_w(0).child(bar(120)).child(div().flex_1()).child(bar(110)))
+        .child(h_flex().h(ROW_H).flex_none().items_center().min_w(0).child(bar(120)))
         .child(card(t, v_flex())
-          .child(sums(80))
-          .children(Array.from({ length: SKELETON_ACCOUNTS }, (_, i) => sums(NAME_BARS[i])))));
+          .child(sums(48))
+          .children(Array.from({ length: SKELETON_MODELS }, (_, i) => sums(NAME_BARS[i])))));
   }
   // The common summary's shape: one line of savings, TOP_ROWS costly requests, a tool result.
   return frame.px(PAD).gap(BLOCK_GAP)
@@ -538,18 +538,17 @@ function agentMark(t, kind, marks) {
   return h_flex().w(MARK_W).h(MARK_W).flex_none().items_center().justify_center().child(glyph);
 }
 
-// One row of a table of sums: the agent's icon and the account's name (kind null: none, as in the
-// heading row), then a cell a span, numbers right-aligned; tips: a tooltip a cell or null; name: the
-// name's tooltip, or null. A row whose agent has no icon kept gets the name with the agent's short
-// name (agent-popup-model.js accountsModel named): the robot drawn in its place is the same for
-// every agent. head: the table's heading row, its title semibold and the spans' words in muted.
-function spanRow(t, id, kind, label, cells, font, head, tips, marks, name = null) {
-  const cell = (i) => (tips[i] ? tip(div(), tips[i], id + "-" + i) : div());
+// One row of the models' table: the agent's icon and the model's name (kind null: none, as in the
+// heading row), then a cell a span, numbers right-aligned; name: the name's tooltip, or null. A row
+// whose agent has no icon kept gets the name with the agent's short name (agent-popup-model.js
+// modelTable named): the robot drawn in its place is the same for every agent. head: the table's
+// heading row, its title semibold and the spans' words in muted.
+function spanRow(t, id, kind, label, cells, font, head, marks, name = null) {
   return h_flex().id(id).h(SUM_ROW_H).flex_none().gap(SUM_GAP).items_center().min_w(0)
     .child(tip(h_flex(), name, "agent-name-" + id).flex_1().min_w(0).gap(CAP_GAP).items_center()
       .when(kind !== null, (el) => el.child(agentMark(t, kind, marks)))
       .child(div().flex_1().min_w(0).truncate().when(head, (el) => el.font_semibold()).child(label)))
-    .children(cells.map((one, i) => cell(i).w(SPAN_W).flex_none().truncate().text_right()
+    .children(cells.map((one) => div().w(SPAN_W).flex_none().truncate().text_right()
       .when(head, (el) => el.text_color(t.muted))
       .when(!head, (el) => el.font_family(font ?? "JetBrains Mono")).child(one)));
 }
@@ -583,15 +582,14 @@ function accountsElement(t, body, font, marks) {
 // A card: a 1 px border with round corners around an account's limits or a table of sums.
 const card = (t, el) => el.flex_none().px(CARD_PX).py(CARD_PY).rounded(CARD_RADIUS).border(1).border_color(t.border);
 
-// The sums: the title line with what the money is apart from, then each table (agent-popup-model.js
-// accountsModel tables) in its card under its heading row, the money columns' headings with their
-// tooltips.
+// The sums: the title line, then the models' table (agent-popup-model.js accountsModel sums) in a
+// card under its heading row.
 function sumsElement(t, sums, font, marks) {
   return v_flex().id("agent-accounts-table").flex_none().gap(CARD_TITLE_GAP)
-    .child(headRow(t, "agent-sums~title", sums.title, sums.hint))
-    .child(v_flex().flex_none().gap(TABLE_GAP).children(sums.tables.map((table) => card(t, v_flex().id("agent-sums-" + table.id))
-      .child(spanRow(t, "agent-sums-head-" + table.id, null, table.title, table.heads, null, true, table.tips, marks))
-      .children(table.rows.map((row, i) => spanRow(t, "agent-account-sums-" + table.id + "-" + i, row.kind, marks[row.kind] ? row.label : row.named, row.cells, font, false, [], marks, row.tip))))));
+    .child(headRow(t, "agent-sums~title", sums.title, null))
+    .child(card(t, v_flex().id("agent-sums-card"))
+      .child(spanRow(t, "agent-sums-head", null, sums.head, sums.heads, null, true, marks))
+      .children(sums.rows.map((row, i) => spanRow(t, "agent-model-sums-" + i, row.kind, marks[row.kind] ? row.label : row.named, row.cells, font, false, marks, row.tip))));
 }
 
 // Under the tables, small and muted: when the counting began, with what a dash means at the right

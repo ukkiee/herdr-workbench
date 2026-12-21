@@ -1,5 +1,5 @@
 // The usage index: how many tokens, and what they would cost at list prices, every Claude Code
-// and Codex session on this computer used, by day, kept in one file of the app's Workbench
+// and Codex session on this computer used, by day and model, kept in one file of the app's Workbench
 // folder (app-files.js usageIndexFile) so the sums outlive the records the agents delete. A node
 // helper (node-helper.js) makes and grows it and prints only a small summary for the Agent
 // popup's Today and Accounts tabs. Pure but for the port: tested by usage-index.test.mjs, which
@@ -28,6 +28,16 @@
 //   its rollout's creator_account_id, matched to a folder by its auth.json; older rollouts have
 //   none and stay Unassigned.
 // - Days are the computer's local days, as node gives them.
+// - A Claude response names its model (message.model). A Codex rollout names it in each
+//   turn_context line, so a token_count line counts for the last one before it in that rollout;
+//   the index keeps each rollout's model at the place it stopped reading, so a run that goes on
+//   from the middle knows it. Tokens with no model named count for the model "" (Unknown model).
+// - An index of the format before models (v 1) is read again from the start, every record, as
+//   a new one that keeps v 1's start day, its sessions' accounts and its Codex limits. Each
+//   session's v 1 sums of a day stay beside the new ones until the reading is whole: what the
+//   new sums of that session and day fall short of them counts as Unknown model, so the sums of
+//   records deleted since keep counting and a day not read yet isn't empty meanwhile. Once a run
+//   reads everything, that shortfall is written into the sums and the v 1 sums are dropped.
 
 import { runHelper } from "./node-helper.js";
 import { priceRules } from "../domain/claude-models.js";
@@ -49,10 +59,13 @@ export const BUSY_MS = 2000;
 export const TODAY_ROWS = 6;
 // How many days, today the last, the summary sums a day each for the Today tab's chart.
 export const USAGE_DAYS = 30;
+// How many models the summary names at most, the most used in 30 days first; the rest of an
+// agent's models are summed in one row that says how many it holds.
+export const MODEL_ROWS = 40;
 
 // What the helper prices with, how long its lists are, and the order of the agent reader table's
 // keys, in which the accounts of no folder are listed: one JSON argument.
-export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS, kinds: ACCOUNT_READERS.map((one) => one.key) };
+export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS, models: MODEL_ROWS, kinds: ACCOUNT_READERS.map((one) => one.key) };
 
 // Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
 // account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
@@ -68,9 +81,11 @@ const ACCOUNTS = JSON.parse(accountsText);
 const BUDGET = Number(budgetText) > 0 ? Number(budgetText) : 10000;
 const NOW = Number(nowText) > 0 ? Number(nowText) : Date.now();
 const START = Date.now();
-const VERSION = 1;
+const VERSION = 2;
+// How much of a model's id is kept: the id comes from a record, so a long one can't grow the index.
+const MODEL_MAX = 120;
 const CHUNK = 4 << 20, LINE_MAX = 256 << 20, DAY = 86400000;
-const USAGE = Buffer.from('"usage"'), TOKENS = Buffer.from('"token_count"');
+const USAGE = Buffer.from('"usage"'), TOKENS = Buffer.from('"token_count"'), TURN = Buffer.from('"turn_context"');
 const MODEL = new RegExp(R.pattern);
 const unzst = typeof zlib.zstdDecompressSync === "function" ? zlib.zstdDecompressSync : null;
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -118,7 +133,14 @@ function load() {
   try { text = fs.readFileSync(file, "utf8"); } catch (e) { if (e.code === "ENOENT") return { v: VERSION, started: NOW, files: {}, keys: "", codex: {}, sessions: {}, limits: {} }; throw e; }
   const o = parse(text);
   const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
-  if (!plain(o) || o.v !== VERSION || !Number.isFinite(o.started) || typeof o.keys !== "string" || ![o.files, o.codex, o.sessions, o.limits].every(plain)) return null;
+  if (!plain(o) || (o.v !== VERSION && o.v !== 1) || !Number.isFinite(o.started) || typeof o.keys !== "string" || ![o.files, o.codex, o.sessions, o.limits].every(plain)) return null;
+  if (o.v === 1) {
+    const sessions = {};
+    for (const [id, s] of Object.entries(o.sessions)) {
+      if (plain(s) && plain(s.d)) sessions[id] = { k: s.k, a: s.a || null, p: s.p || null, s: Number.isFinite(s.s) ? s.s : null, d: {}, o: s.d };
+    }
+    return { v: VERSION, started: o.started, files: {}, keys: "", codex: {}, sessions, limits: o.limits };
+  }
   const raw = Buffer.from(o.keys, "base64");
   const all = new Float64Array(Math.floor(raw.length / 8));
   Buffer.from(all.buffer).set(raw.subarray(0, all.length * 8));
@@ -132,11 +154,37 @@ function sessionOf(id, kind, project, at) {
   if (Number.isFinite(at) && (s.s === null || at < s.s)) s.s = at;
   return s;
 }
-function count(s, at, tokens, cost) {
+const modelOf = (model) => (typeof model === "string" ? model.slice(0, MODEL_MAX) : "");
+function count(s, at, model, tokens, cost) {
   const day = dayOf(at);
-  const b = s.d[day] || (s.d[day] = [0, 0, 0]);
+  const models = s.d[day] || (s.d[day] = {});
+  const id = modelOf(model);
+  const b = models[id] || (models[id] = [0, 0, 0]);
   b[0] += tokens;
   if (cost === null) b[2] += tokens; else b[1] = round(b[1] + cost);
+}
+// What a session's sums of a day (by model) fall short of its v 1 sum of that day (old): as a
+// sum, or null when they don't. Only tokens decide: a price changed since v 1 moves no tokens.
+function shortOf(old, models) {
+  const now = [0, 0, 0];
+  for (const b of Object.values(models || {})) plus(now, b);
+  const tokens = n(old[0]) - now[0];
+  if (tokens <= 0) return null;
+  return [tokens, Math.max(0, round(n(old[1]) - now[1])), Math.min(tokens, Math.max(0, n(old[2]) - now[2]))];
+}
+// A session's sums by day and model, with what a v 1 sum not read again yet adds as Unknown model.
+function daysOf(s) {
+  if (!s.o) return s.d;
+  const out = {};
+  for (const day of Object.keys(s.d)) out[day] = s.d[day];
+  for (const day of Object.keys(s.o)) {
+    const short = shortOf(s.o[day], s.d[day]);
+    if (!short) continue;
+    const models = out[day] = Object.assign({}, out[day]);
+    const b = models[""] = (models[""] || [0, 0, 0]).slice();
+    plus(b, short);
+  }
+  return out;
 }
 const when = (stamp, ctx) => { const at = Date.parse(stamp); return Number.isFinite(at) ? at : ctx.mtime; };
 
@@ -150,7 +198,7 @@ function claudeLine(line, ctx) {
   const at = when(o.timestamp, ctx);
   const id = typeof o.sessionId === "string" && o.sessionId ? o.sessionId : ctx.session;
   const p = priced(msg.model, msg.usage);
-  count(sessionOf(id, "claude", o.cwd, at), at, p.tokens, p.cost);
+  count(sessionOf(id, "claude", o.cwd, at), at, msg.model, p.tokens, p.cost);
 }
 function codexHead(line, ctx, entry) {
   const o = parse(line);
@@ -162,8 +210,13 @@ function codexHead(line, ctx, entry) {
   if (!s.a && typeof p.creator_account_id === "string" && p.creator_account_id) s.a = "codex:" + p.creator_account_id;
 }
 function codexLine(line, ctx) {
-  if (!ctx.id) return;
   const o = parse(line);
+  if (o && o.type === "turn_context") {
+    const model = o.payload && o.payload.model;
+    if (typeof model === "string" && model) ctx.model = ctx.entry[4] = model.slice(0, MODEL_MAX);
+    return;
+  }
+  if (!ctx.id) return;
   const p = o && o.payload;
   if (!p || p.type !== "token_count") return;
   const at = when(o.timestamp, ctx);
@@ -179,13 +232,20 @@ function codexLine(line, ctx) {
   const last = index.codex[ctx.id] || 0;
   if (now <= last) return;
   index.codex[ctx.id] = now;
-  count(s, at, now - last, null);
+  count(s, at, ctx.model, now - last, null);
 }
-// Every line of buf between start and stop holding marker, to take.
-function scan(buf, start, stop, marker, take, ctx) {
+// Every line of buf between start and stop holding one of markers, in order, to take. Each
+// marker's next place is looked up again only once passed, so a marker missing from the rest of
+// buf is searched for once.
+function scan(buf, start, stop, markers, take, ctx) {
+  const next = markers.map((m) => buf.indexOf(m, start));
   let at = start;
   while (at < stop) {
-    const i = buf.indexOf(marker, at);
+    let i = -1;
+    for (let k = 0; k < markers.length; k++) {
+      if (next[k] >= 0 && next[k] < at) next[k] = buf.indexOf(markers[k], at);
+      if (next[k] >= 0 && (i < 0 || next[k] < i)) i = next[k];
+    }
     if (i < 0 || i >= stop) return;
     const from = Math.max(start, buf.lastIndexOf(10, i) + 1);
     let to = buf.indexOf(10, i);
@@ -194,6 +254,7 @@ function scan(buf, start, stop, marker, take, ctx) {
     at = to + 1;
   }
 }
+const CODEX_MARKS = [TOKENS, TURN], CLAUDE_MARKS = [USAGE];
 const chunk = Buffer.allocUnsafe(CHUNK);
 // Reads the file from its place on, whole lines only, until its end or the budget: true when it
 // reached the end.
@@ -218,7 +279,7 @@ function readPlain(at, f, entry, ctx) {
         entry[2] += got;
         continue;
       }
-      scan(buf, 0, end, f.codex ? TOKENS : USAGE, f.codex ? codexLine : claudeLine, ctx);
+      scan(buf, 0, end, f.codex ? CODEX_MARKS : CLAUDE_MARKS, f.codex ? codexLine : claudeLine, ctx);
       entry[2] += end + 1;
       moved = true;
       buf = chunk;
@@ -229,7 +290,7 @@ function readZst(at, f, entry, ctx) {
   const buf = unzst(fs.readFileSync(at));
   const first = buf.indexOf(10);
   codexHead(buf.toString("utf8", 0, first < 0 ? buf.length : first), ctx, entry);
-  if (first >= 0) scan(buf, first + 1, buf.length, TOKENS, codexLine, ctx);
+  if (first >= 0) scan(buf, first + 1, buf.length, CODEX_MARKS, codexLine, ctx);
   entry[2] = entry[1];
   moved = true;
   return true;
@@ -307,7 +368,7 @@ function run() {
       const was = gone.get(f.ino), old = before[was];
       if (stem(was) === stem(f.path) && f.zst === was.endsWith(".zst") && f.size >= old[2]) { e = old; gone.delete(f.ino); }
     }
-    e = e ? e.slice() : f.codex ? [f.ino, f.size, 0, null] : [f.ino, f.size, 0];
+    e = e ? e.slice() : f.codex ? [f.ino, f.size, 0, null, null] : [f.ino, f.size, 0];
     e[0] = f.ino; e[1] = f.size;
     next[f.path] = e;
     total += f.size;
@@ -320,7 +381,8 @@ function run() {
     const e = next[f.path];
     if (behind || over()) { behind = true; left += f.size - e[2]; continue; }
     const from = e[2];
-    const ctx = { mtime: f.mtime, session: f.codex ? null : sessionByPath(f.path), id: f.codex && e[2] > 0 ? e[3] : null };
+    const ctx = { mtime: f.mtime, session: f.codex ? null : sessionByPath(f.path), id: f.codex && e[2] > 0 ? e[3] : null,
+      model: f.codex && e[2] > 0 ? e[4] || null : null, entry: e };
     try {
       const whole = f.zst ? readZst(f.path, f, e, ctx) : readPlain(f.path, f, e, ctx);
       read += e[2] - from;
@@ -337,6 +399,13 @@ function run() {
     if (s.k !== "claude" || s.a) continue;
     const holders = claude.filter((a) => stat(path.join(a.path, "session-env", id)) !== null);
     if (holders.length === 1) s.a = holders[0].path;
+  }
+  if (!behind) {
+    for (const s of Object.values(index.sessions)) {
+      if (!s.o) continue;
+      s.d = daysOf(s);
+      delete s.o;
+    }
   }
   const all = new Float64Array(keys.size);
   let i = 0;
@@ -369,12 +438,13 @@ function summary(state) {
   const week = new Set(daysBack(7)), month = new Set(daysBack(30));
   const owners = codexOwners();
   const rows = new Map();
-  for (const a of ACCOUNTS) if (!rows.has(a.path)) rows.set(a.path, { kind: a.kind, path: a.path, other: false, unassigned: false, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+  for (const a of ACCOUNTS) if (!rows.has(a.path)) rows.set(a.path, { kind: a.kind, path: a.path, other: false, limits: null });
   const sessions = [], projects = new Map(), day = sum();
   // The days of the chart, today's sum and today's sessions and projects count the sessions of the
-  // folders chosen: a Claude folder off the list keeps its row in Accounts but adds to none of them.
-  // A Codex account no folder holds is read from a folder chosen, so it counts.
+  // folders chosen: a Claude folder off the list adds to none of them. A Codex account no folder
+  // holds is read from a folder chosen, so it counts. The models count every session.
   const byDay = new Map(), chartDays = new Set(daysBack(R.days));
+  const models = new Map();
   let since = null, first = null;
   for (const id of Object.keys(index.sessions)) {
     const s = index.sessions[id];
@@ -382,11 +452,25 @@ function summary(state) {
     const at = owner ? owner : "?" + s.k;
     let row = rows.get(at);
     // A Claude session's account is its folder's path; one not among ACCOUNTS is a folder this
-    // run didn't list (unticked, or gone from disk), and keeps it. A Codex owner left here is an account id no folder holds.
-    if (!row) rows.set(at, row = { kind: s.k, path: s.k === "claude" && owner ? owner : null, other: Boolean(owner), unassigned: !owner, today: sum(), week: sum(), month: sum(), all: sum(), limits: null });
+    // run didn't list (unticked, or gone from disk), and keeps it. A Codex owner left here is an
+    // account id no folder holds. Sessions of no account ("?" and the agent) have a row of no path.
+    if (!row) rows.set(at, row = { kind: s.k, path: s.k === "claude" && owner ? owner : null, other: Boolean(owner), limits: null });
     const charted = !(row.other && row.kind === "claude");
-    for (const d of Object.keys(s.d)) {
-      const b = s.d[d];
+    const days = daysOf(s);
+    let t = null;
+    for (const d of Object.keys(days)) {
+      const b = sum();
+      for (const [model, one] of Object.entries(days[d])) {
+        plus(b, one);
+        const k = s.k + "\n" + model;
+        let m = models.get(k);
+        if (!m) models.set(k, m = { kind: s.k, model: model || null, rest: 0, today: 0, week: 0, month: 0, all: 0 });
+        m.all += one[0];
+        if (month.has(d)) m.month += one[0];
+        if (week.has(d)) m.week += one[0];
+        if (d === today) m.today += one[0];
+      }
+      if (d === today) t = b;
       if (charted) {
         if (chartDays.has(d)) {
           if (!byDay.has(d)) byDay.set(d, sum());
@@ -394,15 +478,9 @@ function summary(state) {
         }
         if (first === null || d < first) first = d;
       }
-      plus(row.all, b);
-      if (month.has(d)) plus(row.month, b);
-      if (week.has(d)) plus(row.week, b);
       if (since === null || d < since) since = d;
     }
-    const t = s.d[today];
-    if (!t) continue;
-    plus(row.today, t);
-    if (!charted) continue;
+    if (!t || !charted) continue;
     plus(day, t);
     sessions.push({ kind: s.k, project: s.p, start: s.s, account: row.path, tokens: t[0], cost: t[1], unpriced: t[2] });
     const p = projects.get(s.p) || { project: s.p, sessions: 0, tokens: 0, cost: 0, unpriced: 0 };
@@ -420,16 +498,30 @@ function summary(state) {
   const order = (a, b) => b.cost - a.cost || b.tokens - a.tokens;
   sessions.sort(order);
   const listed = [...projects.values()].sort(order);
-  const accounts = [...rows.values()].filter((row) => row.path || row.all[0] > 0);
+  const accounts = [...rows.values()].filter((row) => row.path || row.limits);
   const kindOrder = (one) => (one.path ? 0 : Math.max(0, R.kinds.indexOf(one.kind)));
-  accounts.sort((a, b) => (a.unassigned - b.unassigned) || (a.other - b.other) || kindOrder(a) - kindOrder(b));
+  accounts.sort((a, b) => (a.other - b.other) || kindOrder(a) - kindOrder(b));
   return {
     ok: true, done: state.done, started: index.started, began, since, today, ends, total: day,
     days: daysBack(R.days).reverse().filter((d) => d === today || d >= chartFrom).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
-    projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows), accounts, ms: Date.now() - START,
+    projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows), accounts, models: modelRows([...models.values()]), ms: Date.now() - START,
   };
+}
+// The models' rows: the R.models most used in 30 days (then in all), and for each agent the rest
+// summed in one row (model null, rest how many it holds), then its Unknown model (model null, rest 0).
+function modelRows(all) {
+  const named = all.filter((one) => one.model !== null).sort((a, b) => b.month - a.month || b.all - a.all);
+  const out = named.slice(0, R.models);
+  const rest = new Map();
+  for (const one of named.slice(R.models)) {
+    let r = rest.get(one.kind);
+    if (!r) rest.set(one.kind, r = { kind: one.kind, model: null, rest: 0, today: 0, week: 0, month: 0, all: 0 });
+    r.rest++;
+    for (const span of ["today", "week", "month", "all"]) r[span] += one[span];
+  }
+  return out.concat([...rest.values()], all.filter((one) => one.model === null));
 }
 try { process.stdout.write(JSON.stringify(run()) + "\n"); }
 catch (e) { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; }
@@ -477,6 +569,8 @@ const isSum = (v) => Array.isArray(v) && v.length === 3 && v.every(num);
 const list = (v, max, each) => Array.isArray(v) && v.length <= max && v.every(each);
 // The most account rows an answer may hold: the folders and a few more found in the records.
 const ACCOUNT_ROWS = 64;
+// The spans a model's tokens are summed over: today, the last 7 and 30 days with today, and all.
+export const MODEL_SPANS = ["today", "week", "month", "all"];
 
 // takeUsage(value) → the helper's answer when it has the shape the tabs draw, else null:
 //   done       whether the index has read every record there is
@@ -497,11 +591,14 @@ const ACCOUNT_ROWS = 64;
 //   sessions   today's sessions, costliest first, at most TODAY_ROWS: [{ kind, project, start,
 //              account, tokens, cost, unpriced }]; moreSessions how many more
 //   projects   today's projects alike: [{ project, sessions, tokens, cost, unpriced }]; moreProjects
-//   accounts   [{ kind, path, other, unassigned, today, week, month, all, limits }]: the account
-//              folders, then accounts not in the list (other): a Claude folder taken off it, with
-//              its path, and Codex accounts no folder is signed in to, path null; then sessions of
-//              no account (unassigned); limits: a Codex account's last rate limits,
-//              { at, raw }, else null
+//   accounts   [{ kind, path, other, limits }]: the account folders, then accounts not
+//              in the list (other): a Claude folder taken off it, with its path, and Codex
+//              accounts no folder is signed in to with limits, path null; limits: a Codex
+//              account's last rate limits, { at, raw }, else null
+//   models     [{ kind, model, rest, today, week, month, all }]: tokens by agent and model id over
+//              every session the index counts, whatever its account: at most MODEL_ROWS ids, then
+//              an agent's other ids summed in a row of model null and rest how many, then its
+//              tokens of no model named (model null, rest 0)
 export function takeUsage(value) {
   if (!value || value.ok !== true || typeof value.done !== "boolean" || !num(value.started) || !isDay(value.began) || !(value.since === null || isDay(value.since))) return null;
   if (typeof value.today !== "string" || !num(value.ends) || !isSum(value.total)) return null;
@@ -511,17 +608,19 @@ export function takeUsage(value) {
   const session = (one) => KINDS.has(one?.kind) && textOrNull(one.project) && numOrNull(one.start) && textOrNull(one.account) && num(one.tokens) && num(one.cost) && num(one.unpriced);
   const project = (one) => textOrNull(one?.project) && num(one.sessions) && num(one.tokens) && num(one.cost) && num(one.unpriced);
   const limits = (v) => v === null || (num(v?.at) && v.raw && typeof v.raw === "object");
-  const account = (one) => KINDS.has(one?.kind) && textOrNull(one.path) && typeof one.other === "boolean" && typeof one.unassigned === "boolean"
-    && ["today", "week", "month", "all"].every((k) => isSum(one[k])) && limits(one.limits);
+  const account = (one) => KINDS.has(one?.kind) && textOrNull(one.path) && typeof one.other === "boolean" && limits(one.limits);
+  const model = (one) => KINDS.has(one?.kind) && textOrNull(one.model) && Number.isInteger(one.rest) && one.rest >= 0 && (one.model === null || one.rest === 0)
+    && MODEL_SPANS.every((k) => num(one[k]));
   if (!list(value.sessions, TODAY_ROWS, session) || !num(value.moreSessions) || !list(value.projects, TODAY_ROWS, project) || !num(value.moreProjects)) return null;
-  if (!list(value.accounts, ACCOUNT_ROWS, account)) return null;
+  if (!list(value.accounts, ACCOUNT_ROWS, account) || !list(value.models, MODEL_ROWS + 2 * KINDS.size, model)) return null;
   const pick = (one, keys) => Object.fromEntries(keys.map((k) => [k, one[k]]));
   return {
     done: value.done, started: value.started, began: value.began, since: value.since, today: value.today, ends: value.ends, total: value.total, days: value.days,
     progress: pick(progress, ["files", "bytes", "left", "read"]), skipped: value.skipped, unreadable: value.unreadable, size: value.size,
     sessions: value.sessions.map((one) => pick(one, ["kind", "project", "start", "account", "tokens", "cost", "unpriced"])), moreSessions: value.moreSessions,
     projects: value.projects.map((one) => pick(one, ["project", "sessions", "tokens", "cost", "unpriced"])), moreProjects: value.moreProjects,
-    accounts: value.accounts.map((one) => pick(one, ["kind", "path", "other", "unassigned", "today", "week", "month", "all", "limits"])),
+    accounts: value.accounts.map((one) => pick(one, ["kind", "path", "other", "limits"])),
+    models: value.models.map((one) => pick(one, ["kind", "model", "rest", ...MODEL_SPANS])),
   };
 }
 

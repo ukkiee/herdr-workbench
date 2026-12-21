@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
-import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, UNASSIGNED_WHY,
+import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
   rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
@@ -339,6 +339,7 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const T = NOW - 3600000;
 const sum = (tokens, cost, unpriced = 0) => [tokens, cost, unpriced];
+const model = (kind, id, [today, week, month, all]) => ({ kind, model: id, rest: 0, today, week, month, all });
 const USAGE = {
   done: true, started: Date.parse("2026-11-20T09:00:00.000Z"), began: "2026-11-20", since: "2026-10-22", today: "2026-12-01", total: sum(1250000, 4.5, 3000),
   // The last 30 days, today last: yesterday $2, 3 days ago $12.30, the other days of the week
@@ -352,14 +353,23 @@ const USAGE = {
   ], moreSessions: 2,
   projects: [{ project: "/home/someone/work/app", sessions: 2, tokens: 1203000, cost: 4.5, unpriced: 3000 }], moreProjects: 0,
   accounts: [
-    { kind: "claude", path: "/home/someone/.claude", other: false, unassigned: false, today: sum(1200000, 4.5), week: sum(9e6, 30, 3000), month: sum(2e7, 70), all: sum(3e7, 99), limits: null },
-    { kind: "claude", path: "/elsewhere/.claude-x", other: false, unassigned: false, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(0, 0), limits: null },
-    { kind: "codex", path: "/home/someone/.codex", other: false, unassigned: false, today: sum(47000, 0, 47000), week: sum(47000, 0, 47000), month: sum(47000, 0, 47000), all: sum(47000, 0, 47000),
+    { kind: "claude", path: "/home/someone/.claude", other: false, limits: null },
+    { kind: "claude", path: "/elsewhere/.claude-x", other: false, limits: null },
+    { kind: "codex", path: "/home/someone/.codex", other: false,
       limits: { at: NOW - 120000, raw: { primary: { used_percent: 24, window_minutes: 10080, resets_at: null }, secondary: null, plan_type: "prolite" } } },
-    { kind: "claude", path: "/home/someone/.claude-old", other: true, unassigned: false, today: sum(0, 0), week: sum(0, 0), month: sum(2e6, 8), all: sum(2e6, 8), limits: null },
-    { kind: "claude", path: "/home/someone/.claude-work", other: true, unassigned: false, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(1e6, 2), limits: null },
-    { kind: "codex", path: null, other: true, unassigned: false, today: sum(0, 0), week: sum(0, 0), month: sum(5, 0, 5), all: sum(5, 0, 5), limits: null },
-    { kind: "codex", path: null, other: false, unassigned: true, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(9e6, 0, 9e6), limits: null },
+    { kind: "claude", path: "/home/someone/.claude-old", other: true, limits: null },
+  ],
+  // Tokens by model: [today, 7 days, 30 days, all].
+  models: [
+    model("claude", "claude-opus-5-5", [1.2e6, 9e6, 2e7, 3e7]),
+    model("codex", "gpt-6.3-astra", [47000, 47000, 47000, 47000]),
+    model("claude", "claude-sonnet-5-5", [0, 3000, 3000, 4000]),
+    model("codex", "gpt-x", [0, 0, 3000, 5000]),
+    model("claude", "claude-opus-5-5-20261120", [0, 0, 1000, 1000]),
+    model("claude", "claude-sonnet-4-5", [0, 0, 0, 2e6]),
+    model("claude", "claude-haiku-4-5", [0, 0, 0, 5]),
+    { ...model("codex", null, [0, 0, 0, 100]), rest: 3 },
+    model("claude", null, [0, 0, 0, 9e6]),
   ],
 };
 const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...over });
@@ -421,49 +431,15 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual([bytesWords(2e10), bytesWords(5.12e8), bytesWords(64000), bytesWords(10)], ["20.0 GB", "512 MB", "64 KB", "1 KB"]);
 }
 
-// Accounts: a row an account, in the money table when any of its sums had a list price (dollars,
-// tokens for a cell with none), in the tokens table when it had tokens and no price (bare counts),
-// a dash for nothing; the limits above the sums, for Claude from their reads, for Codex from the
-// index; the start of the count and the notes.
-const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
+// Accounts: the limits above the sums, for Claude from their reads, for Codex from the index; the
+// sums one table of tokens by agent and model; the start of the count and the notes.
+const rowsOf = (m) => m.sums.rows;
 {
   const limits = { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.744, resetsAt: null }], plan: "Max", fetchedAt: NOW - 3 * 3600000 }, fail: null },
     "/elsewhere/.claude-x": { at: NOW, limits: null, fail: { key: "status.limitsNoFile", args: { file: "/elsewhere/.claude-x/.claude.json" } } },
     "/home/someone/.claude-old": { at: NOW, limits: { windows: [{ id: "5h", used: 0.5, resetsAt: null }], plan: null, fetchedAt: NOW }, fail: null } };
   const m = accountsModel({ usage: kept(), limits, home: "/home/someone" }, t, NOW);
-  assert.deepEqual([m.sums.title, m.sums.hint], ["Usage on this computer", "Apart from subscription billing"]);
-  assert.deepEqual(m.sums.tables.map((table) => [table.id, table.title, table.heads]), [
-    ["money", "At API list prices", ["Today", "7 days", "30 days", "All"]],
-    ["tokens", "Tokens without a list price", ["Today", "7 days", "30 days", "All"]],
-  ]);
-  // A money column says its dollars are at API list prices, as the header's money does (a Codex
-  // session's header has none): the column's dollars, a column without any none; the tokens
-  // table's none.
-  assert.deepEqual(m.sums.tables.map((table) => table.tips), [
-    ["$4.50 at API list prices", "$30.00 at API list prices", "$78.00 at API list prices", "$109.00 at API list prices"], [null, null, null, null]]);
-  const codexOnly = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [USAGE.accounts[2]] } }), limits: null, home: "/home/someone" }, t, NOW);
-  assert.deepEqual(codexOnly.sums.tables.map((table) => table.id), ["tokens"], "an empty table isn't drawn");
-  // The agent is the row's kind, drawn as its icon before the name: the words leave it out.
-  // named: the words with the agent's short name, for a row drawn without its icon; tip: the agent
-  // in full, and why for an unassigned row.
-  const row = (kind, label, cells, why = null) => ({ kind, label, named: (kind === "claude" ? "Claude · " : "Codex · ") + label,
-    tip: [kind === "claude" ? "Claude Code" : "Codex", label, ...(why ? [why] : [])].join(" · "), cells });
-  assert.deepEqual(m.sums.tables[0].rows, [
-    row("claude", "~/.claude", ["$4.50", "$30.00", "$70.00", "$99.00"]),
-    row("claude", "/elsewhere/.claude-x", ["–", "–", "–", "–"]),
-    row("claude", "unlisted · ~/.claude-old", ["–", "–", "$8.00", "$8.00"]),
-    row("claude", "unlisted · ~/.claude-work", ["–", "–", "–", "$2.00"]),
-  ]);
-  assert.deepEqual(m.sums.tables[1].rows, [
-    row("codex", "~/.codex", ["47K", "47K", "47K", "47K"]),
-    row("codex", "Another account", ["–", "–", "5", "5"]),
-    row("codex", "Unassigned", ["–", "–", "–", "9M"], "Sessions whose record has no account id"),
-  ]);
-  // A cell with tokens and no price in a row of the money table keeps the word for tokens, so it
-  // doesn't read as dollars.
-  const mixed = { ...USAGE.accounts[0], today: sum(3000, 0, 3000) };
-  assert.deepEqual(rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [mixed] } }), limits: null, home: "/home/someone" }, t, NOW))[0].cells,
-    ["3K tok", "$30.00", "$70.00", "$99.00"]);
+  assert.deepEqual([m.sums.title, m.sums.head, m.sums.heads], ["Usage on this computer", "Model", ["Today", "7 days", "30 days", "All"]]);
   // Only the accounts with limits or a reason they have none; a folder off the list isn't read.
   assert.deepEqual([m.limits.title, m.limits.hint], ["Limits left", "Left as of each account's reading · projected at its average pace until then"]);
   assert.deepEqual(m.limits.accounts.map((one) => [one.kind, one.label, one.plan, one.age, one.fail, one.windows.length]), [
@@ -480,18 +456,57 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   // A window without a reset time: its share left and color, no reset and no forecast.
   assert.deepEqual(m.limits.accounts[0].windows[0], { name: "Weekly", share: 0.26, percent: "26%", tone: null, time: "", forecast: null, out: null, past: false, tip: "Weekly 26% left" });
   assert.deepEqual([m.limits.title, accountsModel({ usage: kept(), limits, home: "/home/someone" }, translator("ko"), NOW).limits.title], ["Limits left", "남은 한도"]);
-  assert.deepEqual(rowsOf(accountsModel({ usage: kept(), limits, home: "/home/someone" }, translator("ko"), NOW)).map((row) => row.label).slice(2, 7),
-    ["목록 밖 · ~/.claude-old", "목록 밖 · ~/.claude-work", "~/.codex", "다른 계정", "미분류"]);
-  // Under the tables: the start of the count with the first day left from before it, what a dash
+  // Under the table: the start of the count with the first day left from before it, what a dash
   // means only when one shows, then the notes that apply.
   const monthDay = (ms, lang) => formatMonthDay(ms, lang);
   const began = new Date(2026, 10, 20, 12).getTime(), since = new Date(2026, 9, 22, 12).getTime();
-  assert.deepEqual(m.foot, { start: "Counted since " + monthDay(began, "en") + " · with records left from " + monthDay(since, "en"), none: "– no use recorded",
-    notes: ["Dollar sums leave out models without a list price"] });
-  const more = accountsModel({ usage: kept({ usage: { ...USAGE, since: null, skipped: 3, unreadable: 1, accounts: [USAGE.accounts[0]] } }), limits: null, home: "/home/someone" }, translator("ko"), NOW);
+  assert.deepEqual(m.foot, { start: "Counted since " + monthDay(began, "en") + " · with records left from " + monthDay(since, "en"), none: "– no use recorded", notes: [] });
+  const more = accountsModel({ usage: kept({ usage: { ...USAGE, since: null, skipped: 3, unreadable: 1, accounts: [USAGE.accounts[0]], models: [model("claude", "claude-opus-5-5", [1, 2, 3, 4])] } }), limits: null, home: "/home/someone" }, translator("ko"), NOW);
   assert.deepEqual(more.foot, { start: monthDay(began, "ko") + " 집계 시작", none: null,
-    notes: ["정가를 모르는 모델은 금액 합계에서 빠집니다", "압축된 Codex 기록 3개를 건너뛰었습니다: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"] }, "no dash, no word for it");
+    notes: ["압축된 Codex 기록 3개를 건너뛰었습니다: 이 node는 zstd를 읽지 못합니다", "기록 파일·폴더 1개를 읽지 못했습니다"] }, "no dash, no word for it");
   assert.equal(more.limits, null, "no limits read yet");
+}
+
+// The models' table: a row an agent's model name, ids of one name together (a date-stamped id),
+// an id modelName doesn't know as it is; by 30 days' tokens, then all; an agent's models unused in
+// 30 days and the ids the index summed past its limit in "Other models", its tokens of no model in
+// "Unknown model", those after every model, an agent's together. Tokens only, a dash for none.
+{
+  const m = accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, t, NOW);
+  const row = (kind, label, about, cells) => ({ kind, label, named: (kind === "claude" ? "Claude · " : "Codex · ") + label,
+    tip: (kind === "claude" ? "Claude Code · " : "Codex · ") + about, cells });
+  assert.deepEqual(m.sums.rows, [
+    row("claude", "Opus 5.5", "claude-opus-5-5, claude-opus-5-5-20261120", ["1.2M", "9M", "20M", "30M"]),
+    row("codex", "gpt-6.3-astra", "gpt-6.3-astra", ["47K", "47K", "47K", "47K"]),
+    row("codex", "gpt-x", "gpt-x", ["–", "–", "3K", "5K"]),
+    row("claude", "Sonnet 5.5", "claude-sonnet-5-5", ["–", "3K", "3K", "4K"]),
+    row("claude", "Other models", "Sonnet 4.5, Haiku 4.5", ["–", "–", "–", "2M"]),
+    row("claude", "Unknown model", "Tokens of records that name no model, or that were deleted before the index counted by model", ["–", "–", "–", "9M"]),
+    row("codex", "Other models", "and 3 more", ["–", "–", "–", "100"]),
+  ]);
+  const text = JSON.stringify(m.sums);
+  assert.ok(!text.includes("$"), "no money in the table: " + text);
+  const ko = translator("ko");
+  assert.deepEqual(rowsOf(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, ko, NOW)).slice(4).map((row) => [row.label, row.tip]), [
+    ["그 밖의 모델", "Claude Code · Sonnet 4.5, Haiku 4.5"],
+    ["모델 미상", "Claude Code · 모델을 적지 않은 기록, 또는 색인이 모델별로 세기 전에 지워진 기록의 토큰"],
+    ["그 밖의 모델", "Codex · 외 3개"],
+  ]);
+  // A model of the 30 days by one token isn't put with the others; an agent's models unused in 30
+  // days are named in the order of the index and with the ids summed past its limit.
+  const edge = accountsModel({ usage: kept({ usage: { ...USAGE, models: [
+    model("claude", "claude-opus-5-5", [0, 0, 1, 1]), model("claude", "claude-fable-5-2", [0, 0, 0, 9]), { ...model("claude", null, [0, 0, 0, 7]), rest: 2 },
+  ] } }), limits: null, home: "/home/someone" }, t, NOW);
+  assert.deepEqual(edge.sums.rows.map((row) => [row.label, row.tip, row.cells]), [
+    ["Opus 5.5", "Claude Code · claude-opus-5-5", ["–", "–", "1", "1"]],
+    ["Other models", "Claude Code · Fable 5.2 and 2 more", ["–", "–", "–", "16"]],
+  ]);
+  // Every span's tokens are kept whole however rows are put together.
+  const small = [model("claude", "claude-opus-5-5", [1, 2, 3, 4]), model("claude", "claude-opus-5-5[1m]", [5, 6, 7, 8]), model("claude", "claude-haiku-4-5", [0, 0, 0, 9]),
+    model("codex", "gpt-a", [10, 20, 30, 40]), { ...model("codex", null, [0, 0, 0, 50]), rest: 1 }, model("codex", null, [1, 1, 1, 1])];
+  const cells = rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, models: small } }), limits: null, home: "/home/someone" }, t, NOW)).map((row) => row.cells.map((one) => (one === "–" ? 0 : Number(one))));
+  USAGE_SPANS.forEach((span, i) => assert.equal(cells.reduce((n, one) => n + one[i], 0), small.reduce((n, one) => n + one[span], 0), span));
+  assert.equal(cells.length, 5, "Opus 5.5 once: " + JSON.stringify(cells));
 }
 
 // A limit's reset by the local day it falls on, at this computer's clock: today and tomorrow in
@@ -634,18 +649,13 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.deepEqual([m.limits.accounts[0].kind, m.limits.accounts[0].plan, m.limits.accounts[0].age], ["codex", "Plus", null]);
 }
 
-// The table goes by the sums, not the agent: a Claude account with tokens and no price in the
-// tokens table, a Codex account with no use in the money table. Every model's own limit is drawn,
-// in the order read.
+// Every model's own limit is drawn, in the order read.
 {
   const H = 3600000;
-  const unpriced = sum(3000, 0, 3000), none = sum(0, 0);
-  const claude = { ...USAGE.accounts[0], today: unpriced, week: unpriced, month: unpriced, all: unpriced };
-  const codex = { ...USAGE.accounts[2], today: none, week: none, month: none, all: none, limits: null };
+  const codex = { ...USAGE.accounts[2], limits: null };
   const scoped = [{ id: "7d", model: "Fable", used: 0.6, resetsAt: NOW + 57 * H }, { id: "7d", model: "Sonnet", used: 0.2, resetsAt: NOW + 57 * H }];
   const limits = { "/home/someone/.claude": { at: NOW, limits: { windows: [{ id: "7d", used: 0.5, resetsAt: NOW + 57 * H }], scoped, plan: null, fetchedAt: NOW }, fail: null } };
-  const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [claude, codex] } }), limits, home: "/home/someone" }, t, NOW);
-  assert.deepEqual(m.sums.tables.map((table) => [table.id, table.rows.map((row) => [row.kind, row.label])]), [["money", [["codex", "~/.codex"]]], ["tokens", [["claude", "~/.claude"]]]]);
+  const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [USAGE.accounts[0], codex] } }), limits, home: "/home/someone" }, t, NOW);
   assert.deepEqual(m.limits.accounts[0].windows.map((row) => [row.name, row.percent]), [["Weekly", "50%"], ["Fable", "40%"], ["Sonnet", "80%"]]);
 }
 
@@ -655,29 +665,16 @@ const rowsOf = (m) => m.sums.tables.flatMap((table) => table.rows);
   assert.throws(() => openingTab("limits"), TypeError);
 }
 
-// A Claude folder off the list may be unticked in the Settings popup or still ticked and gone
-// from disk (its folder renamed, its disk ejected): its name says it is off the list and never
-// that it was removed.
-for (const lang of ["en", "ko"]) {
-  const tr = translator(lang);
-  const label = rowsOf(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, tr, NOW)).find((row) => row.label.endsWith("~/.claude-old")).label;
-  assert.equal(label.includes(tr("status.folders.removed")), false, lang + ": " + label);
-  assert.equal(label, tr("status.usage.unlisted", { folder: "~/.claude-old" }));
-}
-
-// Every Accounts row and card carries its agent as its kind, drawn as the agent's icon, and no
-// agent's name in its words: a folder off the list, an account with no folder and the unassigned
-// ones too. The card's tooltip names the agent in full.
+// Every models' row and card carries its agent as its kind, drawn as the agent's icon, and no
+// agent's name in its words: a Codex account with no folder too. The card's tooltip names the agent in full.
 {
-  const nowhere = { ...USAGE.accounts[2], path: null, limits: null };
-  const accounts = [...USAGE.accounts, nowhere];
-  const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts } }), limits: null, home: "/home/someone" }, t, NOW);
+  const nowhere = { ...USAGE.accounts[2], path: null, other: true };
+  const m = accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [nowhere] } }), limits: null, home: "/home/someone" }, t, NOW);
   const rows = rowsOf(m);
-  assert.ok(accounts.some((one) => one.other) && accounts.some((one) => one.unassigned));
-  assert.deepEqual(rows.map((row) => row.kind).sort(), accounts.map((one) => one.kind).sort());
+  assert.deepEqual(new Set(rows.map((row) => row.kind)), new Set(USAGE.models.map((one) => one.kind)));
   const names = AGENT_READERS.flatMap((one) => [one.name, one.short]);
   assert.ok(rows.every((row) => !names.some((name) => row.label.includes(name))), JSON.stringify(rows.map((row) => row.label)));
-  assert.equal(m.limits.accounts[0].tip.startsWith("Codex · "), true);
+  assert.deepEqual([m.limits.accounts[0].label, m.limits.accounts[0].tip.startsWith("Codex · ")], ["Another account", true]);
 }
 
 // The agents' icons a popup keeps from Herdr's program table, by its key: the programs with an
@@ -697,22 +694,18 @@ for (const lang of ["en", "ko"]) {
   forgetPopupMemory();
 }
 
-// Two agents' unassigned rows of the same words: each row's named puts its agent's short name
-// first, for a drawing without the icons, and its tooltip says the agent in full and why the
-// sessions have no account, in that agent's terms, in en and ko.
+// Two agents' rows of the same words: each row's named puts its agent's short name first, for a
+// drawing without the icons, and its tooltip says the agent in full.
 {
-  const none = (kind, n) => ({ kind, path: null, other: false, unassigned: true, today: sum(0, 0), week: sum(0, 0), month: sum(0, 0), all: sum(n, 0, n), limits: null });
-  for (const [lang, why] of [["en", ["Sessions whose account folder session-env can't tell", "Sessions whose record has no account id"]], ["ko", ["session-env로 계정 폴더를 정할 수 없는 세션", "기록에 계정 id가 없는 세션"]]]) {
+  for (const lang of ["en", "ko"]) {
     const tr = translator(lang);
-    const rows = rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, accounts: [none("claude", 3000), none("codex", 8000)] } }), limits: null, home: "/home/someone" }, tr, NOW));
-    const word = tr("status.usage.unassigned");
+    const rows = rowsOf(accountsModel({ usage: kept({ usage: { ...USAGE, models: [model("claude", null, [0, 0, 0, 3000]), model("codex", null, [0, 0, 0, 8000])] } }), limits: null, home: "/home/someone" }, tr, NOW));
+    const word = tr("status.usage.unknownModel"), why = tr("status.usage.unknownModelWhy");
     assert.deepEqual(rows.map((row) => [row.label, row.named, row.tip]), [
-      [word, "Claude · " + word, "Claude Code · " + word + " · " + why[0]],
-      [word, "Codex · " + word, "Codex · " + word + " · " + why[1]],
+      [word, "Claude · " + word, "Claude Code · " + why],
+      [word, "Codex · " + word, "Codex · " + why],
     ], lang);
   }
-  // Every agent whose sessions the index puts in accounts has its reason.
-  assert.deepEqual(Object.keys(UNASSIGNED_WHY).sort(), AGENT_READERS.filter((one) => one.folder).map((one) => one.key).sort());
 }
 
 // The start of the count and the first day left from before it are the helper's dates, compared
