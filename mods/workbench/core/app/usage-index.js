@@ -36,18 +36,25 @@
 // - The sums by session and day (Today, the chart, the lists) don't know models. Models are kept
 //   apart, tokens only, by agent, day and model; each agent's tokens of a day by model add up to
 //   its sessions' tokens of that day.
-// - An index of the format before models (v 1) goes on as it is: its sums, places, keys and Codex
-//   totals count on, and what it counted is never counted again. Its share of each agent and day
-//   (the sessions' tokens less what was counted by model since) gets its models by a "lent"
-//   reading, once: every file v 1 read, oldest first, from the start to where v 1 stopped, adding
-//   to a table of its own only (each response once by keys of its own; a Codex session up to v 1's
-//   running total). That table is cut down to the share when it holds more (a day moved by a time
-//   zone, a response v 1 counted in another session), and what it doesn't cover is Unknown model:
-//   the records deleted since, a file moved or rewritten, one this node can't read. Once every
-//   file is read it is written into the models and dropped.
+// - The file keeps the format of the build before models (v 1) and only adds to it (m, the
+//   tokens by model; lent; a Codex entry's model at its place with the place it holds for), so
+//   that build reads it and counts on: what it counts after this one has no model (Unknown model).
+// - An index that build made (no m) goes on as it is: its sums, places, keys and Codex totals
+//   count on, and what it counted is never counted again. Each run first reads and counts the new
+//   records exactly as that build does, so the sums don't depend on anything below; then, with
+//   the budget left, its share of each agent and day (the sessions' tokens less what was counted
+//   by model since) gets its models by a "lent" reading, once: every file it read, from the start
+//   to where it stopped, adding to a table of its own only. A Claude response counts there only if
+//   its key was among the old index's keys, once; a Codex session's running totals count up to
+//   the old index's total for it, the files read by modification time, oldest first (a session's
+//   rollouts can be in another order: the split between their models can then be wrong). That
+//   table is cut down to the share when it holds more (a day moved by a time zone), and what it
+//   doesn't cover is Unknown model: the records deleted or rewritten since, one this node can't
+//   read, and what a rollout the old index stopped in grew before it was lent its model at that
+//   place. Once every file is read it is written into the models and dropped.
 
-import { runHelper } from "./node-helper.js";
-import { priceRules } from "../domain/claude-models.js";
+import { runHelper, OUTPUT_MAX } from "./node-helper.js";
+import { priceRules, nameRules } from "../domain/claude-models.js";
 import { ACCOUNT_READERS, readerByKey } from "../domain/agent-readers.js";
 import { readLimits, usageFile, LIMITS_MS } from "./claude-limits.js";
 
@@ -76,10 +83,15 @@ export const MODEL_MAX = 120;
 // The most account rows an answer holds: the folders and a few more found in the records.
 export const ACCOUNT_ROWS = 64;
 
-// What the helper prices with, how long its lists are, and the order of the agent reader table's
-// keys, in which the accounts of no folder are listed: one JSON argument.
-export const INDEX_RULES = { ...priceRules(), rows: TODAY_ROWS, days: USAGE_DAYS, models: MODEL_ROWS, ids: MODEL_IDS, idMax: MODEL_MAX, accounts: ACCOUNT_ROWS,
-  kinds: ACCOUNT_READERS.map((one) => one.key) };
+// How many times a file of the lent reading may fail to be read, a run each, before its share is
+// left to Unknown model.
+export const LEND_TRIES = 3;
+
+// What the helper prices with, how it names a model (modelName's rules), how long its lists are,
+// the most its answer may hold, and the order of the agent reader table's keys, in which the
+// accounts of no folder are listed: one JSON argument.
+export const INDEX_RULES = { ...priceRules(), families: nameRules().families, rows: TODAY_ROWS, days: USAGE_DAYS, models: MODEL_ROWS, ids: MODEL_IDS, idMax: MODEL_MAX,
+  accounts: ACCOUNT_ROWS, tries: LEND_TRIES, outMax: OUTPUT_MAX - 1, kinds: ACCOUNT_READERS.map((one) => one.key) };
 
 // Run as `node -e INDEX_SCRIPT <index file> <rules> <account folders> <budget ms> [<now ms>]`.
 // account folders: agent-accounts.js's accounts as JSON. Prints one JSON line, takeUsage's
@@ -95,7 +107,7 @@ const ACCOUNTS = JSON.parse(accountsText);
 const BUDGET = Number(budgetText) > 0 ? Number(budgetText) : 10000;
 const NOW = Number(nowText) > 0 ? Number(nowText) : Date.now();
 const START = Date.now();
-const VERSION = 2;
+const VERSION = 1;
 const CHUNK = 4 << 20, LINE_MAX = 256 << 20, DAY = 86400000;
 const USAGE = Buffer.from('"usage"'), TOKENS = Buffer.from('"token_count"'), TURN = Buffer.from('"turn_context"');
 const MODEL = new RegExp(R.pattern);
@@ -109,6 +121,14 @@ const round = (v) => Math.round(v * 1e6) / 1e6;
 function key(model) {
   const f = MODEL.exec(String(model || ""));
   return f ? f[1] + "-" + Number(f[2]) + "." + (f[3] === undefined ? 0 : Number(f[3])) : null;
+}
+// The name a model's row goes by, as claude-models.js modelName gives it; an id it doesn't know
+// is its own name.
+function nameOf(model) {
+  const f = MODEL.exec(model);
+  if (!f) return model;
+  const minor = f[3] === undefined ? 0 : Number(f[3]);
+  return R.families[f[1]] + " " + Number(f[2]) + (minor ? "." + minor : "");
 }
 function priced(model, u) {
   const split = u.cache_creation;
@@ -162,24 +182,26 @@ function textOf(set) {
 }
 
 let index = null;
+// lent: the old index's Claude keys not lent yet.
 let keys = new Set(), lent = null;
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
 function load() {
   let text;
   try { text = fs.readFileSync(file, "utf8"); } catch (e) { if (e.code === "ENOENT") return { v: VERSION, started: NOW, files: {}, keys: "", codex: {}, sessions: {}, limits: {}, m: {} }; throw e; }
   const o = parse(text);
-  if (!plain(o) || (o.v !== VERSION && o.v !== 1) || !Number.isFinite(o.started) || typeof o.keys !== "string" || ![o.files, o.codex, o.sessions, o.limits].every(plain)) return null;
-  if (o.v === 1) {
-    // v 1 kept the same sums, places, keys and running totals: they go on as they are. What it
-    // counted is read once more, each file up to its place, for its models alone.
+  if (!plain(o) || o.v !== VERSION || !Number.isFinite(o.started) || typeof o.keys !== "string" || ![o.files, o.codex, o.sessions, o.limits].every(plain)) return null;
+  if (o.m === undefined) {
+    // An index of the build before models: its sums, places, keys and running totals go on as
+    // they are. What it counted is read once more, each file up to its place, for its models alone.
+    // A lent entry: [inode, place it stopped at, place lent to, Codex session id, Codex model at
+    // the place lent to, 1 for a Codex rollout, runs it failed to be read].
     const files = {};
     for (const at of Object.keys(o.files)) {
       const e = o.files[at];
-      if (Array.isArray(e) && n(e[2]) > 0) files[at] = [e[0], e[2], 0, null, null, e.length > 3 ? 1 : 0];
+      if (Array.isArray(e) && n(e[2]) > 0) files[at] = [e[0], e[2], 0, null, null, e.length > 3 ? 1 : 0, 0];
     }
-    o.v = VERSION;
     o.m = {};
-    o.lent = { files, keys: "", codex: {}, cap: Object.assign({}, o.codex), m: {} };
+    o.lent = { files, keys: o.keys, codex: {}, cap: Object.assign({}, o.codex), m: {} };
   } else if (!plain(o.m) || (o.lent !== undefined && !(plain(o.lent) && typeof o.lent.keys === "string" && [o.lent.files, o.lent.codex, o.lent.cap, o.lent.m].every(plain)))) return null;
   keys = keysOf(o.keys);
   if (o.lent) lent = keysOf(o.lent.keys);
@@ -235,7 +257,7 @@ function totalOf(o) {
 }
 function codexLine(line, ctx) {
   const o = parse(line);
-  if (o && o.type === "turn_context") { ctx.model = ctx.entry[4] = turnModel(o.payload); return; }
+  if (o && o.type === "turn_context") { ctx.model = turnModel(o.payload); return; }
   if (!ctx.id) return;
   const p = o && o.payload;
   if (!p || p.type !== "token_count") return;
@@ -258,8 +280,8 @@ function codexLine(line, ctx) {
 function lendTo(kind, at, model, tokens) { bump(sub(sub(index.lent.m, kind), dayOf(at)), modelOf(model), tokens); }
 function lendClaude(line, ctx) {
   const r = response(line);
-  if (!r || lent.has(r.k)) return;
-  lent.add(r.k);
+  if (!r || !lent.has(r.k)) return;
+  lent.delete(r.k);
   lendTo("claude", when(r.o.timestamp, ctx), r.msg.model, priced(r.msg.model, r.msg.usage).tokens);
 }
 function lendCodex(line, ctx) {
@@ -296,17 +318,19 @@ function scan(buf, start, stop, markers, take, ctx) {
 }
 const CODEX_MARKS = [TOKENS, TURN], CLAUDE_MARKS = [USAGE];
 const chunk = Buffer.allocUnsafe(CHUNK);
-// A file's entry: [inode, size (or where a lent reading stops), place read to, Codex session id,
-// Codex model at the place]. Reads the file from its place to stop, whole lines only, until stop
-// or the budget: true when it reached stop.
-function readPlain(at, stop, entry, ctx) {
+// A file's entry: [inode, size, place read to, Codex session id, Codex model at a place, that
+// place]; the model is the one at the place read to only while the two places are the same (the
+// build before models moves the place on and keeps the rest). Reads the file from its place,
+// whole lines only, until size or the budget: true when it reached size. limit: where a lent
+// reading stops, past which nothing is read; null reads whole chunks, as the build before did.
+function readPlain(at, size, limit, entry, ctx) {
   const fd = fs.openSync(at, "r");
   try {
     let buf = chunk;
     for (;;) {
-      if (entry[2] >= stop) return true;
+      if (entry[2] >= size) return true;
       if (over()) return false;
-      const want = Math.min(buf.length, stop - entry[2]);
+      const want = limit === null ? buf.length : Math.min(buf.length, limit - entry[2]);
       const got = fs.readSync(fd, buf, 0, want, entry[2]);
       if (got === 0) return true;
       if (ctx.codex && entry[2] === 0) {
@@ -343,7 +367,7 @@ function lend(src, le) {
   const codex = le[5] === 1;
   const ctx = { codex, lent: true, mtime: src.mtime, session: null, id: le[2] > 0 ? le[3] : null, model: le[2] > 0 ? le[4] : null, entry: le,
     take: codex ? lendCodex : lendClaude };
-  return src.zst ? readZst(src.path, le, ctx) : readPlain(src.path, le[1], le, ctx);
+  return src.zst ? readZst(src.path, le, ctx) : readPlain(src.path, le[1], le[1], le, ctx);
 }
 
 let unreadable = 0;
@@ -399,11 +423,14 @@ function sessionByPath(at) {
   return name.slice(0, name.indexOf("."));
 }
 const stem = (at) => { const name = path.basename(at); return name.slice(0, name.indexOf(".")); };
-// Where a file of a v 1 index is to be read for its models: its path while it holds its inode and
-// is no shorter than where v 1 stopped, else a file listed under a new name of that inode (moved
-// aside), else a Codex rollout's compressed copy; null when none is there (or is readable here).
+// Where a file of the old index is to be read for its models: its path while it holds its inode
+// and is no shorter than where the old index stopped, else a file listed under a new name of that
+// inode (moved aside), else a Codex rollout's compressed copy; null when none is there (or is
+// readable here), RETRY when its path couldn't be looked at.
+const RETRY = "retry";
 function lentSource(at, le, byIno) {
-  const st = stat(at);
+  let st;
+  try { st = fs.statSync(at); } catch (e) { if (e.code !== "ENOENT") return RETRY; st = null; }
   if (st && st.isFile() && st.ino === le[0] && st.size >= le[1] && (!at.endsWith(".zst") || unzst)) return { path: at, zst: at.endsWith(".zst"), mtime: st.mtimeMs };
   const f = byIno.get(le[0]);
   if (f && !f.zst && stem(f.path) === stem(at) && f.size >= le[1]) return f;
@@ -432,39 +459,28 @@ function run() {
       const was = gone.get(f.ino), old = before[was];
       if (stem(was) === stem(f.path) && f.zst === was.endsWith(".zst") && f.size >= old[2]) { e = old; gone.delete(f.ino); }
     }
-    e = e ? e.slice() : f.codex ? [f.ino, f.size, 0, null, null] : [f.ino, f.size, 0];
+    e = e ? e.slice() : f.codex ? [f.ino, f.size, 0, null] : [f.ino, f.size, 0];
     e[0] = f.ino; e[1] = f.size;
     next[f.path] = e;
     total += f.size;
     if (e[2] < f.size) work.push(f);
   }
   index.files = next;
+  // The new records first, in the order and to the budget of the build before models, which knows
+  // nothing of the lent reading: the sums are that build's whatever the lent reading does.
   work.sort((a, b) => b.mtime - a.mtime);
-  const L = index.lent;
-  const lentAt = new Map();
-  if (L) for (const at of Object.keys(L.files)) lentAt.set(L.files[at][0], at);
   let behind = false, left = 0, read = 0;
   for (const f of work) {
     const e = next[f.path];
     if (behind || over()) { behind = true; left += f.size - e[2]; continue; }
-    // A rollout v 1 read part of has no model at its place yet: lending it its models first ends
-    // on that model.
-    if (f.codex && e[2] > 0 && e.length < 5) {
-      const was = lentAt.get(f.ino), le = was && L.files[was];
-      if (le && !f.zst && le[1] <= f.size) {
-        const from = le[2];
-        try { if (!lend(f, le)) { behind = true; left += f.size - e[2]; continue; } } catch { le[2] = le[1]; le[4] = null; }
-        read += le[2] - from;
-        delete L.files[was];
-        e[4] = le[4];
-      } else e[4] = null;
-    }
     const from = e[2];
+    const known = f.codex && e[2] > 0 && e.length > 5 && e[5] === e[2];
     const ctx = { codex: f.codex, lent: false, mtime: f.mtime, session: f.codex ? null : sessionByPath(f.path), id: f.codex && e[2] > 0 ? e[3] : null,
-      model: f.codex && e[2] > 0 ? e[4] || null : null, entry: e, take: f.codex ? codexLine : claudeLine };
+      model: known ? e[4] : null, entry: e, take: f.codex ? codexLine : claudeLine };
     try {
-      const whole = f.zst ? readZst(f.path, e, ctx) : readPlain(f.path, f.size, e, ctx);
+      const whole = f.zst ? readZst(f.path, e, ctx) : readPlain(f.path, f.size, null, e, ctx);
       read += e[2] - from;
+      if (f.codex) { e[4] = ctx.model; e[5] = e[2]; }
       if (!whole) { behind = true; left += f.size - e[2]; }
     } catch (err) {
       if (err && err.code === "ENOENT") { delete next[f.path]; continue; }
@@ -472,15 +488,23 @@ function run() {
       delete next[f.path];
     }
   }
+  // Then, with the budget left, the lent reading: the files the old index read, oldest first. A
+  // file that fails to be read is tried again next run, R.tries runs at most; one gone is left to
+  // Unknown model. A rollout lent to where its index entry still stands with no model known there
+  // leaves the entry that model. Its bytes count in the progress as the records' do.
+  const L = index.lent;
+  let lentBytes = 0;
   if (L) {
-    // The files v 1 read, oldest first, so a Codex session's running totals grow in their order.
-    // A rollout lent to where its index entry stands leaves the entry its model there.
     const byIno = new Map(found.map((f) => [f.ino, f]));
     const entryOf = new Map(found.filter((f) => f.codex && next[f.path]).map((f) => [f.ino, next[f.path]]));
+    const failed = (at, le) => { unreadable++; le[6] = n(le[6]) + 1; if (le[6] >= R.tries) delete L.files[at]; };
     const lending = [];
     for (const at of Object.keys(L.files)) {
-      const src = lentSource(at, L.files[at], byIno);
-      if (src) lending.push({ at, src, le: L.files[at] }); else delete L.files[at];
+      const le = L.files[at];
+      const src = lentSource(at, le, byIno);
+      if (src === RETRY) { failed(at, le); if (L.files[at]) { lentBytes += le[1]; left += le[1] - le[2]; } }
+      else if (src) { lending.push({ at, src, le }); lentBytes += le[1]; }
+      else delete L.files[at];
     }
     lending.sort((a, b) => a.src.mtime - b.src.mtime);
     for (const one of lending) {
@@ -493,8 +517,13 @@ function run() {
         if (!whole) { behind = true; left += le[1] - le[2]; continue; }
         delete L.files[one.at];
         const e = entryOf.get(le[0]);
-        if (e && e.length < 5 && e[2] === le[1]) e[4] = le[4];
-      } catch { unreadable++; delete L.files[one.at]; }
+        if (e && e[2] === le[1] && !(e.length > 5 && e[5] === e[2])) { e[4] = le[4]; e[5] = e[2]; }
+      } catch (err) {
+        read += le[2] - from;
+        if (err && err.code === "ENOENT") { delete L.files[one.at]; continue; }
+        failed(one.at, le);
+        if (L.files[one.at]) left += le[1] - le[2];
+      }
     }
     if (Object.keys(L.files).length === 0) fold();
     else L.keys = textOf(lent);
@@ -512,7 +541,7 @@ function run() {
   const text = JSON.stringify(index);
   fs.writeFileSync(tmp, text);
   fs.renameSync(tmp, file);
-  return summary({ done: !behind, total, left: Math.min(left, total), read, files: found.length, skipped, size: Buffer.byteLength(text) });
+  return summary({ done: !behind, total: total + lentBytes, left, read, files: found.length, skipped, size: Buffer.byteLength(text) });
 }
 
 // Every agent's tokens by day, over every session: { kind: { day: tokens } }.
@@ -636,18 +665,41 @@ function summary(state) {
   const kindOrder = (one) => (one.path ? 0 : Math.max(0, R.kinds.indexOf(one.kind)));
   const seen = (one) => (one.limits ? one.limits.at : 0);
   accounts.sort((a, b) => (a.other - b.other) || kindOrder(a) - kindOrder(b) || (a.other && b.other ? seen(b) - seen(a) : 0));
-  return {
+  return fit({
     ok: true, done: state.done && !index.lent, started: index.started, began, since, today, ends, total: day,
     days: daysBack(R.days).reverse().filter((d) => d === today || d >= chartFrom).map((d) => byDay.get(d) || sum()),
     progress: { files: state.files, bytes: state.total, left: state.left, read: state.read }, skipped: state.skipped, unreadable, size: state.size, requests: keys.size,
     sessions: sessions.slice(0, R.rows), moreSessions: Math.max(0, sessions.length - R.rows),
     projects: listed.slice(0, R.rows), moreProjects: Math.max(0, listed.length - R.rows),
     accounts: accounts.slice(0, R.accounts).map(({ kind, path, other, limits }) => ({ kind, path, other, limits })), models: modelRows(), ms: Date.now() - START,
-  };
+  });
 }
-// The models' rows. Ids of one agent the model id pattern reads as one family, major and minor
-// (a date-stamped id, "[1m]") are one row, ids most used first, at most R.ids of them; the
-// R.models rows most used in 30 days (then in all), and for each agent the rest summed in one row
+// The answer cut to what the helper may print (R.outMax, room left for ms to grow): the model
+// rows name one id each, then the least used named rows go into their agent's rest row, one at a
+// time. Every token stays in some row.
+function fit(answer) {
+  const fits = () => JSON.stringify(answer).length + 16 <= R.outMax;
+  if (fits()) return answer;
+  for (const row of answer.models) if (row.ids.length > 1) row.ids = row.ids.slice(0, 1);
+  const rows = answer.models;
+  while (!fits()) {
+    let at = -1;
+    for (let i = rows.length - 1; i >= 0 && at < 0; i--) if (rows[i].model !== null) at = i;
+    if (at < 0) break;
+    const [row] = rows.splice(at, 1);
+    let rest = rows.find((one) => one.kind === row.kind && one.model === null && one.rest > 0);
+    if (!rest) {
+      rest = { kind: row.kind, model: null, ids: [], rest: 0, today: 0, week: 0, month: 0, all: 0 };
+      const unnamed = rows.findIndex((one) => one.model === null);
+      rows.splice(unnamed < 0 ? rows.length : unnamed, 0, rest);
+    }
+    rest.rest++;
+    for (const span of ["today", "week", "month", "all"]) rest[span] += row[span];
+  }
+  return answer;
+}
+// The models' rows. Ids of one agent of one name (nameOf: a date-stamped id, "[1m]") are one
+// row, ids most used first, at most R.ids of them; the R.models rows most used in 30 days (then in all), and for each agent the rest summed in one row
 // (model null, rest how many), then its tokens of no model named (model null, rest 0).
 function modelRows() {
   const today = dayOf(NOW), week = new Set(daysBack(7)), month = new Set(daysBack(30));
@@ -658,7 +710,7 @@ function modelRows() {
     for (const d of Object.keys(totals[kind])) {
       for (const [model, tokens] of splitOf(kind, d, totals[kind][d])) {
         if (!(tokens > 0)) continue;
-        const k = model === "" ? null : kind + "\n" + (key(model) || model);
+        const k = model === "" ? null : kind + "\n" + nameOf(model);
         const g = k === null ? unknown.get(kind) || unknown.set(kind, blank(kind)).get(kind) : groups.get(k) || groups.set(k, blank(kind)).get(k);
         if (k !== null) g.ids.set(model, (g.ids.get(model) || 0) + tokens);
         g.all += tokens;

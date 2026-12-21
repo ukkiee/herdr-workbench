@@ -1703,8 +1703,8 @@ no file is open.
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
   - In the same folder, `usage-index.json`, the usage index, written only by the Agent popup's
-    node helper (to a temporary name, then renamed): per session, per local day and per model its
-    tokens and list-price amount, with the session's project folder and account (an account folder's
+    node helper (to a temporary name, then renamed): per session and local day its tokens and
+    list-price amount, per agent, local day and model its tokens, with the session's project folder and account (an account folder's
     path, or the Codex account id its rollout names), how far each record file was read, and
     an 8-byte key per response counted so none counts twice. It grows with the records: about
     5 MB for about 22 GB of records. Nothing deletes it; remove it and the next run indexes
@@ -1994,6 +1994,11 @@ no file is open.
 - **Records an agent deleted before the index read them can't be counted.** The Accounts tab
   says since when it counts. What an index made before it counted by model had counted from
   records deleted since stays in that agent's `Unknown model` row.
+- **What an index made before it counted by model had counted gets its models later, by reading
+  its records once more.** The sums, amounts, chart and lists never change for it. Its split by
+  model can be off when one Codex session wrote several rollout files, or a record changed in
+  between; the rows still add up to the sums. Going back to an older Workbench keeps the index,
+  and what that one counts has no model.
 - **Days are this computer's local days**, as `node` gives them.
 - **A response copied into two records with different usage counts once**, as the record read
   first says.

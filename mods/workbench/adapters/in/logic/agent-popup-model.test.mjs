@@ -481,7 +481,7 @@ const rowsOf = (m) => m.sums.rows;
     row("codex", "gpt-x", "gpt-x", ["–", "–", "3K", "5K"]),
     row("claude", "Sonnet 5.5", "claude-sonnet-5-5", ["–", "3K", "3K", "4K"]),
     row("claude", "Other models", "Sonnet 4.5, Haiku 4.5", ["–", "–", "–", "2M"]),
-    row("claude", "Unknown model", "Tokens of records that name no model, or that were deleted before the index counted by model", ["–", "–", "–", "9M"]),
+    row("claude", "Unknown model", "Tokens of records that name no model, or counted without one (before the index counted by model, or by an older Workbench) from records not read again yet or gone since: deleted, rewritten or unreadable", ["–", "–", "–", "9M"]),
     row("codex", "Other models", "and 3 more", ["–", "–", "–", "100"]),
   ]);
   const text = JSON.stringify(m.sums);
@@ -489,7 +489,7 @@ const rowsOf = (m) => m.sums.rows;
   const ko = translator("ko");
   assert.deepEqual(rowsOf(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, ko, NOW)).slice(4).map((row) => [row.label, row.tip]), [
     ["그 밖의 모델", "Claude Code · Sonnet 4.5, Haiku 4.5"],
-    ["모델 미상", "Claude Code · 모델을 적지 않은 기록, 또는 색인이 모델별로 세기 전에 지워진 기록의 토큰"],
+    ["모델 미상", "Claude Code · 모델을 적지 않은 기록의 토큰, 또는 모델 없이 센 토큰(색인이 모델별로 세기 전이나 옛 Workbench가 센 몫) 중 아직 다시 읽지 않았거나 그 뒤 지워졌거나 바뀌었거나 읽지 못하는 기록의 몫"],
     ["그 밖의 모델", "Codex · 외 3개"],
   ]);
   // A model of the 30 days by one token isn't put with the others; an agent's models unused in 30

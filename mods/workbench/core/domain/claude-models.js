@@ -51,6 +51,14 @@ export function windowOf(model, requested) {
   return { window: 200 * K, compactAt: 200 * K };
 }
 
+// nameRules() → what modelName names by, as plain data, for a helper that names models apart from
+// the mod (usage-index.js): pattern is the model id pattern's source, as in priceRules; families
+// the name of each family. A helper's copy of the naming is checked against modelName by
+// usage-index.test.mjs.
+export function nameRules() {
+  return { pattern: MODEL_ID.source, families: { ...FAMILY_NAMES } };
+}
+
 // The day the prices below were read from the API pricing page.
 export const PRICES_AS_OF = "2026-12-11";
 
