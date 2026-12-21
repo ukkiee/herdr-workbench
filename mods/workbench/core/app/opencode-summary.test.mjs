@@ -49,14 +49,13 @@ message(db, "ses_c", 1, "assistant", assistant(T0 + 15000, tokens(10, 1, 0, 0, 0
 const s = summarize("ses_a", "", T0 + 60000);
 const taken = takeSummary(s);
 assert.ok(taken, "takeSummary takes the answer");
-assert.deepEqual([s.requests, s.unit, s.priced, s.bars, s.marks], [3, "tokens", false, [1325, 35, 360], [false, false, true]]);
+assert.deepEqual([s.requests, s.unit, s.bars.map((one) => [one.write[0], one.output[0], one.output[2]])], [3, "tokens", [[200, 25, false], [0, 5, false], [0, 10, true]]]);
 assert.deepEqual(s.totals, { input: 194, write5m: 200, write1h: 0, read: 1300, output: 41, tokens: 1735, cost: null });
 assert.deepEqual(s.main, { tokens: 1720, cost: null });
 assert.deepEqual(s.sub, { files: 2, requests: 1, tokens: 15, cost: null });
-assert.deepEqual(s.top.map((one) => [one.n, one.tokens, one.after, one.input, one.write, one.read, one.output]),
-  [[1, 1325, false, 100, 200, 1000, 25], [3, 360, true, 50, 0, 300, 10], [2, 35, false, 30, 0, 0, 5]]);
-// A tool's result goes with the request after the response that called it.
-assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n]), [["read", 1200, 4], ["bash", 500, 2]]);
+assert.deepEqual(s.writes.map((one) => [one.n, one.tokens, one.after, one.input, one.write, one.read, one.output]), [[1, 1325, false, 100, 200, 1000, 25]]);
+assert.deepEqual(s.outputs.map((one) => [one.n, one.output, one.after]), [[1, 25, false], [3, 10, true], [2, 5, false]]);
+assert.deepEqual(s.known, { input: true, write: true, read: true, output: true });
 assert.deepEqual([s.compacted, s.compactions.map((one) => [one.n, one.trigger])], [1, [[2, "auto"]]]);
 assert.deepEqual([s.context, s.model, s.window], [360, "claude-opus-5-5", null]);
 assert.equal(s.recent.minutes.reduce((a, b) => a + b, 0), 1720, "every request within the hour");
@@ -76,7 +75,7 @@ assert.equal(summarize("ses_a", s.stamp).totals.tokens, 1737);
   assert.equal(summarize("ses_a", stamp).same, undefined);
   stamp = summarize("ses_a").stamp;
   sql(db, `UPDATE session_part SET time_updated = 5, data = json_set(data, '$.state.content[0].text', '${"z".repeat(1300)}') WHERE message_id = '${four}';`);
-  assert.deepEqual(summarize("ses_a", stamp).tools[0].chars, 1300);
+  assert.equal(summarize("ses_a", stamp).same, undefined);
   sql(db, "UPDATE session_v2 SET tokens_input = tokens_input - 1 WHERE id = 'ses_a';");
 }
 // A session that isn't there, and no database: missing.
@@ -88,18 +87,15 @@ assert.deepEqual(summarize("ses_none"), { ok: true, missing: true });
 // 70 in, 10 out, 400 read: 480.
 session(db, { id: "ses_f", directory: "/w", created: T0 + 70000, updated: T0 + 80000, tokens: [70, 10, 0, 400, 0], fork: { from: "ses_a", boundary: { type: "before", messageID: "ses_a-5" } } });
 for (const seq of [1, 2, 3, 4]) sql(db, `INSERT INTO session_message SELECT 'fk_' || seq, 'ses_f', type, seq, time_created, time_updated, data FROM session_message WHERE id = 'ses_a-${seq}';`);
-// The copies' tool results are the parent's: bash (500 characters) in seq 2's content and read
-// (1,200) in a part of seq 4. Neither is the fork's, so neither is listed.
+// A part of a copy is the parent's too.
 part(db, "ses_f", "fk_4", 0, "tool", tool("read", "y".repeat(1200), T0 + 31000));
 {
   const fresh = summarize("ses_f", "", T0 + 90000);
-  assert.deepEqual([fresh.requests, fresh.bars, fresh.top.length, fresh.compacted, fresh.context, fresh.totals.tokens, fresh.tools], [0, [], 0, 0, 360, 480, []]);
-  // Its own request calls edit (100 characters), listed with the request after it: the second.
+  assert.deepEqual([fresh.requests, fresh.bars, fresh.outputs.length, fresh.compacted, fresh.context, fresh.totals.tokens], [0, [], 0, 0, 360, 480]);
   message(db, "ses_f", 6, "assistant", assistant(T0 + 75000, tokens(70, 10, 0, 400, 0), [tool("edit", "e".repeat(100), T0 + 76000)]), { created: T0 + 75000 });
   const f = summarize("ses_f", "", T0 + 90000);
-  assert.deepEqual([f.requests, f.bars, f.top.map((one) => [one.n, one.tokens]), f.main.tokens, f.compacted, f.context],
-    [1, [480], [[1, 480]], 480, 0, 480]);
-  assert.deepEqual(f.tools.map((one) => [one.name, one.chars, one.n]), [["edit", 100, 2]]);
+  assert.deepEqual([f.requests, f.bars.map((one) => one.output[0]), f.outputs.map((one) => [one.n, one.tokens]), f.main.tokens, f.compacted, f.context],
+    [1, [10], [[1, 480]], 480, 0, 480]);
   assert.equal(f.recent.minutes.reduce((a, b) => a + b, 0), 480);
 }
 
@@ -114,7 +110,8 @@ message(db, "ses_r", 3, "compaction", { status: "completed", reason: "auto", mod
 message(db, "ses_r", 4, "assistant", assistant(T0 + 4000, tokens(40, 0, 0, 0, 0)));
 {
   const r = summarize("ses_r", "", T0 + 10000);
-  assert.deepEqual([r.requests, r.bars, r.marks, r.compacted, r.compactions.map((one) => one.n), r.context], [4, [100, 200, 30, 40], [false, false, false, true], 1, [3], 100]);
+  assert.deepEqual([r.requests, r.spans.map((one) => one[0]), r.bars.map((one) => one.output[2]), r.compacted, r.compactions.map((one) => one.n), r.context],
+    [4, [T0 + 1000, T0 + 2000, T0 + 3000, T0 + 4000], [false, false, false, true], 1, [3], 100]);
   const q = spawnSync("/bin/sh", ["-c", QUERY_SCRIPT, "sh", db, sessionSql({ id: "ses_r" })], { encoding: "utf8" });
   assert.equal(takeRow(JSON.parse(q.stdout.split("\n")[1])).context, r.context);
 }
@@ -127,6 +124,24 @@ session(db, { id: "ses_q2", directory: "/w", parent: "ses_p", updated: T0, token
 message(db, "ses_q", 1, "compaction", { status: "completed", reason: "auto", tokens: tokens(5, 0, 0, 0, 0), time: { created: T0 } });
 message(db, "ses_q2", 1, "assistant", assistant(T0, tokens(0, 0, 0, 0, 0)));
 assert.deepEqual(summarize("ses_p").sub, { files: 2, requests: 1, tokens: 5, cost: null });
+
+// Recorded kinds: known from the session's counted requests alone, knownAll with sub-agents'
+// counted requests too. A sub-agent's explicit 0 cache read is recorded; one left out is not. A
+// response with all-zero tokens isn't a request, so its cache fields record nothing.
+session(db, { id: "ses_k0", directory: "/w", updated: T0, tokens: [0, 0, 0, 0, 0] });
+session(db, { id: "ses_k0s", directory: "/w", parent: "ses_k0", updated: T0, tokens: [10, 25, 0, 0, 0] });
+message(db, "ses_k0", 1, "assistant", assistant(T0, tokens(0, 0, 0, 0, 0)));
+message(db, "ses_k0s", 1, "assistant", assistant(T0, tokens(10, 25, 0, 0, 0)));
+session(db, { id: "ses_k1", directory: "/w", updated: T0, tokens: [0, 0, 0, 0, 0] });
+session(db, { id: "ses_k1s", directory: "/w", parent: "ses_k1", updated: T0, tokens: [10, 25, 0, 0, 0] });
+message(db, "ses_k1s", 1, "assistant", assistant(T0, { input: 10, output: 25 }));
+{
+  const none = { input: false, write: false, read: false, output: false };
+  const zero = takeSummary(summarize("ses_k0"));
+  assert.deepEqual([zero.known, zero.knownAll], [none, { input: true, write: true, read: true, output: true }]);
+  const left = takeSummary(summarize("ses_k1"));
+  assert.deepEqual([left.known, left.knownAll], [none, { input: true, write: false, read: false, output: true }]);
+}
 
 // A database whose folder can't be searched fails the run instead of telling "missing".
 {

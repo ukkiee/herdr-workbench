@@ -6,7 +6,7 @@
 import { compact, grouped, dollars, clock, ageSpan, leftPercent, limitTone, daysAhead, nextDay } from "./status-face.js";
 import { formatMonthDay, formatWeekday } from "../../../core/i18n/i18n.js";
 import { LIMITS_STALE_MS, WINDOW_IDS } from "../../../core/app/claude-limits.js";
-import { summaryDue, sameTarget, COST_KINDS } from "../../../core/app/session-helper.js";
+import { summaryDue, sameTarget, TOP, PEAK_KINDS } from "../../../core/app/session-helper.js";
 import { usageDue, MODEL_SPANS } from "../../../core/app/usage-index.js";
 import { modelName } from "../../../core/domain/claude-models.js";
 import { limitsOf as codexLimits } from "../../../core/app/codex-session.js";
@@ -17,16 +17,19 @@ export const AGENT_POPUP = { width: 560, height: 470 };
 // The tabs, in their order. Today and Accounts read the usage index.
 export const AGENT_TABS = ["session", "today", "accounts"];
 const TAB_WORDS = { session: "status.agent.tab.session", today: "status.agent.tab.today", accounts: "status.agent.tab.accounts" };
-// The kinds of the mix: the helper's split of a request's money (session-helper.js COST_KINDS).
-export const MIX = COST_KINDS;
-const MIX_WORDS = { input: "status.agent.input", write: "status.agent.write", read: "status.agent.read", output: "status.agent.output" };
+// The kinds of the new tokens, in the band's order: what the requests wrote to the cache, wrote
+// out and sent outside it. The cache's reads stand apart: they are most of a session's tokens.
+export const FRESH_KINDS = ["write", "output", "input"];
+const KIND_WORDS = { input: "status.agent.input", write: "status.agent.write", read: "status.agent.read", output: "status.agent.output" };
+// The kinds' shorter names in the new tokens' legend, where each shares a third of the row with its tokens.
+const LEGEND_WORDS = { input: "status.agent.legend.input", write: "status.agent.legend.write", output: "status.agent.legend.output" };
 
 // A sum of money: cents, or under a cent "<$0.01", so a cheap request doesn't read as free.
 export const money = (n) => (n > 0 && n < 0.005 ? "<$0.01" : dollars(n));
 const share = (part, whole) => (whole > 0 ? part / whole : 0);
 const percent = (part, whole) => Math.round(share(part, whole) * 100);
-// How many of the costliest requests the This session tab lists.
-export const TOP_ROWS = 3;
+// How many requests each list of the This session tab shows at most (the helper's TOP).
+export const TOP_ROWS = TOP;
 const HOUR = 3600000, DAY = 86400000;
 
 // ---- Past times, one rule for the whole popup: the clock alone for today, else a word for the
@@ -44,15 +47,13 @@ export function pastTime(at, now, t) {
   const n = daysAgo(at, now);
   return n === 0 ? clock(at) : t("status.agent.dayTime", { day: dayWord(n, t), time: clock(at) });
 }
-// From one time to another: the end's clock alone when it falls on the start's day, one time when
-// both read the same.
-function spanWords(from, to, now, t) {
-  if (from === null) return "–";
-  const start = pastTime(from, now, t);
-  if (to === null) return start;
-  const sameDay = daysAgo(to, now) === daysAgo(from, now);
-  if (sameDay && clock(to) === clock(from)) return start;
-  return t("status.agent.span", { from: start, to: sameDay ? clock(to) : pastTime(to, now, t) });
+
+// sameBar(a, b) → whether two bars under the pointer (view-agent-popup.js point) are the same:
+// the Today tab's are indexes, compared as numbers; This session's are { row, i }, compared by
+// their fields, so a new object for the same bar draws nothing again.
+export function sameBar(a, b) {
+  if (a === b) return true;
+  return typeof a === "object" && typeof b === "object" && a !== null && b !== null && a.row === b.row && a.i === b.i;
 }
 
 // openingTab(tab) → the tab a popup opens on (props.tab, view-status-bar.js): tab, one of
@@ -120,7 +121,7 @@ export function popupHead(head, summary, t) {
   const detail = [head?.agent, head?.version].filter(Boolean).join(" ");
   const tokens = summary ? summary.totals.tokens : head?.tokens ?? null;
   const cost = summary ? summary.totals.cost : head?.cost ?? null;
-  const total = tokens === null ? "" : cost === null ? t("status.agent.totalTokens", { tokens: compact(tokens) }) : t("status.agent.total", { tokens: compact(tokens), cost: money(cost) });
+  const total = tokens === null ? "" : cost === null ? tokenWords(tokens, t) : t("status.agent.total", { n: tokens, tokens: compact(tokens), cost: money(cost) });
   return { title, detail, total, tip: cost === null ? null : t("status.listPriced", { cost: money(cost) }) };
 }
 
@@ -137,13 +138,16 @@ export function headSummary(view) {
   return summary !== recalled || tab === "session" ? summary : null;
 }
 
-// sessionModel(view, t, now) → what the This session tab shows:
+// sessionModel(view, t, now) → what the This session tab shows, every amount in tokens; dollars
+// only in tooltips:
 //   { kind: "line", text, dim }  a line alone: why there is nothing
 //   { kind: "skeleton", shape: "session" }  nothing read yet: the summary's places, faint
-//   { kind: "summary", stats, line, chart, mix, top, tools, note }
+//   { kind: "summary", note, context, cache, fresh, read, chart, lists, turn }
+// note: { text, tip } when the last run failed and the summary drawn is an older one, tip why.
+// turn: when the cache's minutes left next change by the clock alone, else null.
 // view: { noNode, none, kept, bar }: noNode the msg when node can't run here; none the msg when
-// there is no record to read (session-helper.js summaryTarget); kept readSummary's; bar the
-// index of the bar under the pointer, or null.
+// there is no record to read (session-helper.js summaryTarget); kept readSummary's; bar the bar
+// under the pointer, { row, i } with row a kind of PEAK_KINDS, or null.
 export function sessionModel(view, t, now) {
   const { noNode, none, kept } = view;
   if (noNode) return { kind: "line", text: t(noNode.key, noNode.args), dim: true };
@@ -155,148 +159,238 @@ export function sessionModel(view, t, now) {
     return { kind: "skeleton", shape: "session" };
   }
   const when = (at) => (at === null || at === undefined ? null : pastTime(at, now, t));
+  const cache = cachePart(summary, now, t);
   return {
     kind: "summary",
-    stats: statsOf(summary, now, t),
-    line: summaryLine(summary, t),
-    chart: chartOf(summary, view.bar ?? null, when, now, t),
-    mix: { ...mixOf(summary, t), savings: savingLines(summary, t) },
-    top: { title: t(summary.unit === "cost" ? "status.agent.top" : "status.agent.topTokens"), rows: summary.top.slice(0, TOP_ROWS).map((one) => topRow(one, summary.unit, when, t)) },
-    tools: toolsLine(summary.tools, when, t),
-    note: kept.fail ? t("status.agent.lastFailed", { reason: t(kept.fail.key, kept.fail.args) }) : null,
+    note: kept.fail ? { text: t("status.agent.rereadFailed"), tip: t(kept.fail.key, kept.fail.args) } : null,
+    context: contextPart(summary, t),
+    cache: cache.part,
+    fresh: freshPart(summary, t),
+    read: readPart(summary, t),
+    chart: chartPart(summary, view.bar ?? null, when, now, t),
+    lists: [writesList(summary, when, t), outputsList(summary, when, t)],
+    turn: cache.turn,
   };
 }
 
+// A number of tokens with its unit, in the singular for one: "1 token", "157K tokens".
+const tokenWords = (tokens, t) => t("status.agent.totalTokens", { n: tokens, tokens: compact(tokens) });
 // A sum in the summary's unit: dollars, or tokens for a session without prices.
 const amountOf = (value, unit) => (unit === "cost" ? money(value) : compact(value));
+// The tokens of each kind, every request's.
+const kindsOf = (totals) => ({ input: totals.input, write: totals.write5m + totals.write1h, read: totals.read, output: totals.output });
+// Whether the session's whole make-up records each kind: a request read names it, a sub-agent's
+// too (knownAll), or the totals hold some of it (an OpenCode session whose tokens are all its
+// sub-agents'). The chart and the lists, of the main thread's requests, go by known alone.
+const wholeKnown = (summary) => {
+  const values = kindsOf(summary.totals), named = summary.knownAll ?? summary.known;
+  return Object.fromEntries(Object.keys(values).map((kind) => [kind, named[kind] || values[kind] > 0]));
+};
+// A share as a percent with one decimal: "96.7".
+const tenths = (part, whole) => (100 * share(part, whole)).toFixed(1);
 
-// The four numbers over the tab, { value, label } each: the whole session's money (its tokens
-// when a request had no price); the main thread's in the last hour as of now, from the minutes of
-// the last run's hour still within it; the share of what was sent that the cache read; the
-// context the last request sent, out of the model's window when the record names it, with how
-// many compactions there were.
-function statsOf(summary, now, t) {
-  const { totals, recent, unit } = summary;
-  const total = totals.cost === null ? compact(totals.tokens) : money(totals.cost);
-  const past = now - recent.at;
-  const hour = recent.minutes.reduce((sum, value, slot) => (past + slot * 60000 < HOUR ? sum + value : sum), 0);
-  const sent = totals.input + totals.write5m + totals.write1h + totals.read;
-  return [
-    { value: total, label: t(totals.cost === null ? "status.agent.stat.totalTokens" : "status.agent.stat.total") },
-    { value: t("status.agent.perHour", { amount: amountOf(hour, unit) }), label: t("status.agent.stat.hour") },
-    { value: sent > 0 ? percent(totals.read, sent) + "%" : "–", label: t("status.agent.stat.hits") },
-    { value: summary.context === null ? "–" : summary.window ? compact(summary.context) + "/" + compact(summary.window) : compact(summary.context),
-      label: summary.compacted > 0 ? t("status.agent.stat.contextCompacted", { n: summary.compacted }) : t("status.agent.stat.context") },
-  ];
+// The context the last request sent, out of the window, and how far it is from where the agent
+// compacts on its own: the summary's window and compaction point (session-helper.js readSummary,
+// of the last request's own model), so a model the rules don't cover, or an agent they have no
+// compaction point for, says it isn't known rather than guess. { title, used, of, share, mark,
+// right, tip }: of the window's words after the used tokens; share and mark the used tokens and
+// the compaction point as shares of the window (null without one); right how many tokens are left
+// to it, or that it isn't known.
+function contextPart(summary, t) {
+  const window = summary.window ?? null;
+  const compactAt = summary.compactAt ?? null;
+  const used = summary.context;
+  const title = t("status.agent.context");
+  if (used === null) return { title, used: t("status.agent.unknown"), of: null, share: null, mark: null, right: null, tip: t("status.agent.contextUnknown") };
+  const tip = [window ? t("status.agent.windowShare", { percent: tenths(used, window) }) : t("status.agent.windowUnknown"),
+    compactAt ? t("status.agent.compactLine", { tokens: compact(compactAt) }) : t("status.agent.compactUnknownTip")];
+  return {
+    title, used: compact(used), of: window ? "/ " + compact(window) : t("status.agent.windowUnknown"),
+    share: window ? Math.min(1, used / window) : null, mark: window && compactAt ? Math.min(1, compactAt / window) : null,
+    right: compactAt ? t("status.agent.toCompact", { tokens: compact(Math.max(0, compactAt - used)) }) : t("status.agent.compactUnknown"),
+    tip: tip.join(" · "),
+  };
 }
 
-// The small line under the numbers: the requests, what one costs on average (tokens without
-// prices), the last compaction's sizes when the record has them, and the sub-agents, each left
-// out when there is none.
-function summaryLine(summary, t) {
-  const parts = [t("status.agent.requests", { n: grouped(summary.requests) })];
-  if (summary.requests > 0) {
-    parts.push(summary.unit === "cost" && summary.main.cost !== null
-      ? t("status.agent.average", { amount: money(summary.main.cost / summary.requests) })
-      : t("status.agent.averageTokens", { tokens: compact(Math.round(summary.main.tokens / summary.requests)) }));
+// A cache lifetime by its name in the record, ms (claude-session.js), and its words.
+const TTL_MS = { "5m": 300000, "1h": 3600000 };
+const TTL_WORDS = { "5m": "status.agent.ttl.5m", "1h": "status.agent.ttl.1h" };
+
+// The prompt cache: whether it is still kept, as an estimate, and the share of what was sent that
+// it read. The lifetime and its start are the summary's last request's (session-helper.js
+// takeSummary ttl, cacheFrom: a Claude Code record's, by the Status bar's rule), so the popup and
+// the bar time the same request alike. Without a lifetime: not known.
+// { part, turn }: part { title, hits, state, text, left, tip }, state "kept" | "cold" | "unknown";
+// turn when the minutes left next change.
+function cachePart(summary, now, t) {
+  const { totals } = summary;
+  const sent = totals.input + totals.write5m + totals.write1h + totals.read;
+  const hits = wholeKnown(summary).read && sent > 0 ? percent(totals.read, sent) : null;
+  const tips = [];
+  let state = "unknown", text = t("status.agent.cacheUnknown"), left = null, turn = null;
+  const life = summary.ttl && summary.cacheFrom !== null ? { ttl: summary.ttl, until: summary.cacheFrom + TTL_MS[summary.ttl] } : null;
+  if (life) {
+    const until = life.until;
+    tips.push(t("status.agent.cacheAssumed", { ttl: t(TTL_WORDS[life.ttl]) }));
+    if (until > now) {
+      const n = Math.max(1, Math.floor((until - now) / 60000));
+      state = "kept";
+      text = t("status.agent.cacheKept");
+      left = t("status.agent.cacheLeft", { n });
+      turn = n > 1 ? until - n * 60000 + 1 : until;
+    } else {
+      state = "cold";
+      text = t("status.agent.cacheCold");
+    }
+  } else tips.push(t("status.agent.cacheUnknownTip"));
+  if (hits !== null) tips.push(t("status.agent.hitsTip", { percent: hits }));
+  const lines = [tips.join(" · ")];
+  const again = life && summary.context ? summary.rewrite?.[life.ttl] ?? null : null;
+  if (again !== null) lines.push(t("status.agent.rewriteTip", { n: summary.context, tokens: compact(summary.context), cost: money(again) }));
+  return {
+    part: { title: t("status.agent.cache"), hits: hits === null ? t("status.agent.hitsUnknown") : t("status.agent.hits", { percent: hits }), state, text, left, tip: lines.join("\n") },
+    turn,
+  };
+}
+
+// The new tokens: the cache writes, the output and the input sent outside the cache, every
+// request's, and each kind's share of them for the band; a kind the record doesn't name has no
+// share and its value is NONE, explained in the tip, never a zero. { title, total, parts: [{ kind,
+// share, name, value, known }], tip }; the tip says what is counted, which kinds aren't recorded,
+// and the dollars by kind when every request had a price.
+function freshPart(summary, t) {
+  const { totals, costs } = summary;
+  const known = wholeKnown(summary);
+  const values = kindsOf(totals);
+  const whole = FRESH_KINDS.reduce((sum, kind) => sum + (known[kind] ? values[kind] : 0), 0);
+  const parts = FRESH_KINDS.map((kind) => ({
+    kind, known: known[kind], name: t(LEGEND_WORDS[kind]),
+    value: known[kind] ? compact(values[kind]) : NONE, share: known[kind] ? share(values[kind], whole) : 0,
+  }));
+  const tip = [t("status.agent.freshTip")];
+  const missing = FRESH_KINDS.filter((kind) => !known[kind]);
+  if (missing.length) tip.push(t("status.agent.notRecordedKinds", { kinds: missing.map((kind) => t(KIND_WORDS[kind])).join(", ") }));
+  if (costs) {
+    const moneyOf = (kind) => (known[kind] ? money(costs[kind]) : t("status.agent.notRecorded"));
+    tip[0] += " · " + t("status.listPriced", { cost: money(costs.write + costs.output + costs.input) });
+    tip.push(t("status.agent.freshMoney", { write: moneyOf("write"), output: moneyOf("output"), input: moneyOf("input") }));
+  }
+  return { title: t("status.agent.fresh"), total: compact(whole), parts, tip: tip.join("\n") };
+}
+
+// The cache's reads, apart from the new tokens, and their share of every token.
+// { title, value, share, tip }; value the words for not recorded, share null, when the record
+// doesn't name them.
+function readPart(summary, t) {
+  const { totals, costs } = summary;
+  const title = t("status.agent.read");
+  if (!wholeKnown(summary).read) return { title, value: t("status.agent.notRecorded"), share: null, tip: t("status.agent.notRecordedTip") };
+  const of = tenths(totals.read, totals.tokens);
+  const tip = [t("status.agent.readTip", { percent: of })];
+  if (costs) tip.push(t("status.listPriced", { cost: money(costs.read) }));
+  return { title, value: compact(totals.read), share: t("status.agent.ofAll", { percent: of }), tip: tip.join(" · ") };
+}
+
+// The main thread's requests in order: a row of bars for the cache writes and one for the output,
+// each on its own scale (its tallest bar), a bar the largest request of its run (the helper's
+// bars); a bar marked when that request came right after a compaction. A row of a kind the record
+// doesn't name has no bars. The head: how many requests, how many a bar holds, the sub-agents'
+// tokens apart, and the compactions' count. The axis: the first and the last request's times, or
+// the bar under the pointer read out: its request's time, tokens, and the mark's words.
+//   { title, note, tip, sub, subTip, legend, legendTip, rows: [{ kind, label, scale, known, bars:
+//     [{ share, marked, on }] }], axis: { from, mid, to } | { text } }
+function chartPart(summary, bar, when, now, t) {
+  const on = bar && PEAK_KINDS.includes(bar.row) && Number.isInteger(bar.i) && bar.i >= 0 && bar.i < summary.bars.length ? bar : null;
+  const rows = PEAK_KINDS.map((kind) => {
+    const peaks = summary.bars.map((one) => one[kind]);
+    const most = Math.max(0, ...peaks.map((one) => one[0]));
+    const known = summary.known[kind];
+    return {
+      kind, known, label: t(KIND_WORDS[kind]), scale: known ? t("status.agent.most", { tokens: compact(most) }) : t("status.agent.unrecorded"),
+      bars: known ? peaks.map((one, i) => ({ share: share(one[0], most), marked: one[2], on: on?.row === kind && on.i === i })) : [],
+    };
+  });
+  let axis = { from: when(summary.first) ?? "", mid: t("status.agent.order"), to: when(summary.last) ?? "" };
+  if (on && summary.known[on.row]) {
+    const [tokens, at, after] = summary.bars[on.i][on.row];
+    axis = { text: [when(at) ?? "–", t("status.agent.peak", { name: t(KIND_WORDS[on.row]), n: tokens, tokens: grouped(tokens) }), after ? t("status.agent.mark") : null].filter(Boolean).join(" · ") };
+  }
+  const { sub, requests, main, unit, recent } = summary;
+  const tip = [t(summary.per > 1 ? "status.agent.chartTip" : "status.agent.chartTipOne")];
+  if (requests > 0) {
+    const past = now - recent.at;
+    const hour = recent.minutes.reduce((sum, value, slot) => (past + slot * 60000 < HOUR ? sum + value : sum), 0);
+    const average = unit === "cost" && main.cost !== null ? money(main.cost / requests) : compact(Math.round(main.tokens / requests));
+    tip.push(t("status.agent.averages", { average, hour: amountOf(hour, unit) }));
   }
   const last = summary.compactions[summary.compactions.length - 1];
-  if (last?.pre && last?.post) parts.push(t("status.agent.lastCompaction", { pre: compact(last.pre), post: compact(last.post) }));
-  const sub = summary.sub;
-  if (sub.files || sub.requests) {
-    const amount = sub.cost === null ? t("status.agent.totalTokens", { tokens: compact(sub.tokens) }) : money(sub.cost);
-    parts.push(sub.files ? t("status.agent.subAgents", { n: sub.files, amount }) : t("status.agent.subRequests", { n: grouped(sub.requests), amount }));
-  }
-  return parts.join(" · ");
-}
-
-// The bars as shares of the tallest, which of them hold a request that came right after a
-// compaction (marked, the helper's marks: the same requests as the list's "after a compaction"), and the one under the pointer (on); the tallest bar's sum as the scale,
-// what the mark means when a bar has it, and in the axis's row either the first and the last
-// request's times or the bar under the pointer read out: its first and last request's times, how
-// many requests it holds, its sum, and the mark's words when it has it.
-function chartOf(summary, bar, when, now, t) {
-  const most = Math.max(0, ...summary.bars);
-  const marked = (i) => summary.marks[i] === true;
-  const on = Number.isInteger(bar) && bar >= 0 && bar < summary.bars.length ? bar : null;
-  const bars = summary.bars.map((value, i) => ({ share: share(value, most), marked: marked(i), on: i === on }));
-  const legend = bars.some((one) => one.marked) ? t("status.agent.mark") : null;
-  let axis = { from: when(summary.first) ?? "", to: when(summary.last) ?? "" };
-  if (on !== null) {
-    const [from, to, n] = summary.spans[on];
-    const words = [spanWords(from, to, now, t), t("status.agent.requests", { n: grouped(n) }), amountOf(summary.bars[on], summary.unit)];
-    if (marked(on)) words.push(t("status.agent.mark"));
-    axis = { text: words.join(" · ") };
-  }
+  const legendTip = [t("status.agent.markTip")];
+  if (last?.pre && last?.post) legendTip.push(t("status.agent.lastCompaction", { pre: compact(last.pre), post: compact(last.post) }));
+  const subAmount = sub.cost === null ? tokenWords(sub.tokens, t) : t("status.agent.total", { n: sub.tokens, tokens: compact(sub.tokens), cost: money(sub.cost) });
+  const hasSub = sub.files > 0 || sub.requests > 0;
+  const subParts = sub.files > 0
+    ? [t("status.agent.subAgents", { n: sub.files, count: grouped(sub.files) }), t("status.agent.subAgentRequests", { n: sub.requests, count: grouped(sub.requests) })]
+    : [t("status.agent.subRequests", { n: sub.requests, count: grouped(sub.requests) })];
   return {
-    title: t(summary.unit === "cost" ? "status.agent.perRequest" : "status.agent.tokensPerRequest"),
+    title: t("status.agent.mainRequests", { n: requests, count: grouped(requests) }),
     note: summary.per > 1 ? t("status.agent.perBar", { n: summary.per }) : null,
-    scale: amountOf(most, summary.unit), bars, legend, axis,
+    tip: tip.join("\n"),
+    sub: hasSub ? t("status.agent.subApart", { tokens: compact(sub.tokens) }) : null,
+    subTip: hasSub ? [...subParts, subAmount].join(" · ") : null,
+    legend: summary.compacted > 0 ? t("status.agent.compactions", { n: summary.compacted, count: grouped(summary.compacted) }) : null,
+    legendTip: legendTip.join(" · "),
+    rows, axis,
   };
 }
 
-// The mix of every request: by money when every request had a price, else by tokens; each kind's
-// share, largest first, with its amount.
-function mixOf(summary, t) {
-  const { totals, costs } = summary;
-  const unit = costs ? "cost" : "tokens";
-  const values = costs ?? { input: totals.input, write: totals.write5m + totals.write1h, read: totals.read, output: totals.output };
-  const whole = MIX.reduce((sum, kind) => sum + values[kind], 0);
-  const kinds = [...MIX].sort((a, b) => values[b] - values[a]);
-  return {
-    title: t(costs ? "status.agent.costMix" : "status.agent.mix"),
-    parts: kinds.map((kind) => ({ kind, share: share(values[kind], whole), words: t("status.agent.mixPart", { name: t(MIX_WORDS[kind]), amount: amountOf(values[kind], unit), percent: percent(values[kind], whole) }) })),
-  };
+// Why a request wrote what it did to the cache, from its own numbers: right after a compaction;
+// else after the cache went cold (the helper's cold, an estimate from the times); else the
+// session's first request; else new context. Only what the record shows: a first request may read
+// a cache an earlier session wrote, and a request that isn't cold may follow one whose lifetime
+// isn't known.
+// whyOf gives the reason's words: [short, for the column beside the time; in full, for the row's
+// tooltip].
+const WHY_WORDS = {
+  after: ["status.agent.why.after", "status.agent.whyTip.after"], rewrite: ["status.agent.why.rewrite", "status.agent.whyTip.rewrite"],
+  first: ["status.agent.why.first", "status.agent.whyTip.first"], new: ["status.agent.why.new", "status.agent.whyTip.new"],
+};
+function whyOf(one) {
+  if (one.after) return WHY_WORDS.after;
+  if (one.cold) return WHY_WORDS.rewrite;
+  if (one.n === 1) return WHY_WORDS.first;
+  return WHY_WORDS.new;
 }
 
-// Why a costly request cost what it did, from its own numbers, by money when it had a price, else
-// by tokens: right after a compaction; else a cache write of half its amount or more, "written
-// again" when the helper found the cache went cold before it (cold, the hint savingLines counts);
-// else its output
-// when that is the largest kind; else the context it sent. Its own price, not the session's unit:
-// a session with one unpriced request ranks by tokens, yet a priced request's why is its money's.
-function whyOf(one, t) {
-  const kinds = one.parts ?? { input: one.input, write: one.write, read: one.read, output: one.output };
-  const whole = MIX.reduce((sum, kind) => sum + kinds[kind], 0);
-  if (one.after) return t("status.agent.why.compacted");
-  if (whole > 0 && kinds.write * 2 >= whole) return t(one.cold ? "status.agent.why.rewrite" : "status.agent.why.write", { tokens: compact(one.write) });
-  if (whole > 0 && MIX.every((kind) => kinds.output >= kinds[kind])) return t("status.agent.why.output", { tokens: compact(one.output) });
-  return t("status.agent.why.context", { tokens: compact(one.input + one.write + one.read) });
+// A listed request's tooltip: its time, the kind's tokens in full, and the whole request's tokens
+// and dollars (none without a price).
+function rowTip(one, key, tokens, when, t) {
+  const whole = t("status.agent.rowWhole", { n: one.tokens, tokens: grouped(one.tokens) });
+  return t(key, { time: when(one.at) ?? "–", n: tokens, tokens: grouped(tokens) }) + "\n" + (one.cost === null ? whole : whole + " · " + money(one.cost));
 }
 
-function topRow(one, unit, when, t) {
-  const right = unit === "cost" && one.cost !== null ? money(one.cost) : compact(one.tokens);
-  return { time: when(one.at) ?? "–", left: whyOf(one, t), right };
+// The lists: { kind, title, count, tip, rows, empty }; empty the line a list without rows shows:
+// that the record doesn't name the kind, or that no request had any. Rows of the cache writes:
+// { time, why, after, right, share: null, tip }; of the output: { time, share, right, tip }, share
+// of the first row's output.
+function writesList(summary, when, t) {
+  const known = summary.known.write;
+  const rows = known ? summary.writes.map((one) => ({ time: when(one.at) ?? "–", why: t(whyOf(one)[0]), after: one.after, right: compact(one.write), share: null,
+    tip: t(whyOf(one)[1]) + "\n" + rowTip(one, "status.agent.rowWrite", one.write, when, t) })) : [];
+  const cold = summary.hints.cold;
+  const tip = cold ? [t("status.agent.coldTip", { n: cold.count, count: grouped(cold.count), tokens: compact(cold.tokens) }), ...(cold.cost === null ? [] : [t("status.agent.coldMoney", { cost: money(cold.cost) })])].join(" · ")
+    : t("status.agent.writesTip");
+  return { kind: "write", title: t("status.agent.write"), count: t("status.agent.topN", { n: TOP_ROWS }), tip: known ? tip : tip + " · " + t("status.agent.notRecordedTip"), rows,
+    empty: !known ? t("status.agent.listUnrecorded") : rows.length ? null : t("status.agent.noWrites") };
 }
-
-// The largest tool result on one line, with how many more there are; every one of them, its
-// name, time and size, in the line's tooltip. null when the record has none.
-function toolsLine(tools, when, t) {
-  if (!tools.length) return null;
-  const name = (one) => (one.sub ? t("status.agent.subAgent", { name: one.name }) : one.name);
-  const chars = (one) => t("status.agent.chars", { n: compact(one.chars) });
-  const line = t("status.agent.toolsLine", { name: name(tools[0]), chars: chars(tools[0]) });
-  return {
-    line: tools.length > 1 ? t("status.agent.toolsMore", { line, n: tools.length - 1 }) : line,
-    tip: tools.map((one) => [name(one), when(one.at), chars(one)].filter(Boolean).join(" · ")).join("\n"),
-  };
-}
-
-// The savings the record shows, under the mix: the cache gone cold with its share of the whole
-// session's money (tokens without prices), then results that came back the same; a line saying
-// there are none otherwise.
-function savingLines(summary, t) {
-  const { hints, totals } = summary;
-  const lines = [];
-  const cold = hints.cold;
-  if (cold) {
-    const part = (part, whole) => (100 * share(part, whole)).toFixed(1);
-    lines.push(cold.cost === null || totals.cost === null
-      ? t("status.agent.coldTokens", { n: cold.count, tokens: compact(cold.tokens), percent: part(cold.tokens, totals.tokens) })
-      : t("status.agent.cold", { n: cold.count, tokens: compact(cold.tokens), cost: money(cold.cost), percent: part(cold.cost, totals.cost) }));
-  }
-  for (const one of hints.repeated) lines.push(t("status.agent.repeated", { name: one.name, chars: compact(one.chars), n: one.count }));
-  return { lines: lines.length ? lines : [t("status.agent.noHints")], none: !lines.length };
+function outputsList(summary, when, t) {
+  const known = summary.known.output;
+  const first = summary.outputs[0]?.output ?? 0;
+  const rows = known ? summary.outputs.map((one) => ({ time: when(one.at) ?? "–", why: null, after: false, right: compact(one.output), share: share(one.output, first),
+    tip: rowTip(one, "status.agent.rowOutput", one.output, when, t) })) : [];
+  const tip = [t("status.agent.outputsTip"), ...(rows.length && summary.outputs.some((one) => one.cost !== null) ? [t("status.agent.rowMoneyTip")] : []),
+    ...(known ? [] : [t("status.agent.notRecordedTip")])].join(" · ");
+  return { kind: "output", title: t("status.agent.output"), count: t("status.agent.topN", { n: TOP_ROWS }), tip, rows,
+    empty: !known ? t("status.agent.listUnrecorded") : rows.length ? null : t("status.agent.noOutputs") };
 }
 
 // ---- Today and Accounts: the usage index's sums, [tokens, dollars, tokens without a list price]

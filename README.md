@@ -1288,33 +1288,38 @@ Claude Code agent after it, the tokens count on from where they were.
   Node.js: without `node`, every tab is off and says why, and the bar goes on without it. A
   press after the agent's terminal started another program (Codex in place of Claude Code, or
   Claude Code again) opens nothing and reads the agent again.
-  - **This session**, for a Claude Code session: its whole record summed up, on the machine of
-    its space. Four numbers first: the total (`total tokens` when a request had no list price),
-    the money of the last hour (on another machine, counted by this computer's clock), the cache hits, and the
-    context now with the compactions; under them the requests, what one costs on average, the
-    last compaction's size before and after, and the sub-agents. The cost per request as at most
-    60 bars, with the tallest bar's sum and the first and the last request's times, the bars right
-    after a compaction in yellow, named by a legend at the chart's title, with how many requests a
-    bar holds beside the title; the pointer on a bar
-    reads out its times, requests and amount. The money spent on input, cache write, cache read
-    and output, with what the cache gone cold wrote again as a share of the total and a tool
-    result that came back the same; the 3 costliest requests with their time and why they cost
-    that much; the largest tool result, with the 5 largest in its tooltip. A time of an earlier
+  - **This session**, for a Claude Code session: its whole record summed up in tokens, on the
+    machine of its space; amounts at API list prices show only in tooltips. At the top, the
+    context now out of the model's window with about how much is left before it compacts on its
+    own, and the prompt cache: whether it is still kept, an estimate from the lifetime the last
+    request asked for with the minutes left, and the share of the input it read. What isn't known
+    says `unknown` (a window or compaction point of a model Workbench has no rule for, a cache with no lifetime). Then
+    the new tokens (cache writes, output and input, without the cache's reads) as a band, and the
+    cache reads with their share of all tokens. The main thread's requests in at most 60 columns
+    of two rows, each on its own scale: the largest cache write and the largest output among the
+    requests a column holds, a column whose largest came right after a compaction in magenta,
+    named by a legend; the sub-agents' tokens apart, beside the title. The pointer on a bar reads
+    out its request's time and tokens. Under it the 3 largest cache writes, each with why (the
+    first request, new context, after a compaction, or a rewrite after the cache's lifetime, an
+    estimate), and the 3 largest outputs. A kind the record doesn't name is marked not recorded
+    (`–` in the band, explained in its tooltip), never 0. A time of an earlier
     day says its day in words (`yesterday 21:26`, `2 days ago 21:26`), never a date. Again every
-    30 seconds while the tab shows. For a Codex session on this computer, the same from its whole
-    rollout in tokens, as Codex models have no list price here: the context now (the last
+    30 seconds while the tab shows; when a run fails after a summary, a line at the top says so,
+    the reason in its tooltip. For a Codex session on this computer, the same from its whole
+    rollout, as Codex models have no list price here: the context now (the last
     request's tokens, its answer included, or after a compaction Codex's estimate of what is left;
     the same number as the Agent Section's context item, though the two can differ for a moment
     until Codex writes token_count after the last request) out of the context window the
-    rollout names for that request's model (none when it names none), no cache gone cold (Codex records no cache
-    lifetime) and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
+    rollout names for that request's model (none when it names none), whether the cache is kept
+    `unknown` (Codex records no cache lifetime), cache writes `not recorded` when the rollout
+    names none, and no sub-agents (each writes a rollout of its own, not read). A rollout Codex
     compressed (`.jsonl.zst`) is read when `node` reads zstd; otherwise the tab says why. Every amount is at API list
     prices, as the tooltips of the header's amount and Today's tokens say (the header has no
     amount for a Codex session). For an omp session on this computer,
     the same in tokens from its whole record: every model call it records counts, a branch left
     behind in its session tree too, and its auxiliary calls, each call by the total omp wrote; its
     task tool's sub-agent usage counts in the totals and as sub-agent requests, not as one request
-    of its own. The context is the Agent Section's, and no cache goes cold. Until omp writes its
+    of its own. The context is the Agent Section's, and whether the cache is kept is `unknown`. Until omp writes its
     record the tab says there is none yet; for a run with `--no-session` it says the session keeps
     none, and for one under another profile that it doesn't find that profile's records. For a Pi
     session on this computer, the same as omp's with Pi's context; beside another Pi in the folder,
@@ -1322,9 +1327,8 @@ Claude Code agent after it, the tokens count on from where they were.
     OpenCode session on this computer, the same in tokens from its rows of OpenCode's database:
     its responses and its compactions' own calls with tokens are the requests, by the same rule in
     its sub-agents' sessions, which count in the totals and as sub-agent requests; a fork's messages
-    copied from its parent count for its context, not as its requests or tool results; the totals are what OpenCode
-    counted for each session, and the largest tool results are measured in the database (no text
-    leaves it), with no repeated results and no cache gone cold. Beside another OpenCode in the
+    copied from its parent count for its context, not as its requests; the totals are what OpenCode
+    counted for each session, and whether the cache is kept is `unknown`. Beside another OpenCode in the
     folder, with `--server`, `run --worktree` or a new `run --archived` session, or without
     `sqlite3`, the tab says why.
   - **Today**: in tokens, today's beside the average of the 7 days before today, and a bar a day
@@ -1947,9 +1951,10 @@ no file is open.
   Accounts count this computer's records only.
 - **The account folder choices are this computer's only.** In a space on another machine the
   bar looks in that machine's `~/.claude*` folders, with no way to add or remove one.
-- **Codex has no amounts.** There is no list price for Codex models here, so This session
-  counts a Codex session in tokens, with no cache gone cold, as Codex records no cache lifetime,
-  and without its sub-agents, whose rollouts it doesn't read. When the codex process
+- **Codex has no amounts.** There is no list price for Codex models here, so This session's
+  tooltips have no amounts for a Codex session. Codex records no cache lifetime, so whether its
+  cache is kept is unknown, and This session counts it without its sub-agents, whose rollouts it
+  doesn't read. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **omp is read on this computer only, from its default folder.** It is found by the note omp
   keeps per terminal, and not on Windows. A profile chosen with `OMP_PROFILE` instead of

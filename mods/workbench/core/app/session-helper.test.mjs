@@ -5,7 +5,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { SESSION_SCRIPT, SUMMARY_RULES, SUMMARY_SCRIPTS, BARS, readSummary, summaryTarget, summaryDue, takeSummary, REREAD_MS, BUSY_MS } from "./session-helper.js";
@@ -16,6 +16,7 @@ import { windowOf } from "../domain/claude-models.js";
 import { AGENT_READERS } from "../domain/agent-readers.js";
 import { runHelper, checkNode, helperBusy, NO_NODE, OUTPUT_MAX } from "./node-helper.js";
 import { costOf } from "../domain/claude-models.js";
+import { takeRecord, answerLife, lookBack } from "./claude-session.js";
 
 const base = realpathSync(tempDir("session-helper-"));
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -76,30 +77,33 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   const s = summarize(record);
   assert.equal(s.ok, true);
   assert.equal(s.requests, 3, "a response written as two lines counts once; the synthetic line not at all");
-  assert.equal(s.priced, true);
   assert.equal(s.unit, "cost");
   assert.equal(s.per, 1);
-  assert.equal(s.bars.length, 3);
-  [0.844, 0.362, 0.4104].forEach((v, i) => near(s.bars[i], v, "bar " + (i + 1)));
-  assert.deepEqual(s.top.map((one) => one.n), [1, 3, 2], "costliest first");
+  // A bar a request: its cache writes and output, each with its time and whether a compaction
+  // came right before it (request 3).
+  assert.deepEqual(s.bars, [
+    { write: [100000, T0, false], output: [2000, T0, false] },
+    { write: [40000, T0 + 30000, false], output: [1000, T0 + 30000, false] },
+    { write: [50000, T0 + 2 * 3600000, true], output: [500, T0 + 2 * 3600000, true] },
+  ]);
+  assert.deepEqual(s.writes.map((one) => [one.n, one.write]), [[1, 100000], [3, 50000], [2, 40000]], "most written first");
+  assert.deepEqual(s.outputs.map((one) => [one.n, one.output]), [[1, 2000], [2, 1000], [3, 500]], "most output first");
   // Request 3 writes after its predecessor's cache lifetime, as the cold hint counts; request 1
   // writes as much with no request before it, a first write.
-  assert.deepEqual(s.top.map((one) => one.cold), [false, true, false]);
-  near(s.top[0].cost, 0.844, "request 1");
-  assert.deepEqual([s.top[0].write, s.top[0].read, s.top[0].output, s.top[0].tokens], [100000, 0, 2000, 103000]);
+  assert.deepEqual(s.writes.map((one) => [one.cold, one.after]), [[false, false], [true, true], [false, false]]);
+  near(s.writes[0].cost, 0.844, "request 1, the whole request's dollars");
+  near(s.writes[1].cost, 0.4104, "request 3");
+  assert.deepEqual([s.writes[0].input, s.writes[0].read, s.writes[0].output, s.writes[0].tokens], [1000, 0, 2000, 103000]);
+  assert.deepEqual(s.known, { input: true, write: true, read: true, output: true });
   near(s.main.cost, 1.6164, "the main thread");
   assert.deepEqual([s.sub.files, s.sub.requests, s.sub.tokens], [1, 1, 2000], "the sub-agent's repeat of request 1 counts once");
   near(s.sub.cost, 0.006, "the sub-agent");
   near(s.totals.cost, 1.6224, "every request");
   assert.deepEqual([s.totals.input, s.totals.write5m, s.totals.write1h, s.totals.read, s.totals.output], [2600, 0, 190000, 100000, 4500]);
-  assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n, one.sub]), [["Read", 30000, 2, false], ["Read", 30000, 3, false]]);
   assert.deepEqual(s.compactions.map((one) => [one.n, one.trigger, one.pre, one.post]), [[2, "auto", 140000, 20000]]);
   assert.equal(s.compacted, 1);
-  assert.equal(s.hints.cold.count, 1);
-  assert.equal(s.hints.cold.tokens, 50000);
+  assert.deepEqual([s.hints.cold.count, s.hints.cold.tokens], [1, 50000]);
   near(s.hints.cold.cost, 0.4, "the cold write");
-  assert.equal(s.hints.cold.largest.n, 3);
-  assert.deepEqual(s.hints.repeated, [{ name: "Read", chars: 30000, count: 2 }]);
   assert.equal(s.model, "claude-opus-5-5");
   // The money by kind, every request's (the sub-agent's Haiku request too): input $0.0074, cache
   // writes $1.52, cache read $0.02, output $0.075. Each sum and the total are rounded to a
@@ -118,11 +122,6 @@ write(join(dir, "s1", "subagents", "agent-a1.jsonl"), [
   assert.equal(late.recent.minutes.length, 60);
   near(late.recent.minutes[10], 0.4104, "request 3 in its minute");
   near(late.recent.minutes.reduce((a, v) => a + v, 0), 0.4104, "requests 1 and 2, two hours before, left out");
-  // What a costly request's reason needs: its money by kind, its input, and whether a compaction
-  // came right before it (request 3).
-  assert.deepEqual(s.top.map((one) => [one.n, one.after, one.input]), [[1, false, 1000], [3, true, 100], [2, false, 500]]);
-  [["input", 0.004], ["write", 0.8], ["read", 0], ["output", 0.04]].forEach(([kind, v]) => near(s.top[0].parts[kind], v, "request 1 " + kind));
-  [["input", 0.002], ["write", 0.32], ["read", 0.02], ["output", 0.02]].forEach(([kind, v]) => near(s.top[2].parts[kind], v, "request 2 " + kind));
   assert.ok(JSON.stringify(s).length < 4096, "the answer stays small");
   assert.ok(takeSummary(s), "the mod takes the answer");
 
@@ -162,8 +161,8 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(s.per, 3);
   assert.equal(s.bars.length, 50);
   assert.ok(s.bars.length <= BARS);
-  for (const bar of s.bars) near(bar, 0.06, "three requests of $0.02");
-  assert.equal(s.top.length, 5);
+  for (const [i, bar] of s.bars.entries()) assert.deepEqual(bar.output, [1000, T0 + 3 * i * 1000, false], "the first of three equals");
+  assert.deepEqual([s.writes, s.outputs.map((one) => one.n)], [[], [1, 2, 3]], "no request wrote to the cache; three listed of equals, the first ones");
   assert.deepEqual(s.spans[1], [T0 + 3000, T0 + 5000, 3], "a bar's times are its first and last request's");
   assert.equal(s.spans.length, s.bars.length);
 }
@@ -174,16 +173,14 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     answer({ id: "u1", request: "ru1", at: T0, model: "claude-unknown-1", usage: usage({ input: 10, output: 5 }) }),
     answer({ id: "u2", request: "ru2", at: T0 + 1000, usage: usage({ input: 100, output: 50 }) }),
   ]));
-  assert.equal(s.priced, false);
   assert.equal(s.unit, "tokens");
-  assert.deepEqual(s.bars, [15, 150]);
+  assert.deepEqual(s.bars.map((one) => one.output[0]), [5, 50]);
   assert.equal(s.context, 100, "the context in tokens without a price too");
   assert.equal(s.totals.cost, null);
   assert.equal(s.costs, null, "no money by kind when a request has no price");
   assert.equal(s.main.cost, null);
-  assert.deepEqual(s.top.map((one) => one.parts === null), [false, true], "a request without a price has no money by kind");
   assert.deepEqual([s.first, s.last], [T0, T0 + 1000]);
-  assert.deepEqual(s.top.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]]);
+  assert.deepEqual(s.outputs.map((one) => [one.n, one.cost]), [[2, 0.0014], [1, null]], "a request without a price has no dollars");
 }
 
 // The helper prices as the mod does (claude-models.js costOf): a long Haiku 5.5 prompt, a
@@ -196,14 +193,12 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
     ["claude-opus-4-6", usage({ input: 1000, w1: 2000, read: 3000, output: 400 })],
     ["claude-fable-5-2", { input_tokens: 10, cache_creation_input_tokens: 700, cache_read_input_tokens: 20, output_tokens: 30 }],
   ];
-  const s = summarize(write(join(dir, "prices.jsonl"), cases.map(([model, u], i) => answer({ id: "p" + i, request: "rp" + i, at: T0 + i, model, usage: u }))));
-  for (const one of s.top) {
-    const [model, u] = cases[one.n - 1];
+  for (const [i, [model, u]] of cases.entries()) {
+    const s = summarize(write(join(dir, "prices-" + i + ".jsonl"), [answer({ id: "p" + i, request: "rp" + i, at: T0 + i, model, usage: u })]));
     const expected = costOf(model, u);
-    if (expected === null) assert.equal(one.cost, null, model);
-    else near(one.cost, expected, model + " " + one.n);
+    if (expected === null) assert.equal(s.outputs[0].cost, null, model);
+    else near(s.outputs[0].cost, expected, model + " " + i);
   }
-  assert.equal(s.top.length, 5);
 }
 
 // runHelper with a real exec: node runs the script through sh; without node on PATH, NO_NODE.
@@ -355,9 +350,9 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.equal(takeSummary(null), null);
 }
 
-// A bar is marked when it holds a request that came right after a compaction, from every
-// compaction and not only the last ones the answer lists, as top's after is; a compaction with
-// no request after it marks nothing.
+// A bar's row is marked when that row's largest request came right after a compaction, counted
+// from every compaction and not only the last ones the answer lists, as the lists' after is; a
+// compaction with no request after it marks nothing.
 {
   const many = join(dir, "marks.jsonl");
   const lines = [];
@@ -369,10 +364,196 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   write(many, lines);
   const s = summarize(many);
   assert.deepEqual([s.per, s.compacted, s.compactions.length], [1, 24, 20], "23 compactions before requests and one at the end; the last 20 listed");
-  assert.deepEqual(s.marks, Array.from({ length: 45 }, (_, i) => i % 2 === 0));
-  for (const one of s.top) assert.equal(s.marks[one.n - 1], one.after, "request " + one.n);
-  assert.deepEqual(takeSummary(s).marks, s.marks);
-  assert.equal(takeSummary({ ...s, marks: s.marks.slice(1) }), null, "a mark a bar");
+  const marks = s.bars.map((one) => one.output[2]);
+  assert.deepEqual(marks, Array.from({ length: 45 }, (_, i) => i % 2 === 0));
+  for (const one of s.outputs) assert.equal(marks[one.n - 1], one.after, "request " + one.n);
+  assert.deepEqual(takeSummary(s).bars, s.bars);
+  assert.equal(takeSummary({ ...s, bars: s.bars.slice(1) }), null, "a span a bar");
+  assert.equal(takeSummary({ ...s, known: { ...s.known, write: undefined } }), null, "every kind recorded or not");
+}
+
+// The last request's terms: its cache lifetime, the model it asked for (a "[1m]" one widens the
+// window readSummary gives), and what writing its 100,000 tokens of context to the cache again
+// costs on its own terms: Sonnet 4.6 at $3.75 (5 minutes) and $6 (1 hour) per million, 1.1 times
+// that for a US-only request, no list price in fast mode.
+{
+  const line = (name, more) => write(join(base, name), [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "q", promptCacheRequested: "5m", requestedModel: "claude-sonnet-4-6[1m]",
+    message: { id: "p", model: "claude-sonnet-4-6", content: [], usage: usage({ input: 1000, w5: 99000, ...more }) } })]);
+  const record = line("terms.jsonl", {});
+  const s = takeSummary(summarize(record));
+  assert.deepEqual([s.ttl, s.requested], ["5m", "claude-sonnet-4-6[1m]"]);
+  near(s.rewrite["5m"], 0.375);
+  near(s.rewrite["1h"], 0.6);
+  const us = takeSummary(summarize(line("terms-us.jsonl", { inference_geo: "us" })));
+  near(us.rewrite["5m"], 0.4125, "US-only at 1.1 times");
+  assert.deepEqual(takeSummary(summarize(line("terms-fast.jsonl", { speed: "fast" }))).rewrite, { "5m": null, "1h": null }, "fast mode has no list price");
+  const read = await readSummary(port, { path: record, on: null, address: "t1", kind: "claude" }, null);
+  assert.deepEqual([read.summary.window, read.summary.compactAt], [1000000, 1000000], "Sonnet 4.6 asked for as [1m]");
+  // A cache_creation with no number in it names no cache writes.
+  const bare = write(join(base, "bare.jsonl"), [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "b", message: { id: "b", model: "claude-opus-5-5", content: [],
+    usage: { input_tokens: 10, cache_creation: {}, cache_read_input_tokens: 0, output_tokens: 1 } } })]);
+  assert.equal(takeSummary(summarize(bare)).known.write, false);
+  // What the tab can't draw is no summary: compaction sizes that aren't numbers, a model that
+  // isn't a name, a lifetime the record doesn't have.
+  const raw = summarize(record);
+  assert.ok(takeSummary(raw));
+  assert.equal(takeSummary({ ...raw, compactions: [{ at: null, n: 0, trigger: null, pre: {}, post: "30000" }], compacted: 1 }), null, "compaction sizes");
+  assert.equal(takeSummary({ ...raw, model: { id: "x" } }), null, "a model object");
+  const { model: _model, ...noModel } = raw;
+  assert.equal(takeSummary(noModel), null, "no model");
+  assert.equal(takeSummary({ ...raw, ttl: "2h" }), null, "a lifetime");
+  assert.equal(takeSummary({ ...raw, rewrite: { "5m": "1" } }), null, "a rewrite's dollars");
+}
+
+// The last request's cache lifetime and start, by the Status bar's rule (claude-session.js
+// takeLine): its request line, linked by requestRef, gives both; else the response's own lifetime
+// from its time; a record that tells none leaves the lifetime unknown (the bar assumes 5 minutes).
+// The helper's copy and takeRecord agree on each record.
+{
+  const ask = (id, at, ttl) => JSON.stringify({ type: "api-request", id, timestamp: iso(at), cacheControl: ttl ? [{ type: "ephemeral", value: { ttl } }] : [], params: { model: "claude-opus-5-5" } });
+  const reply = (ref, at, more = {}, use = { input_tokens: 10, cache_read_input_tokens: 0, output_tokens: 1 }) => JSON.stringify({ type: "assistant", timestamp: iso(at), requestId: "r-" + at, requestRef: ref,
+    message: { id: "m-" + at, model: "claude-opus-5-5", content: [], usage: use }, ...more });
+  const nested = (id, at) => JSON.stringify({ type: "progress", timestamp: iso(at), data: { request: { type: "api-request", id, timestamp: iso(at), cacheControl: [{ type: "ephemeral", value: { ttl: "5m" } }] },
+    answer: { type: "assistant", requestRef: id, message: { id: "m-sub", model: "claude-opus-5-5", content: [], usage: usage({ input: 1, output: 1 }) } } } });
+  const cases = [
+    ["a 1-hour request line, a response that names none", [ask("q1", T0, "1h"), reply("q1", T0 + 2000)], "1h", T0],
+    ["a 5-minute request line, a response that says 1 hour", [ask("q1", T0, "5m"), reply("q1", T0 + 2000, { promptCacheRequested: "1h" }, usage({ input: 10, w1: 500 }))], "5m", T0],
+    ["neither", [reply(undefined, T0 + 2000)], null, T0 + 2000],
+    ["a response 76 seconds after its request", [ask("q0", T0 - 600000, "5m"), ask("q1", T0, "1h"), reply("q1", T0 + 76000)], "1h", T0],
+    ["no request line, a response that says 1 hour", [reply("gone", T0 + 2000, { promptCacheRequested: "1h" })], "1h", T0 + 2000],
+    ["no request line, a 5-minute write", [reply(undefined, T0 + 2000, {}, usage({ input: 10, w5: 500 }))], "5m", T0 + 2000],
+    ["no request line, no lifetime asked for, a 1-hour write alone", [reply(undefined, T0 + 2000, {}, usage({ input: 10, w1: 500 }))], "1h", T0 + 2000],
+    // A response's tool input that holds a request's or a compaction's type is a response all the same.
+    ["a tool input that reads as a request line", [ask("q1", T0, "1h"), reply("q1", T0 + 2000, {}, usage({ input: 10, w1: 20000 })), ask("q2", T0 + 60000, "5m"),
+      reply("q2", T0 + 62000, { message: { id: "m-nested", model: "claude-opus-5-5", usage: usage({ input: 1, read: 20000, output: 1 }),
+        content: [{ type: "tool_use", id: "tool-x", name: "save", input: { type: "api-request", id: "q2", next: { type: "system", subtype: "compact_boundary" } } }] } })], "5m", T0 + 60000],
+    // The response names a request older than the newest: its own lifetime counts.
+    ["a newer request of another lifetime after the one named", [ask("q1", T0, "1h"), ask("q2", T0 + 1000, "5m"), reply("q1", T0 + 2000)], "1h", T0],
+    // The request named is found among the last REQUESTS_MAX (16): 15 more after it, it is; 16, not.
+    ["15 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], "1h", T0],
+    ["16 requests between", [ask("q1", T0, "1h"), ...Array.from({ length: 16 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), reply("q1", T0 + 2000)], null, T0 + 2000, "limit"],
+    // A progress line that holds a request and its response is a candidate, not a request line.
+    ["a progress line that holds the request named, then a 5-minute response", [ask("q1", T0, "1h"), nested("q1", T0 + 1000),
+      reply("q1", T0 + 76000, { promptCacheRequested: "5m" }, usage({ input: 10, w5: 500 }))], "1h", T0],
+    ["15 requests and a progress line between", [ask("q1", T0, "1h"), ...Array.from({ length: 15 }, (_, i) => ask("x" + i, T0 + 100 + i, "5m")), nested("x9", T0 + 200),
+      reply("q1", T0 + 2000)], "1h", T0],
+    // One that holds the request alone reads as a request line to awk.
+    ["a progress line that holds only the request named", [ask("q1", T0, "1h"), JSON.stringify({ type: "progress", timestamp: iso(T0 + 1000), data: { request: JSON.parse(ask("q1", T0 + 1000, "5m")) } }),
+      reply("q1", T0 + 76000, { promptCacheRequested: "5m" }, usage({ input: 10, w5: 500 }))], "1h", T0, "limit"],
+    // The response's own requestRef, though its tool input names another request first.
+    ["a tool input's requestRef before the response's own", [ask("q1", T0, "1h"), ask("q2", T0 + 1000, "5m"), JSON.stringify({ type: "assistant", timestamp: iso(T0 + 2000), requestId: "r",
+      message: { id: "m", model: "claude-opus-5-5", usage: usage({ input: 10, output: 1 }), content: [{ type: "tool_use", id: "t", name: "x", input: { requestRef: "q2" } }] }, requestRef: "q1" })], "1h", T0, "limit"],
+    // A write split that isn't a number tells no lifetime, and nothing throws.
+    ["a 1-hour write as a string", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: "3" }, output_tokens: 1 })], null, T0 + 2000],
+    ["a 1-hour write as an array", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: [3] }, output_tokens: 1 })], null, T0 + 2000],
+    ["a 1-hour write as an object", [reply(undefined, T0 + 2000, {}, { input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: { toString: "x" } }, output_tokens: 1 })], null, T0 + 2000],
+  ];
+  const barOf = (lines) => {
+    const text = lines.join("\n") + "\n";
+    return takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }).last;
+  };
+  for (const [what, lines, ttl, from, limit] of cases) {
+    const file = write(join(base, "life-" + cases.findIndex((one) => one[0] === what) + ".jsonl"), lines);
+    const s = takeSummary(summarize(file));
+    assert.deepEqual([s.ttl, s.cacheFrom], [ttl, from], what);
+    const text = lines.join("\n") + "\n";
+    const read = takeRecord(null, { inode: "1", size: Buffer.byteLength(text), from: 0, text }), bar = read.last;
+    assert.deepEqual([bar.ttl, bar.cacheFrom], [s.ttl ?? "5m", s.cacheFrom], what + ": the Status bar reads the same");
+    // The look before a read (and a remote read, with the same ANSWER_SH) links the request in sh.
+    const size = Buffer.byteLength(text);
+    const looked = await lookBack({ exec: execWith() }, file, { inode: String(statSync(file).ino), offset: size, start: size, tokens: 0, cost: 0, since: null, whole: false, last: null, seen: [], requests: [] }, null);
+    if (!limit) assert.deepEqual([looked.ok, looked.record.last?.ttl, looked.record.last?.cacheFrom], [true, bar.ttl, bar.cacheFrom], what + ": a look back reads the same");
+    else {
+      // A known limit (docs/design.md, Status bar): awk picks the request line by its bytes, so a
+      // look back may differ from the popup, but only between the response with its own request
+      // line and the response alone, never another request's lifetime.
+      const response = lines.findLast((line) => JSON.parse(line).type === "assistant"), ref = JSON.parse(response).requestRef;
+      const own = lines.findLast((line) => { const one = JSON.parse(line); return one.type === "api-request" && one.id === ref; });
+      const allowed = [barOf([own, response]), barOf([response])].map((one) => [one.ttl, one.cacheFrom]);
+      assert.ok(looked.ok, what);
+      assert.ok(allowed.some((one) => one[0] === looked.record.last?.ttl && one[1] === looked.record.last?.cacheFrom), `${what}: a look back reads ${looked.record.last?.ttl} from ${looked.record.last?.cacheFrom}`);
+    }
+    const answers = lines.filter((line) => JSON.parse(line).type === "assistant").length;
+    assert.deepEqual([s.requests, read.seen.length], [answers, answers], what + ": every response counts");
+  }
+  assert.equal(answerLife({ promptCacheRequested: "2h", message: { usage: { cache_creation: { ephemeral_1h_input_tokens: 3 } } } }), "1h");
+}
+
+// The main thread's kinds come from its own requests: a sub-agent that writes to the cache doesn't
+// make the main thread's writes recorded, though the session's totals hold them.
+{
+  const file = join(base, "sub-writes.jsonl");
+  mkdirSync(join(base, "sub-writes", "subagents"), { recursive: true });
+  write(file, [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "m", message: { id: "m", model: "claude-opus-5-5", content: [],
+    usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 1 } } })]);
+  write(join(base, "sub-writes", "subagents", "agent-1.jsonl"), [answer({ id: "s", request: "s", at: T0 + 1000, usage: usage({ input: 1, w5: 700 }) })]);
+  const s = takeSummary(summarize(file));
+  assert.deepEqual([s.known.write, s.totals.write5m, s.sub.requests], [false, 700, 1]);
+}
+
+// A session on another machine: its record's times are by that machine's clock, and the cache is
+// timed by this computer's, moved by how far the helper's now was from when its answer came. Here
+// the helper runs by the real clock and this computer's is set two minutes off it either way; the
+// run's own time is the slack.
+{
+  const ask = JSON.stringify({ type: "api-request", id: "q1", timestamp: iso(T0), cacheControl: [{ type: "ephemeral", value: { ttl: "5m" } }] });
+  const reply = JSON.stringify({ type: "assistant", timestamp: iso(T0 + 2000), requestId: "r", requestRef: "q1", message: { id: "m", model: "claude-opus-5-5", content: [], usage: usage({ input: 10, w5: 50, output: 1 }) } });
+  const file = write(join(base, "remote-clock.jsonl"), [ask, reply]);
+  const was = clock;
+  for (const off of [-120000, 120000]) {
+    clock = Date.now() + off;
+    const there = await readSummary(port, { path: file, on: "far", address: "t9", kind: "claude" }, null);
+    assert.ok(Math.abs(there.summary.cacheFrom - (T0 + off)) < 5000, `a clock off by ${off} ms: ${there.summary.cacheFrom - T0}`);
+    const here = await readSummary(port, { path: file, on: null, address: "t9", kind: "claude" }, null);
+    assert.equal(here.summary.cacheFrom, T0, "this computer's record is by its own clock");
+  }
+  clock = was;
+}
+
+// A request wrote the cache again after it went cold only when it started past the known lifetime
+// of the request before, counted from that one's start; with no lifetime known, neither way.
+{
+  const ask = (id, at, ttl) => JSON.stringify({ type: "api-request", id, timestamp: iso(at), cacheControl: ttl ? [{ type: "ephemeral", value: { ttl } }] : [] });
+  const reply = (ref, at, use) => JSON.stringify({ type: "assistant", timestamp: iso(at), requestId: "r-" + at, requestRef: ref, message: { id: "m-" + at, model: "claude-opus-5-5", content: [], usage: use } });
+  const cold = usage({ input: 10, w5: 20000, output: 1 });
+  const cases = [
+    ["no lifetime known, 6 minutes on", [reply(undefined, T0, usage({ input: 10, read: 5, output: 1 })), reply(undefined, T0 + 360000, cold)], false],
+    ["5 minutes, the next started at 4 and answered at 6", [ask("q1", T0, "5m"), reply("q1", T0 + 1000, usage({ input: 10, w5: 5, output: 1 })), ask("q2", T0 + 240000, "5m"), reply("q2", T0 + 360000, cold)], false],
+    ["5 minutes, the answer before took 2, the next started at 6", [ask("q1", T0, "5m"), reply("q1", T0 + 120000, usage({ input: 10, w5: 5, output: 1 })), ask("q2", T0 + 360000, "5m"), reply("q2", T0 + 362000, cold)], true],
+  ];
+  for (const [what, lines, gone] of cases) {
+    const s = takeSummary(summarize(write(join(base, "cold-" + cases.findIndex((one) => one[0] === what) + ".jsonl"), lines)));
+    assert.deepEqual([s.hints.cold?.count ?? 0, s.writes[0].cold], [gone ? 1 : 0, gone], what);
+  }
+}
+
+// The session's whole make-up goes by every request counted (knownAll): a zero only a sub-agent's
+// request names is a zero there, while the main thread's kinds stay unrecorded.
+{
+  const file = join(base, "sub-zero.jsonl");
+  mkdirSync(join(base, "sub-zero", "subagents"), { recursive: true });
+  write(file, [result("t", "x", T0)]);
+  write(join(base, "sub-zero", "subagents", "agent-1.jsonl"), [answer({ id: "z", request: "z", at: T0 + 1000, usage: usage({ input: 10, output: 2 }) })]);
+  const s = takeSummary(summarize(file));
+  assert.deepEqual([s.requests, s.known, s.knownAll], [0, { input: false, write: false, read: false, output: false }, { input: true, write: true, read: true, output: true }]);
+}
+
+// A start that isn't a whole ms a Date can hold is no summary.
+{
+  const raw = summarize(write(join(base, "from-shape.jsonl"), [answer({ id: "f", request: "f", at: T0, usage: usage({ input: 10, w1: 5 }) })]));
+  assert.ok(takeSummary(raw));
+  assert.equal(takeSummary({ ...raw, cacheFrom: 1e30 }), null, "past what a Date holds");
+  assert.equal(takeSummary({ ...raw, cacheFrom: T0 + 0.5 }), null, "a part of a ms");
+  assert.equal(takeSummary({ ...raw, knownAll: { input: "yes" } }), null, "knownAll that isn't flags");
+}
+
+// A lifetime that isn't one of the two names, as a string, is no summary, and nothing throws.
+{
+  const raw = summarize(write(join(base, "ttl-shape.jsonl"), [answer({ id: "t", request: "t", at: T0, usage: usage({ input: 10, w1: 5 }) })]));
+  assert.ok(takeSummary(raw));
+  assert.equal(takeSummary({ ...raw, ttl: ["5m"] }), null, "an array");
+  assert.equal(takeSummary({ ...raw, ttl: { toString: "5m" } }), null, "an object");
+  assert.equal(takeSummary({ ...raw, cacheFrom: "1" }), null, "a start that isn't a time");
 }
 
 console.log("ok");

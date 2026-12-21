@@ -12,7 +12,7 @@
 //   count the active messages only, so its numbers can be lower.
 // - A task tool's result keeps under details.usage the sum of its sub-agents' calls: those count in
 //   the session's totals and as sub-agent requests (sub), not as one request of the session's own,
-//   so no bar, costliest request or average holds them. Their number is the sum of the requests
+//   so no bar, listed request or average holds them. Their number is the sum of the requests
 //   each of details.results[] names, else one for each result, else one.
 // - A call's tokens are the totalTokens the agent wrote, else its input, output (reasoning
 //   inside), cache read and cache write. omp puts orchestration tokens some providers report apart
@@ -25,6 +25,11 @@
 //   (session-helper.js).
 // - omp writes an amount of money per call, subscriptions included; it isn't used.
 // - omp records no cache lifetime, so no cache goes cold here.
+// - A kind counts as recorded (known) when a call of the session's own names its field in its usage
+//   (input, cacheWrite, cacheRead, output) or in its orchestration (input, cacheRead, output),
+//   which add to the same kinds; a task result's sub-agent usage doesn't.
+
+import { SHAPE_SCRIPT } from "./summary-shape.js";
 
 // Run as `node -e OMP_SCRIPT <record> <rules> <stamp or ""> [<now ms>]` (PI_SCRIPT for a Pi record), rules
 // session-helper.js SUMMARY_RULES (the lists' sizes; its prices aren't used). Prints one JSON line,
@@ -33,27 +38,12 @@
 const SCRIPT = String.raw`
 const fs = require("fs");
 const readline = require("readline");
-const crypto = require("crypto");
 const file = process.argv[1];
 const R = JSON.parse(process.argv[2]);
 const known = process.argv[3] || "";
 const NOW = Number(process.argv[4]) > 0 ? Number(process.argv[4]) : Date.now();
 const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
-function keepTop(list, item, max, by) {
-  let i = list.length;
-  while (i > 0 && list[i - 1][by] < item[by]) i--;
-  if (i >= max) return;
-  list.splice(i, 0, item);
-  if (list.length > max) list.pop();
-}
-function textOf(c) {
-  if (typeof c === "string") return c;
-  if (!Array.isArray(c)) return "";
-  let s = "";
-  for (const p of c) if (p && p.type === "text" && typeof p.text === "string") s += p.text;
-  return s;
-}
 function contextOf(m) {
   const u = m && m.usage;
   if (!u || typeof u !== "object" || m.stopReason === "aborted" || m.stopReason === "error") return null;
@@ -71,7 +61,11 @@ function contextOf(m) {
   const sent = s && Number.isFinite(s.promptTokens) ? s.promptTokens : own !== null ? own : prompt > 0 ? prompt : whole;
   return Math.max(0, sent - n(s && s.historyRewriteTokensRemoved));
 }
-const main = [], tools = [], compactions = [], breaks = [], repeats = new Map();
+const main = [], compactions = [], breaks = [];
+// Which kinds a call of the session's own names at all (session-helper.js takeSummary known).
+const named = { input: false, write: false, read: false, output: false };
+// The same for every request counted, sub-agents' too (session-helper.js takeSummary knownAll).
+const namedAll = { input: false, write: false, read: false, output: false };
 const sub = { requests: 0, tokens: 0, t: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 } };
 let model = null, context = null, contextModel = null, compacted = 0;
 // Pi's context is the active branch's (see pi-session.js takeBranch): id → its parent and what it
@@ -102,6 +96,15 @@ function onBranch() {
   contextModel = null;
 }
 const place = () => main.length;
+// Which kinds usage u names with a number, noted into to: only for a request counted (one with
+// tokens), so an error's empty usage names nothing.
+function note(to, u) {
+  const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
+  if (Number.isFinite(u.input) || Number.isFinite(o.input)) to.input = true;
+  if (Number.isFinite(u.cacheWrite)) to.write = true;
+  if (Number.isFinite(u.cacheRead) || Number.isFinite(o.cacheRead)) to.read = true;
+  if (Number.isFinite(u.output) || Number.isFinite(o.output)) to.output = true;
+}
 function kinds(u) {
   const write = n(u.cacheWrite), w1 = Math.min(write, n(u.cacheWrite1h));
   const o = u.orchestration && typeof u.orchestration === "object" ? u.orchestration : {};
@@ -112,28 +115,21 @@ function request(at, u, from) {
   if (!u || typeof u !== "object") return;
   const { t, tokens } = kinds(u);
   if (!tokens) return;
-  main.push({ at: Number.isFinite(at) ? at : null, model: String(from || model || "?").slice(0, 60), t, tokens });
+  note(named, u);
+  note(namedAll, u);
+  main.push({ at: Number.isFinite(at) ? at : null, model: String(from || model || "?").slice(0, 60), t, tokens, cost: null });
 }
 function subRequests(details) {
   const u = details.usage;
+  if (!u || typeof u !== "object") return;
   const { t, tokens } = kinds(u);
   if (!tokens) return;
+  note(namedAll, u);
   const results = Array.isArray(details.results) ? details.results : [];
   const named = results.filter((one) => one && Number.isFinite(one.requests) && one.requests >= 0);
   sub.requests += named.length ? named.reduce((s, one) => s + one.requests, 0) : Math.max(1, results.length);
   sub.tokens += tokens;
   for (const k in t) sub.t[k] += t[k];
-}
-function result(at, m) {
-  const text = textOf(m.content);
-  if (!text.length) return;
-  const name = String(m.toolName || "?");
-  keepTop(tools, { name: name.slice(0, 80), chars: text.length, at: Number.isFinite(at) ? at : null, n: place() + 1, sub: false }, R.top, "chars");
-  if (text.length < R.bigResult) return;
-  const h = crypto.createHash("sha1").update(name).update("\0").update(text).digest("hex");
-  const one = repeats.get(h);
-  if (one) one.count++;
-  else repeats.set(h, { name: name.slice(0, 80), chars: text.length, count: 1 });
 }
 const MARKS = ['"role":"assistant"', '"role":"toolResult"', '"compaction"', '"usage"', '"branch_summary"', '"model_usage"', '"reset_boundary"', '"context_edit"'];
 
@@ -162,7 +158,6 @@ function take(line) {
   const m = o.type === "message" ? o.message : null;
   if (!m || typeof m !== "object") return;
   if (m.role === "toolResult") {
-    result(at, m);
     if (m.usage && typeof m.usage === "object") request(at, m.usage, null);
     else if (m.toolName === "task" && m.details && m.details.usage && typeof m.details.usage === "object") subRequests(m.details);
     return;
@@ -189,40 +184,20 @@ async function run() {
   for await (const line of lines) take(line);
   if (KIND === "pi") onBranch();
   // Every compaction marks the request after it, not only the last ones listed.
-  const every = new Set(breaks);
-  const per = Math.max(1, Math.ceil(main.length / R.bars));
-  const bars = [], spans = [], marks = [];
-  for (let i = 0; i < main.length; i += per) {
-    const end = Math.min(main.length, i + per);
-    let sum = 0, mark = false;
-    for (let j = i; j < end; j++) { sum += main[j].tokens; if (every.has(j)) mark = true; }
-    bars.push(sum);
-    spans.push([timeOf(main[i]), timeOf(main[end - 1]), end - i]);
-    marks.push(mark);
-  }
-  const minutes = new Array(R.slots).fill(0);
-  for (const one of main) {
-    if (one.at === null) continue;
-    const slot = Math.floor((NOW - one.at) / 60000);
-    if (slot >= 0 && slot < R.slots) minutes[slot] += one.tokens;
-  }
+  const shape = shapeOf(main, new Set(breaks), () => false, false, R, NOW);
   const totals = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0, tokens: 0, cost: null };
   for (const one of [...main, sub]) { for (const k of ["input", "write5m", "write1h", "read", "output"]) totals[k] += one.t[k]; totals.tokens += one.tokens; }
   const mainTokens = main.reduce((s, one) => s + one.tokens, 0);
-  const top = main.map((one, i) => ({ one, i })).sort((a, b) => b.one.tokens - a.one.tokens || a.i - b.i).slice(0, R.top)
-    .map(({ one, i }) => ({ n: i + 1, at: timeOf(one), model: one.model, cost: null, parts: null, after: every.has(i), cold: false,
-      tokens: one.tokens, input: one.t.input, write: one.t.write5m + one.t.write1h, read: one.t.read, output: one.t.output }));
   const last = main[main.length - 1];
-  const repeated = [...repeats.values()].filter((one) => one.count > 1).sort((a, b) => b.chars * b.count - a.chars * a.count).slice(0, R.repeats);
   return {
-    ok: true, stamp, requests: main.length, priced: false, unit: "tokens", per, bars, spans, marks, first: timeOf(main[0]), last: timeOf(last),
-    totals, costs: null, main: { tokens: mainTokens, cost: null }, sub: { files: 0, requests: sub.requests, tokens: sub.tokens, cost: null },
-    top, tools, compactions, compacted, hints: { cold: null, repeated }, model: contextModel || model || (last ? last.model : null), context, window: null,
-    recent: { at: NOW, minutes },
+    ok: true, stamp, requests: main.length, unit: "tokens", per: shape.per, bars: shape.bars, spans: shape.spans, writes: shape.writes, outputs: shape.outputs,
+    first: timeOf(main[0]), last: timeOf(last), totals, costs: null, main: { tokens: mainTokens, cost: null }, sub: { files: 0, requests: sub.requests, tokens: sub.tokens, cost: null },
+    compactions, compacted, hints: { cold: null }, known: named, knownAll: namedAll, model: contextModel || model || (last ? last.model : null), context, window: null,
+    recent: { at: NOW, minutes: shape.minutes },
   };
 }
 run().then((answer) => { process.stdout.write(JSON.stringify(answer) + "\n"); }, (e) => { process.stderr.write(String((e && e.message) || e) + "\n"); process.exitCode = 1; });
-`;
+${SHAPE_SCRIPT}`;
 
 export const OMP_SCRIPT = 'const KIND = "omp";' + SCRIPT;
 export const PI_SCRIPT = 'const KIND = "pi";' + SCRIPT;

@@ -62,14 +62,15 @@ const NOW = T0 + 2 * HOUR + 30000;
   const s = summarize(OMP_SCRIPT, record, "", NOW);
   assert.equal(s.ok, true);
   assert.equal(s.requests, 7, "every call with usage, the abandoned branch's too");
-  assert.deepEqual([s.priced, s.unit, s.costs, s.totals.cost, s.main.cost], [false, "tokens", null, null, null], "no money: the agents' own amounts aren't used");
+  assert.deepEqual([s.unit, s.costs, s.totals.cost, s.main.cost], ["tokens", null, null, null], "no money: the agents' own amounts aren't used");
   assert.deepEqual(s.totals, { input: 372, write5m: 2060, write1h: 40, read: 5000, output: 183, tokens: 7655, cost: null });
-  assert.deepEqual([s.per, s.bars, s.marks], [1, [3150, 3130, 5, 500, 300, 560, 10], [false, false, false, false, false, true, false]]);
+  assert.deepEqual([s.per, s.bars.map((one) => [one.write[0], one.output[0], one.output[2]])],
+    [1, [[2000, 50, false], [100, 20, false], [0, 0, false], [0, 0, false], [0, 100, false], [0, 10, true], [0, 3, false]]]);
   assert.deepEqual([s.first, s.last], [T0 + 1000, T0 + 2 * HOUR + 2000]);
-  assert.deepEqual(s.top.map((one) => [one.n, one.tokens, one.after]), [[1, 3150, false], [2, 3130, false], [6, 560, true], [4, 500, false], [5, 300, false]]);
-  assert.deepEqual(s.top[1], { n: 2, at: T0 + 2000, model: "claude-opus-5-5", cost: null, parts: null, after: false, cold: false, tokens: 3130, input: 10, write: 100, read: 3000, output: 20 });
-  assert.deepEqual(s.tools.map((one) => [one.name, one.chars, one.n]), [["bash", 30000, 2], ["bash", 30000, 4], ["read", 12000, 7]]);
-  assert.deepEqual(s.hints, { cold: null, repeated: [{ name: "bash", chars: 30000, count: 2 }] });
+  assert.deepEqual(s.writes.map((one) => [one.n, one.tokens, one.write]), [[1, 3150, 2000], [2, 3130, 100]], "only the calls that wrote to the cache");
+  assert.deepEqual(s.writes[1], { n: 2, at: T0 + 2000, cost: null, after: false, cold: false, tokens: 3130, input: 10, write: 100, read: 3000, output: 20 });
+  assert.deepEqual(s.outputs.map((one) => [one.n, one.output, one.after]), [[5, 100, false], [1, 50, false], [2, 20, false]]);
+  assert.deepEqual([s.hints, s.known], [{ cold: null }, { input: true, write: true, read: true, output: true }]);
   assert.deepEqual([s.compacted, s.compactions], [1, [{ at: T0 + 2 * HOUR, n: 5, trigger: null, pre: 3130, post: 0 }]]);
   assert.deepEqual([s.model, s.context, s.window], ["claude-opus-5-5", 550, null], "omp's context: what a4 sent");
   assert.equal(s.recent.minutes[0], 870, "the compaction, a4 and the tool's call in the last minute");
@@ -116,10 +117,10 @@ const NOW = T0 + 2 * HOUR + 30000;
   ];
   writeFileSync(o, lines.join("\n") + "\n");
   let s = summarize(OMP_SCRIPT, o, "", T0 + 3000);
-  assert.deepEqual([s.requests, s.totals.tokens, s.bars, s.context, s.model], [3, 775, [150, 50, 215], 210, "gpt-test-2"]);
+  assert.deepEqual([s.requests, s.totals.tokens, s.bars.map((one) => one.output[0]), s.context, s.model], [3, 775, [25, 10, 5], 210, "gpt-test-2"]);
   assert.deepEqual([s.totals.input, s.totals.output, s.totals.read], [475, 100, 200], "orchestration's tokens in their kinds");
   assert.deepEqual([s.main.tokens, s.sub], [415, { files: 0, requests: 7, tokens: 360, cost: null }]);
-  assert.deepEqual(s.top.map((one) => one.tokens), [215, 150, 50], "the task's total is no costliest request");
+  assert.deepEqual(s.outputs.map((one) => one.tokens), [150, 50, 215], "the task's total is no listed request");
   assert.ok(takeSummary(s), "the mod takes the answer");
   // A task result that names no request counts: its sub-agent runs, at least one.
   const counted = (details) => {
@@ -146,7 +147,7 @@ const NOW = T0 + 2 * HOUR + 30000;
     entry("x", "a1", T0 + 2000, { type: "usage", kind: "side", provider: "openai", model: "gpt-side-1", usage: usage(5, 5, 0, 0) }),
   ].join("\n") + "\n");
   const s = summarize(OMP_SCRIPT, w, "", T0 + 3000);
-  assert.deepEqual([s.model, s.context, s.top.find((one) => one.n === 2)?.model], ["claude-opus-5-5", 3110, "gpt-side-1"]);
+  assert.deepEqual([s.model, s.context], ["claude-opus-5-5", 3110]);
 }
 
 // Pi's context is the last response's whole usage: totalTokens, else input, output, cache read and
@@ -198,5 +199,34 @@ const NOW = T0 + 2 * HOUR + 30000;
   const s = summarize(PI_SCRIPT, tree);
   assert.deepEqual([after.context, s.context], [100, 100], "the active branch's context");
   assert.deepEqual([after.tokens, s.totals.tokens], [9110, 9110], "every branch's tokens");
+}
+// The session's kinds come from its own calls: a task result's sub-agent usage names cache writes
+// the session's calls don't, so its writes stay unrecorded; an output only its orchestration names
+// is recorded.
+{
+  const own = (id, at, u) => entry(id, null, at, { type: "message", message: { role: "assistant", content: [], api: "openai-responses", provider: "openai", model: "gpt-test-1", usage: u, stopReason: "stop", timestamp: at } });
+  const file = join(base, "kinds.jsonl");
+  writeFileSync(file, [
+    JSON.stringify({ type: "session", version: 3, id: "k", timestamp: iso(T0), cwd: "/w" }),
+    own("k1", T0 + 1000, { input: 10, cacheRead: 0, totalTokens: 17, orchestration: { output: 7 } }),
+    entry("kt", "k1", T0 + 1200, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [], details: { usage: usage(1, 1, 0, 50) }, isError: false, timestamp: T0 + 1200 } }),
+  ].join("\n") + "\n");
+  const s = takeSummary(summarize(OMP_SCRIPT, file));
+  assert.deepEqual([s.known.write, s.totals.write5m, s.known.output, s.outputs.map((one) => one.output)], [false, 50, true, [7]]);
+  assert.equal(s.knownAll.write, true, "the session's whole make-up names the sub-agents' writes");
+}
+// Only calls counted name kinds: an error's empty usage that names cache fields leaves them
+// unrecorded; zeros only a task result's usage names are recorded in the whole make-up alone.
+{
+  const own = (id, at, u) => entry(id, null, at, { type: "message", message: { role: "assistant", content: [], api: "anthropic-messages", provider: "anthropic", model: "claude-opus-5-5", usage: u, stopReason: "stop", timestamp: at } });
+  const file = join(base, "kinds-zero.jsonl");
+  writeFileSync(file, [
+    JSON.stringify({ type: "session", version: 3, id: "z", timestamp: iso(T0), cwd: "/w" }),
+    own("z1", T0 + 1000, { input: 10, output: 2, totalTokens: 12 }),
+    own("z2", T0 + 2000, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 }),
+    entry("zt", "z1", T0 + 3000, { type: "message", message: { role: "toolResult", toolCallId: "t", toolName: "task", content: [], details: { usage: usage(5, 5, 0, 0) }, isError: false, timestamp: T0 + 3000 } }),
+  ].join("\n") + "\n");
+  const s = takeSummary(summarize(OMP_SCRIPT, file));
+  assert.deepEqual([s.requests, s.known, s.knownAll], [1, { input: true, write: false, read: false, output: true }, { input: true, write: true, read: true, output: true }]);
 }
 console.log("ok");

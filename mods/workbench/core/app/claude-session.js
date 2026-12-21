@@ -17,7 +17,7 @@
 // - The cache lives from its request's start (the api-request line the response's requestRef
 //   names), not from when the answer was written.
 
-import { costOf, tokensOf } from "../domain/claude-models.js";
+import { costOf, tokenCount, tokensOf } from "../domain/claude-models.js";
 
 // The tail read at first, and the most read at once: what is added past it between two reads
 // is skipped, and the counts then start again from what was read.
@@ -28,7 +28,7 @@ export const LOOK_BACK = 16 * 1024 * 1024;
 const TIMEOUT = 10000;
 // Responses whose ids are kept to tell a repeated line, and requests kept for their start.
 const SEEN_MAX = 64;
-const REQUESTS_MAX = 16;
+export const REQUESTS_MAX = 16;
 const TTL_NAMES = new Set(["5m", "1h"]);
 
 const firstLine = (text) => String(text ?? "").split("\n").map((line) => line.trim()).find(Boolean)?.slice(0, 200) ?? "";
@@ -116,9 +116,14 @@ export const ANSWER_BYTES = 4 * 1024 * 1024;
 // awk over the window (base: its first byte's offset in the file): the newest n candidates, newest
 // first, as lines "<offset> <length> <request offset> <request length>" (the request line the
 // candidate's requestRef names, "- -" when the window has none before it), then "more" when there
-// are older ones, then "@@read <bytes>" with how many bytes it went through. With cut 1 the window
-// starts inside a line: that line is no request line, and as a candidate its length is "cut", as
-// its bytes before the window are not in it (and may end in part of a character).
+// are older ones, then "@@read <bytes>" with how many bytes it went through. A line with both a
+// response's and a request's marks is a candidate. Its bytes alone pick the request line (the last
+// line before with "type":"api-request" and that "id", wherever they sit in it) and the candidate's
+// requestRef (its first): answerOf checks the parsed type and id, and docs/design.md says where
+// this can differ from takeLine. Each line is looked at with index and match only, so a long line
+// costs one pass. With cut 1 the window starts inside a line: that line is no request line, and as
+// a candidate its length is "cut", as its bytes before the window are not in it (and may end in
+// part of a character).
 const CANDIDATES_AWK = "{ if (index($0, \"\\\"type\\\":\\\"assistant\\\"\") && index($0, \"\\\"usage\\\"\")) { if (!index($0, \"\\\"isSidechain\\\":true\") && !index($0, \"\\\"model\\\":\\\"<synthetic>\\\"\")) { c++; o[c] = base + off; l[c] = cut == 1 && NR == 1 ? \"cut\" : length($0); r[c] = \"- -\"; if (match($0, /\"requestRef\":\"[^\"]*\"/)) { id = substr($0, RSTART + 14, RLENGTH - 15); if (id in qo) r[c] = qo[id] \" \" ql[id] } } } else if (!(cut == 1 && NR == 1) && index($0, \"\\\"type\\\":\\\"api-request\\\"\") && match($0, /\"id\":\"[^\"]*\"/)) { id = substr($0, RSTART + 6, RLENGTH - 7); qo[id] = base + off; ql[id] = length($0) } off += length($0) + 1 } END { for (i = c; i > 0 && i > c - n; i--) print o[i], l[i], r[i]; if (c > n) print \"more\"; print \"@@read\", off + 0 }";
 // sh over $f and the window $start to $end. pick sets $cands, and exits 3 when the scan failed (no
 // awk, or fewer bytes went through it than the window holds): a look that failed is not one that
@@ -222,10 +227,13 @@ export function takeRecord(record, chunk) {
   return next;
 }
 
+// The bytes only pick the lines worth parsing; the parsed top-level type tells a request from a
+// response, as a response's tool input can hold either marker.
 function takeLine(record, line) {
-  if (line.includes('"type":"api-request"')) {
-    const one = parsed(line);
-    if (one?.type !== "api-request" || typeof one.id !== "string") return;
+  if (!line.includes('"type":"api-request"') && !line.includes('"type":"assistant"')) return;
+  const one = parsed(line);
+  if (one?.type === "api-request") {
+    if (typeof one.id !== "string") return;
     const ttl = one.cacheControl?.[0]?.value?.ttl;
     const model = one.params?.model, effort = one.params?.output_config?.effort;
     record.requests.push({ id: one.id, at: Date.parse(one.timestamp), ttl: TTL_NAMES.has(ttl) ? ttl : null,
@@ -233,8 +241,6 @@ function takeLine(record, line) {
     if (record.requests.length > REQUESTS_MAX) record.requests.shift();
     return;
   }
-  if (!line.includes('"type":"assistant"')) return;
-  const one = parsed(line);
   if (!isAnswer(one)) return;
   const message = one.message;
   const key = `${message.id}|${one.requestId}`;
@@ -252,7 +258,7 @@ function takeLine(record, line) {
     model: message.model, requested: typeof one.requestedModel === "string" ? one.requestedModel : null,
     effort: typeof one.effort === "string" ? one.effort : null, version: typeof one.version === "string" ? one.version : null,
     at, context: tokens.input + tokens.write5m + tokens.write1h + tokens.read,
-    cacheFrom: asked && Number.isFinite(asked.at) ? asked.at : at, ttl: asked?.ttl ?? ttlOf(one, tokens),
+    cacheFrom: asked && Number.isFinite(asked.at) ? asked.at : at, ttl: asked?.ttl ?? answerLife(one) ?? "5m",
   };
 }
 
@@ -287,7 +293,9 @@ export function answerOf(lines) {
       const request = lines[i + 1] ?? "", one = parsed(lines[i + 2]);
       i += 2;
       if (!one) return { unknown: true };
-      if (isAnswer(one)) return { lines: request ? [request, lines[i]] : [lines[i]] };
+      // awk picked the request line by its bytes: only a line whose own type and id say so is one.
+      const asked = parsed(request);
+      if (isAnswer(one)) return { lines: asked?.type === "api-request" && asked.id === one.requestRef ? [request, lines[i]] : [lines[i]] };
       continue;
     }
     if (lines[i] === "@@more" || lines[i] === "@@long" || lines[i] === "@@over" || lines[i] === "@@cut") return { unknown: true };
@@ -295,11 +303,17 @@ export function answerOf(lines) {
   return { done: true };
 }
 
-// The cache's lifetime when the request line isn't read: what the response asked for, else
-// which kind of write it made, else Claude Code's default of five minutes.
-function ttlOf(one, tokens) {
+// answerLife(one) → the cache's lifetime a main-thread response tells when its request line isn't
+// read: what it asked for, else which kind of write its usage split names; null when it tells
+// neither (takeLine then assumes Claude Code's default of five minutes). session-helper.js
+// SESSION_SCRIPT holds a copy for node (its lifeOf), with the request lines it reads the same way;
+// session-helper.test.mjs runs both on the same records.
+export function answerLife(one) {
   if (TTL_NAMES.has(one.promptCacheRequested)) return one.promptCacheRequested;
-  return tokens.write1h > 0 ? "1h" : "5m";
+  const split = one.message?.usage?.cache_creation;
+  if (!split || typeof split !== "object") return null;
+  if (tokenCount(split.ephemeral_1h_input_tokens) > 0) return "1h";
+  return tokenCount(split.ephemeral_5m_input_tokens) > 0 ? "5m" : null;
 }
 
 // lookBack(port, path, record, before, { back }) → { ok: true, record } or { ok: false, msg, record }

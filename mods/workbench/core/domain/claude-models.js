@@ -100,10 +100,14 @@ export function priceRules() {
   return { pattern: MODEL_ID.source, prices: PRICES, long: LONG_PRICES, longPrompt: LONG_PROMPT, usOnly: US_ONLY };
 }
 
+// tokenCount(value) → a usage field's tokens: a finite positive number, else 0 (a string, an array
+// or an object counts nothing).
+export const tokenCount = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+
 // tokensOf(usage) → { input, write5m, write1h, read, output } from a record's message.usage.
 // A cache write the record doesn't split by lifetime counts as a 5-minute one.
 export function tokensOf(usage) {
-  const n = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+  const n = tokenCount;
   const written = n(usage?.cache_creation_input_tokens);
   const split = usage?.cache_creation;
   const write1h = n(split?.ephemeral_1h_input_tokens);

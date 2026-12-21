@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage } from "./agent-popup-model.js";
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
@@ -190,38 +190,185 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual([0, 1, 2, 5].map((n) => dayWord(n, t)), ["today", "yesterday", "2 days ago", "5 days ago"]);
 }
 
-// A summary in tokens (a model without a price): the numbers, the chart, the mix and the list go
-// by tokens, the cold cache without money, a failure after it said under the summary. No
-// compaction and no sub-agent: the line leaves both out.
+// A summary at its fullest, every amount in tokens: the context out of the window the Status bar
+// read for the same model, with how far it is to the compaction point; the cache kept, as an
+// estimate, with its minutes left; the new tokens (the cache's reads apart) and their kinds; the
+// chart's two rows on their own scales; the lists as the helper ranked them. Dollars only in
+// tooltips.
+const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();
+const NOW_S = at(23, 20);
+const peakBar = (write, output, after = false) => ({ write: [write, at(21, 0), after], output: [output, at(21, 0), after] });
+const request = (over) => ({ n: 9, at: at(21, 26), after: false, cold: false, input: 100, write: 120000, read: 30000, output: 400, tokens: 150500, cost: 1.2, ...over });
+const ALL_KNOWN = { input: true, write: true, read: true, output: true };
+const FULL = {
+  requests: 24, unit: "cost", per: 8, bars: [peakBar(2000, 300), peakBar(120000, 900), peakBar(99000, 4000, true)],
+  spans: [[at(20, 50), at(21, 0), 8], [at(21, 0), at(22, 0), 8], [at(22, 0), at(23, 10), 8]],
+  writes: [request({}), request({ n: 2, at: at(20, 50) - 86400000, cold: true, write: 110000 }), request({ n: 17, after: true, write: 99000 })],
+  outputs: [request({ n: 20, output: 4000 }), request({ n: 12, output: 2000 }), request({ n: 3, output: 1000, cost: null })],
+  first: at(20, 50), last: at(23, 10),
+  totals: { input: 1000, write5m: 0, write1h: 300000, read: 6000000, output: 100000, tokens: 6401000, cost: 5 },
+  costs: { input: 0.004, write: 2.4, read: 1.2, output: 2 }, main: { tokens: 6000000, cost: 4.8 }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
+  compactions: [{ at: at(22, 0), n: 17, trigger: "auto", pre: 340000, post: 31000 }], compacted: 6, hints: { cold: { count: 3, tokens: 330000, cost: 2.64 } },
+  known: ALL_KNOWN, model: "claude-opus-5-5", context: 157000, window: 1000000, compactAt: 400000, recent: { at: NOW_S, minutes: [0.5, ...Array(59).fill(0)] },
+  ttl: "1h", cacheFrom: at(23, 10), requested: null, rewrite: { "5m": 0.785, "1h": 1.256 },
+};
+const HOUR = 3600000;
+// Every string of a model but its tooltips', where the dollars go.
+function bodyWords(node, out = []) {
+  if (typeof node === "string") out.push(node);
+  else if (Array.isArray(node)) for (const one of node) bodyWords(one, out);
+  else if (node && typeof node === "object") for (const [key, value] of Object.entries(node)) if (!/tip$/i.test(key)) bodyWords(value, out);
+  return out;
+}
 {
-  const at = new Date(2026, 11, 1, 9, 5).getTime();
-  const now = at + 120000;
-  const summary = {
-    requests: 2, priced: false, unit: "tokens", per: 1, bars: [10, 40], spans: [[at, at, 1], [at + 60000, at + 60000, 1]], first: at, last: at + 60000,
-    totals: { input: 25, write5m: 25, write1h: 0, read: 50, output: 0, tokens: 100, cost: null }, costs: null, main: { tokens: 100, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top: [{ n: 2, at: null, model: "x", cost: null, parts: null, after: false, tokens: 40, input: 5, write: 0, read: 30, output: 5 }], tools: [], compactions: [], compacted: 0, marks: [false, false],
-    hints: { cold: { count: 1, tokens: 25, cost: null }, repeated: [] }, model: "x", context: 35, recent: { at: now, minutes: [40, 10, ...Array(58).fill(0)] },
-  };
-  const m = sessionModel({ kept: { summary, fail: { key: "status.agent.busy", args: {} } } }, t, now);
-  // The total is a count of tokens here, and its name says so.
-  assert.deepEqual(m.stats, [{ value: "100", label: "total tokens" }, { value: "50/h", label: "last hour" }, { value: "50%", label: "cache hits" }, { value: "35", label: "context now" }]);
-  assert.equal(sessionModel({ kept: { summary, fail: null } }, translator("ko"), now).stats[0].label, "총 토큰");
-  // A record that names its model's context window (a Codex rollout's): the context out of it.
-  assert.equal(sessionModel({ kept: { summary: { ...summary, window: 258400 }, fail: null } }, t, now).stats[3].value, "35/258K");
-  assert.equal(m.line, "2 requests · 50 tokens a request on average");
-  assert.equal(m.chart.title, "Tokens per request");
-  assert.deepEqual(m.chart.bars, [{ share: 0.25, marked: false, on: false }, { share: 1, marked: false, on: false }]);
-  assert.deepEqual([m.chart.note, m.chart.scale, m.chart.axis, m.chart.legend], [null, "40", { from: "09:05", to: "09:06" }, null]);
-  assert.equal(m.mix.title, "Token mix");
-  assert.deepEqual(m.mix.parts.map((one) => [one.kind, one.share, one.words]), [["read", 0.5, "cache read 50 50%"], ["input", 0.25, "input 25 25%"], ["write", 0.25, "cache write 25 25%"], ["output", 0, "output 0 0%"]]);
-  assert.deepEqual(m.top, { title: "Largest requests", rows: [{ time: "–", left: "context 35", right: "40" }] });
-  assert.deepEqual(m.mix.savings, { lines: ["The cache went cold 1 times: 25 tokens written again (25.0% of the total)"], none: false });
-  assert.equal(m.tools, null, "no tool results: no line");
-  assert.equal(m.note, "Showing the last summary. Another summary is still running");
-  const none = sessionModel({ kept: { summary: { ...summary, hints: { cold: null, repeated: [] } }, fail: null } }, t, now);
-  assert.deepEqual([none.mix.savings, none.note], [{ lines: ["Nothing in the record points to a saving"], none: true }, null]);
-  // An hour on: the requests of the last run's hour have left it.
-  assert.equal(sessionModel({ kept: { summary, fail: null } }, t, now + 3600000).stats[1].value, "0/h");
+  const m = sessionModel({ kept: { summary: FULL, fail: null } }, t, NOW_S);
+  assert.equal(m.kind, "summary");
+  assert.deepEqual(bodyWords(m).filter((one) => one.includes("$")), [], "no dollars in the body");
+  assert.deepEqual([m.context.used, m.context.of, m.context.share, m.context.mark, m.context.right], ["157K", "/ 1M", 0.157, 0.4, "about 243K to compaction"]);
+  assert.equal(m.context.tip, "15.7% of the window used · the line marks where it's expected to compact on its own, 400K");
+  assert.deepEqual([m.cache.state, m.cache.text, m.cache.left, m.cache.hits], ["kept", "Kept (est.)", "about 50 min left", "input hits 95%"]);
+  // Writing the 157K context again for an hour on Opus 5.5 ($8 per million): $1.26.
+  assert.equal(m.cache.tip, "Assumed kept for 1 hour from the last request · 95% of the input read from the cache\nWritten again once it expires: about $1.26 for the cache write alone (157K tokens)");
+  assert.equal(m.turn, at(23, 10) + HOUR - 50 * 60000 + 1, "drawn again when the minutes left turn 49");
+  // The new tokens: the cache writes, the output and the input, without the cache's reads.
+  assert.equal(m.fresh.total, "401K");
+  assert.deepEqual(m.fresh.parts.map((one) => [one.kind, one.value, Math.round(one.share * 1000) / 1000]), [["write", "300K", 0.748], ["output", "100K", 0.249], ["input", "1K", 0.002]]);
+  assert.equal(m.fresh.tip, "Input outside the cache + cache writes + output · $4.40 at API list prices\nwrites $2.40 · output $2.00 · input <$0.01 · apart from what a subscription bills");
+  assert.deepEqual([m.read.value, m.read.share, m.read.tip], ["6M", "93.7% of all", "93.7% of all tokens · $1.20 at API list prices"]);
+  assert.deepEqual([m.chart.title, m.chart.note, m.chart.legend, m.chart.sub], ["Main thread: 24 requests", "largest of every 8", "6 compactions", null]);
+  assert.equal(m.chart.legendTip, t("status.agent.markTip") + " · last compaction 340K → 31K");
+  assert.equal(m.chart.tip, t("status.agent.chartTip") + "\n$0.20 a request on average · $0.50 in the last hour");
+  assert.deepEqual(m.chart.rows.map((row) => [row.kind, row.label, row.scale, row.bars.map((bar) => [Math.round(bar.share * 100) / 100, bar.marked])]),
+    [["write", "Cache write", "max 120K", [[0.02, false], [1, false], [0.83, true]]], ["output", "Output", "max 4K", [[0.08, false], [0.23, false], [1, true]]]]);
+  assert.deepEqual(m.chart.axis, { from: "20:50", mid: "request order", to: "23:10" });
+  const [writes, outputs] = m.lists;
+  assert.deepEqual(writes.rows.map((row) => [row.time, row.why, row.right]), [["21:26", "added", "120K"], ["yesterday 20:50", "cold (est.)", "110K"], ["21:26", "compacted", "99K"]]);
+  // Each reason short in the row, in full in its tooltip.
+  assert.equal(writes.rows[0].tip, "New context written to the cache\n21:26 · wrote 120,000 tokens\nwhole request 150,500 tokens · $1.20");
+  assert.deepEqual(writes.rows.slice(1).map((row) => row.tip.split("\n")[0]), ["Wrote the cache again after it went cold (an estimate from the times)", "Right after a compaction"]);
+  assert.equal(writes.tip, "3 times a request after the cache's lifetime wrote more than it read · 330K · writes $2.64");
+  assert.deepEqual(outputs.rows.map((row) => [row.right, row.share]), [["4K", 1], ["2K", 0.5], ["1K", 0.25]], "a bar of the first row's output");
+  assert.equal(outputs.rows[2].tip, "21:26 · output 1,000 tokens\nwhole request 150,500 tokens", "no dollars without a price");
+  assert.deepEqual([writes.empty, outputs.empty, writes.count], [null, null, "top 3"]);
+  // The first request's writes are all it sent.
+  assert.equal(sessionModel({ kept: { summary: { ...FULL, writes: [request({ n: 1 })] }, fail: null } }, t, NOW_S).lists[0].rows[0].why, "1st request");
+  // The bar under the pointer, in a row: its request's time, the row's tokens in full, the mark.
+  assert.deepEqual(sessionModel({ kept: { summary: FULL, fail: null }, bar: { row: "write", i: 2 } }, t, NOW_S).chart.axis, { text: "21:00 · Cache write 99,000 tokens · after a compaction" });
+  assert.deepEqual(sessionModel({ kept: { summary: FULL, fail: null }, bar: { row: "output", i: 9 } }, t, NOW_S).chart.axis.mid, "request order", "a bar gone from a new summary");
+  // In Korean.
+  const k = sessionModel({ kept: { summary: FULL, fail: null } }, translator("ko"), NOW_S);
+  assert.deepEqual([k.context.right, k.cache.text, k.cache.left, k.chart.title, k.chart.note, k.lists[0].rows[1].why], ["압축까지 약 243K", "유지 추정", "약 50분 남음", "본 대화 24회", "8건씩 묶어 최댓값", "재작성 추정"]);
+}
+
+// The cache's state by the clock, counted from the last request's start (cacheFrom), not from when
+// its response was written: expired once its lifetime passed.
+{
+  const view = (summary) => sessionModel({ kept: { summary, fail: null } }, t, NOW_S);
+  const gone = view({ ...FULL, cacheFrom: NOW_S - 1 - HOUR });
+  assert.deepEqual([gone.cache.state, gone.cache.text, gone.cache.left, gone.turn], ["cold", "Expired (est.)", null, null]);
+  // The request started an hour and 30 seconds ago and its response came 76 seconds later.
+  const slow = view({ ...FULL, cacheFrom: NOW_S - HOUR - 30000, last: NOW_S - HOUR + 46000 });
+  assert.equal(slow.cache.state, "cold", "timed from the request's start");
+  const one = view({ ...FULL, cacheFrom: NOW_S + 90000 - HOUR });
+  assert.deepEqual([one.cache.left, one.turn], ["about 1 min left", NOW_S + 90000], "the last minute turns at the end");
+}
+
+// What isn't known says so, never a zero or a guess: no lifetime (another agent, or no read), the
+// window and the compaction point of a model the bar's read didn't see, and a kind the record
+// doesn't name (a Codex that writes no cache writes), apart from a kind it names with none.
+{
+  const codex = { ...FULL, unit: "tokens", totals: { ...FULL.totals, write5m: 0, write1h: 0, cost: null }, costs: null, main: { tokens: 6000000, cost: null }, model: "gpt-test-1", window: 258400,
+    compactAt: null, ttl: null, rewrite: null, writes: [], known: { ...ALL_KNOWN, write: false } };
+  const m = sessionModel({ kept: { summary: codex, fail: null } }, t, NOW_S);
+  assert.deepEqual([m.cache.state, m.cache.text, m.cache.left], ["unknown", "Whether it's kept: unknown", null]);
+  assert.equal(m.cache.tip, "This record names no cache lifetime · 100% of the input read from the cache");
+  assert.deepEqual([m.context.of, m.context.mark, m.context.right], ["/ 258K", null, "compaction point unknown"]);
+  const write = m.fresh.parts.find((one) => one.kind === "write");
+  assert.deepEqual([write.value, write.share, write.known, m.fresh.total], ["–", 0, false, "101K"], "the unrecorded writes count nowhere");
+  assert.deepEqual([m.chart.rows[0].scale, m.chart.rows[0].bars], ["unrecorded", []]);
+  assert.deepEqual([m.lists[0].rows, m.lists[0].empty], [[], "Not in this agent's record"]);
+  assert.match(m.lists[0].tip, / · This agent's record doesn't name these tokens$/);
+  assert.equal(m.fresh.tip, "Input outside the cache + cache writes + output\n– not recorded: Cache write", "no dollars without prices");
+  // Recorded, and none written: a zero, and the list says no request wrote.
+  const zero = sessionModel({ kept: { summary: { ...codex, known: ALL_KNOWN, totals: { ...codex.totals, write1h: 0 } }, fail: null } }, t, NOW_S);
+  assert.deepEqual([zero.fresh.parts[0].value, zero.lists[0].empty], ["0", "No request wrote to the cache"]);
+  // A Claude Code record that tells no lifetime (the helper's ttl null): not known, no rewrite line.
+  const untold = sessionModel({ kept: { summary: { ...FULL, ttl: null }, fail: null } }, t, NOW_S);
+  assert.deepEqual([untold.cache.state, untold.cache.left], ["unknown", null]);
+  assert.doesNotMatch(untold.cache.tip, /Written again/);
+  // No context yet (after a compaction, before the next response).
+  assert.deepEqual([sessionModel({ kept: { summary: { ...FULL, context: null }, fail: null } }, t, NOW_S).context.used], ["unknown"]);
+  // No reads recorded: no hit rate.
+  assert.equal(sessionModel({ kept: { summary: { ...FULL, known: { ...ALL_KNOWN, read: false }, totals: { ...FULL.totals, read: 0 } }, fail: null } }, t, NOW_S).cache.hits, "input hits unknown");
+}
+
+// A failed rerun over the summary kept: the note first, its reason in its tooltip; sub-agents' tokens
+// beside the requests, apart, their requests and dollars in its tooltip; one request a bar says so.
+{
+  const m = sessionModel({ kept: { summary: { ...FULL, per: 1, sub: { files: 2, requests: 9, tokens: 2000, cost: 0.5 } }, fail: { key: "status.agent.slow", args: { seconds: 20 } } } }, t, NOW_S);
+  assert.deepEqual(m.note, { text: "Reading again failed · showing the last summary", tip: "The session summary took over 20 s" });
+  assert.deepEqual([m.chart.sub, m.chart.subTip, m.chart.note], ["sub-agents 2K apart", "2 sub-agents · 9 requests · 2K tokens · $0.50", null]);
+  assert.match(m.chart.tip, /^Each row has its own scale\. A column is one request\./);
+  assert.equal(sessionModel({ kept: { summary: FULL, fail: null } }, t, NOW_S).note, null);
+}
+
+// sameBar: the Today tab's bars are indexes, This session's { row, i }; moving from one Today bar
+// to the next is a change, a new object for the same session bar isn't.
+{
+  assert.equal(sameBar(0, 1), false);
+  assert.equal(sameBar(1, 2), false, "two bars past the first");
+  assert.equal(sameBar(2, 2), true);
+  assert.equal(sameBar(null, 0), false);
+  assert.equal(sameBar(0, null), false);
+  assert.equal(sameBar({ row: "write", i: 2 }, { row: "write", i: 2 }), true);
+  assert.deepEqual([sameBar({ row: "write", i: 2 }, { row: "output", i: 2 }), sameBar({ row: "write", i: 2 }, { row: "write", i: 3 })], [false, false]);
+}
+
+// The cache's lifetime and the window come from the summary's last request: a 5-minute request is
+// timed by its own 5 minutes, with the rewrite at that lifetime; a Codex model switched to with no
+// window recorded shows none.
+{
+  const view = (summary) => sessionModel({ kept: { summary, fail: null } }, t, NOW_S);
+  const after = view({ ...FULL, cacheFrom: NOW_S - 6 * 60000, ttl: "5m" });
+  assert.deepEqual([after.cache.state, after.cache.tip.split(" · ")[0]], ["cold", "Assumed kept for 5 minutes from the last request"]);
+  const working = view({ ...FULL, cacheFrom: NOW_S - 60000, ttl: "5m" });
+  assert.deepEqual([working.cache.state, working.cache.left], ["kept", "about 4 min left"]);
+  assert.match(working.cache.tip, /about \$0\.79 for the cache write alone/, "the rewrite at the request's own lifetime");
+  const switched = view({ ...FULL, model: "gpt-b", window: null, compactAt: null, ttl: null, cacheFrom: null, rewrite: null });
+  assert.deepEqual([switched.context.of, switched.context.share, switched.context.tip.split(" · ")[0]], ["window unknown", null, "window unknown"]);
+  // No list price on the request's terms (fast mode): no rewrite line.
+  assert.doesNotMatch(view({ ...FULL, rewrite: { "5m": null, "1h": null } }).cache.tip, /Written again/);
+}
+
+// An OpenCode session whose tokens are all its sub-agents' so far: the main thread's requests name
+// no kind, but the session's make-up holds what the totals hold; the chart says unrecorded.
+{
+  const sub = { ...FULL, unit: "tokens", costs: null, known: { input: false, write: false, read: false, output: false }, requests: 0, bars: [], spans: [], writes: [], outputs: [],
+    totals: { input: 10, write5m: 200, write1h: 0, read: 300, output: 25, tokens: 535, cost: null }, main: { tokens: 0, cost: null }, sub: { files: 1, requests: 2, tokens: 535, cost: null } };
+  const m = sessionModel({ kept: { summary: sub, fail: null } }, t, NOW_S);
+  assert.deepEqual([m.fresh.total, m.fresh.parts.map((one) => one.value), m.read.value], ["235", ["200", "25", "10"], "300"]);
+  assert.deepEqual(m.chart.rows.map((row) => row.scale), ["unrecorded", "unrecorded"]);
+}
+
+// Not recorded apart from zero in the dollars too: a kind no request names has no dollars.
+{
+  const m = sessionModel({ kept: { summary: { ...FULL, known: { ...ALL_KNOWN, write: false }, totals: { ...FULL.totals, write1h: 0 } }, fail: null } }, t, NOW_S);
+  assert.match(m.fresh.tip, /writes not recorded · output \$/);
+}
+
+// One of a thing in the singular, from the number before it is grouped.
+{
+  const one = { ...FULL, requests: 1, per: 1, compacted: 1, sub: { files: 1, requests: 1, tokens: 1, cost: null }, hints: { cold: { count: 1, tokens: 5000, cost: null } },
+    bars: [peakBar(1, 1)], spans: [[at(21, 0), at(21, 0), 1]], outputs: [request({ n: 1, output: 1, tokens: 1 })] };
+  const m = sessionModel({ kept: { summary: one, fail: null }, bar: { row: "output", i: 0 } }, t, NOW_S);
+  assert.deepEqual([m.chart.title, m.chart.legend, m.chart.subTip], ["Main thread: 1 request", "1 compaction", "1 sub-agent · 1 request · 1 token"]);
+  assert.match(m.chart.axis.text, /Output 1 token$/);
+  assert.match(m.lists[1].rows[0].tip, /output 1 token\nwhole request 1 token/);
+  assert.match(m.lists[0].tip, /^Once a request/);
+  assert.equal(popupHead(null, { totals: { tokens: 1, cost: null } }, t).total, "1 token");
+  assert.equal(sessionModel({ kept: { summary: { ...one, requests: 1200 }, fail: null } }, t, NOW_S).chart.title, "Main thread: 1,200 requests");
+  const rewrite = (context) => sessionModel({ kept: { summary: { ...FULL, context }, fail: null } }, t, NOW_S).cache.tip.split("\n")[1];
+  assert.deepEqual([rewrite(1), rewrite(1200)], ["Written again once it expires: about $1.26 for the cache write alone (1 token)", "Written again once it expires: about $1.26 for the cache write alone (1K tokens)"]);
 }
 
 // A session on another machine whose clock is two hours behind this computer's: the helper counts
@@ -242,98 +389,8 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   };
   const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1", kind: "claude" }, null);
   assert.equal(kept.fail, null);
-  assert.equal(sessionModel({ kept }, t, here + 60000).stats[1].value, "$1.00/h");
+  assert.match(sessionModel({ kept }, t, here + 60000).chart.tip, / · \$1\.00 in the last hour$/);
 }
-
-// A priced summary: four numbers over a line of the requests, the average and the last
-// compaction's sizes, and the sub-agents; the chart's scale is the tallest bar's sum, its ends
-// the first and the last request's times, the bar after a compaction marked and named in the
-// legend, the bar under the pointer read out in the axis's place; the mix by money, largest
-// first, with the cache gone cold as a share of the total under it; the three costliest requests
-// with their time and why; the largest tool result on one line, all of them in its tooltip.
-{
-  const at = (h, m) => new Date(2026, 11, 1, h, m).getTime();
-  const now = at(23, 20);
-  const row = (over) => ({ n: 9, at: at(21, 26), model: "claude-opus-5-5", cost: 1, parts: { input: 0.01, write: 0.1, read: 0.4, output: 0.05 }, after: false, cold: false, tokens: 0, input: 1000, write: 12000, read: 400000, output: 2500, ...over });
-  // The last hour as of the run, ten minutes before now: slots 50 and up are past now's hour.
-  const minutes = Array(60).fill(0);
-  minutes[0] = 0.25; minutes[49] = 0.5; minutes[50] = 4;
-  const summary = {
-    requests: 8, priced: true, unit: "cost", per: 2, bars: [0.5, 2, 1, 0.25], first: at(20, 50), last: at(23, 10),
-    spans: [[at(20, 50), at(20, 55), 2], [at(21, 0), at(21, 10), 2], [at(22, 0), at(22, 30), 2], [at(23, 0), at(23, 10), 2]],
-    totals: { input: 3000, write5m: 0, write1h: 200000, read: 700000, output: 97000, tokens: 1000000, cost: 4 },
-    costs: { input: 0.01, write: 1.2, read: 2.4, output: 0.39 },
-    main: { tokens: 990000, cost: 3.75 }, sub: { files: 2, requests: 5, tokens: 10000, cost: 0.5 },
-    top: [
-      row({ cost: 1.46, after: true, parts: { input: 0, write: 1.4, read: 0, output: 0.06 }, write: 290000, read: 0 }),
-      row({ cost: 0.844, parts: { input: 0.004, write: 0.8, read: 0, output: 0.04 }, write: 100000, read: 0, cold: true }),
-      row({ cost: 0.362, parts: { input: 0.002, write: 0.32, read: 0.02, output: 0.02 }, write: 40000, read: 100000 }),
-      row({ cost: 0.451, parts: { input: 0.001, write: 0.05, read: 0.1, output: 0.3 }, output: 15000 }),
-      row({ cost: 0.56 }),
-    ],
-    tools: [{ name: "Read", chars: 45000, at: at(21, 26), n: 12, sub: false }, { name: "Grep", chars: 12000, at: at(21, 27), n: null, sub: true }],
-    compactions: [{ at: at(22, 0), n: 4, trigger: "auto", pre: 371000, post: 42000 }], compacted: 3, marks: [false, false, true, false],
-    hints: { cold: { count: 4, tokens: 497000, cost: 0.152 }, repeated: [{ name: "Read", chars: 45000, count: 3 }] }, model: "claude-opus-5-5",
-    context: 372000, recent: { at: now - 600000, minutes },
-  };
-  const m = sessionModel({ kept: { summary, fail: null } }, t, now);
-  assert.deepEqual(m.stats, [{ value: "$4.00", label: "total" }, { value: "$0.75/h", label: "last hour" }, { value: "78%", label: "cache hits" }, { value: "372K", label: "context now · 3 compactions" }],
-    "hits: read 700K of 903K sent; the hour: the slots within an hour of now");
-  assert.equal(m.line, "8 requests · $0.47 a request on average · last compaction 371K → 42K · 2 sub-agents $0.50");
-  assert.deepEqual([m.chart.title, m.chart.note, m.chart.scale, m.chart.axis], ["Cost per request", "2 requests a bar", "$2.00", { from: "20:50", to: "23:10" }]);
-  assert.deepEqual(m.chart.bars.map((bar) => [bar.share, bar.marked, bar.on]), [[0.25, false, false], [1, false, false], [0.5, true, false], [0.125, false, false]], "requests 5 and 6 come right after the compaction");
-  assert.equal(m.chart.legend, "after a compaction");
-  const over = sessionModel({ kept: { summary, fail: null }, bar: 2 }, t, now);
-  assert.deepEqual(over.chart.axis, { text: "22:00–22:30 · 2 requests · $1.00 · after a compaction" }, "the bar under the pointer, read out");
-  assert.deepEqual(over.chart.bars.map((bar) => bar.on), [false, false, true, false]);
-  assert.deepEqual(sessionModel({ kept: { summary, fail: null }, bar: 1 }, t, now).chart.axis, { text: "21:00–21:10 · 2 requests · $2.00" });
-  assert.deepEqual(sessionModel({ kept: { summary, fail: null }, bar: 9 }, t, now).chart.axis, { from: "20:50", to: "23:10" }, "a bar gone from a new answer reads nothing");
-  assert.equal(m.mix.title, "Cost mix");
-  assert.deepEqual(m.mix.parts.map((one) => [one.kind, one.share, one.words]), [["read", 0.6, "cache read $2.40 60%"], ["write", 0.3, "cache write $1.20 30%"], ["output", 0.0975, "output $0.39 10%"], ["input", 0.0025, "input $0.01 0%"]]);
-  assert.deepEqual(m.mix.savings, { lines: ["The cache went cold 4 times: 497K tokens written again, $0.15 (3.8% of the total)", "Read returned the same 45K characters 3 times"], none: false });
-  assert.equal(m.top.title, "Costliest requests");
-  assert.deepEqual(m.top.rows, [
-    { time: "21:26", left: "after a compaction", right: "$1.46" },
-    { time: "21:26", left: "cache written again 100K", right: "$0.84" },
-    { time: "21:26", left: "cache write 40K", right: "$0.36" },
-  ], "the three costliest; after a compaction; else a write of half the cost or more, written again when the helper says the cache went cold before it");
-  // The same write with no request before it, or one whose cache was still warm: a write.
-  const first = sessionModel({ kept: { summary: { ...summary, top: [{ ...summary.top[1], cold: false }] }, fail: null } }, t, now);
-  assert.equal(first.top.rows[0].left, "cache write 100K");
-  assert.deepEqual(m.tools, { line: "Largest tool result: Read 45K chars · 1 more", tip: "Read · 21:26 · 45K chars\nGrep · sub-agent · 21:27 · 12K chars" });
-  // The reasons past the three shown, as the helper's top list holds five.
-  const rest = sessionModel({ kept: { summary: { ...summary, top: summary.top.slice(3) }, fail: null } }, t, now);
-  assert.deepEqual(rest.top.rows.map((one) => one.left), ["output 15K", "context 413K"], "else the output when it costs most; else the context");
-
-  // Over two days every time says its day by word.
-  const two = { ...summary, first: at(23, 50) - 86400000, spans: [[at(23, 50) - 86400000, at(0, 30), 2], ...summary.spans.slice(1)] };
-  const late = sessionModel({ kept: { summary: two, fail: null }, bar: 0 }, t, now);
-  assert.deepEqual([late.chart.axis, sessionModel({ kept: { summary: two, fail: null } }, t, now).chart.axis.from], [{ text: "yesterday 23:50–00:30 · 2 requests · $0.50" }, "yesterday 23:50"]);
-  assert.deepEqual(sessionModel({ kept: { summary, fail: null } }, t, now + 86400000).top.rows[0].time, "yesterday 21:26");
-
-  // The same in Korean, a sub-agent's requests only in the main record, a compaction without sizes.
-  const ko = translator("ko");
-  const k = sessionModel({ kept: { summary: { ...summary, sub: { files: 0, requests: 5, tokens: 10000, cost: 0.5 }, compactions: [{ ...summary.compactions[0], pre: 0, post: 0 }] }, fail: null }, bar: 2 }, ko, now);
-  assert.deepEqual(k.stats.map((one) => one.label), ["총액", "최근 1시간", "캐시 적중", "지금 컨텍스트 · 압축 3번"]);
-  assert.equal(k.stats[1].value, "$0.75/시간");
-  assert.equal(k.line, "요청 8개 · 요청당 평균 $0.47 · 하위 에이전트 요청 5개 $0.50");
-  assert.deepEqual([k.chart.title, k.chart.note, k.chart.legend, k.mix.title], ["요청별 금액", "막대마다 요청 2개", "압축 직후", "금액 구성"]);
-  assert.deepEqual(k.chart.axis, { text: "22:00–22:30 · 요청 2개 · $1.00 · 압축 직후" });
-  assert.deepEqual(k.mix.parts.map((one) => one.words), ["캐시 읽기 $2.40 60%", "캐시 쓰기 $1.20 30%", "출력 $0.39 10%", "입력 $0.01 0%"]);
-  assert.equal(k.mix.savings.lines[0], "캐시가 4번 식어 497K 토큰을 다시 썼습니다: $0.15(전체의 3.8%)");
-  assert.deepEqual(k.top.rows.map((one) => one.left), ["압축 직후", "캐시 다시 쓰기 100K", "캐시 쓰기 40K"]);
-  assert.deepEqual(k.tools, { line: "가장 큰 도구 결과 Read 45K자 외 1개", tip: "Read · 21:26 · 45K자\nGrep · 하위 에이전트 · 21:27 · 12K자" });
-  const sized = sessionModel({ kept: { summary, fail: null } }, ko, now);
-  assert.equal(sized.line, "요청 8개 · 요청당 평균 $0.47 · 마지막 압축 371K → 42K · 하위 에이전트 2개 $0.50");
-  const days = sessionModel({ kept: { summary: two, fail: null } }, ko, now);
-  assert.deepEqual(days.chart.axis, { from: "어제 23:50", to: "23:10" });
-  // One tool result: no "more".
-  assert.equal(sessionModel({ kept: { summary: { ...summary, tools: summary.tools.slice(0, 1) }, fail: null } }, ko, now).tools.line, "가장 큰 도구 결과 Read 45K자");
-
-  // No month or day of the month anywhere on the tab, in either language.
-  for (const one of [m, over, late, k, days]) assert.doesNotMatch(JSON.stringify(one), /Dec \d|12월|월 \d+일/);
-}
-
 
 // The usage tabs. Sums are [tokens, dollars, tokens without a list price].
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
@@ -891,35 +948,6 @@ const rowsOf = (m) => m.sums.rows;
   const sessions = [{ ...USAGE.sessions[0], start: evening.getTime() }];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, sessions } }) }, t, NOW);
   assert.match(m.sessions.rows[0].tip, / · started yesterday 21:26 · /);
-}
-
-// A costly request with a price says why from its own dollars, also in a session where another
-// request had no price (ranked by tokens): cheap cache reads don't outweigh its output.
-{
-  const at = new Date(2026, 11, 1, 9, 5).getTime();
-  const summary = {
-    requests: 2, priced: false, unit: "tokens", per: 1, bars: [303000, 40], spans: [[at, at, 1], [at + 60000, at + 60000, 1]], first: at, last: at + 60000, marks: [false, false],
-    totals: { input: 5, write5m: 0, write1h: 0, read: 300030, output: 3005, tokens: 303040, cost: null }, costs: null, main: { tokens: 303040, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top: [{ n: 1, at, model: "claude-opus-5-5", cost: 1.2, parts: { input: 0, write: 0, read: 0.3, output: 0.9 }, after: false, tokens: 303000, input: 0, write: 0, read: 300000, output: 3000 },
-      { n: 2, at: at + 60000, model: "x", cost: null, parts: null, after: false, tokens: 40, input: 5, write: 0, read: 30, output: 5 }],
-    tools: [], compactions: [], compacted: 0, hints: { cold: null, repeated: [] }, model: "x", context: 35, recent: { at, minutes: Array(60).fill(0) },
-  };
-  const m = sessionModel({ kept: { summary, fail: null } }, t, at + 120000);
-  assert.deepEqual(m.top.rows.map((row) => row.left), [t("status.agent.why.output", { tokens: "3K" }), t("status.agent.why.context", { tokens: "35" })]);
-}
-
-// A bar is marked by the requests it holds (the helper's marks), not by the compactions the
-// summary lists: those are the last few, and the last of them may have no request after it.
-{
-  const at = new Date(2026, 11, 1, 9, 5).getTime();
-  const summary = {
-    requests: 3, priced: false, unit: "tokens", per: 1, bars: [10, 20, 30], spans: [[at, at, 1], [at, at, 1], [at, at, 1]], first: at, last: at, marks: [true, false, false],
-    totals: { input: 60, write5m: 0, write1h: 0, read: 0, output: 0, tokens: 60, cost: null }, costs: null, main: { tokens: 60, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-    top: [], tools: [], compactions: [{ at, n: 3, trigger: "auto", pre: 0, post: 0 }], compacted: 2, hints: { cold: null, repeated: [] }, model: "x", context: 10, recent: { at, minutes: Array(60).fill(0) },
-  };
-  const m = sessionModel({ kept: { summary, fail: null }, bar: 0 }, t, at);
-  assert.deepEqual(m.chart.bars.map((bar) => bar.marked), [true, false, false]);
-  assert.match(m.chart.axis.text, / · after a compaction$/);
 }
 
 console.log("ok");

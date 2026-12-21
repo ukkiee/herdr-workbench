@@ -28,7 +28,8 @@ import { readerByKey } from "../domain/agent-readers.js";
 // The longest a remote read is waited for, by Herdr's timeout and by the copy's clock.
 export const REMOTE_MS = 5000;
 
-// Run as `sh -c REMOTE_SCRIPT sh <pid> <max> <back>` on the machine. For each account folder whose
+// Run as `sh -c REMOTE_SCRIPT sh <pid> <max> <back>` on the machine. First "@@clock <seconds>", the
+// machine's time (date +%s): its record's times are by its own clock. For each account folder whose
 // sessions/<pid>.json exists (one per real path, the first in name order): a line
 // "@@session<TAB><folder><TAB><record or ->" and the session file on one line (its first 16 KiB).
 // Then, for the one of those that names the pid and was updated last (updatedAt, else startedAt;
@@ -38,7 +39,8 @@ export const REMOTE_MS = 5000;
 // against the batch's bytes.
 export const REMOTE_SCRIPT = [
   "pid=$1; max=$2; back=$3; nl='",
-  "'; seen=$nl; spent=0; when=-1; pick_d=; pick_j=; LC_ALL=C; export LC_ALL",
+  "'; seen=$nl; spent=32; when=-1; pick_d=; pick_j=; LC_ALL=C; export LC_ALL",
+  "printf '@@clock %s\\n' \"$(date +%s)\"",
   ...ANSWER_SH,
   `for d in "$HOME"/${readerByKey("claude").folder}*; do`,
   "  f=$d/sessions/$pid.json",
@@ -104,7 +106,23 @@ export async function readRemoteAgent(port, state, agent, machine) {
   const found = sessionOf(read.stdout, next.pid);
   if (!found) return { ...next, session: null, record: null };
   if (found.said.failed) return { ...next, fail: failure(machine, `cannot read ${found.session.path} whole`) };
-  return { ...next, session: found.session, record: { last: lastOf(found.said) } };
+  return { ...next, session: found.session, record: { last: onThisClock(lastOf(found.said), clockOf(read.stdout), port.now()) } };
+}
+
+// clockOf(stdout) → the machine's time REMOTE_SCRIPT printed first, ms, or null when it printed none.
+function clockOf(stdout) {
+  const told = /^@@clock (\d+)\n/.exec(String(stdout ?? ""));
+  return told ? Number(told[1]) * 1000 : null;
+}
+
+// onThisClock(last, there, here) → last with its times moved by how far the machine's clock (there,
+// as it ran) is from this computer's (here, when its answer came), so its cache is timed by this
+// computer's clock: off by up to a second (date's) and how long the exec took. As it was when the
+// machine told no time.
+function onThisClock(last, there, here) {
+  if (!last || there === null) return last;
+  const shift = here - there;
+  return { ...last, at: last.at + shift, cacheFrom: last.cacheFrom + shift };
 }
 
 // lastOf(said) → takeRecord's last of the response answerOf found, or null.

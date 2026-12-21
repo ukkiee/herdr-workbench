@@ -423,52 +423,54 @@ export default class Budget extends View {
 }
 `;
 
-// The Agent popup's This session tab at its fullest: BARS bars (a session of thousands of requests
-// summed in runs over two days, so times carry their day's word), marked bars with the legend, the
-// pointer on a marked bar, the money mix, the costliest requests with their reasons, five tool
-// results in one row's tooltip, and the cold cache with the repeated results. For a Codex session
-// ("codex"), the same in tokens: no money, no cold cache, the context out of the model's window.
-// For an OpenCode session ("opencode"), in tokens too, with sub-agents' sessions and no repeated
-// results. For a Pi session ("pi"), in tokens with both cache lifetimes written, the repeated results
-// and the Claude model's window.
+// The Agent popup's This session tab at its fullest: BARS bars in each of the chart's two rows (a
+// session of thousands of requests summed in runs over two days, so times carry their day's word),
+// marked bars with the legend, the pointer on a marked bar, the context and the cache from the
+// Status bar's read, the new tokens' band, sub-agents apart, TOP rows in each list with their
+// reasons, and dollars in the tooltips. For a Codex session ("codex"), in tokens: no cache writes
+// recorded, no cache lifetime, the context out of the model's window. For an OpenCode session
+// ("opencode") and a Pi session ("pi"), in tokens with the Claude model's window.
 const agentPopupHarness = (agent) => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { agentPopupElement } from "./adapters/in/dialogs/view-agent-popup.js";
 import { sessionModel, popupHead, agentTabs } from "./adapters/in/logic/agent-popup-model.js";
-import { BARS, TOP, REPEATS } from "./core/app/session-helper.js";
+import { BARS, TOP } from "./core/app/session-helper.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const T0 = 1765000000000;
+const peak = (tokens, at, after) => [tokens, at, after];
+const request = (i, over) => ({ n: 100 * i + 7, at: T0 + i * 60000, after: i === 0, cold: i === 1, input: 1000, write: 380000 - i * 10000, read: 0, output: 9000 - i * 1000, tokens: 400000, cost: 3 - i / 2, ...over });
 const SUMMARY = {
-  requests: 4800, priced: true, unit: "cost", per: 80, bars: Array.from({ length: BARS }, (_, i) => 0.5 + (i % 7) / 3), first: T0, last: T0 + 30 * 3600000,
+  requests: 4800, unit: "cost", per: 80, first: T0, last: T0 + 30 * 3600000,
+  bars: Array.from({ length: BARS }, (_, i) => ({ write: peak(20000 + (i % 7) * 50000, T0 + i * 1800000, i % 3 === 1), output: peak(1000 + (i % 5) * 2000, T0 + i * 1800000 + 60000, false) })),
+  spans: Array.from({ length: BARS }, (_, i) => [T0 + i * 1800000, T0 + i * 1800000 + 1700000, 80]),
+  writes: Array.from({ length: TOP }, (_, i) => request(i)),
+  outputs: Array.from({ length: TOP }, (_, i) => request(i, { after: false, cold: false })),
   totals: { input: 120000, write5m: 2000, write1h: 4100000, read: 98000000, output: 1500000, tokens: 103722000, cost: 92.41 },
   costs: { input: 0.48, write: 32.81, read: 19.6, output: 39.52 },
   main: { tokens: 90000000, cost: 80.1 }, sub: { files: 12, requests: 640, tokens: 13722000, cost: 12.31 },
-  top: Array.from({ length: TOP }, (_, i) => ({ n: 100 * i + 7, at: T0 + i * 60000, model: "claude-opus-5-5", cost: 3 - i / 2, parts: { input: 0.01, write: 2.8 - i / 2, read: 0, output: 0.18 }, after: i === 0,
-    tokens: 400000, input: 1000, write: 380000, read: 0, output: 9000 })),
-  tools: Array.from({ length: TOP }, (_, i) => ({ name: i % 2 ? "mcp__a_long_server_name__a_long_tool_name" : "Read", chars: 3500000 - i * 100000, at: T0, n: i % 2 ? null : 40 * i + 3, sub: i % 2 === 1 })),
   compactions: Array.from({ length: 20 }, (_, i) => ({ at: T0, n: 240 * i + 100, trigger: "auto", pre: 390000, post: 32000 })), compacted: 31,
-  hints: { cold: { count: 14, tokens: 5200000, cost: 41.6, priced: true, largest: { n: 1201, tokens: 390000, gap: 9000000 } },
-    repeated: [{ name: "mcp__a_long_server_name__a_long_tool_name", chars: 45000, count: 9 }, { name: "Grep", chars: 22000, count: 4 }].slice(0, REPEATS) },
-  model: "claude-opus-5-5", context: 372000, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
-  spans: Array.from({ length: BARS }, (_, i) => [T0 + i * 1800000, T0 + i * 1800000 + 1700000, 80]), marks: Array.from({ length: BARS }, (_, i) => i % 3 === 1),
+  hints: { cold: { count: 14, tokens: 5200000, cost: 41.6 } }, known: { input: true, write: true, read: true, output: true },
+  model: "claude-opus-5-5", context: 372000, window: 1000000, compactAt: 400000, recent: { at: T0 + 30 * 3600000, minutes: Array.from({ length: 60 }, (_, i) => i / 10) },
+  ttl: "1h", requested: null, rewrite: { "5m": 1.86, "1h": 2.976 },
 };
+const NOW = T0 + 30 * 3600000 + 600000;
+const FACTS = { model: "claude-opus-5-5", ttl: "1h", until: NOW + 1800000, at: NOW - 60000 };
+const unpriced = (one) => ({ ...one, cost: null });
 const CODEX = {
-  ...SUMMARY, priced: false, unit: "tokens", bars: SUMMARY.bars.map((one) => Math.round(one * 400000)), totals: { ...SUMMARY.totals, write1h: 0, cost: null }, costs: null,
+  ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, write5m: 0, write1h: 0, cost: null }, costs: null,
   main: { tokens: SUMMARY.totals.tokens, cost: null }, sub: { files: 0, requests: 0, tokens: 0, cost: null },
-  top: SUMMARY.top.map((one) => ({ ...one, model: "gpt-test-1", cost: null, parts: null })), tools: SUMMARY.tools.map((one) => ({ ...one, sub: false })),
-  compactions: SUMMARY.compactions.map((one) => ({ ...one, trigger: null, pre: 0, post: 0 })), hints: { cold: null, repeated: SUMMARY.hints.repeated },
-  model: "gpt-test-1", context: 234829, window: 258400, recent: { ...SUMMARY.recent, minutes: SUMMARY.recent.minutes.map((one) => one * 100000) },
+  writes: [], outputs: SUMMARY.outputs.map(unpriced), known: { ...SUMMARY.known, write: false },
+  compactions: SUMMARY.compactions.map((one) => ({ ...one, trigger: null, pre: 0, post: 0 })), hints: { cold: null },
+  model: "gpt-test-1", context: 234829, window: 258400, compactAt: null, ttl: null, rewrite: null, recent: { ...SUMMARY.recent, minutes: SUMMARY.recent.minutes.map((one) => one * 100000) },
 };
 const OPENCODE = {
-  ...CODEX, sub: { files: 12, requests: 640, tokens: 13722000, cost: null }, hints: { cold: null, repeated: [] },
-  top: CODEX.top.map((one) => ({ ...one, model: "claude-opus-5-5" })), model: "claude-opus-5-5", context: 372000, window: 1000000,
+  ...SUMMARY, unit: "tokens", totals: { ...SUMMARY.totals, cost: null }, costs: null, main: { tokens: SUMMARY.totals.tokens, cost: null }, sub: { ...SUMMARY.sub, cost: null },
+  writes: SUMMARY.writes.map(unpriced), outputs: SUMMARY.outputs.map(unpriced), hints: { cold: null }, window: 1000000, compactAt: null, ttl: null, rewrite: null, recent: CODEX.recent,
 };
-const PI = {
-  ...CODEX, totals: { ...SUMMARY.totals, cost: null }, top: CODEX.top.map((one) => ({ ...one, model: "claude-opus-5-5" })),
-  model: "claude-opus-5-5", context: 372000, window: 1000000,
-};
+const PI = { ...OPENCODE, sub: CODEX.sub };
 const SHOWN = ${agent === "codex" ? "CODEX" : agent === "opencode" ? "OPENCODE" : agent === "pi" ? "PI" : "SUMMARY"};
+const SHOWN_FACTS = ${agent === "codex" ? "{ model: \"gpt-test-1\", ttl: null, until: null, at: NOW }" : agent === "claude" ? "FACTS" : "null"};
 const HEAD = ${agent === "codex"
   ? '{ name: "gpt-test-1", effort: "xhigh", agent: "Codex", icon: null, tint: true, version: "0.180.0", tokens: 103722000, cost: null }'
   : agent === "opencode" ? '{ name: "Opus 5.5", effort: "high", agent: "OpenCode", icon: null, tint: true, version: null, tokens: 103722000, cost: null }'
@@ -480,10 +482,12 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const body = sessionModel({ noNode: null, none: null, kept: { summary: SHOWN, fail: null }, bar: 20 }, tr, T0 + 31 * 3600000);
+    const pointed = SHOWN.known.write ? "write" : "output";
+    const body = sessionModel({ noNode: null, none: null, kept: { summary: SHOWN, fail: null }, bar: { row: pointed, i: 19 }, facts: SHOWN_FACTS }, tr, NOW);
     if (!body.chart.axis.text) throw new Error("the pointer's bar wasn't read out");
     agentPopupElement(t, { head: popupHead(HEAD, SHOWN, tr), icon: HEAD, tabs: agentTabs("session", null, tr), body }, "JetBrains Mono", () => {});
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${body.chart.bars.length} items\`);
+    const bars = body.chart.rows.reduce((sum, row) => sum + row.bars.length, 0);
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${bars} items\`);
   }
 }
 `;
