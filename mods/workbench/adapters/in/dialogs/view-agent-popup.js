@@ -37,7 +37,7 @@ import { readAccounts } from "../../../core/app/agent-accounts.js";
 import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-index.js";
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
-import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, BAR_KEYS, chartLanes, startBar, walkedLane, stepBar, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
+import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, BAR_KEYS, chartLanes, startBar, walkedLane, walkedBar, stepBar, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
   usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
@@ -119,8 +119,11 @@ export default class AgentPopup {
     // The bar lit in the shown tab's chart (sameBar's), or null, and what lit it: "pointer" or "keys".
     this.bar = null;
     this.barBy = null;
-    // Whether the keyboard walks the shown chart's bars (Tab) rather than the tabs.
+    // Whether the keyboard walks the shown chart's bars (Tab) rather than the tabs, and the bar the
+    // walk stands on (sameBar's). That one outlives the lit bar: the pointer leaving the chart
+    // clears the lit bar, and the keys go on from the walk's.
     this.walking = false;
+    this.walkAt = null;
     // What an earlier popup kept for this session, drawn at once and read again by the first run
     // (agent-popup-model.js nextRun). Its stamp is left behind: the stamp sees sub-agent records
     // only by count, total size and newest time, so a popup's first run reads the records whole,
@@ -290,16 +293,20 @@ export default class AgentPopup {
     this.tab = id;
     this.bar = null;
     this.walking = false;
+    this.walkAt = null;
     cx.notify();
     this.tick(cx);
   }
 
   // The pointer came onto a bar (Today: its index; This session: { row, i }) or left the chart
   // (null): drawn again only when that changes, so resting on a bar draws nothing.
+  // The pointer owns the bar it is on even when the keys lit that one already, so ending the walk
+  // leaves it lit; the walk goes on from it.
   point(bar, cx) {
+    this.barBy = "pointer";
+    if (this.walking && bar !== null) this.walkAt = bar;
     if (sameBar(this.bar, bar)) return;
     this.bar = bar;
-    this.barBy = "pointer";
     cx.notify();
   }
 
@@ -311,18 +318,21 @@ export default class AgentPopup {
     if (keystroke === "tab" || keystroke === "shift-tab") {
       if (this.walking) {
         this.walking = false;
+        this.walkAt = null;
         if (this.barBy === "keys") this.bar = null;
       } else {
         if (keystroke === "shift-tab" || lanes.length === 0) return false;
         this.walking = true;
         this.bar = startBar(lanes);
+        this.walkAt = this.bar;
         this.barBy = "keys";
       }
       cx.notify();
       return true;
     }
     if (this.walking && BAR_KEYS.includes(keystroke)) {
-      const next = stepBar(lanes, this.bar, keystroke);
+      const next = stepBar(lanes, this.walkAt, keystroke);
+      this.walkAt = next;
       if (!sameBar(next, this.bar)) {
         this.bar = next;
         this.barBy = "keys";
@@ -377,15 +387,28 @@ export default class AgentPopup {
     const now = this.port.now();
     const shown = this.tab === "session" ? null : usageShown(this, statusFolders().folders, now);
     if (shown && cx) this.dayEnds(cx, shown.usage, now);
-    const body = this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
+    const bodyOf = () => (this.tab === "session" ? sessionModel({ noNode: this.noNode, none: this.target.none ?? null, kept: this.kept, bar: this.bar }, t, now)
       : this.tab === "today" ? todayModel({ noNode: this.noNode, usage: shown.usage, bar: this.bar, home: this.home }, t, now)
-        : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now());
+        : accountsModel({ noNode: this.noNode, usage: shown.usage, limits: shown.limits, home: this.home }, t, this.port.now()));
+    let body = bodyOf();
+    // A tab drawn without bars (its first read, a failure, a chart of none) ends the walk, and the
+    // bar the keys lit goes with it, so the next summary doesn't light it with no pointer there.
+    // While the walk goes on, a summary of fewer bars brings its bar back into its row.
+    const lanes = chartLanes(body);
+    if (lanes.length === 0) {
+      this.walking = false;
+      this.walkAt = null;
+      if (this.barBy === "keys") this.bar = null;
+    } else if (this.walking) {
+      this.walkAt = walkedBar(lanes, this.walkAt);
+      if (this.barBy === "keys" && !sameBar(this.walkAt, this.bar)) {
+        this.bar = this.walkAt;
+        body = bodyOf();
+      }
+    }
     this.turnAt = this.tab === "accounts" || this.tab === "session" ? body.turn ?? null : null;
     const summary = headSummary({ tab: this.tab, summary: this.kept?.summary ?? null, recalled: this.recalledSummary });
-    // A tab drawn without bars (its first read, a failure, a chart of none) ends the walk.
-    const lanes = chartLanes(body);
-    if (lanes.length === 0) this.walking = false;
-    const walk = this.walking ? lanes[Math.max(0, walkedLane(lanes, this.bar))].row : undefined;
+    const walk = this.walking ? lanes[walkedLane(lanes, this.walkAt)].row : undefined;
     const model = { head: popupHead(this.head, summary, t), icon: this.head, tabs: agentTabs(this.tab, this.noNode, t), body, marks: agentMarks(), walk };
     return agentPopupElement(theme(), model, settings()?.font_family, (id, cx) => this.pick(id, cx), (bar, cx) => this.point(bar, cx))
       .track_focus(this.handle)

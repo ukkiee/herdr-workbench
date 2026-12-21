@@ -102,24 +102,34 @@ export function startBar(lanes) {
   return lanes.length ? barOf(lanes[0], lanes[0].count - 1) : null;
 }
 
-// walkedLane(lanes, bar) → the index in lanes of bar's lane, or -1 when bar is none of their bars
-// (null, a bar past the end after a new summary, the other tab's kind).
+// walkedLane(lanes, bar) → the index in lanes of bar's lane: its row's, or the first lane when that
+// row has no bars now (the other tab's kind, a row a new summary left empty); -1 without lanes.
 export function walkedLane(lanes, bar) {
+  if (lanes.length === 0) return -1;
   const row = bar !== null && typeof bar === "object" ? bar.row : null;
-  const i = typeof bar === "number" ? bar : bar?.i;
-  const lane = lanes.findIndex((one) => one.row === row);
-  return lane >= 0 && Number.isInteger(i) && i >= 0 && i < lanes[lane].count ? lane : -1;
+  return Math.max(0, lanes.findIndex((one) => one.row === row));
 }
 
-// stepBar(lanes, bar, key) → the bar key (one of BAR_KEYS) moves to: ←/→ one bar, Home/End the
-// first and the last, ↑/↓ the same column of the lane above or below; bar itself at an end (no
-// wrapping). From no bar of the lanes (the pointer left the chart), any of them lights startBar.
-// A TypeError for another key.
+// walkedBar(lanes, bar) → bar kept on lanes: in walkedLane's lane, at its index brought into that
+// lane (a new summary may group the requests into fewer bars). null without lanes or without bar.
+export function walkedBar(lanes, bar) {
+  const lane = walkedLane(lanes, bar);
+  if (lane < 0 || bar === null || bar === undefined) return null;
+  const i = typeof bar === "number" ? bar : bar.i;
+  const last = lanes[lane].count - 1;
+  return barOf(lanes[lane], Number.isInteger(i) ? Math.min(last, Math.max(0, i)) : last);
+}
+
+// stepBar(lanes, bar, key) → the bar key (one of BAR_KEYS) moves to from bar as walkedBar keeps it:
+// ←/→ one bar, Home/End the first and the last of its lane, ↑/↓ the same column of the lane above
+// or below; that bar itself at an end (no wrapping). From no bar, startBar. A TypeError for
+// another key.
 export function stepBar(lanes, bar, key) {
   if (!BAR_KEYS.includes(key)) throw new TypeError("not a bar key: " + String(key));
-  const lane = walkedLane(lanes, bar);
-  if (lane < 0) return startBar(lanes);
-  const i = typeof bar === "number" ? bar : bar.i;
+  const at = walkedBar(lanes, bar);
+  if (at === null) return startBar(lanes);
+  const lane = walkedLane(lanes, at);
+  const i = typeof at === "number" ? at : at.i;
   const last = lanes[lane].count - 1;
   if (key === "up" || key === "down") {
     const next = Math.min(lanes.length - 1, Math.max(0, lane + (key === "up" ? -1 : 1)));
@@ -383,7 +393,9 @@ function chartPart(summary, bar, when, now, t) {
     tip.push(t("status.agent.averages", { average, hour: amountOf(hour, unit) }));
   }
   const last = summary.compactions[summary.compactions.length - 1];
-  tip.push(t("status.agent.chartKeys"));
+  // ↑/↓ only change the row where the keyboard has another row to go to.
+  const lanes = chartLanes({ kind: "summary", chart: { rows } }).length;
+  tip.push([t("status.usage.chartKeys"), lanes > 1 ? t("status.agent.rowKeys") : null].filter(Boolean).join(" · "));
   const legendTip = [t("status.agent.markTip")];
   if (last?.pre && last?.post) legendTip.push(t("status.agent.lastCompaction", { pre: compact(last.pre), post: compact(last.post) }));
   const subAmount = sub.cost === null ? tokenWords(sub.tokens, t) : t("status.agent.total", { n: sub.tokens, tokens: compact(sub.tokens), cost: money(sub.cost) });

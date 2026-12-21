@@ -146,13 +146,13 @@ function busStandIn() {
 }
 const bus = busStandIn();
 function host() {
-  const h = { tasks: [], timers: [], notified: 0 };
+  const h = { tasks: [], timers: [], notified: 0, stopped: 0 };
   h.cx = new Proxy({}, {
     get: (_t, k) => {
       if (k === "spawn") return (fn) => { h.tasks.push(fn(h.cx)); return ANY; };
       if (k === "notify") return () => { h.notified++; };
       if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return ANY; } };
-      if (k === "stop_propagation") return () => {};
+      if (k === "stop_propagation") return () => { h.stopped++; };
       return k === "then" ? undefined : ANY;
     },
   });
@@ -326,7 +326,7 @@ let spec;
   assert.deepEqual(one(drawn, "agent-popup-total").calls.tooltip, ["$6.50 at API list prices"]);
   assert.match(one(drawn, "agent-fresh~title").calls.tooltip[0], /\$2\.60 at API list prices/);
   assert.match(one(drawn, "agent-read~title").calls.tooltip[0], /\$3\.90 at API list prices/);
-  assert.match(one(drawn, "agent-chart~title").calls.tooltip[0], /\$0\.07 a request on average · \$0\.50 in the last hour/);
+  assert.match(one(drawn, "agent-chart~title").calls.tooltip[0], /\$0\.07 a request on average · \$0\.50 in the last hour\nTab: read the bars by keyboard · ←\/→: move · ↑\/↓: other row$/);
   assert.match(one(drawn, "agent-list-write-0").calls.tooltip[0], /whole request 300,000 tokens · \$1\.20$/);
   assert.ok(one(drawn, "agent-cache~title").calls.tooltip[0].startsWith("Assumed kept for 1 hour from the last request"));
   assert.equal(one(drawn, "agent-context~title").calls.tooltip[0], "30.0% of the window used · the line marks where it's expected to compact on its own, 400K");
@@ -528,15 +528,20 @@ let spec;
   const axis = () => textOf(one(popup.render(h.cx), "agent-chart-axis"));
   const read = (i, words) => new Date(T0 + i * 400 + (words.startsWith("Output") ? 200 : 0)).toTimeString().slice(0, 5) + " · " + words;
   const framed = (id) => find(one(popup.render(h.cx), id), "agent-chart-walk").length;
+  const lit = () => find(popup.render(h.cx), "agent-col-").filter((n) => n.calls.bg?.[0] === COLORS.hover).map((n) => n.calls.id[0]);
 
   assert.deepEqual(shown(), ["agent-tab-session"]);
   key("left");
   assert.deepEqual(shown(), ["agent-tab-session"], "the first tab stops ←");
+  let stops = h.stopped;
   key("right");
   assert.deepEqual(shown(), ["agent-tab-today"]);
+  assert.equal(h.stopped, stops + 1, "a key taken goes no further");
+  stops = h.stopped;
   key("cmd-right");
   key("shift-right");
   assert.deepEqual(shown(), ["agent-tab-today"], "a modified → is not →");
+  assert.equal(h.stopped, stops, "a key not taken goes on to Herdr");
   key("right");
   key("right");
   assert.deepEqual(shown(), ["agent-tab-accounts"], "the last tab stops →");
@@ -549,7 +554,13 @@ let spec;
   assert.equal(axis(), read(44, "Cache write 2,000 tokens"), "Tab lights the newest bar of the first row");
   assert.deepEqual(find(popup.render(h.cx), "agent-col-write-")[44].calls.bg, [COLORS.hover], "lit as the pointer lights it");
   assert.deepEqual([framed("agent-bars-write"), framed("agent-bars-output")], [1, 0], "a frame over the row walked");
+  assert.deepEqual(lit(), ["agent-col-write-44"]);
+  const frame = one(popup.render(h.cx), "agent-chart-walk");
+  assert.deepEqual([frame.calls.border, frame.calls.border_color], [[1], [COLORS.accent]], "the frame is a line of the accent");
+  stops = h.stopped;
   key("left");
+  assert.equal(h.stopped, stops + 1);
+  assert.deepEqual(lit(), ["agent-col-write-43"], "← one bar back");
   assert.equal(axis(), read(43, "Cache write 2,000 tokens"));
   assert.deepEqual(shown(), ["agent-tab-session"], "← moves the bar, not the tab");
   key("home");
@@ -558,7 +569,9 @@ let spec;
   assert.equal(h.notified, notified, "the first bar stops ←");
   assert.equal(axis(), read(0, "Cache write 2,000 tokens"));
   key("end");
+  assert.deepEqual(lit(), ["agent-col-write-44"], "End the last bar");
   key("down");
+  assert.deepEqual(lit(), ["agent-col-output-44"]);
   assert.equal(axis(), read(44, "Output 500 tokens"));
   assert.deepEqual([framed("agent-bars-write"), framed("agent-bars-output")], [0, 1], "the frame follows the row");
   key("cmd-left");
@@ -580,6 +593,26 @@ let spec;
   key("tab");
   assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "Tab ends the walk");
 
+  // The pointer onto the very bar the keys lit takes it over: ending the walk leaves it lit.
+  key("tab");
+  find(popup.render(h.cx), "agent-col-write-")[44].calls.on_hover[0](true, h.cx);
+  key("shift-tab");
+  assert.deepEqual(lit(), ["agent-col-write-44"], "the bar under the pointer stays lit");
+  assert.equal(axis(), read(44, "Cache write 2,000 tokens"));
+  one(popup.render(h.cx), "agent-bars-write").calls.on_hover[0](false, h.cx);
+
+  // The pointer leaving the chart keeps the row walked: the keys go on from the bar it left.
+  key("tab");
+  find(popup.render(h.cx), "agent-col-output-")[20].calls.on_hover[0](true, h.cx);
+  one(popup.render(h.cx), "agent-bars-output").calls.on_hover[0](false, h.cx);
+  assert.deepEqual([lit(), framed("agent-bars-output")], [[], 1], "no bar lit, the frame on the row");
+  key("left");
+  assert.deepEqual(lit(), ["agent-col-output-19"]);
+  one(popup.render(h.cx), "agent-bars-output").calls.on_hover[0](false, h.cx);
+  key("home");
+  assert.deepEqual(lit(), ["agent-col-output-0"], "Home the first bar of the row");
+  key("tab");
+
   key("tab");
   press(find(popup.render(h.cx), "agent-tab-today")[0], h);
   assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "a tab change ends the walk");
@@ -595,6 +628,51 @@ let spec;
 
   key("escape");
   assert.deepEqual(closedOverlays, ["overlay-1"]);
+  popup.close();
+}
+
+// The walk across new summaries: fewer bars keep the row walked and bring the bar into it, and
+// Home/End and ← keep their meaning; a row left without bars hands the walk to the one left; a
+// summary without bars ends the walk, and the bar the keys lit doesn't come back with the next.
+{
+  execs = []; runs = []; closedOverlays = [];
+  const { popup, h } = openPopup(spec);
+  await h.after0();
+  helperRuns()[0].done(sayJson(SUMMARY));
+  await h.settle();
+  const key = (keystroke) => view(popup.render(h.cx)).calls.on_key_down[0]({ key: keystroke, keystroke, modifiers: {} }, h.cx);
+  const lit = () => find(popup.render(h.cx), "agent-col-").filter((n) => n.calls.bg?.[0] === COLORS.hover).map((n) => n.calls.id[0]);
+  const framed = (id) => find(one(popup.render(h.cx), id), "agent-chart-walk").length;
+  const reread = async (summary) => {
+    clock += REREAD_MS;
+    await h.tick();
+    helperRuns().at(-1).done(sayJson({ ...summary, stamp: "stamp-" + helperRuns().length }));
+    await h.settle();
+  };
+  const fewer = (n) => ({ ...SUMMARY, bars: SUMMARY.bars.slice(0, n), spans: SUMMARY.spans.slice(0, n) });
+
+  key("tab");
+  key("down");
+  assert.deepEqual(lit(), ["agent-col-output-44"]);
+  await reread(fewer(20));
+  assert.deepEqual([lit(), framed("agent-bars-output")], [["agent-col-output-19"], 1], "the row kept, the bar brought into it");
+  key("left");
+  assert.deepEqual(lit(), ["agent-col-output-18"]);
+  key("home");
+  assert.deepEqual(lit(), ["agent-col-output-0"]);
+  key("end");
+  assert.deepEqual(lit(), ["agent-col-output-19"]);
+
+  await reread({ ...fewer(20), known: { ...SUMMARY.known, output: false } });
+  assert.deepEqual([lit(), framed("agent-bars-write")], [["agent-col-write-19"], 1], "the output row gone: the walk on the write row");
+
+  await reread(fewer(0));
+  assert.equal(find(popup.render(h.cx), "agent-chart-walk").length, 0, "no bars, no walk");
+  await reread(SUMMARY);
+  assert.deepEqual(lit(), [], "the bars back, none lit with no pointer there");
+  assert.ok(one(popup.render(h.cx), "agent-chart-axis-from"));
+  key("right");
+  assert.ok(one(popup.render(h.cx), "agent-tab-today").calls.aria_selected[0], "→ moves the tabs: the walk is over");
   popup.close();
 }
 
@@ -656,6 +734,7 @@ let spec;
   assert.equal(find(drawn, "agent-fresh-band-write").length, 0, "no share of the band");
   assert.deepEqual([find(drawn, "agent-bar-write-").length, textOf(one(drawn, "agent-scale-write"))], [0, "Cache writeunrecorded"]);
   assert.equal(textOf(one(drawn, "agent-list-write-empty")), "Not in this agent's record");
+  assert.equal(one(drawn, "agent-chart~title").calls.tooltip[0].split("\n").at(-1), "Tab: read the bars by keyboard · ←/→: move", "one row to walk: no ↑/↓");
   assert.ok(!textOf(one(drawn, "agent-popup-body")).includes("$"));
   popup.close();
   popup.close();
