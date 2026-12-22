@@ -359,12 +359,12 @@ export default class Budget extends View {
 }
 `;
 
-// The System popup with every cell it can show, the CPU and memory cells charting a full history,
-// one in its warning color and one stale.
+// The System popup with every row it can show, the CPU and memory rows charting a full history with
+// the pointer on a bar, one in its warning color and one stale.
 const systemPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { systemPopupElement } from "./adapters/in/dialogs/view-system-popup.js";
-import { systemCells } from "./adapters/in/logic/system-cells.js";
+import { systemRows, systemPopupSize } from "./adapters/in/logic/system-rows.js";
 import { SERIES } from "./core/app/status-read.js";
 import { translator } from "./core/i18n/i18n.js";
 
@@ -375,16 +375,16 @@ const ITEMS = [
   { id: "pressure", section: "system", state: "shown", value: { level: "warning", swapUsed: 15 * GiB, swapTotal: 16 * GiB } },
   { id: "disk", section: "system", state: "stale", value: { used: 0.76, free: 222 * GiB, total: 926 * GiB }, age: 70000 },
 ];
-const HISTORY = Array.from({ length: SERIES }, (_, i) => (i % 10) / 10);
+const HISTORY = Array.from({ length: SERIES }, (_, i) => ({ share: (i % 10) / 10, at: i * 5000 }));
 
 export default class Budget extends View {
   render() {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const model = systemCells(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr, 48 * GiB);
-    systemPopupElement(t, model, "JetBrains Mono", tr);
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${model.cells.length} items\`);
+    const model = systemRows(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr, 48 * GiB, { id: "cpu", back: 7, now: SERIES * 5000 });
+    systemPopupElement(t, model, "JetBrains Mono", tr, systemPopupSize(ITEMS.map((one) => one.id)).height);
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${model.rows.length} items\`);
   }
 }
 `;

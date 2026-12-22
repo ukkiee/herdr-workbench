@@ -53,8 +53,8 @@ const AGENT_IDS = ["model", "context", "cache", "tokens", "limits", "version"];
 const CHARTS = { cpu: (value) => value.used, memory: (value) => value.used / value.total };
 
 // keepReading(kept, reading) → what the Status bar keeps after a System read: per item the last
-// value read and when, the failure of the last read if it failed, and per chart (CHARTS) the
-// shares of the last SERIES good readings, oldest first. kept: the one before, or null.
+// value read and when, the failure of the last read if it failed, and per chart (CHARTS) the last
+// SERIES good readings, oldest first, each { share, at }: its share and when it was read. kept: the one before, or null.
 // reading: readSystem's result, or null for nothing read yet.
 export function keepReading(kept, reading) {
   const next = { ...kept, asked: kept?.asked ?? null, last: { ...kept?.last }, fail: { ...kept?.fail }, series: {} };
@@ -66,7 +66,7 @@ export function keepReading(kept, reading) {
     if (one?.ok) {
       next.last[id] = { value: one.value, at: reading.at };
       delete next.fail[id];
-      if (CHARTS[id]) next.series[id] = [...next.series[id], CHARTS[id](one.value)].slice(-SERIES);
+      if (CHARTS[id]) next.series[id] = [...next.series[id], { share: CHARTS[id](one.value), at: reading.at }].slice(-SERIES);
     } else next.fail[id] = one?.msg ?? { key: "status.noAnswer", args: { command: id } };
   }
   return next;

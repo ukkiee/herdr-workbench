@@ -1075,7 +1075,8 @@ const ghAnswer = async (cmd, args) => {
 // Where a popup opened from the bar ends: 2 px above the bar's top, at zoom 1 and 0.9, from a
 // System item, the settings button or a right press on the bar (barBoxes).
 {
-  const { SYSTEM_POPUP } = await import("../logic/system-cells.js");
+  const { systemPopupSize } = await import("../logic/system-rows.js");
+  const systemSize = systemPopupSize(["cpu", "memory", "pressure", "disk"]);
   const { SETTINGS_POPUP } = await import("../logic/status-settings-rows.js");
   const wrong = [];
   for (const zoom of [1, 0.9]) {
@@ -1098,7 +1099,7 @@ const ghAnswer = async (cmd, args) => {
       handler[1](pressOf(b, zoom), h.cx);
       assert.equal(overlays.length, before + 1, `${b.id} opens a popup`);
       const spec = overlays.at(-1);
-      assert.equal(spec.height, (b.id.startsWith("status-item-") ? SYSTEM_POPUP : SETTINGS_POPUP).height);
+      assert.equal(spec.height, (b.id.startsWith("status-item-") ? systemSize : SETTINGS_POPUP).height);
       const gap = gapAbove(spec.at, spec.height, zoom);
       if (Math.abs(gap - 2) > 0.5) wrong.push(`zoom ${zoom}, ${b.id}: popup ends ${gap} px above the bar`);
     }
