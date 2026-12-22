@@ -122,7 +122,7 @@ export function faceWidth(face) {
 const GROUP_WORDS = { turn: "prs.turn", waiting: "prs.waiting", draft: "prs.drafts", team: "prs.team", bot: "prs.bot" };
 // GitHub's own page for what a group left unread.
 const REVIEWS = "https://github.com/pulls/review-requested";
-const GROUP_PAGES = { team: REVIEWS, bot: REVIEWS };
+const GROUP_PAGES = { turn: REVIEWS, team: REVIEWS, bot: REVIEWS };
 const PAGE = "https://github.com/pulls";
 
 const titleLines = (title) => Math.max(1, Math.ceil(textWidth(title, TITLE.text) / TITLE.room));
@@ -150,14 +150,15 @@ export function prLines(model, { folded, whole = null, partial = false, t }) {
     const open = !isFolded(folded, id) && !unread;
     lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label: t(GROUP_WORDS[id]), count: unread ? "" : String(count), side: !open && quiet.length ? quietWords(quiet.length) : "", open });
     if (!open) continue;
-    if (count === 0) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t("prs.turnEmpty") });
+    if (count === 0 && more === 0) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t("prs.turnEmpty") });
     for (const row of rows) lines.push(prLine(row, id, whole));
     if (quiet.length) {
       const fold = `${id}-quiet`, shown = !isFolded(folded, fold);
       lines.push({ kind: "fold", key: `fold:${fold}`, id: fold, group: id, height: GROUP_H, label: quietWords(quiet.length), open: shown });
       if (shown) for (const row of quiet) lines.push(prLine(row, fold, whole));
     }
-    if (more > 0) lines.push({ kind: "more", key: `more:${id}`, group: id, height: GROUP_H, label: t("prs.more", { n: count }), url: GROUP_PAGES[id] ?? PAGE });
+    // Not the count: the turn's leaves out what wasn't read.
+    if (more > 0) lines.push({ kind: "more", key: `more:${id}`, group: id, height: GROUP_H, label: t("prs.more", { n: rows.length + quiet.length + more }), url: GROUP_PAGES[id] ?? PAGE });
   }
   if (model.hidden.length) {
     const shown = !isFolded(folded, "hidden");

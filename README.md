@@ -1625,7 +1625,8 @@ no file is open.
     `gh auth status --hostname github.com --json hosts`, then one
     `gh api graphql --hostname github.com` query for each account it lists, which searches for the
     open pull requests you opened, are asked to review or are assigned to. It reads every 60
-    seconds while the window shows, and when the PR popup opens or you press Refresh there, then also
+    seconds while the window shows, once after about 10 seconds when GitHub was still working out
+    whether one can be merged, and when the PR popup opens or you press Refresh there, then also
     for requests to your teams and pull requests you reviewed.
     Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
@@ -1978,8 +1979,8 @@ no file is open.
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget and the PR button are at the
   left end of its toolbar, and the PR button reads only while the Log panel shows.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
-  for an account. The rest are counted, not listed: a line at the end of the group opens GitHub's
-  own page. In a Windows window they can't read, as `gh` runs through `sh`.
+  for an account. A line at the end of the group tells of the rest and opens GitHub's own page; the
+  button's number leaves them out. In a Windows window they can't read, as `gh` runs through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English

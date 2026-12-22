@@ -130,6 +130,11 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   assert.deepEqual(keys(lines), ["group:turn", "empty:turn", "group:team", "pr:1", "more:team", "fold:hidden"]);
   assert.deepEqual([lines[4].label, lines[4].url], ["See all 13 on GitHub", "https://github.com/pulls/review-requested"]);
   assert.equal(lines[5].label, "Hidden PRs 1");
+  // The turn's count leaves out the requests not read, so they are told of by the line alone, and
+  // nothing says that no pull request waits.
+  const turn = prLines(model({ turn: { ...group("turn", [], [], 7), count: 0 } }), { folded: {}, t: en });
+  assert.deepEqual(keys(turn), ["group:turn", "more:turn"]);
+  assert.deepEqual([turn[0].count, turn[1].label], ["0", "See all 7 on GitHub"]);
   assert.equal(keys(prLines(model({}, { hidden: [row(8)] }), { folded: { hidden: false }, t: en })).at(-1), "pr:8");
 }
 
