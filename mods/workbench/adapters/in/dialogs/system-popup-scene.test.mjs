@@ -213,7 +213,7 @@ const rows = (popup, h) => find(popup.render(h.cx), "system-row-");
   assert.deepEqual(shown.map((n) => n.calls.id[0]), ["system-row-cpu", "system-row-memory", "system-row-pressure", "system-row-disk"]);
   assert.deepEqual(shown.map((n) => textOf(find(n, "system-big")[0])), ["29%", "41.4 GB", "normal", "76%"]);
   assert.deepEqual(shown.map((n) => find(n, "system-rest").map(textOf)), [[], ["/ 48 GB"], [], []]);
-  assert.equal(textOf(find(shown[3], "system-line")[0]), "222 GB free926 GB total");
+  assert.equal(textOf(find(shown[3], "system-line")[0]), "704 GB used222 GB free");
   assert.deepEqual(shown.map((n) => find(find(n, "system-reading")[0], "system-bar").length), [1, 1, 0, 0]);
   assert.deepEqual(shown.map((n) => find(n, "system-line").flatMap((line) => find(line, "system-bar")).length), [0, 0, 1, 1]);
   assert.deepEqual(shown.map((n) => find(n, "system-bar").length), [1, 1, 1, 1]);
@@ -230,6 +230,18 @@ const rows = (popup, h) => find(popup.render(h.cx), "system-row-");
   assert.deepEqual(find(rows(popup, ph)[0], "system-col-").map((col) => "opacity" in view(col.children[0]).calls), [true, false]);
   popup.close();
   answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// Items turned on elsewhere while the popup is open: it keeps its height, and the rows that no
+// longer fit are reached by scrolling.
+{
+  const item = (id, value) => ({ id, section: "system", state: "shown", value });
+  const model = systemRows([item("cpu", { used: 0.3 }), item("disk", { used: 0.5, free: 1, total: 2 })], {}, translator("en"));
+  const drawn = view(systemPopupElement(COLORS, model, "Mono", translator("en"), systemPopupSize(["disk"]).height));
+  assert.deepEqual(drawn.calls.h, [systemPopupSize(["disk"]).height]);
+  assert.equal(find(drawn, "system-row-").length, 2);
+  for (const row of find(drawn, "system-row-")) assert.deepEqual(row.calls.flex_none, []);
+  assert.deepEqual(find(drawn, "system-popup-rows")[0].calls.overflow_y_scroll, []);
 }
 
 // The pointer on a bar: that bar at full strength on the hover color, and read out in the header

@@ -99,11 +99,12 @@ export default class SystemPopup {
 
 // The popup for a model (system-rows.js systemRows): the header, then the rows, or a line saying
 // nothing has been read. height: the popup's, px (systemPopupSize): a popup overlay is as tall as
-// what its mod draws, so size_full() there would end the card under its content. point(at, over,
+// what its mod draws, so size_full() there would end the card under its content. The rows scroll
+// when an item turned on elsewhere since it opened leaves them taller than that. point(at, over,
 // cx): the pointer on the charts' bars (SystemPopup point).
 export function systemPopupElement(t, model, font, words, height, point = () => {}) {
   const body = model.rows.length
-    ? v_flex().id("system-popup-rows").flex_1().min_h(0).overflow_hidden().px(PAD).children(model.rows.map((row, i) => rowElement(t, row, i, font ?? "JetBrains Mono", point)))
+    ? v_flex().id("system-popup-rows").flex_1().min_h(0).overflow_y_scroll().px(PAD).children(model.rows.map((row, i) => rowElement(t, row, i, font ?? "JetBrains Mono", point)))
     : v_flex().id("system-popup-empty").flex_1().items_center().justify_center().text_color(t.muted).child(words("status.popup.empty"));
   return v_flex().id("system-popup").w_full().h(height).min_h(0).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
     .child(h_flex().id("system-popup-head").h(HEAD_H).flex_none().px(PAD).gap(8).items_center().border_b(1).border_color(t.border)
@@ -134,13 +135,13 @@ function rowElement(t, row, i, font, point) {
 }
 
 // A line beside the value: its label at the left, its value and the words after it at the right,
-// and the bar of its share under them.
+// and the bar of its share under them. An amount out of a total is in the bar's font, words aren't.
 function lineElement(t, line, font) {
   return v_flex().id("system-line").gap(NOTE_GAP)
     .child(h_flex().h(LINE_H).gap(6).items_center().min_w(0)
       .child(div().flex_1().min_w(0).truncate().child(line.label))
-      .when(Boolean(line.value), (el) => el.child(div().flex_none().font_family(font).child(line.value)))
-      .child(div().flex_none().text_color(t.muted).when(Boolean(line.value), (el) => el.font_family(font)).child(line.rest)))
+      .child(div().flex_none().when(Boolean(line.rest), (el) => el.font_family(font)).child(line.value))
+      .when(Boolean(line.rest), (el) => el.child(div().flex_none().font_family(font).text_color(t.muted).child(line.rest))))
     .child(bar(t, line.share, toneOf(t, line.tone)));
 }
 

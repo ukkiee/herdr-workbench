@@ -1452,7 +1452,8 @@ overlay is as tall as what it draws, so it reaches down to the bar. `popover` ba
   right end, while the pointer is on a chart's bar, that bar: `CPU {n}% · {n} seconds ago`.
 - **Rows**, one per System item the bar draws, in its order, a `border` line between them, 14px
   from the popup's sides: CPU and memory 82px tall, memory pressure and disk 65px. An item turned
-  off has no row, and the popup opens that much shorter.
+  off has no row, and the popup opens that much shorter. It keeps that height while open: rows
+  turned on elsewhere meanwhile scroll.
 - **A row's left**, 162px: the title semibold (`CPU`, `Memory`, `Memory pressure`, `Disk`); 5px
   under it the value at 17px semibold in the bar's font (`<n>%`, `<n.n> GB`, the level `normal`,
   `warning` or `critical`, `<n>%`), in the warning color when the bar's item has one, the memory's
@@ -1467,8 +1468,8 @@ overlay is as tall as what it draws, so it reaches down to the bar. `popover` ba
     bars keeps the last one, and leaving the bars clears it. No tooltip.
   - Memory pressure: `Swap used`, at the right `{used} GB` and `/ {total} GB` in `muted`, and
     under them a bar of the swap's share, always in the accent: the level's color is the value's.
-  - Disk: `{free} GB free`, at the right `{total} GB total` in `muted`, and under them a bar of the
-    share in use, in the value's warning color when it has one.
+  - Disk: `{used} GB used`, at the right `{free} GB free`, each over its end of the bar under them,
+    which is the share in use, in the value's warning color when it has one.
 - **A dim row**, as the bar's item is: its value, chart and line at 50%, and under the right side
   why, at 11.5px and full strength: the failure in `ansi3`, or `Read {n} seconds ago` in `muted`,
   cut to one line with the whole in its tooltip. The chart is 32px tall over it, so nothing else

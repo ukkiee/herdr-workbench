@@ -21,6 +21,7 @@ const whole = (bytes) => Math.round(bytes / GiB);
 
 // Per item: its title, its row's height, and from a value what the row says (rowOf). The bar in the
 // pressure's row measures the swap, not the level, so it keeps the plain color when the level warns.
+// The disk's has what is used over its filled end and what is free over its empty one.
 const ROWS = {
   cpu: { title: "status.popup.cpu", height: CHART_ROW_H, says: (v) => ({ big: `${percent(v.used)}%`, share: v.used }) },
   memory: { title: "status.popup.memory", height: CHART_ROW_H, says: (v) => ({ big: `${(v.used / GiB).toFixed(1)} GB`, rest: `/ ${gb(v.total)} GB`, share: v.used / v.total }) },
@@ -35,7 +36,7 @@ const ROWS = {
     title: "status.popup.disk", height: LINE_ROW_H,
     says: (v, t, tone) => ({
       big: `${percent(v.used)}%`,
-      line: { label: t("status.popup.free", { free: whole(v.free) }), value: null, rest: t("status.popup.total", { total: whole(v.total) }), share: v.used, tone },
+      line: { label: t("status.popup.used", { used: whole(v.total - v.free) }), value: t("status.popup.free", { free: whole(v.free) }), rest: null, share: v.used, tone },
     }),
   },
 };
@@ -43,10 +44,11 @@ const ROWS = {
 // rowOf(item, series, t) → { id, title, height, big, rest, share, line, chart, tone, dim, note,
 // failed }, or null for an item with no row. big, rest: the value large and the small words after
 // it, or null. share: the bar's under the value, 0..1, or null for none. line: { label, value,
-// rest, share, tone }, a line and its bar beside the value, or null. chart: the item's history,
-// oldest first, each { share, back, on }: its share 0..1, how many readings after it, and whether
-// the pointer is on it; or null (only CPU and memory have one). note: why the row is dim (the
-// failed read's reason, or how long ago a stale value was read), failed telling the two apart.
+// rest, share, tone }, a line and its bar beside the value (its rest null for none), or null.
+// chart: the item's history, oldest first, each { share, back, on }: its share 0..1, how many
+// readings after it, and whether the pointer is on it; or null (only CPU and memory have one).
+// note: why the row is dim (the failed read's reason, or how long ago a stale value was read),
+// failed telling the two apart.
 function rowOf(item, series, t, pointed) {
   const kind = ROWS[item.id], face = kind ? faceOf(item, t) : null;
   if (!face) return null;

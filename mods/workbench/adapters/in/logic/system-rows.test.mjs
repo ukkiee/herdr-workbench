@@ -32,7 +32,7 @@ const byId = (popup) => Object.fromEntries(popup.rows.map((row) => [row.id, row]
   assert.deepEqual([memory.title, memory.big, memory.rest, memory.share, memory.chart, memory.line], ["Memory", "41.4 GB", "/ 48 GB", 41.4 / 48, [bar(0.8, 0)], null]);
   assert.deepEqual([pressure.title, pressure.big, pressure.tone, pressure.chart], ["Memory pressure", "warning", "warn", null]);
   assert.deepEqual([disk.title, disk.big, disk.tone, disk.chart], ["Disk", "76%", null, null]);
-  assert.deepEqual(disk.line, { label: "222 GB free", value: null, rest: "926 GB total", share: 0.7603, tone: null });
+  assert.deepEqual(disk.line, { label: "704 GB used", value: "222 GB free", rest: null, share: 0.7603, tone: null });
 }
 
 // The pressure level has no bar of its own: the row's bar is the swap's, under the swap's line, and
@@ -51,7 +51,7 @@ const byId = (popup) => Object.fromEntries(popup.rows.map((row) => [row.id, row]
   const { memory, pressure, disk } = byId(systemRows(SHOWN, SERIES, ko));
   assert.deepEqual([memory.title, memory.rest], ["메모리", "/ 48 GB"]);
   assert.deepEqual([pressure.title, pressure.big, pressure.line.label], ["메모리 압력", "경고", "스왑 사용량"]);
-  assert.deepEqual([disk.title, disk.line.label, disk.line.rest], ["디스크", "222 GB 남음", "전체 926 GB"]);
+  assert.deepEqual([disk.title, disk.line.label, disk.line.value], ["디스크", "704 GB 사용", "222 GB 남음"]);
   assert.equal(systemRows(SHOWN, SERIES, ko).head.title, "이 Mac");
 }
 
