@@ -7,15 +7,24 @@
 // review one of their accounts asked of another stays their own pull request.
 
 export const PR_GROUPS = ["turn", "waiting", "draft", "team", "bot"];
+// What each search asks GitHub for, of the account `who` names.
+const SEARCHES = {
+  mine: (who) => `is:pr is:open author:${who} archived:false`,
+  direct: (who) => `is:pr is:open user-review-requested:${who} archived:false`,
+  assigned: (who) => `is:pr is:open assignee:${who} -author:${who} archived:false`,
+  requested: (who) => `is:pr is:open review-requested:${who} archived:false`,
+  reviewed: (who) => `is:pr is:open reviewed-by:${who} -author:${who} archived:false`,
+};
 // The searches a read makes, and how many pull requests each one hands over.
-export const PR_LISTS = ["mine", "direct", "assigned", "requested", "reviewed"];
+export const PR_LISTS = Object.keys(SEARCHES);
 export const PR_PAGE = 50;
+// prSearch(name, who) → the words of one, newest update first. who: "@me" in a read, which asks as
+// that account, and the login on GitHub's own page, where the browser may be signed in as another.
+export const prSearch = (name, who) => `${SEARCHES[name](who)} sort:updated-desc`;
+// How many hidden pull requests are remembered.
+export const HIDDEN_MAX = 200;
 const QUIET_MS = 14 * 24 * 60 * 60 * 1000;
 const QUIET_GROUPS = ["team", "bot"];
-// Where the pull requests past a search's page are told of (a group's more). Which group each
-// would be in is not known, so the user's own are not put in their turn, and the reviewed ones,
-// most of which are never listed, are left out.
-const MORE_GROUP = { mine: "waiting", direct: "turn", assigned: "turn", requested: "team" };
 // The account a row of someone else's pull request names: the one asked most directly.
 const ROLES = ["direct", "assigned", "reviewed", "requested"];
 // The reasons that leave the user's own pull request with them to act on.
@@ -55,18 +64,17 @@ function otherPlace(pr, names, logins) {
   return { group: pr.author.bot ? "bot" : group, reason };
 }
 
-const newer = (a, b) => a.updatedAt > b.updatedAt || (a.updatedAt === b.updatedAt && !!a.threads && !b.threads);
-
-// Every pull request read, one entry an address: its newest copy (of two as new, the one with
-// threads) and the searches and accounts that found it.
+// Every pull request read, one entry an address: its newest copy and the searches and accounts that
+// found it. Of two as new, the one from its author's own search: only that search asks for the
+// threads and the latest reviews.
 function collect(accounts) {
   const found = new Map();
   for (const account of accounts) {
     for (const [name, list] of Object.entries(account.lists ?? {})) {
       for (const pr of list.prs) {
         let one = found.get(pr.url);
-        if (!one) found.set(pr.url, (one = { pr, seen: [] }));
-        else if (newer(pr, one.pr)) one.pr = pr;
+        if (!one) found.set(pr.url, (one = { pr, from: name, seen: [] }));
+        else if (pr.updatedAt > one.pr.updatedAt || (pr.updatedAt === one.pr.updatedAt && name === "mine" && one.from !== "mine")) Object.assign(one, { pr, from: name });
         one.seen.push({ login: account.login, name });
       }
     }
@@ -98,22 +106,27 @@ function place({ pr, seen }, logins) {
   return { group: got.group, row };
 }
 
-// The pull requests past each search's page, of one account: [group, how many].
-const overflow = (account) => Object.entries(MORE_GROUP).map(([name, group]) => [group, Math.max(0, (account.lists?.[name]?.total ?? 0) - PR_PAGE)]);
-const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
-// What a group's more adds to its count. Nothing to the turn's, the button's number: the unread
-// direct requests may be mostly bots'.
-const counted = (group, more) => (group === "turn" ? 0 : more);
+// The searches of one account that found more than their page.
+const overOf = ({ login, lists }) => PR_LISTS.filter((list) => lists?.[list]?.total > PR_PAGE)
+  .map((list) => ({ login, list, total: lists[list].total, read: lists[list].prs.length }));
+// Whether an account's pull requests were read, but not by every search yet.
+const partly = ({ lists }) => Boolean(lists) && PR_LISTS.some((name) => !lists[name]);
+// A pull request stays hidden until a newer update of it is read: an older copy, kept from a search
+// that failed since, tells of none.
+const stillHidden = (hidden, { url, updatedAt }) => Object.hasOwn(hidden, url) && !(updatedAt > hidden[url]);
 const recent = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 
-const emptyGroups = () => PR_GROUPS.map((id) => ({ id, count: 0, more: 0, rows: [], quiet: [] }));
-const without = (state, detail = null, accounts = []) => ({ state, detail, turn: 0, stale: accounts.length > 0 || state === "failed", accounts, groups: emptyGroups(), hidden: [] });
+const emptyGroups = () => PR_GROUPS.map((id) => ({ id, count: 0, rows: [], quiet: [] }));
+const without = (state, detail = null, accounts = []) => ({ state, detail, turn: 0, stale: accounts.length > 0 || state === "failed", accounts, groups: emptyGroups(), over: [], partial: false, hidden: [] });
 
 // prModel(kept, { hidden, account, now }) → what the button and the popup draw.
 //   hidden: { [url]: updatedAt } put away until the pull request changes; account: the login the
 //   popup is narrowed to, or null (a login gh no longer has counts as null); now: milliseconds.
 //   { state: "unread" | "shown" | "noGh" | "signedOut" | "failed", detail, turn, stale,
-//     accounts: [{ login, count, failed }], groups: [{ id, count, more, rows, quiet }], hidden }
+//     accounts: [{ login, count, failed }], groups: [{ id, count, rows, quiet }], over, partial, hidden }
+//   The counts are of the pull requests read. over: the searches that found more than they hand
+//   over, [{ login, list, total, read }]. partial: the team requests and bots may be more than these,
+//   as an account wasn't asked for them yet. groups, over, partial and hidden follow `account`.
 export function prModel(kept, { hidden = {}, account = null, now }) {
   if (!kept) return without("unread");
   if (kept.kind !== "read") return without(kept.kind);
@@ -127,18 +140,17 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
   for (const entry of collect(kept.accounts).values()) {
     const got = place(entry, logins);
     if (!got) continue;
-    (hidden?.[got.row.url] === got.row.updatedAt ? put : listed).push(got);
+    (stillHidden(hidden, got.row) ? put : listed).push(got);
   }
   listed.sort((a, b) => recent(a.row, b.row));
   const shown = (row) => only === null || row.logins.includes(only);
-  const more = kept.accounts.flatMap((one) => overflow(one).map(([group, n]) => ({ login: one.login, group, n })));
+  const viewed = kept.accounts.filter((one) => only === null || one.login === only);
   const groups = emptyGroups().map((group) => {
     for (const { row } of listed.filter((one) => one.group === group.id && shown(one.row))) {
       const quiet = QUIET_GROUPS.includes(group.id) && now - Date.parse(row.updatedAt) > QUIET_MS;
       (quiet ? group.quiet : group.rows).push(row);
     }
-    group.more = sum(more.filter((one) => one.group === group.id && (only === null || one.login === only)).map((one) => one.n));
-    group.count = group.rows.length + group.quiet.length + counted(group.id, group.more);
+    group.count = group.rows.length + group.quiet.length;
     return group;
   });
   return {
@@ -148,28 +160,24 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
     stale: kept.failed !== null || kept.accounts.some((one) => one.failed !== null),
     accounts: kept.accounts.map((one) => ({
       login: one.login,
-      count: listed.filter(({ row }) => row.logins.includes(one.login)).length + sum(overflow(one).map(([group, n]) => counted(group, n))),
+      count: listed.filter(({ row }) => row.logins.includes(one.login)).length,
       failed: one.failed,
     })),
     groups,
+    over: viewed.flatMap(overOf),
+    partial: viewed.some(partly),
     hidden: put.map((one) => one.row).filter(shown).sort(recent),
   };
 }
 
-// pruneHidden(hidden, kept) → hidden without the pull requests that changed since, or are open no
-// more. One absent from the lists counts as closed only when every account's every search was
-// read whole: a failed account, a search not made yet, one answered in part or one past its page
-// may still hold it.
+// pruneHidden(hidden, kept) → hidden without the pull requests read with a newer update since. One
+// absent from the lists stays: it may have closed, or its account signed out, failed or found more
+// than a page. Past HIDDEN_MAX those absent go first, the oldest update first.
 export function pruneHidden(hidden, kept) {
-  const accounts = kept?.kind === "read" ? kept.accounts : [];
-  const whole = accounts.length > 0 && kept.failed === null &&
-    accounts.every((one) => one.failed === null && PR_LISTS.every((name) => {
-      const list = one.lists?.[name];
-      return list && !list.partial && list.total <= PR_PAGE;
-    }));
-  const found = collect(accounts);
-  return Object.fromEntries(Object.entries(hidden ?? {}).filter(([url, updatedAt]) => {
-    const one = found.get(url);
-    return one ? one.pr.updatedAt === updatedAt : !whole;
-  }));
+  const found = collect(kept?.accounts ?? []);
+  const left = Object.entries(hidden).filter(([url]) => !found.has(url) || stillHidden(hidden, found.get(url).pr));
+  if (left.length <= HIDDEN_MAX) return Object.fromEntries(left);
+  const listed = ([url]) => Number(found.has(url));
+  left.sort((a, b) => listed(b) - listed(a) || (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0));
+  return Object.fromEntries(left.slice(0, HIDDEN_MAX));
 }

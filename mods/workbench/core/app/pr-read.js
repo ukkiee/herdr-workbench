@@ -7,16 +7,16 @@
 // milliseconds; at: when the answers came; full: team requests and reviewed ones too):
 //   { kind: "noGh", at } | { kind: "signedOut", at } | { kind: "failed", detail, at }
 //   { kind: "read", full, at, accounts }
-//     accounts: [{ login, ok: true, lists, partial? } | { login, ok: false, detail }]
-//     lists: { mine, direct, assigned, requested?, reviewed? }, each { total, prs }
-//     partial: there only when some of the answer is missing: why, in one line.
+//     accounts: [{ login, ok: true, lists } | { login, ok: false, detail }]
+//     lists: { mine, direct, assigned, requested?, reviewed? }, each { total, prs, partial? }
+//     partial: there only when some of that search's answer is missing: why, in one line.
 //     a pr: { url, number, repo, title, branch, head, base, fork, draft, updatedAt,
 //       author: { login, bot }, review, mergeable, mergeState (GitHub's words or null),
 //       ci: "pass" | "fail" | "pending" | "none" | null (not read),
 //       threads: { open, whole } | null, reviews: [{ login, state }] (both the user's own only),
 //       opinions: [{ login, state }] (other people's only) }
 
-import { PR_LISTS, PR_PAGE } from "../domain/pr-list.js";
+import { PR_LISTS, PR_PAGE, prSearch } from "../domain/pr-list.js";
 import { HOST, NO_GH, NO_TOKEN, firstLine, gh, accountsOf } from "./github.js";
 
 // A read every PR_LIST_MS; one still going after PR_LIST_STUCK_MS is given up.
@@ -27,13 +27,6 @@ const EARLY_MS = 1000;
 // GitHub works a merge out only once asked, so a first answer may be UNKNOWN: one read comes sooner.
 const SOON_MS = 10000;
 
-const SEARCHES = {
-  mine: "is:pr is:open author:@me archived:false",
-  direct: "is:pr is:open user-review-requested:@me archived:false",
-  assigned: "is:pr is:open assignee:@me -author:@me archived:false",
-  requested: "is:pr is:open review-requested:@me archived:false",
-  reviewed: "is:pr is:open reviewed-by:@me -author:@me archived:false",
-};
 // The searches every read makes; a full one makes them all.
 const ALWAYS = ["mine", "direct", "assigned"];
 const FIELDS = "number title url isDraft updatedAt headRefName headRefOid baseRefName isCrossRepository " +
@@ -47,7 +40,7 @@ const OWN_FIELDS = `reviewThreads(first: 100) { totalCount nodes { isResolved } 
 // For other people's: a comment after a request for changes doesn't replace it here.
 const OTHER_FIELDS = `latestOpinionatedReviews${REVIEWS}`;
 
-const searchFor = (name) => `${name}: search(query: ${JSON.stringify(`${SEARCHES[name]} sort:updated-desc`)}, type: ISSUE, first: ${PR_PAGE}) ` +
+const searchFor = (name) => `${name}: search(query: ${JSON.stringify(prSearch(name, "@me"))}, type: ISSUE, first: ${PR_PAGE}) ` +
   `{ issueCount nodes { ... on PullRequest { ${FIELDS} ${name === "mine" ? OWN_FIELDS : OTHER_FIELDS} } } }`;
 const queryFor = (names) => `query { ${names.map(searchFor).join(" ")} }`;
 
@@ -95,21 +88,24 @@ function prOf(node, own, noChecks) {
   };
 }
 
-// The lists of an answer's data, or null when a search asked for is missing. dropped: nodes
-// that couldn't be read (null for a repository the token may not see).
-function listsOf(data, names, errors) {
+const wordsOf = (error) => firstLine(error.message ?? "GraphQL error");
+
+// The lists of an answer's data, or null when a search asked for is missing. A search is partial by
+// an error that names it or names none, else by `said` (what gh said without errors in the
+// answer), else by nodes that couldn't be read (null for a repository the token may not see).
+function listsOf(data, names, errors, said) {
   // Checks GitHub answered an error for read as none otherwise: `search.index` of each.
   const noChecks = new Set(errors.filter((one) => one.path?.includes?.("statusCheckRollup")).map((one) => `${one.path[0]}.${one.path[2]}`));
   const lists = {};
-  let dropped = 0;
   for (const name of names) {
     const found = data?.[name];
     if (!Array.isArray(found?.nodes) || !Number.isInteger(found.issueCount)) return null;
     const prs = found.nodes.map((node, i) => prOf(node, name === "mine", noChecks.has(`${name}.${i}`))).filter(Boolean);
-    dropped += found.nodes.length - prs.length;
-    lists[name] = { total: found.issueCount, prs };
+    const error = errors.find((one) => one.path?.[0] === name || !names.includes(one.path?.[0]));
+    const partial = error ? wordsOf(error) : said ?? (prs.length < found.nodes.length ? "Some pull requests couldn't be read" : null);
+    lists[name] = { total: found.issueCount, prs, ...(partial !== null && { partial }) };
   }
-  return { lists, dropped };
+  return lists;
 }
 
 async function readAccount(exec, login, names) {
@@ -126,11 +122,9 @@ async function readAccount(exec, login, names) {
     // Told apart below: no data.
   }
   const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
-  const said = errors.length ? String(errors[0].message ?? "GraphQL error") : r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
-  const got = listsOf(answer?.data, names, errors);
-  if (!got) return fail(said ?? "gh api graphql: no data");
-  const partial = said ?? (got.dropped ? "Some pull requests couldn't be read" : null);
-  return { login, ok: true, lists: got.lists, ...(partial !== null && { partial: firstLine(partial) }) };
+  const said = !errors.length && r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
+  const lists = listsOf(answer?.data, names, errors, said);
+  return lists ? { login, ok: true, lists } : fail(errors.length ? wordsOf(errors[0]) : said ?? "gh api graphql: no data");
 }
 
 export async function readPrs({ exec, now }, { full = false } = {}) {
@@ -147,65 +141,56 @@ export async function readPrs({ exec, now }, { full = false } = {}) {
 
 // ---- what is kept of the reads
 
-// GitHub answers UNKNOWN while it works out a merge: the same head's earlier answer stands.
-function settle(pr, before) {
-  if (!before || !pr.head || before.head !== pr.head) return pr;
-  return {
-    ...pr,
-    mergeable: pr.mergeable === "UNKNOWN" ? before.mergeable : pr.mergeable,
-    mergeState: pr.mergeState === "UNKNOWN" ? before.mergeState : pr.mergeState,
-  };
+// GitHub answers UNKNOWN while it works a merge out: the same head's earlier answer stands
+// (before), and unsettled says since when this search has been answered so for that head (was, its
+// last copy), which a read soon after is to settle (prsDue).
+function settle(pr, before, was, at) {
+  const known = (field) => (pr[field] === "UNKNOWN" && pr.head && before?.head === pr.head ? before[field] : pr[field]);
+  if (pr.mergeable !== "UNKNOWN" && pr.mergeState !== "UNKNOWN") return pr;
+  return { ...pr, mergeable: known("mergeable"), mergeState: known("mergeState"), unsettled: (was?.head === pr.head ? was.unsettled : null) ?? at };
 }
 
-function keepAccount(before, read, full) {
+function keepAccount(before, read, at) {
   if (!read.ok) return { login: read.login, failed: read.detail, lists: before?.lists ?? null };
   const known = new Map();
   for (const list of Object.values(before?.lists ?? {})) {
     for (const pr of list.prs) if (!known.has(pr.url) || known.get(pr.url).mergeState === "UNKNOWN") known.set(pr.url, pr);
   }
-  const lists = {};
-  // A list from a partial answer stays marked while it is kept (pruneHidden).
+  // A search this read didn't make keeps its last answer, and one answered in part the pull
+  // requests it had that this answer lacks.
+  const lists = { ...before?.lists };
   for (const [name, list] of Object.entries(read.lists)) {
-    lists[name] = { total: list.total, prs: list.prs.map((pr) => settle(pr, known.get(pr.url))), ...(read.partial && { partial: true }) };
-  }
-  // The searches this read didn't make keep their last answer.
-  if (!full) for (const name of PR_LISTS) if (!lists[name] && before?.lists?.[name]) lists[name] = before.lists[name];
-  return { login: read.login, failed: read.partial ?? null, lists };
-}
-
-// The user's own pull requests still without a merge answer, drafts aside: url and head → when
-// first read so.
-function unsettledOf(accounts, before, at) {
-  const unsettled = {};
-  for (const account of accounts) {
-    for (const pr of account.lists?.mine?.prs ?? []) {
-      if (pr.draft || (pr.mergeState !== "UNKNOWN" && pr.mergeable !== "UNKNOWN")) continue;
-      const key = `${pr.url} ${pr.head}`;
-      unsettled[key] = before?.[key] ?? at;
+    const had = new Map((before?.lists?.[name]?.prs ?? []).map((pr) => [pr.url, pr]));
+    const prs = list.prs.map((pr) => settle(pr, known.get(pr.url), had.get(pr.url), at));
+    if (list.partial) {
+      for (const { url } of prs) had.delete(url);
+      prs.push(...had.values());
     }
+    lists[name] = { ...list, prs };
   }
-  return unsettled;
+  return { login: read.login, failed: Object.values(lists).find((list) => list.partial)?.partial ?? null, lists };
 }
 
 // keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue and pruneHidden:
-// { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }], unsettled }.
-// failed: why the read, or that account's part of it, isn't whole, else null. A failed account
-// keeps its earlier lists; an account gh no longer has is left out.
+// { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }] }.
+// failed: why the read, or that account's part of it, isn't whole, else null; a search answered in
+// part says so until it is read whole. A failed account keeps its earlier lists; an account gh no
+// longer has is left out.
 export function keepPrs(kept, read) {
   const before = kept?.kind === "read" ? kept.accounts : [];
   if (read.kind === "noGh" || read.kind === "signedOut") return { kind: read.kind, at: read.at, failed: null, accounts: [] };
-  const next = (failed, accounts) => ({ kind: "read", at: read.at, failed, accounts, unsettled: unsettledOf(accounts, kept?.unsettled, read.at) });
+  const next = (failed, accounts) => ({ kind: "read", at: read.at, failed, accounts });
   if (read.kind === "failed") return next(read.detail, before.map((one) => ({ ...one, failed: read.detail })));
-  return next(null, read.accounts.map((one) => keepAccount(before.find((was) => was.login === one.login), one, read.full)));
+  return next(null, read.accounts.map((one) => keepAccount(before.find((was) => was.login === one.login), one, read.at)));
 }
 
 // prsDue(kept, now, busySince) → whether to read now: never while a read younger than
-// PR_LIST_STUCK_MS goes; at once when nothing was read; SOON_MS after a merge was first read as
-// UNKNOWN, once; else every PR_LIST_MS.
+// PR_LIST_STUCK_MS goes; at once when nothing was read; SOON_MS after a merge of the user's own
+// (drafts aside) was first answered UNKNOWN, once; else every PR_LIST_MS.
 export function prsDue(kept, now, busySince) {
   if (busySince !== null && busySince !== undefined && now - busySince < PR_LIST_STUCK_MS) return false;
   if (!kept) return true;
   // A read made before the sooner one was due leaves it still to come.
-  const soon = Object.values(kept.unsettled ?? {}).some((first) => kept.at - first < SOON_MS - EARLY_MS);
+  const soon = kept.accounts.some((one) => one.lists?.mine?.prs.some((pr) => !pr.draft && pr.unsettled !== undefined && kept.at - pr.unsettled < SOON_MS - EARLY_MS));
   return now - kept.at >= (soon ? SOON_MS : PR_LIST_MS) - EARLY_MS;
 }

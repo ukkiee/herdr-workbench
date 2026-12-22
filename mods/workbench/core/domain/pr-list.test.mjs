@@ -1,7 +1,7 @@
 // bun pr-list.test.mjs: the PR list's groups, reasons and counts (pr-list.js), on what keepPrs
 // keeps of the reads. Accounts, repositories and titles are made up.
 import assert from "node:assert/strict";
-import { prModel, pruneHidden, PR_GROUPS } from "./pr-list.js";
+import { prModel, prSearch, pruneHidden, HIDDEN_MAX, PR_GROUPS, PR_LISTS } from "./pr-list.js";
 
 const NOW = Date.parse("2026-03-20T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -119,6 +119,13 @@ for (const threads of [{ open: 0, whole: false }, null]) {
   assert.deepEqual(placed(only), [["waiting", "unknown", "muted"]]);
   assert.deepEqual([group(only, "waiting").rows[0].mine, group(only, "waiting").rows[0].login], [true, "octo-work"]);
 }
+// Two copies as new: the author's own search says it whatever account comes first, also when neither
+// copy has threads.
+{
+  const own = pr(8, { author: { login: "octo-work", bot: false }, mergeState: "BLOCKED", threads: null, reviews: [{ login: "someone", state: "CHANGES_REQUESTED" }] });
+  const home = account("octo-home", { direct: list([{ ...own, reviews: [] }]) }), work = account("octo-work", { mine: list([own]) });
+  for (const kept of [keptOf(home, work), keptOf(work, home)]) assert.deepEqual(placed(model(kept)), [["turn", "changes", "warn"]], kept.accounts[0].login);
+}
 // The account a row of someone else's names: the one asked most directly.
 {
   const m = model(keptOf(account("octo-home", { requested: list([other(1)]) }), account("octo-work", { direct: list([other(1)]) })));
@@ -151,12 +158,12 @@ const two = () => keptOf(
   account("octo-work", { direct: list([other(2)]) }),
 );
 {
-  const hidden = { [pr(1).url]: pr(1).updatedAt, [other(2).url]: "2026-01-01T00:00:00Z" };
+  const hidden = { [pr(1).url]: pr(1).updatedAt, [other(2).url]: "2026-01-01T00:00:00Z", [other(3).url]: at(NOW) };
   const m = model(two(), { hidden });
   assert.deepEqual(numbers(group(m, "turn").rows), [2], "1 is put away; 2 changed since");
   assert.equal(m.turn, 1);
-  assert.deepEqual(numbers(m.hidden), [1]);
-  assert.deepEqual(m.accounts, [{ login: "octo-home", count: 1, failed: null }, { login: "octo-work", count: 1, failed: null }]);
+  assert.deepEqual(numbers(m.hidden), [1, 3], "3 was hidden at a newer update than this copy's");
+  assert.deepEqual(m.accounts, [{ login: "octo-home", count: 0, failed: null }, { login: "octo-work", count: 1, failed: null }]);
 }
 // The account filter narrows the groups, never the button's count.
 {
@@ -165,18 +172,36 @@ const two = () => keptOf(
   assert.deepEqual(m.accounts.map((one) => one.count), [2, 1]);
   assert.equal(group(model(two(), { account: "octo-gone" }), "turn").rows.length, 2, "an account gh no longer has: all");
 }
-// Past a search's 50: told as more, counted in every group's number but the turn's.
+// Past a search's 50: every number is of the rows read, and each such search is told of with GitHub's
+// own count, the reviewed one too. The account filter narrows them.
 {
   const kept = keptOf(
-    account("octo-home", { mine: list([pr(1)], 73), direct: list([other(2)], 60), requested: list([other(3)], 51), reviewed: list([], 80) }),
+    account("octo-home", { mine: list([pr(1)], 73), direct: list([other(2)], 50), requested: list([other(3)], 51), reviewed: list([], 80) }),
     account("octo-work", { assigned: list([other(4)], 52) }),
   );
   const m = model(kept);
-  assert.deepEqual(m.groups.map((g) => [g.id, g.more, g.count]), [["turn", 12, 3], ["waiting", 23, 23], ["draft", 0, 0], ["team", 1, 2], ["bot", 0, 0]]);
-  assert.deepEqual([m.turn, group(m, "turn").count], [3, 3], "the button's number is the rows read, the popup's too");
-  assert.deepEqual(m.accounts.map((one) => one.count), [3 + 23 + 1, 1]);
-  const work = group(model(kept, { account: "octo-work" }), "turn");
-  assert.deepEqual([work.count, work.more], [1, 2]);
+  assert.deepEqual(m.groups.map((g) => [g.id, g.count]), [["turn", 3], ["waiting", 0], ["draft", 0], ["team", 1], ["bot", 0]]);
+  assert.equal(m.turn, 3);
+  assert.deepEqual(m.accounts.map((one) => one.count), [3, 1]);
+  const work = { login: "octo-work", list: "assigned", total: 52, read: 1 };
+  assert.deepEqual(m.over, [
+    { login: "octo-home", list: "mine", total: 73, read: 1 }, { login: "octo-home", list: "requested", total: 51, read: 1 },
+    { login: "octo-home", list: "reviewed", total: 80, read: 0 }, work,
+  ]);
+  assert.deepEqual(model(kept, { account: "octo-work" }).over, [work]);
+}
+// The words of a search name the account they are for.
+assert.equal(prSearch("assigned", "octo-work"), "is:pr is:open assignee:octo-work -author:octo-work archived:false sort:updated-desc");
+for (const name of PR_LISTS) assert.ok(!prSearch(name, "octo-work").includes("@me") && prSearch(name, "@me").includes("@me"), name);
+
+// ---- whether every account shown was asked for everything, by the lists there are now
+{
+  const short = account("octo-work");
+  delete short.lists.requested;
+  delete short.lists.reviewed;
+  const kept = keptOf(account("octo-home"), short);
+  assert.deepEqual([model(kept).partial, model(kept, { account: "octo-home" }).partial, model(kept, { account: "octo-work" }).partial], [true, false, true]);
+  assert.equal(model(keptOf(account("octo-home"), { login: "octo-work", failed: "offline", lists: null })).partial, false, "one that was never read is told of as failed");
 }
 
 // ---- states: nothing read, no gh, no account, and failures are never 0 of a good read
@@ -195,27 +220,25 @@ const two = () => keptOf(
   assert.deepEqual(one.accounts.map((a) => a.failed), [null, "Bad credentials"]);
 }
 
-// ---- what stays of the hidden list
+// ---- what stays of the hidden list: all but the pull requests read with a newer update
 {
   const gone = "https://github.com/octo-org/demo/pull/99";
-  const hidden = { [pr(1).url]: pr(1).updatedAt, [other(2).url]: "2026-01-01T00:00:00Z", [gone]: "2026-01-01T00:00:00Z" };
-  const same = { [pr(1).url]: pr(1).updatedAt };
-  assert.deepEqual(pruneHidden(hidden, two()), same, "updated and closed ones are dropped");
-  const unsure = { ...same, [gone]: hidden[gone] };
-  const failed = two();
-  failed.accounts[1].failed = "offline";
-  assert.deepEqual(pruneHidden(hidden, failed), unsure, "an account not read whole may still hold it");
-  const early = two();
-  delete early.accounts[0].lists.requested;
-  assert.deepEqual(pruneHidden(hidden, early), unsure, "a search not made yet");
-  const long = two();
-  long.accounts[0].lists.reviewed.total = 51;
-  assert.deepEqual(pruneHidden(hidden, long), unsure, "a search past its page");
-  const partial = two();
-  partial.accounts[0].lists.requested.partial = true;
-  assert.deepEqual(pruneHidden(hidden, partial), unsure, "a search answered in part");
+  const hidden = { [pr(1).url]: pr(1).updatedAt, [other(2).url]: "2026-01-01T00:00:00Z", [other(3).url]: at(NOW), [gone]: "2026-01-01T00:00:00Z" };
+  const { [other(2).url]: _updated, ...left } = hidden;
+  assert.deepEqual(pruneHidden(hidden, two()), left, "2 was updated since; 3's copy is older than its entry; 99 isn't listed");
   assert.deepEqual(pruneHidden(hidden, null), hidden);
   assert.deepEqual(pruneHidden(hidden, { kind: "signedOut", at: NOW, failed: null, accounts: [] }), hidden);
+}
+// No more than HIDDEN_MAX are kept: those listed stay before those not, the newest first.
+{
+  const day = (n) => at(NOW - n * DAY), url = (n) => `https://github.com/octo-org/old/pull/${n}`;
+  const old = Object.fromEntries(Array.from({ length: HIDDEN_MAX + 1 }, (_, i) => [url(i), day(i + 1)]));
+  const listed = other(3, { updatedAt: day(900) });
+  const kept = keptOf(account("octo-home", { requested: list([listed]) }));
+  const left = pruneHidden({ ...old, [listed.url]: listed.updatedAt }, kept);
+  assert.equal(Object.keys(left).length, HIDDEN_MAX);
+  assert.ok(listed.url in left, "listed, though the oldest");
+  assert.deepEqual([url(HIDDEN_MAX - 2) in left, url(HIDDEN_MAX - 1) in left, url(HIDDEN_MAX) in left], [true, false, false]);
 }
 
 console.log("ok");

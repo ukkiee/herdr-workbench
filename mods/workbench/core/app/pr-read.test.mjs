@@ -1,7 +1,7 @@
 // bun pr-read.test.mjs: the PR list's reads (pr-read.js). gh is a stand-in on PATH that serves
-// answers in GitHub's shapes (exit 1 with the whole body for an answer with `errors`) and writes
-// down every call's arguments and the token it was given, so a case can show no token ever is an
-// argument. Accounts, tokens, repositories and titles are made up.
+// answers in GitHub's shapes (exit 1 with the whole body for an answer with `errors`), of each only
+// the fields the query asks for, and writes down every call's arguments and the token it was
+// given, so a case can show no token ever is an argument. Accounts, tokens, repositories and titles are made up.
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile } from "node:child_process";
@@ -20,6 +20,24 @@ const scenario = JSON.parse(readFileSync(process.env.FAKE_GH, "utf8"));
 const args = process.argv.slice(2);
 const token = process.env.GH_TOKEN || null;
 appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, token }) + "\\n");
+// The fields a selection asks for ({ name: its own selection or null }), read from the query's words.
+function selection(words) {
+  const fields = {};
+  for (let word = words.shift(); word && word !== "}"; word = words.shift()) {
+    if (word === "...") { words.splice(0, 2); Object.assign(fields, inner(words)); continue; }
+    if (words[0] === ":") words.splice(0, 2);
+    if (words[0] === "(") while (words.shift() !== ")");
+    fields[word] = words[0] === "{" ? inner(words) : null;
+  }
+  return fields;
+}
+const inner = (words) => { words.shift(); return selection(words); };
+const wordsOf = (query) => query.match(/"[^"]*"|[.]{3}|[A-Za-z_]+|[0-9]+|[^ ]/g);
+const asked = (value, fields) => {
+  if (Array.isArray(value)) return value.map((one) => asked(one, fields));
+  if (value === null || typeof value !== "object" || !fields) return value;
+  return Object.fromEntries(Object.keys(fields).filter((name) => name in value).map((name) => [name, asked(value[name], fields[name])]));
+};
 const answer = ({ code = 0, stdout = "", stderr = "" }) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exitCode = code; };
 const tokens = scenario.tokens;
 if (args[0] === "auth" && args[1] === "token") {
@@ -29,7 +47,10 @@ if (args[0] === "auth" && args[1] === "token") {
   answer(scenario.status);
 } else if (args[0] === "api" && args[1] === "graphql") {
   const who = Object.keys(tokens).find((login) => tokens[login] === token);
-  answer(scenario.api[who] ?? { code: 1, stderr: "stand-in: no answer\\n" });
+  const got = scenario.api[who] ?? { code: 1, stderr: "stand-in: no answer\\n" };
+  const query = args.find((one) => one.startsWith("query=")).slice(6);
+  if (got.body) got.stdout = JSON.stringify({ ...got.body, ...(got.body.data && { data: asked(got.body.data, inner(wordsOf(query).slice(1))) }) });
+  answer(got);
 } else answer({ code: 1, stderr: "stand-in: unknown command\\n" });
 `);
 writeFileSync(join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
@@ -75,8 +96,8 @@ const node = (number, more = {}) => ({
 });
 const found = (nodes = [], issueCount = nodes.length) => ({ issueCount, nodes });
 const data = (lists = {}) => ({ mine: found(), direct: found(), assigned: found(), requested: found(), reviewed: found(), ...lists });
-const ok = (lists) => ({ code: 0, stdout: JSON.stringify({ data: data(lists) }) });
-const withErrors = (body) => ({ code: 1, stdout: JSON.stringify(body), stderr: `gh: ${body.errors[0].message}\n` });
+const ok = (lists) => ({ code: 0, body: { data: data(lists) } });
+const withErrors = (body) => ({ code: 1, body, stderr: `gh: ${body.errors[0].message}\n` });
 const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
 
 // ---- two accounts: one request each, at once, with its own token and never as an argument
@@ -84,7 +105,7 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
   scenario({ "octo-home": ok({ mine: found([node(1)]) }), "octo-work": ok({ direct: found([node(2, { author: { login: "someone", __typename: "User" } })]) }) });
   const got = await read({ full: false });
   assert.deepEqual([got.kind, got.full, got.at], ["read", false, now]);
-  assert.deepEqual(got.accounts.map((a) => [a.login, a.ok, a.partial]), [["octo-home", true, undefined], ["octo-work", true, undefined]], "the active account first");
+  assert.deepEqual(got.accounts.map((a) => [a.login, a.ok]), [["octo-home", true], ["octo-work", true]], "the active account first");
   assert.deepEqual(Object.keys(got.accounts[0].lists), ["mine", "direct", "assigned"]);
   assert.deepEqual(got.accounts[0].lists.mine, { total: 1, prs: [{
     url: "https://github.com/octo-org/demo/pull/1", number: 1, repo: "octo-org/demo", title: "change 1", branch: "topic", head: "a".repeat(40),
@@ -178,9 +199,10 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   });
   const got = await read();
   const [home, work] = got.accounts;
-  assert.deepEqual([home.ok, home.partial, home.lists.mine.total], [true, SSO, 3]);
+  assert.deepEqual([home.ok, home.lists.mine.partial, home.lists.mine.total], [true, SSO, 3]);
+  assert.deepEqual([home.lists.direct, home.lists.assigned], [{ total: 0, prs: [] }, { total: 0, prs: [] }], "the searches read whole say nothing");
   assert.deepEqual(home.lists.mine.prs.map((p) => [p.number, p.ci]), [[1, "none"], [2, null]], "no checks, and checks not read");
-  assert.deepEqual([work.ok, work.partial, work.lists.direct.prs.length], [true, "Some pull requests couldn't be read", 1]);
+  assert.deepEqual([work.ok, work.lists.direct.partial, work.lists.direct.prs.length], [true, "Some pull requests couldn't be read", 1]);
   const kept = keepPrs(null, got);
   assert.deepEqual(kept.accounts.map((a) => a.failed), [SSO, "Some pull requests couldn't be read"]);
   assert.equal(prModel(kept, { hidden: {}, account: null, now }).stale, true);
@@ -209,8 +231,8 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   scenario({ "octo-home": ok({ mine: found(Array.from({ length: 50 }, (_, i) => node(i + 1)), 73) }), "octo-work": ok() });
   const kept = keepPrs(null, await read());
   assert.deepEqual([kept.accounts[0].lists.mine.total, kept.accounts[0].lists.mine.prs.length], [73, 50]);
-  const waiting = prModel(kept, { hidden: {}, account: null, now }).groups.find((g) => g.id === "waiting");
-  assert.deepEqual([waiting.more, waiting.count], [23, 23]);
+  const m = prModel(kept, { hidden: {}, account: null, now });
+  assert.deepEqual([m.turn, m.over], [50, [{ login: "octo-home", list: "mine", total: 73, read: 50 }]]);
 }
 
 // ---- what is kept from read to read
@@ -236,12 +258,22 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   // A full read replaces the others too.
   scenario({ "octo-home": ok(), "octo-work": ok() });
   assert.deepEqual(keepPrs(next, await read({ full: true })).accounts[0].lists.requested, { total: 0, prs: [] });
-  // A list answered in part stays marked while it is kept.
-  scenario({ "octo-home": ok({ requested: found([null]) }), "octo-work": ok() });
+  // A search answered in part keeps what it had and says why, until it is read whole: a read that
+  // doesn't make it, or fails, changes neither.
+  const some = "Some pull requests couldn't be read";
+  const requested = (kept) => [kept.accounts[0].failed, kept.accounts[0].lists.requested.prs.map((p) => p.number)];
+  scenario({ "octo-home": ok({ mine: found([node(1)]), requested: found([null, node(6)]) }), "octo-work": ok() });
   const part = keepPrs(first, await read({ full: true }));
+  assert.deepEqual(requested(part), [some, [6, 3]]);
+  assert.deepEqual(part.accounts[0].lists.mine.prs.map((p) => p.number), [1], "a search read whole drops what it lacks");
   scenario({ "octo-home": ok(), "octo-work": ok() });
   const after = keepPrs(part, await read({ full: false }));
-  assert.deepEqual([after.accounts[0].failed, after.accounts[0].lists.requested.partial], [null, true]);
+  assert.deepEqual(requested(after), [some, [6, 3]]);
+  scenario({ "octo-home": BAD, "octo-work": ok() });
+  const failed = keepPrs(after, await read({ full: false }));
+  scenario({ "octo-home": ok(), "octo-work": ok() });
+  assert.deepEqual(requested(keepPrs(failed, await read({ full: false }))), [some, [6, 3]]);
+  assert.deepEqual(requested(keepPrs(after, await read({ full: true }))), [null, []]);
 
   // The whole read failing keeps every account's lists, each marked: never a count of 0.
   scenario({}, { code: 1, stderr: "no network\n" });
@@ -290,10 +322,15 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   const opened = await answers(null, { mine: found([node(1, unknown)]) });
   now += 2000;
   dueIn(await answers(opened, { mine: found([node(1, unknown)]) }, { full: true }), 10000);
-  // Not for a draft, other people's, or a merge the earlier answer still tells.
+  // Not for a draft or other people's.
   dueIn(await answers(null, { mine: found([node(1, { ...unknown, isDraft: true })]), direct: found([node(2, unknown)]) }), PR_LIST_MS);
+  // A merge worked out before is shown as it was, and asked again just as soon, once.
   const settled = await answers(null, { mine: found([node(1)]) });
-  dueIn(await answers(settled, { mine: found([node(1, unknown)]) }), PR_LIST_MS);
+  const asks = await answers(settled, { mine: found([node(1, unknown)]) });
+  dueIn(asks, 10000);
+  assert.equal(asks.accounts[0].lists.mine.prs[0].mergeState, "CLEAN");
+  now += 10000;
+  dueIn(await answers(asks, { mine: found([node(1, unknown)]) }), PR_LIST_MS);
   // The sooner read failing doesn't bring another.
   const asked = await answers(null, { mine: found([node(1, unknown)]) });
   now += 10000;
