@@ -62,6 +62,14 @@ _Avoid_: 되돌리기 확인
 현재 브랜치와 Operation in progress를 보여 주고, 누르면 브랜치 목록과 브랜치 동작을 여는 블록.
 _Avoid_: 브랜치 위젯, 브랜치 팝업
 
+**PR button**(PR 버튼):
+모든 저장소와 gh에 로그인한 모든 계정에서 내 차례인 풀 리퀘스트의 수를 보이고, 누르면 PR popup을 여는 버튼. macOS에서는 VCS widget과 Git button 사이의 블록, 다른 OS에서는 Commit list 툴바의 VCS widget 오른쪽에 있다. 지금 브랜치의 풀 리퀘스트 하나를 보이는 Status bar의 Pull request item과 다른 것이다.
+_Avoid_: PR 위젯, PR 배지, 리뷰 버튼
+
+**PR popup**(PR 팝업):
+PR button 바로 아래에 뜨는 폭 620 팝업. 열린 풀 리퀘스트를 내 차례, 기다리는 중, 초안, 팀 요청, 봇의 묶음으로 나누어 하나를 한 번씩만 보인다(`pr-list.js`). 버튼 사본이 읽은 것을 그리고 스스로 읽지 않는다.
+_Avoid_: PR 창, 인박스
+
 **VCS Operations popup**:
 자주 쓰는 git 동작을 한곳에 모아 단축키로 여는 팝업.
 _Avoid_: Git 메뉴, 빠른 메뉴
@@ -244,7 +252,7 @@ Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업
 _Avoid_: 환경설정, Settings(Herdr의 설정 창과 헷갈림)
 
 **Pull request item**(풀 리퀘스트 항목):
-Git Section의 Status item 하나(id `pr`). Git Section이 보이는 브랜치의 GitHub 풀 리퀘스트를 이 컴퓨터의 `gh`로 읽어 번호, 상태 색 아이콘, Check badge를 보이고, 누르면 브라우저에서 연다(`status-pr.js`). 보일 것이 없으면 숨고, 숨은 이유(`PR_REASONS`)를 Settings popup의 그 줄 아래 Reason line으로 보인다.
+Git Section의 Status item 하나(id `pr`). Git Section이 보이는 브랜치의 GitHub 풀 리퀘스트를 이 컴퓨터의 `gh`로 읽어 번호, 상태 색 아이콘, Check badge를 보이고, 누르면 브라우저에서 연다(`status-pr.js`). 여러 저장소의 풀 리퀘스트를 세는 PR button과 다른 것이다. 보일 것이 없으면 숨고, 숨은 이유(`PR_REASONS`)를 Settings popup의 그 줄 아래 Reason line으로 보인다.
 _Avoid_: PR 칩, PR 배지
 
 **Check badge**(검사 배지):
@@ -384,7 +392,7 @@ _Avoid_: 원격 공간, 원격 탭, SSH 공간
 ### 배치
 
 **Workbench layout**:
-Herdr의 `main` 레이아웃(예전 설치가 남긴 `git-tools` 레이아웃이 있으면 그것)을 처음 한 번 복제해 Commit panel, Files panel, Git panel, Git button, Status bar 자리를 넣은 레이아웃. 이름은 `workbench`이고, 설치할 때마다 `main`의 지금 모습에서 다시 만든다.
+Herdr의 `main` 레이아웃(예전 설치가 남긴 `git-tools` 레이아웃이 있으면 그것)을 처음 한 번 복제해 Commit panel, Files panel, Git panel, Git button, PR button, Status bar 자리를 넣은 레이아웃. 이름은 `workbench`이고, 설치할 때마다 `main`의 지금 모습에서 다시 만든다.
 _Avoid_: git-tools layout(예전 설치의 레이아웃)
 
 **Peek**:

@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { win32 } from "node:path";
-import { toMainGit, toPortable, herdrVersion, carryOver, renameHandlers, droppedReport, dropped, writeLayout, replaceFile, writeBeside, besideOf, readMain, STATUS_BAR_ID, STATUS_ROOT_ID, LOG_ID, LOG_CHILD_ID, CONSOLE_CHILD_ID, TAB_LINE_HEIGHT, MOD, TABS_ROW_ID, BUTTON_ID, BUTTON_WIDTH, WIDGET_ID, WIDGET_WIDTH, WRAP_ID } from "./layout.mjs";
+import { toMainGit, toPortable, herdrVersion, carryOver, renameHandlers, droppedReport, dropped, writeLayout, replaceFile, writeBeside, besideOf, readMain, STATUS_BAR_ID, STATUS_ROOT_ID, LOG_ID, LOG_CHILD_ID, CONSOLE_CHILD_ID, TAB_LINE_HEIGHT, MOD, TABS_ROW_ID, BUTTON_ID, BUTTON_WIDTH, WIDGET_ID, WIDGET_WIDTH, PR_ID, PR_WIDTH, WRAP_ID } from "./layout.mjs";
 import { gitButtonWidth } from "./mods/workbench/adapters/in/logic/ui-size.js";
 
 // The parts of Herdr's shipped `main` (0.1.19 and later) the transform touches, plus a
@@ -167,7 +167,7 @@ assert.ok(BUTTON_WIDTH >= gitButtonWidth(), `BUTTON_WIDTH ${BUTTON_WIDTH}px, the
   assert.equal(row.type, "row");
   assert.deepEqual(row.size, { px: 46 }, "as tall as the tab bar was");
   assert.equal(row.resizable, false, "no boundary to drag between the tab bar and the button");
-  assert.deepEqual(row.children.map((c) => c.id), ["tabs", WIDGET_ID, BUTTON_ID]);
+  assert.deepEqual(row.children.map((c) => c.id), ["tabs", WIDGET_ID, PR_ID, BUTTON_ID]);
   assert.deepEqual(find(layout, "tabs"), { id: "tabs", type: "block", window_drag: true, content: { mod: "sheet-tabs" } });
   assert.deepEqual(find(layout, BUTTON_ID), { id: BUTTON_ID, type: "block", size: { px: BUTTON_WIDTH }, window_drag: true, content: { mod: MOD, props: { view: "log-button" } } });
 }
@@ -192,6 +192,25 @@ assert.ok(BUTTON_WIDTH >= gitButtonWidth(), `BUTTON_WIDTH ${BUTTON_WIDTH}px, the
   // Only with the Git button: elsewhere the Log panel's toolbar draws the widget.
   assert.equal(find(toMainGit(main(), { button: false }).layout, WIDGET_ID), null);
   assert.equal(find(toMainGit(layout, { button: false }).layout, WIDGET_ID), null);
+}
+
+// PR button: a block of its own between the VCS widget and the Git button, moving the window around
+// the button as the tab bar does. Installing again keeps one, and a workbench layout from before
+// it, with the widget and the Git button only, gets it in its place.
+{
+  const { layout } = toMainGit(main());
+  assert.deepEqual(find(layout, PR_ID), { id: PR_ID, type: "block", size: { px: PR_WIDTH }, window_drag: true, content: { mod: MOD, props: { view: "pr-button" } } });
+  const input = main();
+  delete find(input, "tabs").window_drag;
+  assert.equal("window_drag" in find(toMainGit(input).layout, PR_ID), false);
+  assert.deepEqual(find(toMainGit(layout).layout, TABS_ROW_ID).children.map((c) => c.id), ["tabs", WIDGET_ID, PR_ID, BUTTON_ID]);
+  const older = toMainGit(main()).layout, oldRow = find(older, TABS_ROW_ID);
+  oldRow.children = oldRow.children.filter((c) => c.id !== PR_ID);
+  assert.deepEqual(toMainGit(older).layout, layout);
+  // The block goes with the Git button, and an old file that had it loses nothing of the person's.
+  const plain = toMainGit(layout, { button: false }).layout;
+  assert.equal(find(plain, PR_ID), null);
+  assert.deepEqual(dropped(plain, layout), { nodes: [], keys: [] });
 }
 
 // The strip around the button moves the window exactly when the tab bar does: the block
@@ -515,6 +534,7 @@ assert.equal(toMainGit({}).ok, false);
   assert.deepEqual(rest, toMainGit(main(), { button: false }).layout);
   assert.equal(find(r.layout, TABS_ROW_ID), null);
   assert.equal(find(r.layout, WIDGET_ID), null);
+  assert.equal(find(r.layout, PR_ID), null);
   assert.equal(find(r.layout, BUTTON_ID), null);
   // From a layout that has the Git button, the same file.
   assert.deepEqual(toPortable(toMainGit(main()).layout, "0.1.18").layout, toPortable(main(), "0.1.18").layout);
@@ -733,6 +753,7 @@ const shipped = JSON.parse(shippedText);
   assert.equal(find(shipped, LOG_ID)?.type, "stack");
   assert.equal(find(shipped, TABS_ROW_ID), null, "no row beside the tab bar");
   assert.equal(find(shipped, WIDGET_ID), null);
+  assert.equal(find(shipped, PR_ID), null);
   assert.equal(find(shipped, BUTTON_ID), null);
   assert.equal(parentOf(shipped, "tabs")?.id, "work", "the tab bar as Herdr has it");
   assert.equal(shipped.id, STATUS_ROOT_ID);

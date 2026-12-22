@@ -916,9 +916,10 @@ const drawn = (said) => (said && typeof said === "object" ? said.shown : shownTe
 // words, shown as scrollText shows them). t: the theme.
 // "Loading…" is the shared loading word: it comes out in the screen's language whichever
 // way the screen spells it (the English word or t("ui.loading")).
-export function notice(text, t, { busy = false } = {}) {
+// color: the words' color, for a screen where dim is too faint for them.
+export function notice(text, t, { busy = false, color = t.dim } = {}) {
   const said = text === "Loading…" ? words()("ui.loading") : text;
-  return h_flex().size_full().min_h(0).items_center().justify_center().gap(8).p(16).text_color(t.dim)
+  return h_flex().size_full().min_h(0).items_center().justify_center().gap(8).p(16).text_color(color)
     .when(busy, (el) => el.child(svg(icon("spinner")).size(14).flex_none().spin(900)))
     .child(div().min_w(0).child(drawn(said)));
 }

@@ -370,7 +370,7 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - The selected commit's files and message.
   - Shift- and Cmd-click pick several commits. Right-click a commit or a file for the
     operations below.
-- **VCS widget** (left of the Git button on macOS, left end of the Log panel's toolbar
+- **VCS widget** (left of the PR button on macOS, left end of the Log panel's toolbar
   elsewhere)
   - The current branch with the commits to pull (↓) and to push (↑), or the operation in
     progress with continue ≫ and abort ■. On macOS its block is as wide as the branch
@@ -378,6 +378,33 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - Click it for a popup right below it: Update Project, Commit, Push, New Branch, New
     Worktree, Checkout Tag or Revision, and every recent, local and remote branch
     (favorites first) and tag. Each branch's menu opens beside its row inside the popup.
+- **PR button** (left of the Git button on macOS, right of the VCS widget in the Log panel's
+  toolbar elsewhere)
+  - How many open pull requests on github.com are your turn, over every repository and every
+    account `gh` is signed in with there. Without a number none is, or the first read hasn't
+    answered yet: the tooltip says which. In a narrow window its word goes and the icon and the
+    number stay. Without `gh` or a signed-in account the button isn't there.
+  - When an account can't be read, the number stays, dim, and the tooltip names the account and
+    the reason. When its sign-in is what fails, it says to check that, then refresh.
+- **PR popup** (press the PR button): the pull requests in groups you can fold, newest update first
+  - **Your turn**: your own with conflicts, failed checks, requested changes, open conversations
+    or a base to catch up with, your own that can be merged, and other people's that ask you by
+    name or are assigned to you. With none, and an account that couldn't be read, it shows — in
+    place of a number.
+  - **Waiting**: the rest of your own, and other people's you asked for changes on. **Drafts**:
+    your drafts.
+  - **Team requests** and **Bots**, folded at first: requests to a team of yours, and everything a
+    bot opened. Those with no update for over 14 days fold once more inside.
+  - A row shows one reason, the checks and how long ago it changed. With more than one account,
+    your own pull requests show which login they are from, and the header's account menu narrows the
+    popup to one login. The button's number always counts every account.
+  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, Copy Link,
+    Copy Branch Name and Hide Until It Changes, which takes it off the list and the number until
+    the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
+    Show Again.
+  - While a row's menu is open the list stays as it is; what was read meanwhile shows once it closes.
+  - Keys: ↑ ↓ move, ← → fold and unfold, → on a row opens its menu, Tab opens the account menu, Space
+    shows the whole title, Enter opens, Esc closes.
 - **VCS Operations popup** (`cmd-shift-v`)
   - The Git menu in one popup: Commit, Push, Update Project, Pull, Fetch, Merge, Rebase,
     Branches, New Branch, New Tag, Reset HEAD, New Worktree, Show Git Log, Patch (Create
@@ -1597,6 +1624,15 @@ no file is open.
     once when the repository or the branch changes, one read at a time (given up after 2
     minutes), and none while the item is off or before the bar has read which items are on.
     It changes no gh setting and no account.
+  - The PR button runs `gh` on this computer the same way: `sh -c`, 20 seconds at most, and
+    another account's token only in `GH_TOKEN`. A read is
+    `gh auth status --hostname github.com --json hosts`, then one
+    `gh api graphql --hostname github.com` query for each account it lists, which searches for the
+    open pull requests you opened, are asked to review or are assigned to. It reads every 60
+    seconds while the window shows, once after about 10 seconds when GitHub was still working out
+    whether one can be merged, and when the PR popup opens or you press Refresh there, then also
+    for requests to your teams and pull requests you reviewed.
+    Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
     (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
     for `node` on the `PATH` Herdr's `exec` gets. One run at a time per machine; a run is
@@ -1631,6 +1667,7 @@ no file is open.
   - `git push` when you press Push, Force Push or Push Tag.
   - `gh api` GET requests to GitHub for the Status bar's Pull request item (above); it writes
     nothing to GitHub. Pressing the item opens the pull request's page in your browser.
+  - `gh api graphql` queries to GitHub for the PR button and its popup (above), which only read.
   - The editor pane opens no connection of its own. A file on another machine is read and
     written through Herdr's connection to that machine. A web or mail link you click in a
     document is handed to the system: `open` on macOS, `xdg-open` on Linux, the window's own
@@ -1731,7 +1768,8 @@ no file is open.
     512 KiB) and `settings.json` (Update Project's method, the Pull dialog's branches,
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
     again", which Status bar items show under `statusItems`, the account folders you added and
-    removed under `accountFolders` as `{ "add": [...], "remove": [...] }`). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    removed under `accountFolders` as `{ "add": [...], "remove": [...] }`, and under `prList` the PR
+    popup's hidden pull requests (address and update time, 200 at most), folded groups and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
     left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
@@ -1771,7 +1809,8 @@ no file is open.
     it, or when not shown for 30 days.
 - **The clipboard**: Workbench writes to it only for Copy Revision Number, Copy Path, Copy
   Relative Path, Create Patch to the clipboard, a code block's copy button in a markdown document,
-  the editor body menu's Cut and Copy and the Files panel's Copy (the file itself), and reads it
+  the editor body menu's Cut and Copy, the PR popup's Copy Link and Copy Branch Name and the Files
+  panel's Copy (the file itself), and reads it
   only for Apply Patch from Clipboard, the body menu (whether Paste is on, and Paste) and the
   Files panel's menus (whether Paste is on, and Paste: the files on it only).
 - **Your files**: an editor pane writes a file when you save it or click a checkbox in it, on
@@ -1941,8 +1980,11 @@ no file is open.
   and Git Sections and its settings button, and in every OS it is only in the `workbench` layout:
   `main` and your other layouts don't get it.
 - **The Git button is on macOS only.** On Windows and Linux, show the Git panel with
-  `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget is at the left end of
-  its toolbar.
+  `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget and the PR button are at the
+  left end of its toolbar, and the PR button reads only while the Log panel shows.
+- **The PR button and popup know github.com only**, and list at most the 50 newest of each search
+  for an account, and while a search answers only in part, those it found before too. Where a search
+  finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English
@@ -2274,7 +2316,7 @@ no file is open.
     in the text color. A disabled button draws the same shape in one dim gray.
   - They are drawn at 16px in 24px buttons; the 8 with a dark variant switch with the
     button's background.
-- **Status bar icons**: **Phosphor Icons**, MIT License.
+- **Status bar and PR icons**: **Phosphor Icons**, MIT License.
   - Taken unchanged from the npm package `@phosphor-icons/core` 2.1.1, `assets/regular/`:
     5 files, about 3 KB.
   - The license and the source are in

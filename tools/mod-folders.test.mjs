@@ -52,7 +52,7 @@ const UNPAIRED_TESTS = new Set([
   "core/app/git-rewrite-fixup.test.mjs", "adapters/in/tabs/console-view.test.mjs", "adapters/in/panels/commit-move.test.mjs",
   "adapters/in/panels/log-wait.test.mjs", "adapters/in/panels/vcs-widget-start.test.mjs", "adapters/in/panels/commit-press.test.mjs",
   "adapters/in/panels/status-bar-scene.test.mjs", "adapters/in/dialogs/system-popup-scene.test.mjs", "adapters/in/dialogs/agent-popup-scene.test.mjs",
-  "adapters/in/dialogs/status-settings-scene.test.mjs",
+  "adapters/in/dialogs/status-settings-scene.test.mjs", "adapters/in/dialogs/pr-popup-scene.test.mjs",
   "adapters/in/shared/ui-menus.test.mjs", "adapters/in/shared/ui-serve.test.mjs", "adapters/in/shared/tab-storage.test.mjs", "adapters/in/shared/screen-fields.test.mjs",
   "adapters/in/shared/ui-ids.test.mjs", "adapters/in/shared/failure-fields.test.mjs", "adapters/in/shared/failure-words.test.mjs",
   "adapters/in/shared/first-reads.test.mjs", "adapters/in/dialogs/remotes-shown.test.mjs", "adapters/in/dialogs/closed-dialogs.test.mjs",

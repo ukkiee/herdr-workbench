@@ -4,16 +4,12 @@
 //
 // gh runs on this computer and names the repository in the request (`gh api repos/<owner>/<name>/…`),
 // also for a repository on another machine: the address of its remote, read by git there, names
-// it, so the other machine needs no gh and no sign-in. Only github.com counts as GitHub, and
-// every gh call names it (--hostname): a GH_HOST in Herdr's environment would send gh to
-// another server.
+// it, so the other machine needs no gh and no sign-in. How gh is run as one account is github.js's.
 //
 // The account: the one that answered last for the repository's owner, else gh's active one. An
 // account GitHub turns away (401, 404: a private repository answers 404 to whoever can't see it,
 // 403 unless it is the rate limit) gives way to each other account gh is signed in with on
-// github.com, once each. Another account's token reaches gh through its environment, read by the
-// shell from `gh auth token` (GH_SCRIPT): it is never an argument, so no process list shows it.
-// gh's active account is never switched.
+// github.com, once each.
 //
 // readPr(port, accounts) resolves one of, and never rejects:
 //   { kind: "shown", pr: { number, state, ci, url }, owner, login }
@@ -26,6 +22,7 @@
 //     repository's machine (git.js); root, the repository's root there.
 //   accounts: { [owner]: login } from earlier reads, or null.
 
+import { HOST, NO_GH, NO_TOKEN, SIGNED_OUT, firstLine, githubRepo, gh, accountsOf } from "./github.js";
 import { readTracking } from "./git-remote.js";
 
 // Each reason the item is hidden, and its words (messages-status.js). The Settings popup shows
@@ -45,26 +42,8 @@ export const PR_MS = 60000;
 export const PR_STUCK_MS = 2 * 60000;
 // A tick a little early still reads: the bar's timer rings every few seconds.
 const EARLY_MS = 1000;
-const GH_TIMEOUT = 20000;
 // How many of the branch's pull requests are looked at, newest first: an open one wins.
 const PER_PAGE = 10;
-
-const HOST = "github.com";
-const GITHUB_HOSTS = ["github.com", "www.github.com", "ssh.github.com"];
-// GitHub's own rules for the names: an owner is letters, digits and hyphens, a repository may
-// add dots and underscores. Anything else is not put into a request path.
-const OWNER = /^[A-Za-z0-9-]+$/;
-const REPO = /^[A-Za-z0-9._-]+$/;
-
-// Runs gh with $1 the host and $2 the account (empty: gh's active one), the rest gh's arguments.
-// 127: no gh on PATH. 97: that account's token couldn't be read.
-const GH_SCRIPT = [
-  "command -v gh >/dev/null 2>&1 || exit 127",
-  'if [ -n "$2" ]; then token=$(gh auth token --hostname "$1" --user "$2") || exit 97; GH_TOKEN=$token; export GH_TOKEN; fi',
-  "shift 2",
-  'exec gh "$@"',
-].join("\n");
-const NO_GH = 127, NO_TOKEN = 97, SIGNED_OUT = 4;
 
 // What gh keeps of each answer (gh api --jq): the fields read, nothing more.
 const PULLS_JQ = "[.[] | {number, state, draft, merged: (.merged_at != null), url: .html_url, sha: .head.sha}]";
@@ -76,41 +55,8 @@ const FAILED_RUNS = ["failure", "timed_out", "cancelled", "action_required", "st
 // the checks unknown unless one read failed (ciOf).
 const RUNS_PER_PAGE = 100;
 
-const firstLine = (text) => String(text ?? "").trim().split("\n")[0].trim();
 const none = (reason, args = {}) => ({ kind: "none", reason, args });
 const failed = (detail) => ({ kind: "failed", detail: firstLine(detail) });
-
-// githubRepo(url) → { owner, name } when the remote address is a repository on github.com, else
-// null. Takes the forms git takes: scheme://[user@]host[:port]/owner/name[.git] and the scp-like
-// [user@]host:owner/name[.git].
-export function githubRepo(url) {
-  const text = String(url ?? "").trim();
-  let host, path;
-  const scheme = text.indexOf("://");
-  if (scheme > 0) {
-    const rest = text.slice(scheme + 3), slash = rest.indexOf("/");
-    if (slash < 0) return null;
-    host = rest.slice(0, slash);
-    path = rest.slice(slash + 1);
-    const port = host.indexOf(":", host.lastIndexOf("@") + 1);
-    if (port >= 0) host = host.slice(0, port);
-  } else {
-    // git reads a colon before any slash as the scp-like form; a slash first is a local path.
-    const colon = text.indexOf(":"), slash = text.indexOf("/");
-    if (colon <= 0 || (slash >= 0 && slash < colon)) return null;
-    host = text.slice(0, colon);
-    path = text.slice(colon + 1);
-  }
-  host = host.slice(host.lastIndexOf("@") + 1).toLowerCase();
-  if (!GITHUB_HOSTS.includes(host)) return null;
-  let trimmed = path;
-  while (trimmed.startsWith("/")) trimmed = trimmed.slice(1);
-  while (trimmed.endsWith("/")) trimmed = trimmed.slice(0, -1);
-  if (trimmed.endsWith(".git")) trimmed = trimmed.slice(0, -4);
-  const parts = trimmed.split("/");
-  if (parts.length !== 2 || !OWNER.test(parts[0]) || !REPO.test(parts[1]) || parts[1] === "." || parts[1] === "..") return null;
-  return { owner: parts[0], name: parts[1] };
-}
 
 // gh's answer with --include: the status line's code, the headers by lower-case name, and the
 // body. null when stdout holds no HTTP answer (gh never reached GitHub).
@@ -127,16 +73,6 @@ function httpAnswer(stdout) {
     if (colon > 0) headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
   }
   return { status, headers, body: text.slice(end + 2) };
-}
-
-// gh as `login` (null: the active account) → { code, stdout, stderr }, or { unstarted: detail }
-// when the shell couldn't start.
-async function gh(exec, login, args) {
-  try {
-    return await exec("sh", ["-c", GH_SCRIPT, "sh", HOST, login ?? "", ...args], { timeout: GH_TIMEOUT });
-  } catch (error) {
-    return { unstarted: String(error?.message ?? error) };
-  }
 }
 
 // One GET of the REST API as `login` → { ok, data } | { denied } (this account may not read it)
@@ -158,25 +94,6 @@ async function api(exec, login, path, jq) {
   const limited = answer?.status === 403 && answer.headers["x-ratelimit-remaining"] === "0";
   if (answer && !limited && (answer.status === 401 || answer.status === 403 || answer.status === 404)) return { denied: true };
   return { failed: firstLine(r.stderr) || (answer ? `HTTP ${answer.status}` : `gh exited ${r.code}`) };
-}
-
-// The accounts gh is signed in with on github.com, its active one first → { logins, active }
-// | { gone } | { failed }.
-async function accountsOf(exec) {
-  const r = await gh(exec, null, ["auth", "status", "--hostname", HOST, "--json", "hosts"]);
-  if (r.unstarted !== undefined) return { failed: r.unstarted };
-  if (r.code === NO_GH) return { gone: "noGh" };
-  if (r.code !== 0) return { failed: firstLine(r.stderr) || `gh exited ${r.code}` };
-  let hosts;
-  try {
-    hosts = JSON.parse(r.stdout)?.hosts;
-  } catch {
-    return { failed: "gh auth status: not JSON" };
-  }
-  const entries = Array.isArray(hosts?.[HOST]) ? hosts[HOST].filter((one) => typeof one?.login === "string" && one.login) : [];
-  const active = entries.find((one) => one.active)?.login ?? null;
-  const logins = [...(active ? [active] : []), ...entries.map((one) => one.login).filter((login) => login !== active)];
-  return { logins, active };
 }
 
 // The pull request to show of the branch's ones, newest first: an open one, else the newest.

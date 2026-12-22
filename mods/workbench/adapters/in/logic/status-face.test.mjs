@@ -106,7 +106,7 @@ assert.equal(faceOf(item("cpu", "none"), en), null);
     const face = faceOf(pr({ number: 7, state, ci, url: "u" }), ko);
     return [face.icon, face.iconColor, face.badge ?? null, face.tip];
   };
-  assert.deepEqual(looks("draft", "pending"), [STATUS_ICONS.pr, "dim", { icon: CI_ICONS.pending, color: "blocked" }, "풀 리퀘스트 #7 · 초안 · 검사 진행 중"]);
+  assert.deepEqual(looks("draft", "pending"), [STATUS_ICONS.pr, "dim", { icon: CI_ICONS.pending, color: "working" }, "풀 리퀘스트 #7 · 초안 · 검사 진행 중"]);
   assert.deepEqual(looks("merged", "fail"), [MERGED_ICON, "ansi5", { icon: CI_ICONS.fail, color: "ansi1" }, "풀 리퀘스트 #7 · 병합됨 · 검사 실패"]);
   assert.deepEqual(looks("closed", "none"), [STATUS_ICONS.pr, "ansi1", { icon: CI_ICONS.none, color: "dim" }, "풀 리퀘스트 #7 · 닫힘 · 검사 없음"]);
   assert.deepEqual(looks("open", null), [STATUS_ICONS.pr, "done", null, "풀 리퀘스트 #7 · 열림 · 검사 결과를 읽지 못함"]);

@@ -1,0 +1,1100 @@
+// bun pr-popup-scene.test.mjs: a press on the PR button (view-pr-button.js) opens the PR popup
+// (view-pr-popup.js) under it, which draws what the button read at once and what the full read
+// brings after. A press on a row opens its address and closes the popup; hiding one takes it off the
+// list and the button's number together and is saved; the two menus and their Esc; an account that
+// can't be read is named with the reason beside the other's pull requests; hidden with no gh.
+// Herdr's modules are stood in (as system-popup-scene.test.mjs does), gh by recorded shapes.
+import "../../../../../tools/test-env.mjs";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
+
+if (typeof Bun === "undefined") {
+  console.log("skip: the stand-ins for Herdr's modules need bun");
+  process.exit(0);
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const MOD = join(here, "../../..");
+
+const ANY = new Proxy(function () {}, {
+  get: (_t, k) => (k === Symbol.toPrimitive ? (hint) => (hint === "number" ? 0 : "") : k === "then" ? undefined : k === Symbol.iterator ? function* () {} : ANY),
+  apply: () => ANY,
+  construct: () => ANY,
+});
+const nodes = new WeakMap();
+function element(kind, arg) {
+  const node = { kind, arg, calls: {}, children: [] };
+  const self = new Proxy({}, {
+    get(_t, k) {
+      if (k === "then" || typeof k === "symbol") return undefined;
+      if (k === "when") return (on, fn) => (on ? fn(self) : self);
+      if (k === "map") return (fn) => fn(self);
+      if (k === "child") return (c) => { node.children.push(c); return self; };
+      if (k === "children") return (cs) => { node.children.push(...cs); return self; };
+      // The handlers of the two buttons are kept apart, and those of each action.
+      if (k === "on_action") return (action, fn) => { (node.actions ??= {})[action] = fn; return self; };
+      if (k === "on_mouse_down") return (button, fn) => { node.calls[`on_${button}`] = fn; return self; };
+      return (...args) => { node.calls[k] = args; return self; };
+    },
+  });
+  nodes.set(self, node);
+  return self;
+}
+const view = (el) => nodes.get(el);
+function find(el, prefix, out = []) {
+  const node = view(el) ?? (Array.isArray(el?.children) ? el : undefined);
+  if (!node) return out;
+  if (String(node.calls.id?.[0] ?? "").startsWith(prefix)) out.push(node);
+  for (const c of node.children) find(c, prefix, out);
+  return out;
+}
+const textOf = (node) => node.children.map((c) => (typeof c === "string" ? c : view(c) ? textOf(view(c)) : "")).join("");
+
+// ---- GitHub, as gh answers
+
+const NOW = Date.parse("2026-05-20T12:00:00Z");
+let clock = NOW;
+Date.now = () => clock;
+
+// A search result's pull request. minutes: since its last update.
+function pr(repo, number, author, minutes, rest = {}) {
+  return {
+    number, title: `${repo} change ${number}`, url: `https://github.com/${repo}/pull/${number}`, isDraft: false,
+    updatedAt: new Date(NOW - minutes * 60000).toISOString(), headRefName: `fix/${number}`, headRefOid: `head${number}`, baseRefName: "main",
+    isCrossRepository: false, repository: { nameWithOwner: repo }, author: { login: author, __typename: "User" },
+    reviewDecision: "APPROVED", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
+    commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] }, latestReviews: { nodes: [] },
+    reviewThreads: { totalCount: 0, nodes: [] }, ...rest,
+  };
+}
+const found = (...nodes) => ({ issueCount: nodes.length, nodes });
+const HOME = {
+  mine: found(
+    pr("octo-org/pinboard", 46, "octo-home", 60, { reviewThreads: { totalCount: 2, nodes: [{ isResolved: false }, { isResolved: false }] } }),
+    pr("octo-org/folio", 184, "octo-home", 38, { reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" }),
+  ),
+  direct: found(), assigned: found(),
+  requested: found(...Array.from({ length: 30 }, (_, i) => pr("octo-org/shop", 800 + i, "mona", 100 + i))), reviewed: found(),
+};
+const WORK = { mine: found(pr("octo-corp/checkout", 831, "octo-work", 12)), direct: found(), assigned: found(), requested: found(), reviewed: found() };
+
+let gh;
+const ran = [];
+async function exec(command, args) {
+  if (command !== "sh") { ran.push([command, ...args]); return { code: 0, stdout: "", stderr: "" }; }
+  const [login, ...rest] = args.slice(4);
+  if (gh.missing) return { code: 127, stdout: "", stderr: "" };
+  const { hold } = gh;
+  if (rest[0] === "auth") return { code: 0, stdout: JSON.stringify({ hosts: { "github.com": Object.keys(gh.accounts).map((one, i) => ({ login: one, active: i === 0 })) } }), stderr: "" };
+  const query = rest.at(-1), lists = gh.accounts[login], names = ["mine", "direct", "assigned", "requested", "reviewed"].filter((name) => query.includes(`${name}: search`));
+  gh.asked.push([login, names.length]);
+  // Answers later, or never, when a check holds it; what it answers is decided now.
+  await hold?.(names.length);
+  if (lists.code) return lists;
+  if (typeof lists === "string") return { code: 1, stdout: "", stderr: lists };
+  return { code: 0, stdout: JSON.stringify({ data: Object.fromEntries(names.map((name) => [name, lists[name]])) }), stderr: "" };
+}
+
+// ---- Herdr
+
+const APP_HOME = tempDir("workbench-pr-scene-");
+let win = { platform: "macos", visible: true, active: true };
+let SETTINGS = {};
+// What the settings file's next reads and writes do first: a check makes them fail or wait.
+let reading = () => {}, writing = () => {};
+const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; };
+reset();
+let overlays = [], closed = [], resized = [], noted = [];
+const files = new Map(), shared = new Map();
+const COLORS = new Proxy({}, { get: (_t, k) => String(k) });
+const FAKES = {
+  "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
+  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
+  herdr: {
+    exec, window: () => win, theme: () => COLORS, settings: () => SETTINGS, appHome: () => APP_HOME,
+    spaces: () => [], focused: () => null, panes: () => [], machines: () => [], layout: () => null,
+    readTextFile: async (path) => { await reading(); return files.get(path) ?? null; },
+    writeTextFile: async (path, text, expected) => {
+      await writing();
+      if ((files.get(path) ?? null) !== expected) throw new Error("the file changed");
+      files.set(path, text);
+    },
+    shared: (key) => shared.get(key) ?? null, setShared: (key, value) => { shared.set(key, value); },
+    localStorage: { getItem: () => null, setItem: () => {} }, notify: (n) => { noted.push(n); },
+    openOverlay: (spec) => { overlays.push(spec); return `overlay-${overlays.length}`; }, closeOverlay: (id) => { closed.push(id); },
+    run: (name, args) => { resized.push([name, args]); },
+  },
+};
+const imported = {};
+for (const path of readdirSync(MOD, { recursive: true }).filter((p) => p.endsWith(".js") && !p.startsWith("icons/"))) {
+  for (const m of readFileSync(join(MOD, path), "utf8").matchAll(/import \{([^}]+)\} from "(gpui-kit|gpui-base|herdr)"/g)) {
+    for (const name of m[1].split(",").map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean)) (imported[m[2]] ??= new Set()).add(name);
+  }
+}
+Bun.plugin({
+  setup(build) {
+    for (const [spec, names] of Object.entries(imported)) {
+      build.module(spec, () => ({ loader: "object", exports: Object.fromEntries([...names].map((n) => [n, FAKES[spec]?.[n] ?? ANY])) }));
+    }
+  },
+});
+
+const { default: PrButtonBlock } = await import("../panels/view-pr-button.js");
+const { default: PrPopup } = await import("./view-pr-popup.js");
+const { forgetPrState } = await import("../shared/pr-state.js");
+const { translator } = await import("../../../core/i18n/i18n.js");
+
+function busStandIn() {
+  const waits = new Map();
+  return { id: "bus-1", open: () => waits.size, wait: (key) => new Promise((done) => waits.set(key, done)), answer: (key, value) => { waits.get(key)?.(value); waits.delete(key); } };
+}
+const bus = busStandIn();
+const bound = []; // the app's key bindings
+function host() {
+  // refuses: Herdr's limit on outstanding tasks is reached. stopped: the press or key being handled
+  // was kept from what lies outside the element that took it.
+  const h = { going: 0, timers: [], notified: 0, copied: [], refuses: false, stopped: false };
+  const task = (start) => { if (h.refuses) throw new Error("outstanding host task limit reached (1024)"); return start(); };
+  h.cx = new Proxy({}, {
+    get: (_t, k) => {
+      if (k === "spawn") return (fn) => task(() => { h.going++; fn(h.cx).finally(() => { h.going--; }); return ANY; });
+      if (k === "notify") return () => { h.notified++; };
+      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => task(() => { h.timers.push({ after: ms, fn }); return ANY; }) };
+      if (k === "stop_propagation") return () => { h.stopped = true; };
+      if (k === "bind_keys") return (keys) => bound.push(...keys);
+      if (k === "write_to_clipboard") return (text) => h.copied.push(text);
+      return k === "then" ? undefined : ANY;
+    },
+  });
+  // Until every task has ended but the one that waits for an open popup's answer.
+  h.settle = async () => { do await new Promise((done) => setImmediate(done)); while (h.going > bus.open()); };
+  h.ring = async () => { for (const one of h.timers) if (one.every) one.fn(h.cx); await h.settle(); };
+  return h;
+}
+// A button's copy, its timers at 0 rung as Herdr rings them right after init, its reads answered.
+// again: the copy a switch of layouts starts, in the app that ran the one before.
+async function openButton(lang = "en", { again = false } = {}) {
+  if (!again) forgetPrState();
+  overlays = []; closed = []; resized = []; noted = []; ran.length = 0;
+  const h = host(), block = new PrButtonBlock();
+  Object.assign(block, { t: translator(lang), lang, bus });
+  block.init({ view: "pr-button" }, h.cx);
+  return { block, h, start: async () => { for (const one of h.timers) if (one.after === 0) one.fn(h.cx); await h.settle(); } };
+}
+// What a broadcast posted since the last call, handed to the button's copy as Herdr's pump does.
+let handed = 0;
+async function deliver(block, h) {
+  for (const value of shared.values()) for (const e of Array.isArray(value?.events) ? value.events : []) if (e.seq > handed) { handed = e.seq; block.event(e, h.cx); }
+  await h.settle();
+}
+// The button's top left at (1700, 10), 70 px wide; the press 30 px into it.
+const PRESS = { position: { x: 1730, y: 20 }, local_position: { x: 30, y: 10 }, bounds: { width: 70, height: 28 } };
+const buttonOf = (block, h) => find(block.render(h.cx), "git-pr-button")[0];
+const numberOf = (block, h) => find(block.render(h.cx), "pr-count").map(textOf).join("");
+function openPopup(spec, lang = "en") {
+  const h = host(), popup = new PrPopup();
+  Object.assign(popup, { t: translator(lang), lang, bus });
+  popup.init({ ...spec.props, overlay: "overlay-1" }, h.cx);
+  return { popup, h, key: (key) => view(popup.render(h.cx)).calls.on_key_down[0]({ key }, h.cx) };
+}
+const rowsOf = (popup, h) => find(popup.render(h.cx), "pr-row-");
+const titlesOf = (popup, h) => rowsOf(popup, h).map((node) => textOf(find(node, "pr-title")[0]));
+const linesOf = (popup, h) => find(popup.render(h.cx), "pr-line-").map(textOf);
+const settingsFile = () => JSON.parse([...files.entries()].find(([path]) => path.endsWith("settings.json"))[1]);
+const rightPress = { local_position: { x: 200, y: 20 }, position: { x: 1300, y: 300 }, bounds: { width: 620, height: 44 } };
+
+// A popup opened by a press on a new button, everything read. reread: Refresh, answered; what it
+// brought is drawn by the next render. turnPrs: that many of octo-home's, all its turn, from number
+// `from` on, the lowest the newest.
+const turnPrs = (from, to, rest) => Array.from({ length: to - from + 1 }, (_, i) => pr("octo-org/shop", from + i, "octo-home", from + i, rest));
+const only = (...nodes) => ({ "octo-home": { ...WORK, mine: found(...nodes) } });
+async function opened(accounts, { zoom } = {}) {
+  gh.accounts = accounts;
+  if (zoom) SETTINGS = { zoom };
+  for (const [path] of files) if (path.endsWith("settings.json")) files.delete(path);
+  const { block, h, start } = await openButton();
+  await start();
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await h.settle();
+  const { popup, h: ph, key } = openPopup(overlays[0]);
+  popup.render(ph.cx);
+  const reread = async (next) => { gh.accounts = next; popup.refresh(); await deliver(block, h); };
+  return { block, h, popup, ph, key, reread, numbers: () => titlesOf(popup, ph).map((title) => Number(title.split(" ").at(-1))) };
+}
+const menuOf = (popup, h) => find(popup.render(h.cx), "pr-menu-").filter((node) => /-\d/.test(node.calls.id[0]));
+// Lets what waits run without waiting for what is held.
+const soon = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+// Esc as Herdr handles it: its action goes up from the keyboard's element, and closes the overlay
+// unless an element on the way kept it.
+function pressEscape(popup, h) {
+  const { actions } = view(popup.render(h.cx));
+  h.stopped = false;
+  actions?.["overlay.close"]?.({}, h.cx);
+  if (!h.stopped) closed.push("by Esc");
+}
+// Tab as Herdr hands it out: the action bound to it in the popup's key context, or, with none, the
+// window's own Tab, of which the popup isn't told. Whether the popup took it.
+function pressTab(popup, h) {
+  const { calls, actions } = view(popup.render(h.cx)), context = calls.key_context?.[0];
+  const key = context && bound.find((one) => one.keystroke === "tab" && one.context === context);
+  if (key) actions[key.action]({}, h.cx);
+  return Boolean(key);
+}
+
+// The button: its word alone until read, nothing started from init, then the number of the
+// person's turn over both accounts. A read only while the window shows and once a minute, and no
+// redraw while its number stays.
+{
+  const { block, h, start } = await openButton();
+  assert.equal(gh.asked.length, 0, "init starts no read");
+  assert.equal(textOf(buttonOf(block, h)), "PR");
+  await start();
+  assert.deepEqual(gh.asked, [["octo-home", 3], ["octo-work", 3]]);
+  assert.equal(numberOf(block, h), "2");
+  const before = h.notified;
+  await h.ring();
+  assert.equal(gh.asked.length, 2, "read a moment ago");
+  clock += 60000;
+  win = { ...win, visible: false };
+  await h.ring();
+  assert.equal(gh.asked.length, 2, "not while the window is hidden");
+  win = { ...win, visible: true };
+  await h.ring();
+  assert.equal(gh.asked.length, 4);
+  assert.equal(h.notified, before, "the same number draws nothing");
+  // The block takes the button's width, asked for once.
+  const fit = find(block.render(h.cx), "pr-button-fit")[0].calls.on_size_change[0];
+  fit({ width: 70 });
+  fit({ width: 70 });
+  assert.deepEqual(resized, [["layout.resize", { id: "git-pr-button", px: 74 }]]);
+
+  // A press: the popup under the button, 620×470, its right edge on the block's. It draws the
+  // button's read at once; the team requests it hasn't asked for yet claim no number.
+  gh.asked.length = 0;
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  assert.equal(overlays.length, 1);
+  const spec = overlays[0];
+  assert.deepEqual([spec.kind, spec.width, spec.height, spec.props.view, spec.at], ["popup", 620, 470, "pr-popup", { x: 1700 - 2 + 74 - 620, y: 10 + 28 + 2 }]);
+  const { popup, h: ph, key } = openPopup(spec);
+  assert.deepEqual(titlesOf(popup, ph), ["octo-corp/checkout change 831", "octo-org/pinboard change 46", "octo-org/folio change 184"]);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn2", "Waiting1", "Team requests", "Bots"]);
+  assert.deepEqual(find(popup.render(ph.cx), "pr-reason").map(textOf), ["Ready to merge", "2 open conversations", "Approval needed"]);
+  assert.deepEqual(find(popup.render(ph.cx), "pr-who").map(textOf), ["octo-work", "octo-home", "octo-home"], "which account each of theirs is");
+  // The full read's answer, drawn by the popup's next look: the bots have none, so no line.
+  await h.settle();
+  assert.deepEqual(gh.asked, [["octo-home", 5], ["octo-work", 5]]);
+  const drawn = ph.notified;
+  await ph.ring();
+  assert.ok(ph.notified > drawn);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn2", "Waiting1", "Team requests30"]);
+
+  // Only the rows in view are drawn, and the keyboard brings the last one in.
+  find(popup.render(ph.cx), "pr-line-")[2].calls.on_click[0]({}, ph.cx);
+  await deliver(block, h);
+  assert.deepEqual(settingsFile().prList.folded, { team: false });
+  assert.ok(rowsOf(popup, ph).length < 12, String(rowsOf(popup, ph).length));
+  for (let i = 0; i < 40; i++) key("down");
+  assert.equal(titlesOf(popup, ph).at(-1), "octo-org/shop change 829");
+  key("left");
+  await deliver(block, h);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn2", "Waiting1", "Team requests30"], "← shuts the group the row is in");
+  key("right");
+  assert.ok(titlesOf(popup, ph).length > 3, "→ opens it again");
+  key("left");
+  await deliver(block, h);
+
+  // Space shows the row's whole title, and one line of it again.
+  key("up"); key("up"); key("up"); key("up");
+  const wraps = () => find(popup.render(ph.cx), "pr-title").map((node) => "whitespace_normal" in node.calls);
+  assert.equal(wraps().includes(true), false);
+  key("space");
+  assert.equal(wraps().filter(Boolean).length, 1);
+  key("space");
+  assert.equal(wraps().includes(true), false);
+
+  // The press that closes the popup opens nothing.
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  assert.equal(overlays.length, 1);
+
+  // A row's menu: copies, and Esc closes it alone.
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  const menu = () => find(popup.render(ph.cx), "pr-menu-").filter((node) => /-\d/.test(node.calls.id[0]));
+  assert.deepEqual(menu().map(textOf), ["Open on GitHub", "Copy Link", "Copy Branch Name", "Hide Until It Changes"]);
+  pressEscape(popup, ph);
+  assert.equal(menu().length, 0);
+  assert.deepEqual(closed, [], "Esc closed the menu alone");
+  pressEscape(popup, ph);
+  assert.deepEqual(closed, ["by Esc"], "and now closes the popup");
+  closed.length = 0;
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  menu()[1].calls.on_left({}, ph.cx);
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  key("down"); key("down"); key("enter");
+  assert.deepEqual(ph.copied, ["https://github.com/octo-corp/checkout/pull/831", "fix/831"]);
+
+  // Hidden: off the list and out of the button's number at once, saved, and at the list's end to
+  // bring back.
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  menu()[3].calls.on_left({}, ph.cx);
+  assert.deepEqual(titlesOf(popup, ph), ["octo-org/pinboard change 46", "octo-org/folio change 184"]);
+  const marked = h.notified;
+  await deliver(block, h);
+  assert.ok(h.notified > marked, "the button draws its new number");
+  assert.equal(numberOf(block, h), "1");
+  assert.deepEqual(settingsFile().prList.hidden, { "https://github.com/octo-corp/checkout/pull/831": new Date(NOW - 12 * 60000).toISOString() });
+  assert.equal(linesOf(popup, ph).at(-1), "Hidden PRs1");
+  find(popup.render(ph.cx), "pr-line-").at(-1).calls.on_click[0]({}, ph.cx);
+  rowsOf(popup, ph).at(-1).calls.on_right(rightPress, ph.cx);
+  assert.equal(textOf(menu()[3]), "Show Again");
+  menu()[3].calls.on_left({}, ph.cx);
+  await deliver(block, h);
+  assert.deepEqual([numberOf(block, h), settingsFile().prList.hidden], ["2", {}]);
+
+  // The account menu narrows the popup, not the button.
+  find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx);
+  assert.deepEqual(menu().map(textOf), ["All accounts33 PRs", "octo-home32 PRs", "octo-work1 PR"]);
+  assert.deepEqual(menu().map((node) => view(node.children.at(-1)).calls.text_color[0]), ["foreground", "muted", "muted"], "the item the keyboard is on has its background");
+  menu()[2].calls.on_left({}, ph.cx);
+  await deliver(block, h);
+  assert.deepEqual(titlesOf(popup, ph), ["octo-corp/checkout change 831"]);
+  assert.deepEqual([numberOf(block, h), settingsFile().prList.account], ["2", "octo-work"]);
+
+  // A press on a row: its address in the browser, run by the button's copy, and the popup closes.
+  rowsOf(popup, ph)[0].calls.on_click[0]({}, ph.cx);
+  assert.deepEqual(closed, ["overlay-1"]);
+  popup.close();
+  await h.settle();
+  assert.deepEqual(ran, [["open", "https://github.com/octo-corp/checkout/pull/831"]]);
+}
+
+// The choices saved are there for the next start. A pull request updated since it was hidden is
+// back, and its entry leaves the file.
+{
+  const path = [...files.keys()].find((one) => one.endsWith("settings.json"));
+  const url = "https://github.com/octo-corp/checkout/pull/831";
+  files.set(path, JSON.stringify({ other: 1, prList: { hidden: { [url]: "2026-01-01T00:00:00Z" }, folded: {}, account: null } }));
+  const { block, h, start } = await openButton();
+  await start();
+  assert.equal(numberOf(block, h), "2");
+  assert.deepEqual(settingsFile(), { other: 1, prList: { hidden: {}, folded: {}, account: null } });
+}
+
+// One account can't be read: the other's pull requests stay, what was read of it before too, and
+// the line under the header names it with gh's reason, as the button's dimmed number does.
+{
+  const { block, h, start } = await openButton();
+  await start();
+  gh.accounts["octo-work"] = "HTTP 502: Bad Gateway";
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await h.settle();
+  const { popup, h: ph } = openPopup(overlays[0]);
+  assert.equal(textOf(find(popup.render(ph.cx), "pr-failed")[0]), "Couldn't read octo-work: HTTP 502: Bad Gateway");
+  assert.deepEqual(titlesOf(popup, ph).slice(0, 2), ["octo-corp/checkout change 831", "octo-org/pinboard change 46"]);
+  const count = find(block.render(h.cx), "pr-count")[0];
+  assert.deepEqual([textOf(count), count.calls.opacity], ["2", [0.5]]);
+  assert.equal(buttonOf(block, h).calls.tooltip[0], "Couldn't read octo-work: HTTP 502: Bad Gateway");
+  popup.close();
+  await h.settle();
+  reset();
+}
+
+// Words in the list's place leave no line behind them for the keyboard to fold unseen.
+{
+  const { popup, key, h, block } = await opened({ "octo-home": { ...WORK, mine: found() } });
+  key("down"); key("enter"); key("left");
+  await deliver(block, h);
+  const { prChoices } = await import("../shared/pr-state.js");
+  assert.deepEqual(prChoices().folded, {});
+  popup.close();
+  await soon();
+  reset();
+}
+
+// The account shown has no pull request and the other couldn't be read: both are said. The words in
+// the list's place that name the failure say it alone.
+{
+  const { popup, ph, h, block } = await opened({ "octo-home": { ...WORK, mine: found() }, "octo-work": "HTTP 403" });
+  const pick = async (i) => { find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx); menuOf(popup, ph)[i].calls.on_left({}, ph.cx); await deliver(block, h); };
+  const failed = () => find(popup.render(ph.cx), "pr-failed").map(textOf), words = () => textOf(view(popup.render(ph.cx)));
+  const said = "Couldn't read octo-work: HTTP 403";
+  await pick(1);
+  assert.deepEqual(failed(), [said]);
+  assert.ok(words().endsWith("No open pull requests"), words());
+  await pick(2);
+  assert.deepEqual([failed(), words().split(said).length - 1], [[], 1]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// GitHub refuses the sign-in of an account never read, and the other has only one that waits: nobody
+// says that nothing is the person's turn, nor that the account has 0. The button, the line under the
+// header and the words in the list's place say the same.
+{
+  const refused = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
+  const said = "Check the sign-in of octo-work, then refresh: gh: Bad credentials (HTTP 401)";
+  const { popup, ph, h, block, reread } = await opened({ "octo-home": { ...WORK, mine: found(HOME.mine.nodes[1]) }, "octo-work": refused });
+  const failed = () => find(popup.render(ph.cx), "pr-failed").map(textOf);
+  const account = () => find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx);
+  assert.deepEqual([buttonOf(block, h).calls.tooltip[0], failed()], [said, [said]]);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn—", "Some accounts couldn't be checked", "Waiting1"]);
+  account();
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts1 PR", "octo-home1 PR", "octo-work—"]);
+  menuOf(popup, ph)[1].calls.on_left({}, ph.cx);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn0", "Nothing is waiting for you", "Waiting1"]);
+  // Alone in the list's place, the reason is in the color of a failure; no pull request isn't one.
+  const words = (text) => { const all = []; const walk = (el) => { const node = view(el); if (!node) return; if (textOf(node) === text && node.calls.text_color) all.push(node.calls.text_color[0]); node.children.forEach(walk); }; walk(popup.render(ph.cx)); return all; };
+  account();
+  menuOf(popup, ph)[2].calls.on_left({}, ph.cx);
+  assert.deepEqual([failed(), words(said)], [[], ["ansi3"]]);
+  account();
+  menuOf(popup, ph)[0].calls.on_left({}, ph.cx);
+  await reread({ "octo-home": { ...WORK, mine: found() }, "octo-work": { ...WORK, mine: found() } });
+  assert.deepEqual(words("No open pull requests"), ["muted"]);
+  // With nothing read of an account and none of the others, the sum isn't one of 0 either.
+  await reread({ "octo-home": { ...WORK, mine: found() }, "octo-new": refused });
+  account();
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts—", "octo-home0 PRs", "octo-new—"]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Every account fails with nothing read before: each one's reason, never a zero.
+{
+  gh.accounts = { "octo-home": "HTTP 502", "octo-work": "HTTP 403" };
+  const { block, h, start } = await openButton("ko");
+  await start();
+  const said = "octo-home 계정을 읽지 못했습니다: HTTP 502 · octo-work 계정을 읽지 못했습니다: HTTP 403";
+  assert.equal(textOf(buttonOf(block, h)), "PR");
+  assert.equal(buttonOf(block, h).calls.tooltip[0], said);
+  const { popup, h: ph } = openPopup({ props: { key: "k", owner: "bus-1" } }, "ko");
+  assert.ok(textOf(view(popup.render(ph.cx))).includes(said));
+  reset();
+}
+
+// One account: no login on the rows and no account menu.
+{
+  gh.accounts = { "octo-home": HOME };
+  const { h, start } = await openButton();
+  await start();
+  const { popup, h: ph } = openPopup({ props: { key: "k", owner: "bus-1" } });
+  assert.equal(titlesOf(popup, ph).length, 2);
+  assert.deepEqual([find(popup.render(ph.cx), "pr-who").length, find(popup.render(ph.cx), "pr-account").length], [0, 0]);
+  await h.settle();
+  reset();
+}
+
+// No gh: the button leaves its place, down to the block's padding.
+{
+  gh.missing = true;
+  const { block, h, start } = await openButton();
+  await start();
+  assert.equal(buttonOf(block, h), undefined);
+  assert.equal(find(block.render(h.cx), "pr-button-none").length, 1);
+  reset();
+}
+
+// ---- what was hidden and the settings file
+
+const SETTINGS_FILE = [...files.keys()].find((path) => path.endsWith("settings.json"));
+const URL_831 = "https://github.com/octo-corp/checkout/pull/831", AT_831 = new Date(NOW - 12 * 60000).toISOString();
+const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList: { hidden, folded: {}, account: null } }));
+
+// An account signed out for a while: what was hidden of it is still hidden when it is back.
+{
+  saveHidden({ [URL_831]: AT_831 });
+  const { block, h, start } = await openButton();
+  await start();
+  const read = async () => { buttonOf(block, h).calls.on_left(PRESS, h.cx); await h.settle(); bus.answer(overlays.at(-1).props.key, null); await h.settle(); clock += 1000; };
+  gh.accounts = { "octo-home": HOME };
+  await read();
+  gh.accounts = { "octo-home": HOME, "octo-work": WORK };
+  await read();
+  assert.equal(numberOf(block, h), "1");
+  assert.deepEqual(settingsFile().prList.hidden, { [URL_831]: AT_831 });
+  reset();
+}
+
+// A save whose write hangs past the time it is given: the one after it holds, whenever the first
+// one's answer comes.
+{
+  saveHidden({});
+  await openButton();
+  const { changePrChoices, savePrChoices, prChoices, prUnsaved } = await import("../shared/pr-state.js");
+  const { hidePr, showPr } = await import("../logic/pr-rows.js");
+  let free;
+  writing = () => new Promise((done) => { free = done; });
+  changePrChoices(hidePr(URL_831, AT_831));
+  const first = savePrChoices();
+  while (!free) await soon();
+  writing = () => {};
+  clock += 121000;
+  changePrChoices(showPr(URL_831));
+  await savePrChoices();
+  free();
+  assert.equal(await first, null);
+  assert.deepEqual([settingsFile().prList.hidden, prChoices().hidden, prUnsaved()], [{}, {}, false]);
+  reset();
+}
+
+// A newer update ends a hiding for good: the copy from before, all that is left once the search that
+// brought the update lacks the pull request, stays listed while the save waits and after it. One the
+// person hides again meanwhile stays hidden.
+{
+  const { changePrChoices, savePrChoices, loadPrChoices, prModelNow, readPrList } = await import("../shared/pr-state.js");
+  const { hidePr } = await import("../logic/pr-rows.js");
+  const before = pr("octo-org/shop", 1, "mona", 120), after = pr("octo-org/shop", 1, "mona", 20);
+  const read = (full, ...direct) => { gh.accounts = { "octo-home": { ...WORK, mine: found(), requested: found(before), direct: found(...direct) } }; return readPrList({ full }); };
+  for (const again of [false, true]) {
+    forgetPrState();
+    saveHidden({ [before.url]: before.updatedAt });
+    await loadPrChoices();
+    await read(true);
+    assert.equal(prModelNow(clock).hidden.length, 1);
+    await read(false, after);
+    let free;
+    reading = () => new Promise((done) => { free = done; });
+    const saving = savePrChoices();
+    while (!free) await soon();
+    reading = () => {};
+    await read(false);
+    assert.equal(prModelNow(clock).hidden.length, 0, "while the save waits");
+    if (again) changePrChoices(hidePr(before.url, before.updatedAt));
+    free();
+    await saving;
+    assert.deepEqual([prModelNow(clock).hidden.length, settingsFile().prList.hidden], again ? [1, { [before.url]: before.updatedAt }] : [0, {}]);
+  }
+  reset();
+}
+
+// The settings file can't be read at first: no number until it can, as what is hidden isn't known.
+// After three tries the number shows all the same. A file that isn't JSON hides nothing.
+{
+  saveHidden({ [URL_831]: AT_831 });
+  const fails = () => { throw new Error("EIO"); };
+  reading = fails;
+  const { block, h, start } = await openButton();
+  await start();
+  assert.equal(numberOf(block, h), "", "the pull requests are read, what is hidden isn't");
+  reading = () => {};
+  clock += 5000;
+  await h.ring();
+  assert.equal(numberOf(block, h), "1");
+
+  reading = fails;
+  const again = await openButton();
+  await again.start();
+  const shown = [];
+  for (let i = 0; i < 3; i++) { shown.push(numberOf(again.block, again.h)); clock += 5000; await again.h.ring(); }
+  assert.deepEqual([...shown, numberOf(again.block, again.h)], ["", "", "2", "2"]);
+  reading = () => {};
+  clock += 5000;
+  await again.h.ring();
+  assert.equal(numberOf(again.block, again.h), "1", "read at last");
+
+  files.set(SETTINGS_FILE, "not JSON");
+  const broken = await openButton();
+  await broken.start();
+  assert.equal(numberOf(broken.block, broken.h), "2");
+  files.delete(SETTINGS_FILE);
+  reset();
+}
+
+// A settings read given up fails once, also when its error comes after all, and that late error doesn't
+// end the wait for the read going since.
+{
+  saveHidden({ [URL_831]: AT_831 });
+  const { block, h, start } = await openButton();
+  const failing = [];
+  reading = () => new Promise((_done, fail) => failing.push(() => fail(new Error("EIO"))));
+  const started = start();
+  await soon();
+  clock += 10000;
+  const rung = h.ring();
+  await soon();
+  failing[0]();
+  await soon();
+  for (const one of h.timers) if (one.every) one.fn(h.cx);
+  await soon();
+  assert.equal(failing.length, 2, "the second read is still waited for");
+  failing[1]();
+  await Promise.all([started, rung]);
+  await soon();
+  assert.equal(numberOf(block, h), "", "two reads failed, not three");
+  reading = () => {};
+  clock += 5000;
+  await h.ring();
+  assert.equal(numberOf(block, h), "1");
+  files.delete(SETTINGS_FILE);
+  reset();
+}
+
+// Herdr refuses every task and timer the button's first look asks for: its later ticks take it up.
+{
+  const { block, h, start } = await openButton();
+  h.refuses = true;
+  await start();
+  h.refuses = false;
+  for (let i = 0; i < 2; i++) { clock += 5000; await h.ring(); }
+  assert.equal(numberOf(block, h), "2");
+  reset();
+}
+
+// ---- reads that overlap
+
+// The popup is opened before the button's first read answered. While its read of everything goes, no
+// other starts, so what it brings is taken.
+{
+  const { block, h } = await openButton();
+  const held = [];
+  gh.hold = () => new Promise((done) => held.push(done));
+  for (const one of h.timers.slice()) if (one.after === 0) one.fn(h.cx);
+  await soon();
+  clock += 1000;
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await soon();
+  assert.deepEqual(gh.asked.map(([, searches]) => searches), [3, 3, 5, 5]);
+  gh.hold = null;
+  clock += 14000;
+  for (const one of h.timers.slice()) if (one.after === 15000 || one.every) one.fn(h.cx);
+  await soon();
+  for (const done of held) done();
+  await h.settle();
+  const { popup, h: ph } = openPopup(overlays[0]);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn2", "Waiting1", "Team requests30"]);
+  assert.equal(gh.asked.length, 4);
+  popup.close();
+  await h.settle();
+  reset();
+}
+
+// A switch of layouts ends the button's copy in the middle of a read of everything: the copy that
+// starts next waits for none of it.
+{
+  const { block, h, start } = await openButton();
+  await start();
+  gh.hold = () => new Promise(() => {});
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await soon();
+  gh.hold = null;
+  gh.asked.length = 0;
+  const next = await openButton("en", { again: true });
+  await next.start();
+  buttonOf(next.block, next.h).calls.on_left(PRESS, next.h.cx);
+  await next.h.settle();
+  assert.deepEqual(gh.asked, [["octo-home", 5], ["octo-work", 5]]);
+  const { popup, h: ph } = openPopup(overlays[0]);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn2", "Waiting1", "Team requests30"]);
+  popup.close();
+  await next.h.settle();
+  reset();
+}
+
+// Another copy of the button starts during a read of everything, and its shorter read is answered
+// first: what the longer one brings is taken all the same, and the next shorter reads leave it.
+{
+  gh.accounts = { "octo-home": HOME };
+  const { block, h, start } = await openButton();
+  await start();
+  let free;
+  gh.hold = (searches) => (searches === 5 ? new Promise((done) => { free = done; }) : null);
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await soon();
+  const { popup, h: ph } = openPopup(overlays[0]);
+  clock += 60000;
+  const next = await openButton("en", { again: true });
+  await next.start();
+  assert.deepEqual(gh.asked.map(([, searches]) => searches), [3, 5, 3]);
+  free();
+  await h.settle();
+  const all = ["Your turn1", "Waiting1", "Team requests30"];
+  assert.deepEqual(linesOf(popup, ph), all);
+  clock += 60000;
+  await next.h.ring();
+  assert.deepEqual([gh.asked.length, linesOf(popup, ph)], [4, all]);
+  popup.close();
+  await h.settle();
+  reset();
+}
+
+// A shorter read answered after the read of everything that started later changes nothing.
+{
+  const { readPrList, prModelNow } = await import("../shared/pr-state.js");
+  forgetPrState();
+  let free;
+  gh.accounts = only(...turnPrs(1, 1));
+  gh.hold = () => new Promise((done) => { free = done; });
+  const late = readPrList();
+  while (!free) await soon();
+  gh.hold = null;
+  gh.accounts = only(...turnPrs(1, 3));
+  await readPrList({ full: true });
+  free();
+  await late;
+  assert.equal(prModelNow(clock).turn, 3);
+  reset();
+}
+
+// Another account signed in after everything was read of the one before: its team requests weren't
+// asked for, so their header claims no number.
+{
+  const { popup, ph, h, block } = await opened({ "octo-home": HOME });
+  assert.deepEqual(linesOf(popup, ph), ["Your turn1", "Waiting1", "Team requests30"]);
+  gh.accounts = { "octo-work": WORK };
+  clock += 60000;
+  await h.ring();
+  assert.deepEqual(linesOf(popup, ph), ["Your turn1", "Team requests", "Bots"]);
+  assert.equal(numberOf(block, h), "1");
+  reset();
+}
+
+// ---- the popup's list
+
+// The checks of a pull request end under the resting pointer: the icon is another element then, so
+// Herdr builds its tooltip again. Another person's checks are fainter than the person's own, and none
+// is drawn in a color that shows on the popup.
+{
+  const checks = (state) => ({ commits: { nodes: [{ commit: { statusCheckRollup: state && { state } } }] } });
+  const lists = (state) => ({ "octo-home": { ...WORK, mine: found(pr("octo-org/shop", 1, "octo-home", 1, checks(state))), direct: found(pr("octo-org/shop", 2, "mona", 2, checks(null))) } });
+  const { popup, ph, reread } = await opened(lists("PENDING"));
+  const icons = () => find(popup.render(ph.cx), "pr-ci-");
+  const looks = () => icons().map((node) => { const { text_color, opacity } = view(node.children[0]).calls; return [text_color[0], opacity?.[0] ?? 1]; });
+  const [before] = icons();
+  assert.deepEqual([before.calls.tooltip[0], looks()], ["checks running", [["working", 1], ["muted", 0.85]]]);
+  await reread(lists("FAILURE"));
+  const [after] = icons();
+  assert.deepEqual([after.calls.tooltip[0], looks()[0]], ["checks failed", ["ansi1", 1]]);
+  assert.notEqual(after.calls.id[0], before.calls.id[0]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// The person's turn is all there is, and folded: its header stays, to open it again.
+{
+  const { popup, ph, numbers } = await opened(only(...turnPrs(1, 2)));
+  const press = () => find(popup.render(ph.cx), "pr-line-")[0].calls.on_click[0]({}, ph.cx);
+  press();
+  assert.deepEqual([linesOf(popup, ph), numbers()], [["Your turn2"], []]);
+  press();
+  assert.deepEqual(numbers(), [1, 2]);
+  reset();
+}
+
+// A menu open while a read brings other pull requests: the list stays under it, so the menu acts on
+// the row it stands on, and takes the read up once the menu shut. The pull request the menu was of
+// is gone then: the keyboard is on the one in its place.
+{
+  const { popup, ph, key, reread, numbers } = await opened(only(...turnPrs(20, 22)));
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  await reread(only(...turnPrs(10, 12)));
+  await ph.ring();
+  assert.deepEqual(numbers(), [20, 21, 22]);
+  menuOf(popup, ph)[1].calls.on_left({}, ph.cx);
+  assert.deepEqual(ph.copied, ["https://github.com/octo-org/shop/pull/20"]);
+  assert.deepEqual(numbers(), [10, 11, 12]);
+  key("enter");
+  assert.deepEqual(closed, ["overlay-1"]);
+  popup.render(ph.cx);
+  reset();
+}
+
+// The account menu opened between a read and the draw that shows it: every number is of the list on
+// the screen.
+{
+  const { popup, ph, h, block, reread } = await opened({ "octo-home": HOME, "octo-work": WORK });
+  const account = () => find(popup.render(ph.cx), "pr-account")[0].calls.on_left;
+  account()({}, ph.cx);
+  menuOf(popup, ph)[1].calls.on_left({}, ph.cx);
+  await deliver(block, h);
+  const press = account();
+  await reread({ "octo-home": { ...WORK, mine: found() }, "octo-work": WORK });
+  press({}, ph.cx);
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts33 PRs", "octo-home32 PRs", "octo-work1 PR"]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// A right press on a row drawn before a minute passed: its menu is where the row is.
+{
+  const { popup, ph } = await opened(only(...turnPrs(1, 30)));
+  const row = rowsOf(popup, ph)[0];
+  clock += 60000;
+  row.calls.on_right(rightPress, ph.cx);
+  const menu = find(popup.render(ph.cx), "pr-menu").find((node) => node.calls.id[0] === "pr-menu");
+  assert.deepEqual([menu.calls.left[0], menu.calls.top[0]], [200, 36 + 28 + 20]);
+  reset();
+}
+
+// The keyboard's row stays in view through a read that puts others before it.
+{
+  const { popup, key, reread, numbers } = await opened(only(...turnPrs(40, 42)));
+  key("down");
+  await reread(only(...turnPrs(1, 30), ...turnPrs(40, 42)));
+  assert.ok(numbers().includes(40), String(numbers()));
+  key("enter");
+  assert.equal(closed.length, 1);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Scrolled away from it, the list stays where it is through a read, and Enter shows the row before
+// it opens it.
+{
+  const { popup, ph, key, reread, numbers } = await opened(only(...turnPrs(1, 30)));
+  key("down");
+  find(popup.render(ph.cx), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -600 } }, ph.cx);
+  const away = numbers();
+  assert.ok(!away.includes(1));
+  await reread(only(...turnPrs(1, 35)));
+  assert.deepEqual(numbers(), away);
+  key("enter");
+  assert.deepEqual([closed, numbers()[0]], [[], 1]);
+  key("enter");
+  assert.equal(closed.length, 1);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// The wheel left the keyboard's row half out of view. A minute later the list stands where it did: only
+// a read that moves the row, or a list left less room, brings the row back whole.
+{
+  const { popup, ph, key, reread } = await opened(only(...turnPrs(1, 30)));
+  const thumb = () => find(popup.render(ph.cx), "pr-thumb")[0].calls.top[0];
+  key("down");
+  find(popup.render(ph.cx), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -48 } }, ph.cx);
+  const left = thumb();
+  clock += 60000;
+  await ph.ring();
+  assert.equal(thumb(), left);
+  await reread(only(...turnPrs(1, 30)));
+  assert.equal(thumb(), left, "a read that moves nothing");
+  key("up");
+  for (let i = 0; i < 9; i++) key("down");
+  assert.equal(thumb(), 0, "the ninth row is the last whole one");
+  await reread({ "octo-home": "HTTP 502" });
+  assert.ok(thumb() > 0, "the line that names the account took room");
+  popup.close();
+  await soon();
+  reset();
+}
+
+// The keyboard's row is gone: the one in its place has the keyboard.
+{
+  const { popup, ph, key, h, reread } = await opened(only(...turnPrs(1, 3)));
+  key("down"); key("down");
+  const [first, , third] = turnPrs(1, 3);
+  await reread(only(first, third));
+  popup.render(ph.cx);
+  key("enter");
+  popup.close();
+  await h.settle();
+  assert.deepEqual(ran, [["open", "https://github.com/octo-org/shop/pull/3"]]);
+  reset();
+}
+
+// Another account picked: its list starts at the top, with no line the keyboard or the pointer is on
+// and no title shown whole, though the row they were on is in it. The one shown picked again leaves
+// all as it was.
+{
+  const work = Array.from({ length: 20 }, (_, i) => pr("octo-corp/checkout", 101 + i, "octo-work", 101 + i));
+  const { popup, ph, key, h, block, numbers } = await opened({ ...only(...turnPrs(1, 30)), "octo-work": { ...WORK, mine: found(...work) } });
+  const root = () => popup.render(ph.cx);
+  const pick = async (i) => { find(root(), "pr-account")[0].calls.on_left({}, ph.cx); menuOf(popup, ph)[i].calls.on_left({}, ph.cx); await deliver(block, h); };
+  const stands = () => [
+    find(root(), "pr-thumb")[0].calls.top[0], numbers()[0],
+    rowsOf(popup, ph).filter((node) => node.calls.bg).length,
+    find(root(), "pr-title").filter((node) => "whitespace_normal" in node.calls).length,
+    find(root(), "pr-more").filter((node) => node.calls.tooltip).length,
+  ];
+  for (let i = 0; i < 20; i++) key("down");
+  key("space");
+  rowsOf(popup, ph)[2].calls.on_hover[0](true, ph.cx);
+  const before = stands();
+  assert.ok(before[0] > 0 && before[1] > 1, String(before));
+  assert.deepEqual(before.slice(2), [1, 1, 2]);
+  await pick(0);
+  assert.deepEqual(stands(), before);
+  await pick(1);
+  assert.deepEqual(stands(), [0, 1, 0, 0, 0]);
+  key("down"); key("down");
+  find(root(), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -600 } }, ph.cx);
+  await pick(2);
+  assert.deepEqual(stands(), [0, 101, 0, 0, 0]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// → on a row opens its menu where the … button does, after the row is brought into view; the menu's
+// own keys go on from there.
+{
+  const { popup, ph, key, numbers } = await opened(only(...turnPrs(1, 30)));
+  const spot = () => { const { left, top } = find(popup.render(ph.cx), "pr-menu").find((node) => node.calls.id[0] === "pr-menu").calls; return [left[0], top[0]]; };
+  key("down"); key("down");
+  find(popup.render(ph.cx), "pr-more")[1].calls.on_left({}, ph.cx);
+  const there = spot();
+  key("left");
+  assert.equal(menuOf(popup, ph).length, 0);
+  key("right");
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["Open on GitHub", "Copy Link", "Copy Branch Name", "Hide Until It Changes"]);
+  assert.deepEqual(spot(), there);
+  key("down"); key("enter");
+  assert.deepEqual(ph.copied, ["https://github.com/octo-org/shop/pull/2"]);
+  find(popup.render(ph.cx), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -600 } }, ph.cx);
+  assert.ok(!numbers().includes(2));
+  key("right");
+  assert.deepEqual([numbers()[0], menuOf(popup, ph).length], [2, 4]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Tab opens the account menu, on the account shown. With a menu open or one account it stays the
+// window's own.
+{
+  const { popup, ph, key } = await opened({ "octo-home": HOME, "octo-work": WORK });
+  assert.equal(pressTab(popup, ph), true);
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts33 PRs", "octo-home32 PRs", "octo-work1 PR"]);
+  assert.equal(pressTab(popup, ph), false);
+  assert.equal(menuOf(popup, ph).length, 3);
+  key("down"); key("enter");
+  assert.equal(textOf(find(popup.render(ph.cx), "pr-account")[0]), "octo-home");
+  popup.close();
+  await soon();
+  const one = await opened({ "octo-home": HOME });
+  assert.deepEqual([pressTab(one.popup, one.ph), menuOf(one.popup, one.ph).length], [false, 0]);
+  one.popup.close();
+  await soon();
+  reset();
+}
+
+// The line the keyboard is on has a bar over its left end, of whatever kind it is; the one under the
+// pointer has none. The bar takes no room of the line's.
+{
+  const old = Array.from({ length: 2 }, (_, i) => pr("octo-org/shop", 50 + i, "mona", 30 * 24 * 60));
+  const { popup, ph, key } = await opened({ "octo-home": { ...WORK, mine: { issueCount: 80, nodes: turnPrs(1, 2) }, requested: found(...old) } });
+  const root = () => popup.render(ph.cx);
+  const lines = () => [...find(root(), "pr-row-"), ...find(root(), "pr-line-")];
+  const marked = () => lines().filter((node) => find(node, "pr-on").length);
+  find(root(), "pr-line-")[1].calls.on_click[0]({}, ph.cx);
+  rowsOf(popup, ph)[1].calls.on_hover[0](true, ph.cx);
+  const seen = [];
+  for (let i = 0; i < 6; i++) key("up");
+  for (let i = 0; i < 6; i++) {
+    const [line] = marked();
+    assert.equal(marked().length, 1);
+    seen.push(textOf(find(line, "pr-title")[0] ?? line));
+    const { absolute, left, top, bottom, w, bg } = find(line, "pr-on")[0].calls;
+    assert.deepEqual([absolute, left, top, bottom, w, bg], [[], [0], [0], [0], [2], ["accent"]]);
+    key("down");
+  }
+  assert.deepEqual(seen, ["Your turn2", "octo-org/shop change 1", "octo-org/shop change 2", "Team requests2", "No updates for over 14 days · 2", "octo-home: 80 of your own · See all on GitHub"]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// The thumb: a read that makes the list longer while it is held doesn't throw the list elsewhere, and
+// a move with no button down lets go of it. Its way is measured in window px, so by Herdr's zoom.
+{
+  const { popup, ph, reread, numbers } = await opened(only(...turnPrs(1, 30)));
+  const list = () => find(popup.render(ph.cx), "pr-list")[0], thumb = () => find(popup.render(ph.cx), "pr-thumb")[0];
+  const move = (y, pressed_button = "left") => list().calls.on_mouse_move[0]({ position: { y }, pressed_button }, ph.cx);
+  thumb().calls.on_left({ position: { y: 100 } }, ph.cx);
+  move(200);
+  const held = numbers();
+  assert.ok(held[0] > 3);
+  await reread(only(...turnPrs(1, 50)));
+  popup.render(ph.cx);
+  move(201);
+  assert.ok(Math.abs(numbers()[0] - held[0]) <= 1, `${held[0]} → ${numbers()[0]}`);
+  const there = numbers();
+  move(300, null);
+  move(320);
+  assert.deepEqual(numbers(), there);
+  reset();
+}
+// A read that moves the keyboard's row while the thumb is held leaves the list under the hand.
+for (const size of [30, 35]) {
+  const { popup, ph, key, reread, numbers } = await opened(only(...turnPrs(1, 30)));
+  for (let i = 0; i < 30; i++) key("down");
+  const move = (y) => find(popup.render(ph.cx), "pr-list")[0].calls.on_mouse_move[0]({ position: { y }, pressed_button: "left" }, ph.cx);
+  find(popup.render(ph.cx), "pr-thumb")[0].calls.on_left({ position: { y: 400 } }, ph.cx);
+  move(395);
+  const [held] = numbers(), near = () => assert.ok(Math.abs(numbers()[0] - held) <= 1, `${size}: ${held} → ${numbers()[0]}`);
+  const updated = turnPrs(1, size);
+  updated[29].updatedAt = new Date(NOW).toISOString();
+  await reread(only(...updated));
+  near();
+  move(394);
+  near();
+  popup.close();
+  await soon();
+  reset();
+}
+for (const zoom of [1, 2]) {
+  const { popup, ph, numbers } = await opened(only(...turnPrs(1, 30)), { zoom });
+  const thumb = find(popup.render(ph.cx), "pr-thumb")[0], way = 470 - 36 - thumb.calls.h[0];
+  const move = (y) => find(popup.render(ph.cx), "pr-list")[0].calls.on_mouse_move[0]({ position: { y }, pressed_button: "left" }, ph.cx);
+  thumb.calls.on_left({ position: { y: 100 } }, ph.cx);
+  move(100 + way * zoom - 30 * zoom);
+  assert.ok(!numbers().includes(30), `${zoom}: not at the end yet`);
+  move(100 + way * zoom);
+  assert.equal(numbers().at(-1), 30, `${zoom}: the thumb's whole way is the list's`);
+  reset();
+}
+
+// ---- the button at a zoom, and its popups' answers
+
+// The block takes layout px and the popup's place is in window px, whatever Herdr's zoom.
+for (const zoom of [0.75, 1.5]) {
+  SETTINGS = { zoom };
+  const { block, h, start } = await openButton();
+  await start();
+  find(block.render(h.cx), "pr-button-fit")[0].calls.on_size_change[0]({ width: 48 * zoom });
+  assert.deepEqual(resized, [["layout.resize", { id: "git-pr-button", px: 52 }]], String(zoom));
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  assert.equal(overlays[0].at.x + 620 * zoom, 1700 - 2 * zoom + 52 * zoom, "the popup's right edge on the block's");
+  bus.answer(overlays[0].props.key, null);
+  await h.settle();
+  reset();
+}
+
+// Closed and opened again before the first popup's answer came: that answer leaves the button lit for
+// the second one.
+{
+  const { block, h, start } = await openButton();
+  await start();
+  const press = () => buttonOf(block, h).calls.on_left(PRESS, h.cx), lit = () => "bg" in buttonOf(block, h).calls;
+  press(); press(); press();
+  assert.equal(overlays.length, 2);
+  bus.answer(overlays[0].props.key, null);
+  await h.settle();
+  assert.equal(lit(), true);
+  bus.answer(overlays[1].props.key, null);
+  await h.settle();
+  assert.equal(lit(), false);
+  reset();
+}
+
+// A closed popup keeps none of the pull requests: the app never frees its screen (let-go.js).
+{
+  const { letGo } = await import("../logic/let-go.js");
+  const { popup, ph } = await opened(only(...turnPrs(1, 3)));
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  popup.close(ph.cx);
+  letGo(popup);
+  assert.equal(JSON.stringify([popup.looked, popup.menu]).includes("octo-org"), false);
+  reset();
+}
+
+assert.deepEqual(noted, []);
+console.log("ok");

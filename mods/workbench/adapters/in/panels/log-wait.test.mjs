@@ -528,9 +528,37 @@ for (const state of ["waiting", "found"]) {
   const buttons = ["log-graph-options", "log-refresh", "log-fetch", "log-cherry-pick", "log-display-options", "log-go-to-hash", "log-hide"].filter((id) => seen.has(id));
   assert.ok(c.showBranches && buttons.includes("log-hide"), `narrow, ${state}: the Branch tree and Hide shown`);
   assert.ok(seen.has("log-vcs-widget") && (state === "waiting" || seen.has("vcs-widget")), `narrow, ${state}: the widget's slot, and once found its face`);
-  const need = 6 * 2 + maxes.get("log-vcs-widget") + 2 + mins.get("log-filter-box") + buttons.length * (24 + 2);
-  assert.ok(need <= c.list, `narrow, ${state}: the widget's widest, the filter row's least width and ${buttons.length} buttons need ${need}px of ${c.list}`);
+  const pr = seen.has("git-pr-button") ? log.prs.width(true) + 2 : 0;
+  const need = 6 * 2 + maxes.get("log-vcs-widget") + 2 + pr + mins.get("log-filter-box") + buttons.length * (24 + 2);
+  assert.ok(need <= c.list, `narrow, ${state}: the widget's widest, the PR button, the filter row's least width and ${buttons.length} buttons need ${need}px of ${c.list}`);
   assert.ok(mins.get("log-filter-box") >= mins.get("log-search"), `narrow, ${state}: the filter row keeps the search box's least width, ${mins.get("log-search")}px, not ${mins.get("log-filter-box")}px`);
+}
+
+// The PR button is drawn after the VCS widget where the toolbar has room, and never in a Log tab,
+// whose toolbar has no widget either.
+{
+  const log = panel({ view: "log" }), tab = panel({ view: "log", folder: "/a" });
+  for (const one of [log, tab]) { found(one, "/a"); one.width = 2000; }
+  assert.equal(draw(log).has("git-pr-button"), true);
+  assert.equal(draw(tab).has("git-pr-button"), false);
+}
+// At no width does it take from the VCS widget's most or the search box's least: it gives up its word
+// for them, then its place.
+{
+  const log = panel({ view: "log" });
+  found(log, "/a"); widgetOn(log, log.context, "main");
+  const drawn = (width) => { log.width = width; const seen = draw(log); return { seen, words: texts.includes("PR"), room: [maxes.get("log-vcs-widget"), mins.get("log-search")] }; };
+  const faces = new Set();
+  for (let px = 300; px <= 1700; px += 5) {
+    delete log.prs.width;
+    const one = drawn(px);
+    faces.add(!one.seen.has("git-pr-button") ? "none" : one.words ? "words" : "icon");
+    log.prs.width = () => 0;
+    const bare = drawn(px);
+    assert.equal(bare.seen.has("git-pr-button"), false);
+    assert.deepEqual(one.room, bare.room, `${px}px: the widget's most and the search box's least`);
+  }
+  assert.deepEqual([...faces].sort(), ["icon", "none", "words"]);
 }
 
 // A column too narrow for the filter row folds the filter buttons behind ⋯ (log-filter-more),
