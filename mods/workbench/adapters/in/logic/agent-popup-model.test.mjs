@@ -7,7 +7,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar } from "./agent-popup-model.js";
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane, walkedBar,
+  NO_WALK, walkOn, litBar, pointAt, pointOff, walkKey, chartKeysTip } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
 import { REREAD_MS, readSummary } from "../../../core/app/session-helper.js";
@@ -237,7 +238,7 @@ function bodyWords(node, out = []) {
   assert.deepEqual([m.read.value, m.read.share, m.read.tip], ["6M", "93.7% of all", "93.7% of all tokens · $1.20 at API list prices"]);
   assert.deepEqual([m.chart.title, m.chart.note, m.chart.legend, m.chart.sub], ["Main thread: 24 requests", "largest of every 8", "6 compactions", null]);
   assert.equal(m.chart.legendTip, t("status.agent.markTip") + " · last compaction 340K → 31K");
-  assert.equal(m.chart.tip, t("status.agent.chartTip") + "\n$0.20 a request on average · $0.50 in the last hour");
+  assert.equal(m.chart.tip, t("status.agent.chartTip") + "\n$0.20 a request on average · $0.50 in the last hour\n↓: read the bars by keyboard · ←/→: move · ↑/↓: other row · ↑ on the first row: back to the tabs");
   assert.deepEqual(m.chart.rows.map((row) => [row.kind, row.label, row.scale, row.bars.map((bar) => [Math.round(bar.share * 100) / 100, bar.marked])]),
     [["write", "Cache write", "max 120K", [[0.02, false], [1, false], [0.83, true]]], ["output", "Output", "max 4K", [[0.08, false], [0.23, false], [1, true]]]]);
   assert.deepEqual(m.chart.axis, { from: "20:50", mid: "request order", to: "23:10" });
@@ -389,7 +390,7 @@ function bodyWords(node, out = []) {
   };
   const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1", kind: "claude" }, null);
   assert.equal(kept.fail, null);
-  assert.match(sessionModel({ kept }, t, here + 60000).chart.tip, / · \$1\.00 in the last hour$/);
+  assert.match(sessionModel({ kept }, t, here + 60000).chart.tip, / · \$1\.00 in the last hour\n↓: read the bars by keyboard/);
 }
 
 // The usage tabs. Sums are [tokens, dollars, tokens without a list price].
@@ -459,7 +460,7 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   assert.deepEqual(m.chart.bars.slice(-2).map((bar) => [bar.today, bar.on]), [[false, false], [true, false]]);
   assert.deepEqual([m.chart.bars[26].share, m.chart.bars[28].share, m.chart.bars[29].share], [1, 2000 / 9e6, 1250000 / 9e6], "shares of the tallest day's tokens");
   assert.deepEqual([m.chart.bars[23], m.chart.bars[24].empty], [{ share: 0, empty: true, today: false, on: false }, false], "a day with nothing is a blank, a day with a little is not");
-  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use\nAmounts are at API list prices"]);
+  assert.deepEqual([m.chart.axis, m.chart.tip], [{ from: "29 days ago", to: "today" }, "A blank day had no use\nAmounts are at API list prices\n↓: read the bars by keyboard · ←/→: move · ↑: back to the tabs"]);
   assert.deepEqual(todayModel({ usage: kept(), bar: 26 }, t, NOW).chart.axis, { text: "3 days ago · 9M tok · $12.30" });
   assert.deepEqual(todayModel({ usage: kept(), bar: 29 }, translator("ko"), NOW).chart.axis, { text: "오늘 · 토큰 1.3M · $4.50 + 정가 없는 토큰 3K" });
   assert.deepEqual(todayModel({ usage: kept(), bar: 23 }, t, NOW).chart.axis, { text: "6 days ago · 0 tok" });
@@ -514,12 +515,12 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   const slow = { fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" };
   const notKnown = [[{ done: false, progress: { files: 40, bytes: 2e10, left: 7.5e9 } }], [{ skipped: 1 }], [{ unreadable: 1 }], [{}, slow]];
   for (const [over, run] of notKnown) {
-    assert.equal(zero(over, run).chart.tip, "A blank day had no use in the records read\nAmounts are at API list prices", JSON.stringify(over));
+    assert.equal(zero(over, run).chart.tip, "A blank day had no use in the records read\nAmounts are at API list prices\n↓: read the bars by keyboard · ←/→: move · ↑: back to the tabs", JSON.stringify(over));
     assert.deepEqual(zero(over, { ...run, bar: 1 }).chart.axis, { text: "today · Not known yet" }, JSON.stringify(over));
   }
-  assert.equal(none.chart.tip, "A blank day had no use\nAmounts are at API list prices");
+  assert.equal(none.chart.tip, "A blank day had no use\nAmounts are at API list prices\n↓: read the bars by keyboard · ←/→: move · ↑: back to the tabs");
   assert.deepEqual(zero({}, { bar: 1 }).chart.axis, { text: "today · No use" });
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "빈칸은 읽은 기록에 사용 없음\n금액은 API 정가 환산", "tokens today, some records not read");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "빈칸은 읽은 기록에 사용 없음\n금액은 API 정가 환산\n↓: 키보드로 막대 보기 · ←/→: 옮기기 · ↑: 탭으로 돌아가기", "tokens today, some records not read");
   // Some records not read after a run that failed for a long reason: the line says the records
   // first, as a long reason is cut at the line's end; the tooltip has the reason and the counts.
   const broken = { key: "status.usage.broken", args: { file: "/Users/someone/" + "deep/".repeat(40) + "usage-index.json" } };
@@ -948,6 +949,138 @@ const rowsOf = (m) => m.sums.rows;
   const sessions = [{ ...USAGE.sessions[0], start: evening.getTime() }];
   const m = todayModel({ usage: kept({ usage: { ...USAGE, sessions } }) }, t, NOW);
   assert.match(m.sessions.rows[0].tip, / · started yesterday 21:26 · /);
+}
+
+// ←/→ between the tabs: the nearest tab that is not off that way, nothing past either end (no
+// wrapping), nothing when every tab is off.
+{
+  const tabs = (on, off = []) => ["session", "today", "accounts"].map((id) => ({ id, on: id === on, off: off.includes(id) }));
+  assert.deepEqual([stepTab(tabs("today"), -1), stepTab(tabs("today"), 1)], ["session", "accounts"]);
+  assert.equal(stepTab(tabs("session", ["today"]), 1), "accounts", "an off tab is passed over");
+  assert.equal(stepTab(tabs("accounts", ["today"]), -1), "session");
+  assert.equal(stepTab(tabs("session", ["today", "accounts"]), 1), null, "nothing to move to");
+  assert.deepEqual([stepTab(tabs("session"), -1), stepTab(tabs("accounts"), 1)], [null, null], "the ends stop");
+  const noNode = agentTabs("today", { key: "status.agent.noNode", args: {} }, t);
+  assert.deepEqual([stepTab(noNode, -1), stepTab(noNode, 1)], [null, null], "every tab off");
+  assert.throws(() => stepTab(tabs("today"), 0), TypeError);
+}
+
+// The bars the keyboard walks: This session's rows with bars, Today's days, none elsewhere.
+{
+  const bars = (n) => Array.from({ length: n }, () => ({ share: 1 }));
+  const session = { kind: "summary", chart: { rows: [{ kind: "write", bars: bars(45) }, { kind: "output", bars: [] }] } };
+  assert.deepEqual(chartLanes(session), [{ row: "write", count: 45 }], "a kind not recorded has no bars to walk");
+  assert.deepEqual(chartLanes({ kind: "today", chart: { bars: bars(3) } }), [{ row: null, count: 3 }]);
+  for (const kind of ["line", "skeleton", "accounts"]) assert.deepEqual(chartLanes({ kind }), [], kind);
+  assert.deepEqual(chartLanes({ kind: "today", chart: { bars: [] } }), []);
+  assert.equal(startBar([]), null);
+}
+
+// Walking Today's days: the walk starts on the newest; ←/→ one day, stopping at both ends; Home/End the
+// first and the last; ↑/↓ stay; from no day, any key lights the newest; a day past the last (fewer
+// days drawn now) is taken as the last.
+{
+  const days = [{ row: null, count: 3 }];
+  assert.equal(startBar(days), 2);
+  assert.deepEqual(["left", "right", "home", "end", "up", "down"].map((key) => stepBar(days, 1, key)), [0, 2, 0, 2, 1, 1]);
+  assert.deepEqual([stepBar(days, 0, "left"), stepBar(days, 2, "right")], [0, 2], "the ends stop");
+  assert.equal(stepBar(days, null, "left"), 2, "from no day, the newest");
+  assert.deepEqual(["left", "home", "end"].map((key) => stepBar(days, 7, key)), [1, 0, 2], "from past the last, as from the last");
+  assert.throws(() => stepBar(days, 1, "pageup"), TypeError);
+}
+
+// Walking This session's two rows: the newest cache write first; ↓/↑ the same column of the other
+// row, stopping at the last and the first row. A new summary of fewer bars keeps the row walked and
+// brings the bar into it; a row left without bars hands the walk to the first row that has some.
+{
+  const rows = [{ row: "write", count: 45 }, { row: "output", count: 45 }];
+  assert.deepEqual(startBar(rows), { row: "write", i: 44 });
+  assert.deepEqual(stepBar(rows, { row: "write", i: 10 }, "down"), { row: "output", i: 10 });
+  assert.deepEqual(stepBar(rows, { row: "output", i: 10 }, "down"), { row: "output", i: 10 });
+  assert.deepEqual(stepBar(rows, { row: "write", i: 10 }, "up"), { row: "write", i: 10 });
+  assert.deepEqual(stepBar(rows, { row: "output", i: 10 }, "left"), { row: "output", i: 9 });
+  assert.deepEqual(stepBar(rows, { row: "output", i: 10 }, "home"), { row: "output", i: 0 });
+  const fewer = [{ row: "write", count: 31 }, { row: "output", count: 31 }];
+  assert.deepEqual(walkedBar(fewer, { row: "output", i: 59 }), { row: "output", i: 30 }, "the row kept, the bar brought into it");
+  assert.deepEqual(["home", "end", "left", "right"].map((key) => stepBar(fewer, { row: "output", i: 59 }, key)),
+    [{ row: "output", i: 0 }, { row: "output", i: 30 }, { row: "output", i: 29 }, { row: "output", i: 30 }]);
+  const writeOnly = [{ row: "write", count: 45 }];
+  assert.deepEqual(walkedBar(writeOnly, { row: "output", i: 10 }), { row: "write", i: 10 }, "a row gone: the first left");
+  assert.deepEqual([walkedLane(rows, { row: "output", i: 45 }), walkedLane(writeOnly, { row: "output", i: 0 }), walkedLane([], { row: "write", i: 0 })], [1, 0, -1]);
+  assert.deepEqual([walkedBar(rows, null), walkedBar([], { row: "write", i: 0 })], [null, null]);
+}
+
+// The chart's state kept on the bars drawn: a pointer off them goes, the walk is brought into its
+// row (or the first row left), and without bars both go.
+{
+  const rows = [{ row: "write", count: 31 }, { row: "output", count: 31 }];
+  const at = (row, i) => ({ row, i });
+  const cases = [
+    [{ pointer: at("output", 31), walk: at("output", 59), last: "pointer" }, rows, { pointer: null, walk: at("output", 30), last: "pointer" }, "past the row's end"],
+    [{ pointer: at("output", 30), walk: null, last: "pointer" }, rows, { pointer: at("output", 30), walk: null, last: "pointer" }, "on a bar: kept"],
+    [{ pointer: at("output", 3), walk: at("output", 3), last: "keys" }, [{ row: "write", count: 31 }], { pointer: null, walk: at("write", 3), last: "keys" }, "the row gone"],
+    [{ pointer: at("write", -1), walk: null, last: "pointer" }, rows, { pointer: null, walk: null, last: "pointer" }, "not an index"],
+    [{ pointer: 3, walk: 5, last: "keys" }, [], { pointer: null, walk: null, last: "keys" }, "no bars: no walk"],
+    [{ pointer: 29, walk: 40, last: "keys" }, [{ row: null, count: 30 }], { pointer: 29, walk: 29, last: "keys" }, "Today's days"],
+  ];
+  for (const [state, lanes, kept, why] of cases) assert.deepEqual(walkOn(state, lanes), kept, why);
+}
+
+// The bar lit: the walk's when the keys came last, else the pointer's, else the walk's.
+{
+  const cases = [
+    [NO_WALK, null],
+    [{ pointer: 4, walk: null, last: "pointer" }, 4],
+    [{ pointer: 4, walk: 7, last: "pointer" }, 4],
+    [{ pointer: 4, walk: 7, last: "keys" }, 7],
+    [{ pointer: null, walk: 7, last: "pointer" }, 7],
+    [{ pointer: 4, walk: null, last: "keys" }, 4],
+  ];
+  for (const [state, lit] of cases) assert.equal(litBar(state), lit, JSON.stringify(state));
+  assert.deepEqual(pointAt({ pointer: null, walk: 7, last: "keys" }, 7), { pointer: 7, walk: 7, last: "pointer" }, "the pointer, the latest input, on the bar lit already");
+  assert.deepEqual(pointOff({ pointer: 4, walk: 7, last: "pointer" }, null), { pointer: null, walk: 7, last: "pointer" }, "leaving Today's days keeps the walk");
+  assert.deepEqual(pointOff({ pointer: { row: "write", i: 4 }, walk: null, last: "pointer" }, "write"), { pointer: null, walk: null, last: "pointer" }, "leaving the pointer's row");
+  assert.deepEqual(pointOff({ pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, "write"), { pointer: { row: "output", i: 4 }, walk: null, last: "pointer" }, "the leave of a row after another row's bar's enter");
+  assert.deepEqual(pointOff({ pointer: null, walk: { row: "write", i: 2 }, last: "keys" }, "write"), { pointer: null, walk: { row: "write", i: 2 }, last: "keys" }, "no pointer to clear");
+}
+
+// The keys on a chart: ↓ starts on the bar lit (startBar without one), ↑ from the first row's bar
+// lit ends the walk; while it walks, BAR_KEYS move from the bar lit; the rest isn't taken, Tab with
+// it.
+{
+  const rows = [{ row: "write", count: 45 }, { row: "output", count: 45 }];
+  const at = (row, i) => ({ row, i });
+  const s = (pointer, walk, last) => ({ pointer, walk, last });
+  const cases = [
+    [NO_WALK, rows, "down", s(null, at("write", 44), "keys"), "↓ with nothing lit: the newest bar"],
+    [s(at("output", 3), null, "pointer"), rows, "down", s(at("output", 3), at("output", 3), "keys"), "↓ on the pointer's bar"],
+    [s(null, at("write", 9), "keys"), rows, "down", s(null, at("output", 9), "keys"), "↓ again: the other row"],
+    [s(null, at("output", 9), "keys"), rows, "down", s(null, at("output", 9), "keys"), "the last row stops ↓"],
+    [s(null, at("write", 9), "keys"), rows, "up", s(null, null, "keys"), "↑ from the first row ends it"],
+    [s(at("write", 3), at("write", 3), "keys"), rows, "up", s(at("write", 3), null, "keys"), "↑ ends it, the pointer's bar lit"],
+    [s(at("write", 3), at("output", 9), "pointer"), rows, "up", s(at("write", 3), null, "pointer"), "↑ from the pointer's bar, the latest, in the first row"],
+    [s(null, 3, "keys"), [{ row: null, count: 30 }], "up", s(null, null, "keys"), "Today's days are one row"],
+    [NO_WALK, rows, "up", null, "↑ with no walk"],
+    [NO_WALK, rows, "tab", null, "Tab with no walk"],
+    [s(null, at("write", 9), "keys"), rows, "tab", null, "Tab while it walks"],
+    [NO_WALK, [], "down", null, "↓ without bars"],
+    [s(null, 3, "keys"), [], "down", null, "a walk with no bars left is over"],
+    [s(at("write", 10), at("output", 20), "pointer"), rows, "right", s(at("write", 10), at("write", 11), "keys"), "from the pointer's bar, the latest"],
+    [s(at("write", 10), at("output", 20), "keys"), rows, "right", s(at("write", 10), at("output", 21), "keys"), "from the walk's bar, the latest"],
+    [s(null, at("output", 20), "pointer"), rows, "up", s(null, at("write", 20), "keys"), "↑"],
+    [s(null, at("output", 20), "pointer"), rows, "home", s(null, at("output", 0), "keys"), "Home in the row shown"],
+    [s(null, at("output", 20), "keys"), rows, "cmd-left", null, "a modified key"],
+    [s(null, at("output", 20), "keys"), rows, "pageup", null, "another key"],
+    [NO_WALK, rows, "left", null, "← with no walk is the tabs'"],
+  ];
+  for (const [state, lanes, key, next, why] of cases) assert.deepEqual(walkKey(state, lanes, key), next, why);
+}
+
+// The keys named in a chart's tooltip: none without bars, ↑/↓ between the rows only with another.
+{
+  assert.equal(chartKeysTip([], t), null);
+  assert.equal(chartKeysTip([{ row: null, count: 30 }], t), "↓: read the bars by keyboard · ←/→: move · ↑: back to the tabs");
+  assert.equal(chartKeysTip([{ row: "write", count: 1 }, { row: "output", count: 1 }], t), "↓: read the bars by keyboard · ←/→: move · ↑/↓: other row · ↑ on the first row: back to the tabs");
 }
 
 console.log("ok");

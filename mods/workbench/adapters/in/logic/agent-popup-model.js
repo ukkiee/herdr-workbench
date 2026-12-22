@@ -70,6 +70,149 @@ export function agentTabs(tab, noNode, t) {
   return AGENT_TABS.map((id) => ({ id, label: t(TAB_WORDS[id]), on: id === tab, off: Boolean(noNode) }));
 }
 
+// stepTab(tabs, dir) → the id of the tab ← (dir -1) or → (dir 1) moves to from the one shown:
+// the nearest that is not off that way, or null at the end (the keys don't wrap). tabs: agentTabs'.
+// A TypeError for another dir.
+export function stepTab(tabs, dir) {
+  if (dir !== 1 && dir !== -1) throw new TypeError("not a direction: " + String(dir));
+  const at = tabs.findIndex((one) => one.on);
+  if (at < 0) return null;
+  for (let i = at + dir; i >= 0 && i < tabs.length; i += dir) if (!tabs[i].off) return tabs[i].id;
+  return null;
+}
+
+// ---- Walking a chart's bars by keyboard (view-agent-popup.js): ↓ starts on the bar lit, or
+// else on startBar; ↑ from the first lane ends it. Not Tab: it doesn't reach a popup's
+// on_key_down (docs/herdr-mod-platform.md).
+// The keys that move the bar while the keyboard walks a chart.
+export const BAR_KEYS = ["left", "right", "home", "end", "up", "down"];
+
+// chartLanes(body) → the rows of bars the keyboard can walk in a body (sessionModel's or
+// todayModel's): [{ row, count }], row This session's kind, or null for Today's days. [] for a
+// body without bars: a line, a skeleton, Accounts, or a chart of none (a kind not recorded has none).
+export function chartLanes(body) {
+  if (body?.kind === "summary") return body.chart.rows.filter((row) => row.bars.length > 0).map((row) => ({ row: row.kind, count: row.bars.length }));
+  if (body?.kind === "today") return body.chart.bars.length > 0 ? [{ row: null, count: body.chart.bars.length }] : [];
+  return [];
+}
+
+// A bar of a lane as the models take it (sameBar's): Today's an index, This session's { row, i }.
+const barOf = (lane, i) => (lane.row === null ? i : { row: lane.row, i });
+
+// startBar(lanes) → the bar the walk starts on with none lit: the last (newest) of the first lane;
+// null without lanes.
+export function startBar(lanes) {
+  return lanes.length ? barOf(lanes[0], lanes[0].count - 1) : null;
+}
+
+// walkedLane(lanes, bar) → the index in lanes of bar's lane: its row's, or the first lane when that
+// row has no bars now (the other tab's kind, a row a new summary left empty); -1 without lanes.
+export function walkedLane(lanes, bar) {
+  if (lanes.length === 0) return -1;
+  const row = bar !== null && typeof bar === "object" ? bar.row : null;
+  return Math.max(0, lanes.findIndex((one) => one.row === row));
+}
+
+// walkedBar(lanes, bar) → bar kept on lanes: in walkedLane's lane, at its index brought into that
+// lane (a new summary may group the requests into fewer bars). null without lanes or without bar.
+export function walkedBar(lanes, bar) {
+  const lane = walkedLane(lanes, bar);
+  if (lane < 0 || bar === null || bar === undefined) return null;
+  const i = typeof bar === "number" ? bar : bar.i;
+  const last = lanes[lane].count - 1;
+  return barOf(lanes[lane], Number.isInteger(i) ? Math.min(last, Math.max(0, i)) : last);
+}
+
+// stepBar(lanes, bar, key) → the bar key (one of BAR_KEYS) moves to from bar as walkedBar keeps it:
+// ←/→ one bar, Home/End the first and the last of its lane, ↑/↓ the same column of the lane above
+// or below; that bar itself at an end (no wrapping). From no bar, startBar. A TypeError for
+// another key.
+export function stepBar(lanes, bar, key) {
+  if (!BAR_KEYS.includes(key)) throw new TypeError("not a bar key: " + String(key));
+  const at = walkedBar(lanes, bar);
+  if (at === null) return startBar(lanes);
+  const lane = walkedLane(lanes, at);
+  const i = typeof at === "number" ? at : at.i;
+  const last = lanes[lane].count - 1;
+  if (key === "up" || key === "down") {
+    const next = Math.min(lanes.length - 1, Math.max(0, lane + (key === "up" ? -1 : 1)));
+    return barOf(lanes[next], Math.min(i, lanes[next].count - 1));
+  }
+  const to = key === "home" ? 0 : key === "end" ? last : Math.min(last, Math.max(0, i + (key === "left" ? -1 : 1)));
+  return barOf(lanes[lane], to);
+}
+
+// ---- What the chart lights: one state for the pointer and the keys (view-agent-popup.js).
+// { pointer, walk, last }: pointer the bar under the pointer (sameBar's) or null; walk the bar the
+// keys stand on, or null when the keyboard doesn't walk the chart (↓ starts the walk); last the
+// input that came last, "pointer" or "keys". NO_WALK: neither, as a popup and a tab change start.
+export const NO_WALK = Object.freeze({ pointer: null, walk: null, last: "pointer" });
+
+// Whether bar is a bar of lanes: its row a lane's, its index inside that lane.
+function onLanes(lanes, bar) {
+  if (bar === null || bar === undefined) return false;
+  const row = typeof bar === "number" ? null : bar.row;
+  const i = typeof bar === "number" ? bar : bar.i;
+  const lane = lanes.find((one) => one.row === row);
+  return lane !== undefined && Number.isInteger(i) && i >= 0 && i < lane.count;
+}
+
+// walkOn(state, lanes) → state kept on the bars drawn (chartLanes'): a pointer not on one of them
+// goes (a summary of fewer bars, a row gone), the walk stays in its row as walkedBar keeps it,
+// and without lanes both go and the walk ends. The view keeps what this gives, so the next key
+// starts from the bar shown.
+export function walkOn(state, lanes) {
+  if (lanes.length === 0) return { pointer: null, walk: null, last: state.last };
+  return { pointer: onLanes(lanes, state.pointer) ? state.pointer : null, walk: state.walk === null ? null : walkedBar(lanes, state.walk), last: state.last };
+}
+
+// litBar(state) → the bar lit: the walk's when the keys came last, else the pointer's, else the
+// walk's (the pointer left the chart while the keys walk it); null for none.
+export function litBar(state) {
+  if (state.last === "keys" && state.walk !== null) return state.walk;
+  return state.pointer ?? state.walk;
+}
+
+// pointAt(state, bar) → state after the pointer came onto bar: the latest input, even on the bar
+// lit already.
+export function pointAt(state, bar) {
+  return { ...state, pointer: bar, last: "pointer" };
+}
+
+// pointOff(state, row) → state after the pointer left a row of bars (This session's kind, null for
+// Today's days): no pointer when the pointer's bar is in that row, so the walk, when there is one,
+// shows again; state as it is when the pointer already came onto another row's bar (the host may
+// send that bar's enter before this row's leave). A bar's own leave changes nothing, so the gap
+// between two bars keeps the last one lit.
+export function pointOff(state, row) {
+  if (state.pointer === null) return state;
+  return (typeof state.pointer === "number" ? null : state.pointer.row) === row ? { ...state, pointer: null } : state;
+}
+
+// walkKey(state, lanes, keystroke) → state after a key on a chart of lanes (chartLanes'), or null
+// for a key the chart doesn't take. ↓ starts the walk on the bar lit, or on startBar without one.
+// While it goes, BAR_KEYS move it by stepBar from the bar lit, and ↑ from a bar of the first lane
+// ends it, the pointer's bar lit again. Any key but ↓ with no walk, ↓ without lanes and a key with
+// a modifier (another keystroke: "cmd-left") are not taken.
+export function walkKey(state, lanes, keystroke) {
+  const at = walkOn(state, lanes);
+  if (at.walk === null) {
+    if (keystroke !== "down" || lanes.length === 0) return null;
+    return { ...at, walk: litBar(at) ?? startBar(lanes), last: "keys" };
+  }
+  if (!BAR_KEYS.includes(keystroke)) return null;
+  const from = litBar(at);
+  if (keystroke === "up" && walkedLane(lanes, from) === 0) return { ...at, walk: null };
+  return { ...at, walk: stepBar(lanes, from, keystroke), last: "keys" };
+}
+
+// chartKeysTip(lanes, t) → the line a chart's tooltip ends with on its keys, null without bars to
+// walk; ↑/↓ between the rows named only where there is another row to go to.
+export function chartKeysTip(lanes, t) {
+  if (lanes.length === 0) return null;
+  return [t("status.usage.chartKeys"), t(lanes.length > 1 ? "status.agent.rowKeys" : "status.usage.chartKeysEnd")].join(" · ");
+}
+
 // agentHead(items) → what the Agent popup's header shows of the bar's Agent items
 // (status-read.js statusItems): { name, effort, agent, icon, tint, version, tokens, cost }, each
 // null when its item has no value; null when the model item has none.
@@ -324,6 +467,8 @@ function chartPart(summary, bar, when, now, t) {
     tip.push(t("status.agent.averages", { average, hour: amountOf(hour, unit) }));
   }
   const last = summary.compactions[summary.compactions.length - 1];
+  const keys = chartKeysTip(chartLanes({ kind: "summary", chart: { rows } }), t);
+  if (keys) tip.push(keys);
   const legendTip = [t("status.agent.markTip")];
   if (last?.pre && last?.post) legendTip.push(t("status.agent.lastCompaction", { pre: compact(last.pre), post: compact(last.post) }));
   const subAmount = sub.cost === null ? tokenWords(sub.tokens, t) : t("status.agent.total", { n: sub.tokens, tokens: compact(sub.tokens), cost: money(sub.cost) });
@@ -509,7 +654,7 @@ export function todayModel(view, t, now) {
     chart: {
       bars: days.map((one, i) => ({ share: share(one[0], most), empty: one[0] === 0, today: i === last, on: i === on })),
       axis: on === null ? { from: dayWord(last, t), to: dayWord(0, t) } : { text: dayRead(on) },
-      tip: t(whole ? "status.usage.chartTip" : "status.usage.chartTipRead") + "\n" + t("status.usage.chartMoney"),
+      tip: [t(whole ? "status.usage.chartTip" : "status.usage.chartTipRead"), t("status.usage.chartMoney"), chartKeysTip(chartLanes({ kind: "today", chart: { bars: days } }), t)].filter(Boolean).join("\n"),
     },
     projects: listOf("projects", usage.projects, usage.moreProjects, (one) => projectRow(one, view.home, t), t),
     sessions: listOf("sessions", usage.sessions, usage.moreSessions, (one, i, all) => sessionRow(one, all, view.home, now, t), t),
