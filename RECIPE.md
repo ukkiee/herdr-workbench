@@ -1484,59 +1484,62 @@ A popup 620×430, placed as the System popup is, over the settings button presse
 press on the bar its right edge goes at the press instead (the bar is the element pressed), 2px
 above the bar, kept inside the window's left edge. `popover` background, text 12.8px.
 
-- **Header**, 40px, 14px side padding, a line under it: the sliders icon at 14px in `muted`,
-  `Status bar` semibold, and at its right end `{shown} of {total} shown` in `muted`.
-- **Notes**, a line each under the header, 12px in `ansi3`: a `settings.json` that isn't one
-  JSON object (`{file} isn't one JSON object, so every item shows as it does by default and only
-  the account folders found are used. Fix or remove it to save your choices again.`) or whose
-  `statusItems` isn't an object (`statusItems in {file} isn't an object of item names, so every
-  item shows as it does by default. Fix or remove it to save your choices again.`), and a save
-  that failed (`Couldn't save the choice: {err}`; over such a `statusItems`, `{err}` is
+- **Header**, 36px, 14px side padding, a line under it: the sliders icon at 14px in `muted`,
+  `Status bar` semibold, and at its right end `{on} of {total} on` in `muted`.
+- **Notes** under the header, 12px in `ansi3`, each cut after two 16px lines with the whole text
+  in its tooltip; a path in a note has the home folder written `~`, in the tooltip it is in full.
+  A `settings.json` that isn't one JSON object (`{file} isn't one JSON object, so every item shows
+  as it does by default and only the account folders found are used. Fix or remove it to save your
+  choices again.`) or whose `statusItems` isn't an object (`statusItems in {file} isn't an object
+  of item names, so every item shows as it does by default. Fix or remove it to save your choices
+  again.`), and a save that failed (`Couldn't save the choice: {err}`). A save that failed because
+  of such a file takes the place of the file's own note, its `{err}` naming the cause: `{file}
+  isn't one JSON object, so it was left as it is: fix or remove it to save settings again.` or
   `statusItems in {file} isn't an object of item names, so the file was left as it is. Fix or
-  remove it to save your choices again.`). The folders' notes sit under the folders: a folder
-  refused, a save that failed, and over an `accountFolders` that isn't an object `accountFolders
-  in {file} isn't an object, so the file was left as it is. Fix or remove it to save the account
-  folders again.`
-- **Columns**, 10px padding and gap, scrolling together when taller with a scrollbar laid over
-  them (a plain `overflow_y_scroll()` area and `Scrollbar.vertical` of its id). The popup keeps
-  the 430px it opened with, so a long list of account folders ends cut at its bottom edge and the
-  bar shows there is more. The columns hold only the Sections the bar draws on this computer
-  (`status-read.js` `sectionsOn`: those of `DRAWN_SECTIONS` whose reader runs on the platform
-  `window()` reports): Agent at the left, Git then System at the right, a column with none of
-  them left out. On macOS the bar draws all three, so the popup has two columns, Agent at the
-  left and Git then System at the right, and the header counts all fourteen items
-  (`14 of 14 shown`); on any other OS the System Section is left out (`10 of 10 shown`). A
-  Section is a card (8px
-  corners, a 1px `border` line) with its name at 11.5px in `muted` (`Agent`, `Git`,
-  `System`) and a row per item of it in the table: a 14px checkbox drawn as the Commit panel's,
-  8px, the item's name (`Model`, `Context`, `Cache`, `Tokens`, `Usage limits`, `Version`;
-  `Branch`, `Ahead and behind`, `Operation in progress`, `Pull request`; `CPU`, `Memory`,
-  `Memory pressure`, `Disk`), `hover` under the pointer. The file's other keys and the saved
-  choices of items not listed stay in the file, and a press on a row keeps them. A press on the row or its checkbox turns the item on or off. A
-  row whose reader says why it hides an item that is on shows that reason at 11.5px in `muted`
-  under the name, cut to one line. Only the Pull request row has one, from the pull request read
-  of the bar that drew last (`view-status-bar.js` `latestGitStates`, `status-pr.js`
-  `prReason`), taken as the popup opens: `Install gh, the GitHub CLI, to see the pull
-  request`, `Sign in to gh (gh auth login) to see the pull request`, `No signed-in gh account
-  can read {repo}`, `The branch's remote isn't on GitHub`, `No pull request from {branch}`,
-  `HEAD is detached: no branch to find a pull request from`.
-- **Account folders**, a card as a Section's under the Agent Section, titled `Account folders`:
-  a row per folder the list read gave (`agent-accounts.js` `listFolders`), the checkbox, then
-  its path with the home folder written `~`, and for a folder you added an × button (18px,
-  tooltip `Take Off the List`); under the path at 11.5px in `muted`, 22px in, what it is and
-  how it is listed (the agent's name from the agent reader table): `Claude Code · found`, `Codex · added`, `no records · added`,
-  `… · removed` (unticked) or `removed` (gone from disk). In place of rows:
-  `Looking for account folders…`, `No account folders found` or
-  `Couldn't list the agent account folders: {detail}`. Then notes at 11.5px in `ansi3`: a
-  folder refused (`{path} holds no session records (sessions/ or projects/), so it wasn't
-  added.`, `{path} is the same folder as {other}, which is in the list already.`), the picker
-  failing (`Couldn't open the folder picker: {detail}`), and values of the file left out
-  (`accountFolders in {file} isn't an object, …`, `{count} values under accountFolders in
-  {file} aren't folder paths and are left out.`). Then the button `Add Folder…`, which opens
-  the system's folder picker (its button `Add`), and last at 11.5px in `muted`
-  `This computer's only: in a space of another machine, the folders are found on that
-  machine.` A press on a row or its checkbox removes the folder or puts it back; the list is read
-  again as the popup opens and after each change.
+  remove it to save your choices again.`
+- **Items**, 12px padding above and below, a column per Section with a 1px `border` line between
+  them, not scrolling: the Sections the bar draws on this computer (`status-read.js`
+  `sectionsOn`: those of `DRAWN_SECTIONS` whose reader runs on the platform `window()` reports) in
+  the bar's order. On macOS that is all three, the Git column 238px and the others sharing the
+  rest, and the header counts all fourteen items (`14 of 14 on`); on any other OS the System
+  Section is left out, the two columns are as wide, and it counts `10 of 10 on`. A Section is its
+  name semibold (`Agent`, `Git`, `System`) over a 26px row per item of it in the table: a 14px
+  checkbox drawn as the Commit panel's, 8px, the item's name (`Model`, `Context`, `Cache`,
+  `Tokens`, `Usage limits`, `Version`; `Branch`, `Ahead and behind`, `Operation in progress`,
+  `Pull request`; `CPU`, `Memory`, `Memory pressure`, `Disk`), `hover` under the pointer. The
+  file's other keys and the saved choices of items not listed stay in the file, and a press on a
+  row keeps them. A press on the row or its checkbox turns the item on or off. A row whose reader
+  says why it hides an item that is on shows that reason at 11.5px in `muted` under the name, two
+  16px lines at most, whole in its tooltip. Only the Pull request row has one, from the pull
+  request read of the bar that drew last (`view-status-bar.js` `latestGitStates`, `status-pr.js`
+  `prReason`), taken as the popup opens: `Install gh, the GitHub CLI`, `Sign in to gh (gh auth
+  login)`, `No signed-in gh account can read it · {repo}`, `The branch's remote isn't on GitHub`,
+  `No pull request · {branch}`, `HEAD is detached: no branch to find a pull request from`.
+- **Account folders**, under the items with a line over it, the rest of the popup's height. Its
+  44px header: `Account folders` semibold, `Where session records are found on this computer` at
+  11.5px in `muted` (tooltip `In a space of another machine, the folders are found on that
+  machine.`), and at the right end the button `Add Folder…`, which opens the system's folder
+  picker (its button `Add`). Under it notes at 11.5px in `ansi3`, cut and written as those under
+  the header: a folder refused (`Not added · no session records · {path}`, tooltip `{path} holds
+  no session records (sessions/ or projects/), so it wasn't added.`; `Not added · already in the
+  list · {other}`, tooltip `{path} is the same folder as {other}, which is in the list
+  already.`), the picker failing (`Couldn't open the folder picker: {detail}`), a save that failed,
+  and values of the file left out (`accountFolders in {file} isn't an object, so only the account
+  folders found are used.`, `{count} values under accountFolders in {file} aren't folder paths and
+  are left out.`); a change over an `accountFolders` that isn't an object has `accountFolders in
+  {file} isn't an object, so the file was left as it is. Fix or remove it to save the account
+  folders again.` in place of the first. Then the list, which scrolls alone with a scrollbar laid
+  over it (a plain `overflow_y_scroll()` area and `Scrollbar.vertical` of its id): the popup keeps
+  the 430px it opened with, so a long list ends cut at its bottom edge and the bar shows there is
+  more. A 26px row per folder the list read gave (`agent-accounts.js` `listFolders`): the
+  checkbox; its path with the home folder written `~`, cut at its start when too long, in full in
+  its tooltip; at 11.5px in `muted` its agent's name from the agent reader table (88px) and
+  `added` for one you added, or `no records` for one without records or gone from disk (62px); and
+  for a folder you added an × button (18px, tooltip `Remove from List Only · {path}`). In place of
+  rows: `Looking for account folders…`, `No account folders found` or `Couldn't list the agent
+  account folders: {detail}`. A press on a row or its checkbox removes the folder or puts it back;
+  the list is read again as the popup opens and after each change, and a folder just added is
+  scrolled into sight.
 
 ### Agent popup
 
@@ -4784,7 +4787,7 @@ repositories):
 | `opencode-summary.js` | `OPENCODE_SCRIPT` (the node script: one `sqlite3 -readonly` of the session's stamp (`familyStamp`), `same` when it matches, else one of its rows: assistant messages and compactions in order, requests the messages and compactions' own calls with tokens, sub-agents' by the same rule, a finished compaction marking the next bar, revert or not (the context alone stops at the revert's message), a fork's messages copied from its parent kept for the context but not counted as its requests or compactions, output with reasoning, cache writes as `write5m`; a kind `known` when a counted request of the session (not a fork's copy, not one with all-zero tokens) names it, `knownAll` when one of the sub-agents' counted requests does too (read from the messages, as the sessions' columns hold 0 for a field never written); the totals the session's token columns, `sub` the sessions under it with their requests; the context as `opencode-session.js`'s; a database it can't reach fails, one not there is `missing`; one JSON line back in `takeSummary`'s shape, in tokens, with no money, no cold cache and `window` null) |
 | `usage-index.js` | `INDEX_SCRIPT` (the node script: every Claude Code record under the account folders' `projects/` and every Codex rollout under their `sessions/` and `archived_sessions/`, `.jsonl.zst` too when node has zstd; each file read from where the last run stopped while it keeps its inode and doesn't shrink, a renamed one (same inode, same session in its name) from the old place; a Claude response once across every record by a 53-bit hash of message and request id, a Codex rollout by what its running totals grew past the highest counted for its session id; a Claude session's account the one folder holding `session-env/<id>`, kept once found, a Codex one's by `creator_account_id` matched to a folder's `auth.json`; sums by session and local day kept when the records go, and apart from them tokens by agent, local day and model id (a Claude response's `message.model`, a Codex token count's last `turn_context` model in its rollout, none after one naming none, while none is known a `thread_settings_applied` event's `thread_settings.model` (a sub-agent's rollout writes one before the running total it carries over and its first `turn_context`), kept with the rollout's place so a run going on mid-file knows it; `""` for none; ids cut to `MODEL_MAX`, own properties only), an agent's models of a day adding up to its sessions' tokens of that day; the file kept in the format before models (`v: 1`), only added to (`m`, `lent`, a Codex entry's model with the place it holds for), so a build before models reads it and counts on (what it counts is Unknown model); an index such a build made going on as it is (places, keys, Codex totals, sums, start, limits); each run first reading and counting the new records in that build's order and budget, a Codex rollout's `turn_context` lines (and, while no model is known, its `thread_settings_applied` lines) found by their mark and only the last one before a `token_count` line or a chunk's end parsed, so the two builds count the same sums when a run reads the same bytes (the budget is wall time, so a run that stops elsewhere, on a slower or busier computer as from one build to the other, can put a Codex session's growth on another rollout's day or miss a record deleted before the next run: a known limit), then with the budget left (none when the run is asked to leave it to later runs, `LEND_LATER`: the lent state is then left as it is and the index behind) lending what the old index counted its models once by reading each of its files up to its place into a table of their own (a Claude response only if its key was among the old index's keys, once; a Codex session up to the old index's total, files by modification time, oldest first; a file that fails to be read, or the compressed copy of a rollout moved to one that fails to be looked at, tried again for `LEND_TRIES` (3) runs; its progress measured by the bytes it had to read when it began, `lent.bytes`, so it never goes back while the records stay; a model split that can be off when one Codex session wrote several rollouts or a record changed before it was lent, a known limit), cut down to the old share of an agent and day, the rest Unknown model (also what a rollout the old index stopped in grew before it was lent the model at that place), then folded into the models and dropped; at most `INDEX_BUDGET_MS` of reading a run, at least one chunk; the index written whole under a temporary name and renamed; `unreadable` the paths this run couldn't read, a file failing in both readings one; one JSON line back, cut to `OUTPUT_MAX` only while too long, step by step: the rows of a Claude folder off the list dropped (no card), the folders given named by their place in the list (`folder`, which `readUsage` turns back into the path), each model row naming one id, the least used names summed into the rest, then the accounts no folder holds dropped from the end (today's lists, the days and the folders' Codex limits alone can still be too long), `broken` for a file it didn't write, which it leaves), `INDEX_RULES` (`priceRules()`, `nameRules().families` (the model rows go by `modelName`'s names), `TODAY_ROWS`, `USAGE_DAYS`, `MODEL_ROWS`, `MODEL_IDS`, `MODEL_MAX`, `ACCOUNT_ROWS`, `LEND_TRIES` and `OUTPUT_MAX`), `MODEL_ROWS` (40, the model names the summary lists), `MODEL_IDS` (6, the ids a model row names), `MODEL_MAX` (120, the characters of an id kept), `ACCOUNT_ROWS` (64, the account rows at most), `LEND_TRIES` (3, the runs a file of the lent reading may fail to be read before its share is left to Unknown model), `MODEL_SPANS` (today, 7 days, 30 days, all), `USAGE_DAYS` (30, the days the summary sums a day each for Today's chart), `readUsage(port, file, accounts, kept, { lend })` → `{ at, usage, fail, why }` (one `runHelper` on this computer within `INDEX_MS`; a failure keeps the sums before; `why` `broken` too; `lend` false, for a tab with no sums to draw, passes `LEND_LATER`), `usageDue(kept, now)` (never run, `BEHIND_MS` while the index is behind, `BUSY_MS` after a busy run, else `USAGE_MS`), `takeUsage(value)` → the sums or null for another shape (`done`, `started`, `began` and `since` (node's local dates of the start and of the first day counted), `today` and `ends` (node's local date and when that day ends, ms), `total`, `days` a sum a day, today last, at most `USAGE_DAYS` and none before the first day counted, without a Claude Code folder off the list, `progress`, `skipped`, `unreadable`, `size`, today's sessions and projects with how many more, the account rows for the limits, at most `ACCOUNT_ROWS`: folders, then accounts not in the list, a Claude folder no longer in it with its path and Codex accounts no folder holds that used tokens and have limits; the model rows, tokens by agent and model over every session counted: the ids of one name in a row (`ids`, at most `MODEL_IDS`, the most used first as `model`), at most `MODEL_ROWS` rows by 30 days' then all tokens, an agent's other names in one row with how many (`rest`), its tokens of no model (`model` null)), `accountLimits(port, home, accounts, kept, now)` (each Claude account's limits by `claude-limits.js`, again after `LIMITS_MS`, a failure keeping the last), `INDEX_FILE`, `LEND_LATER` (the index script's lend argument that leaves the lent reading to later runs), `INDEX_BUDGET_MS` (10 s), `INDEX_MS` (20 s), `USAGE_MS` (60 s), `BEHIND_MS` (0.5 s), `BUSY_MS` (2 s), `TODAY_ROWS` (6) |
 | `agent-popup-model.js` | `agentHead(items)` → `{ name, effort, agent, icon, tint, version, tokens, cost }` or null (what the popup's header shows of the bar's Agent items, a failed item's last value too), `popupHead(head, summary, t)` → `{ title, detail, total, tip }` (the summary's tokens and money once there is one; tip: the money at API list prices), `headSummary(view)` (the summary the header sums up: one the popup read itself, or the kept one it was opened with only while This session shows, else null for the bar's), `openingTab(tab)` (the tab a popup opens on: `props.tab` when one of `AGENT_TABS`, `session` without one, a TypeError for another value), `agentTabs(tab, noNode, t)` (all off without node), `nextRun(view, now)` → "usage", "limits", "node", "summary" or null (the usage index while Today or Accounts shows and it is due or a good run's sums are of a day that has ended by the helper's clock (`ends`), a failed run waiting from its end, the Claude accounts' limits when Accounts opens after Today's run, a node check when no record of this computer tells, the summary only while This session shows and it is due; the summary once, due or not, when `view.recheck.summary`: the popup recalled it at opening), `sessionModel(view, t, now)` → a line (node missing, no record, a failure, no record yet), `{ kind: "skeleton", shape: "session" }` before anything is read, or the summary's parts in tokens, money only in tooltips (`note` a failure after the summary, its reason as `tip`; `context` the context now out of the window, the summary's `window`, with the compaction point as a mark and about how much is left before it, `unknown` for either not known; `cache` kept or expired by the summary's `ttl` from its `cacheFrom`, an estimate, with the minutes left, unknown without a lifetime, the input's hit rate, the cost of writing the context again in its tooltip; `fresh` the new tokens by `FRESH_KINDS`, the cache's reads apart in `read` with their share of all tokens; a kind the summary's `known` says the record doesn't name is `not recorded` with no share, bars or rows, never 0; `chart` a row a `PEAK_KINDS` kind on its own scale, bars after a compaction marked, the one under the pointer (`view.bar`, `{ row, i }`) read out in the axis's place, the sub-agents apart; `lists` the `TOP_ROWS` (3) largest writes with a short why (in full in the row's tooltip) and outputs with a bar of the first's share, without request numbers; `turn` when the minutes left change), `pastTime(at, now, t)` and `dayWord(n, t)` (every past time of the popup: the clock today, else the local day's word and the clock, never a month or a day of the month), `todayModel(view, t, now)` → a line (node missing, the index unreadable), a skeleton (`shape` `"today"`, `"accounts"` for `accountsModel`) before any sums, or in tokens: today's (`state` `tokens`, `none` only when the index is whole, every record read and the last run good, else `unknown`) with its tooltip of the agents counted and today's dollars at API list prices and the tokens without a list price they leave out, the average of up to 7 days before with yesterday's in its tooltip, a bar a day (a day with none `empty`) with today's lit and the one under the pointer read out with its dollars, the projects and sessions as the index ranks them (`title`, `count`, `tip` the total; a row's `prefix`, `name`, `tag` the agent's short name when tagged, `sub` the start for a session whose name another row has, `right` its tokens, `tip` its folder in full (`view.home` as `~`) and facts), the note that some records weren't read first, then how far the index is behind or the failure, with the failure and the counts as `noteTip`, `accountsModel(view, t, now)` → a line, or the limits (none for `Another account` past `OTHER_CARD_MS`, the longest of `WINDOW_IDS`; a card an account: its agent as `kind`, its name without the agent's, its plan, how old the values are only past `LIMITS_STALE_MS`, the agent, name, plan and age in full as its tooltip, why the last read failed, under values read before too; its window rows, a model's own 7-day limit after the 7-day window by the model's name, each with its name in a word, the share left (`leftPercent`, as the Status bar shows it) and its bar's fill and color (`limitTone`), the reset by its day (`resetTime`), the forecast (`forecastOf`: the share left by the reset, the time it runs out, or that it may have already, by the pace up to `fetchedAt`, none before `PACE.from` of the window had gone) with its words in the row only when it runs out, and the whole reading as its tooltip; past its reset a dash, `reset` and the share left before in the tooltip) and the sums in one table of tokens by agent and model (`modelTable(models, t)`: `USAGE_SPANS`, the index's `MODEL_SPANS`; ids of one `modelName` one row, an id it doesn't know as it is; by 30 days' tokens, then all; an agent's models unused in 30 days and the ids past the index's limit in `Other models`, its tokens of no model in `Unknown model`, both after every model, an agent's together; a row's agent as `kind`, the name after the agent's short name (`named`) for a row drawn without the agent's icon, the agent's name and the ids, the models or why as its tooltip (`tip`); tokens, a dash for none; no money), and the notes under it (`{ start, none, notes }`: the count's start and the first day left from before it, both the helper's dates (`began`, `since`) compared and written as they are, what the dash means when one shows, compressed records skipped, files unreadable), and its turn (the first time after now a card drawn changes by the clock: a row's forecast's running out, else its reset; the mod's next local midnight while a row shows a reset time; the first moment its values are older than `LIMITS_STALE_MS`; null for none), `resetTime(at, now, t)` (a limit's reset by the local day: today, tomorrow, a weekday up to `WEEKDAY_DAYS` (6) ahead, else the date), `bytesWords(n)`, `money(n)` (`<$0.01` under a cent), `AGENT_POPUP` (560 × 470 px), `TOP_ROWS` (3), `AGENT_TABS`, `FRESH_KINDS` (`write`, `output`, `input`: the new tokens' kinds, in the band's order); the memory a popup leaves the next one (module state, plain data only): `rememberSession(kept)` and `recallSession(target)` (readSummary's answer per target, the least recently used past `KEPT_SESSIONS` (8) dropped; only an answer with a summary, kept without a failure after it; one with none forgets its target), `rememberUsage({ folders, accounts, usage, limits })` and `recallUsage()` (Today's and Accounts' last answer with sums and no failure, one entry, with the limits kept apart: the last read's without failures, for the folders chosen and each account folder's real path, also after an index run that failed), `keptLimits(folders, accounts)` (those limits for the folders chosen and the accounts found now, with or without an index answer kept, to stand before a popup's first limits read), `usageShown(view, folders, now)` → `{ usage, limits }` (this popup's answer, else the recalled one, each only for the folders chosen now and while the day of its sums lasts (`ends`); a failed run before any sums shows the recalled ones with its reason), `nextMarksAsk()`, `rememberMarks(programs, ask)` and `agentMarks()` (the agents' icons from Herdr's `knownAgents()`, by program key, `{ icon, tint }`; an answer to an ask older than the one kept is dropped, and a popup closed before its answer keeps nothing), `sameFolders`, `sameAccounts`, `forgetPopupMemory()` (for tests); the keys' decisions: `stepTab(tabs, dir)` (the next tab not off, ← `-1` or → `1`, null at an end; a TypeError for another dir), `chartLanes(body)` → `[{ row, count }]` (the rows of bars a body draws: This session's kinds with bars, Today's days as row null; `[]` without), `startBar(lanes)` (the newest bar of the first row), `NO_WALK`, `walkOn(state, lanes)` (the chart's `{ pointer, walk, last }` kept on the bars drawn: a pointer off them null, the walk brought into its row, both null without rows), `litBar(state)` (the walk's bar when the keys came last and there is a walk, else the pointer's, else the walk's), `pointAt(state, bar)` (the pointer came onto bar), `pointOff(state, row)` (the pointer left a row of bars, This session's kind or null for Today's days: no pointer only when the pointer's bar is in that row; a bar's own leave isn't taken, so the gap between bars keeps the last one lit), `walkKey(state, lanes, keystroke)` (the state after a chart key, null for a key not taken: ↓ starts on the bar lit or `startBar`, `BAR_KEYS` move from the bar lit, ↑ from the first row ends the walk), `chartKeysTip(lanes, t)` (the tooltip's keys line, null without rows), `walkedLane(lanes, bar)` (its row's index, the first row's when that row has no bars now, -1 without rows), `walkedBar(lanes, bar)` (bar in that row, its index brought into the row; null without rows or bar), `BAR_KEYS` and `stepBar(lanes, bar, key)` (from `walkedBar`'s: ←/→ one bar, Home/End the row's ends, ↑/↓ the other row's same column, no wrapping; from no bar the start; a TypeError for another key) |
-| `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, columns }` (the Settings popup: the count of the listed items shown; per column its Sections among `drawn` (`DRAWN_SECTIONS` by default), a column with none left out, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_COLUMNS` (Agent in the left column, Git and System in the right), `SETTINGS_POPUP` (620 × 430 px), `foldersModel(list, home, t)` → `{ title, local, add, empty, rows }` (the account folders' block: a row `{ id, row, shown, tag, on, forget }` per folder, its path from the home as `~`, what it is and whether found, added or removed, `forget` for an added one; `empty` the line while looking, for none or for a failure; `local`, this computer's only), `FOLDERS_COLUMN` (the left one, below the Agent Section) |
+| `status-settings-rows.js` | `settingsModel(items, choices, t, drawn?)` → `{ head: { title, detail }, sections }` (the Settings popup: the count of the listed items that are on; the Sections among `drawn` (`DRAWN_SECTIONS` by default) in the bar's order, each `{ id, title, rows }` with a row `{ id, title, on, why }` per item of the table in its order, `why` the reason an item's reader gives for hiding it, or null), `SETTINGS_POPUP` (620 × 430 px), `foldersModel(list, home, t)` → `{ title, about, local, add, empty, rows }` (the account folders' block: a row `{ id, row, shown, kind, tag, on, forget }` per folder, its path from the home as `~`, its agent's name, whether it was added or has no records, `forget` the tooltip of an added one's ×, else null; `empty` the line while looking, for none or for a failure), `addedAt(before, list)` (the row of the folder added since `before`, or -1), `settingsNotes(t, home, { reason, failed, nothing })` and `folderNotes(t, home, { reason, note })` → `[{ text, tip }]` (the notes under the header and over the folders; a save that failed for what the reason says stands alone) |
 
 Each of these files' header says what it exports and why.
 
@@ -8996,11 +8999,10 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    and 2px above the bar; `herdr-app do app.zoom_reset` after.
 5. Right-click the bar's empty middle: the Settings popup opens over the press, its right edge
    at the pointer and its bottom 2px above the bar, `Status bar`
-   and `14 of 14 shown` in its header, two columns: Agent (its six items, then the account
-   folders) at the left, Git (its four items) then System at the right. Press the
-   sliders icon while it is open: it closes and nothing opens. Press the sliders icon again: it
+   and `14 of 14 on` in its header, three columns: Agent (six items), Git (four) and System
+   (four), and the account folders under them. Press the sliders icon while it is open: it closes and nothing opens. Press the sliders icon again: it
    opens.
-6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `13 of 14 shown`, and
+6. Uncheck `Disk`: the disk item leaves the bar at once, the header says `13 of 14 on`, and
    `statusItems` in `workbench/settings.json` holds `"disk": false` with the file's other
    settings still there. Run `node install.mjs`: the bar is still there, without disk. Check
    `Disk` again.
@@ -9008,12 +9010,13 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    3's loop prints nothing. Check them again: the values are back within 5 seconds.
 8. Write `x` into `workbench/settings.json` and open the Settings popup: every item is checked,
    and the note under the header says the file `isn't one JSON object`. Press a row: its item
-   leaves the bar and comes back at once, and a second note says `Couldn't save the choice:`. Put the kept file back
+   leaves the bar and comes back at once, and the note now says `Couldn't save the choice:`, still
+   naming the file. Put the kept file back
    and open the popup again: no note.
 9. Set `"statusItems": [false]` in `workbench/settings.json`, its other settings kept, and open
-   the Settings popup: the note names `statusItems`. Press a row: the item comes back at once, a
-   second note says `Couldn't save the choice: statusItems in …`, and the file is byte for byte
-   as it was. Do the same with `"accountFolders": [1]` and untick a folder: the note under the
+   the Settings popup: the note names `statusItems`. Press a row: the item comes back at once, the
+   note says `Couldn't save the choice: statusItems in …`, and the file is byte for byte
+   as it was. Do the same with `"accountFolders": [1]` and untick a folder: the note over the
    folders says `accountFolders in … isn't an object`, and the file is as it was. Put the kept
    file back.
 10. Open the Settings popup, uncheck `Disk` and press Esc at once: the disk item stays off, and
@@ -9023,7 +9026,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
    pick a folder with session records anyway, and it is added (`accountFolders` `add`); take it
    off the list again.
 11. With Korean first: the tooltips say `CPU <n>% 사용 중`, the System popup `이 Mac`, the
-   Settings popup `Status bar`, `14/14개 표시`, `에이전트`, `계정 폴더` and `시스템`, the Agent
+   Settings popup `Status bar`, `14개 중 14개 켬`, `에이전트`, `계정 폴더` and `시스템`, the Agent
    popup's tabs `이 세션`, `오늘` and `계정`.
 12. In a new space on this computer, start Claude Code: before the first message the bar's left
     side shows `Claude Code` with its icon, the usage limits and the version, and a press on the
@@ -9175,15 +9178,17 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     within a second, not at the next 5-second read. With two agents Herdr's table doesn't list, quit
     one in its terminal and start the other there: the model item shows the new one's name within
     5 seconds, never the first one's beside the new icon.
-18. In the Settings popup, `Account folders` lists `~/.claude` as `Claude Code · found` and
-    `~/.codex` as `Codex · found`. Untick `~/.claude`: a Claude Code Active session of that
+18. In the Settings popup, `Account folders` lists `~/.claude` with `Claude Code` and `~/.codex`
+    with `Codex`. Untick `~/.claude`: a Claude Code Active session of that
     account leaves the bar within 5 seconds, and `accountFolders` in `workbench/settings.json`
     holds its path under `remove`; the Agent popup's `Accounts` shows no card for it, and its
     tokens still count in `Usage on this computer`. Tick it again: it comes back and the key is gone. Press
-    `Add Folder…` and pick `~/Documents`: it isn't added, and the note says it
-    `holds no session records`. With four or more folders listed, the columns' scrollbar shows at
-    the popup's right edge, and the wheel brings the last folder, `Add Folder…` and the
-    `This computer's only` line into view.
+    `Add Folder…` and pick `~/Documents`: it isn't added, and the note over the list says `Not
+    added · no session records · ~/Documents`, its tooltip the whole sentence. With six or more
+    folders listed, a scrollbar shows at the list's right edge and the wheel brings the last one
+    into view, while the items, the header and `Add Folder…` stay where they are; add a folder with
+    records then, and its row is in sight. A path too long for its row loses its start, never its
+    last folder, and its tooltip has it whole.
 19. In a space on another machine with Claude Code (when you have one): the model, context,
     cache and version show; the tokens and usage limits don't. This session sums it up on that
     machine. With that machine cut off as in step 62, focus a terminal there in a repository you
@@ -9203,7 +9208,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     within a few seconds `#<n>` shows with its state's icon color and the checks' badge, and the
     tooltip says the state and the checks (`Pull request #<n> · open · checks passed`). Press
     it: the pull request opens in the browser. Check out a branch with none: the item leaves the
-    bar, and the Settings popup's Pull request row says `No pull request from <branch>` under
+    bar, and the Settings popup's Pull request row says `No pull request · <branch>` under
     its name.
 23. In a terminal, run `while sleep 0.5; do pgrep -fl 'gh api'; done`: a gh about every 60
     seconds. Uncheck Pull request: none for 2 minutes, and its row has no reason line. Check it

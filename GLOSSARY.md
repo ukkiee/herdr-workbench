@@ -240,7 +240,7 @@ Status bar의 System 항목을 누르면 그 항목 바로 위에 뜨는 폭 620
 _Avoid_: 시스템 창, 상세 팝업
 
 **Settings popup**(Status bar 설정):
-Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section별로 두 단에 나눠 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`). Agent Section 아래에 Account folder 목록을 둔다.
+Status bar의 설정 단추나 Status bar의 우클릭이 여는 620×430 팝업. Status bar가 그리는 Section의 Status item마다 체크박스를 Section마다 한 단으로 두고, 누르는 대로 모든 Status bar에 곧바로 반영한다. 고른 것은 레이아웃마다가 아니라 앱 전체에 하나다(앱 홈 `workbench/settings.json`의 `statusItems`). 그 아래에 Account folder 목록을 둔다.
 _Avoid_: 환경설정, Settings(Herdr의 설정 창과 헷갈림)
 
 **Pull request item**(풀 리퀘스트 항목):
@@ -252,7 +252,7 @@ Pull request item의 번호 뒤에 붙는 아이콘 하나. 풀 리퀘스트 hea
 _Avoid_: CI 배지, 상태 배지
 
 **Reason line**(이유 줄):
-Settings popup에서 켜 두었는데 숨은 Status item의 줄 아래에 붙는 한 줄(`statusItems`의 `why`). 지금은 Pull request item만 있고, Status bar가 마지막으로 그린 Git Section의 상태(`latestGitStates`)에서 온다.
+Settings popup에서 켜 두었는데 숨은 Status item의 줄 아래에 붙는 이유(`statusItems`의 `why`), 두 줄까지. 지금은 Pull request item만 있고, Status bar가 마지막으로 그린 Git Section의 상태(`latestGitStates`)에서 온다.
 _Avoid_: 경고 줄, 도움말
 
 **Active session**:

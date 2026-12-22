@@ -1175,7 +1175,7 @@ showed for the last 8 agents and the last 8 folders.
 
 - **Press the sliders icon at the bar's right end, or right-click anywhere on the bar,** to open
   the Status bar settings: every item the bar can show on this computer, by Section, each with a
-  checkbox, and under the Agent Section the account folders. A change shows at once and is saved
+  checkbox, and under them the account folders. A change shows at once and is saved
   for every layout, even if you close the settings right away; when you change an item twice
   quickly, the last change is the one kept. If a save fails after you closed the settings, they
   say why the next time you open them.
@@ -1466,13 +1466,13 @@ and any other `~/.claude*` or `~/.codex*` folder that holds them (one you point
 record in these, and the usage index counts them. Two folders that are one through a link
 count once.
 
-The Status bar settings list them under the Agent Section, each with its kind and whether it
-was found or added. Untick one to leave it out, tick it to put it back; what the usage index
+The Status bar settings list them under the items, each with its agent, and say which ones you
+added and which hold no records. Untick one to leave it out, tick it to put it back; what the usage index
 counted for a Claude Code folder you left out still counts in the Accounts tab's models.
 **Add Folder…** opens
 the system's folder picker, and a folder you pick is added even if the settings close meanwhile; a folder that holds no session records (`sessions/` or
-`projects/`), or is already in the list through a link, isn't added, and the line under the list
-says why. An added folder has an × to take it off the list. These choices are this computer's
+`projects/`), or is already in the list through a link, isn't added, and the line over the list
+says why. An added folder has an × that takes it off the list and leaves the folder itself alone. These choices are this computer's
 only: in a space on another machine, the bar looks in that machine's `~/.claude*` folders.
 
 When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
