@@ -350,6 +350,7 @@ if (canDetach) {
 // reads failing: the answer says the outcome isn't known, not that the branch is still there.
 if (canDetach) {
   const { dir, wt } = placed("deleted-lost");
+  const tip = tipOf(wt);
   const read = await readDetachDelete(git, dir, "w");
   const losing = Object.assign(async (cwd, args, o) => {
     const r = await git(cwd, args, o);
@@ -358,6 +359,8 @@ if (canDetach) {
   const r = await detachAndDelete(losing, dir, read.target);
   assert.equal(r.ok, true, r.err);
   assert.equal(r.changed, true);
+  // What the Restore notice brings back is this branch, not the one deleted before it.
+  assert.deepEqual(r.deleted, { name: "w", hash: tip, upstream: null });
   assert.equal(headOf(wt), "HEAD");
   assert.equal(exists(dir, "refs/heads/w"), false);
 }
@@ -410,6 +413,81 @@ if (canDetach) {
   assert.equal(r.changed, undefined);
   assert.equal(headOf(wt), "refs/heads/other");
   assert.equal(exists(dir, "refs/heads/w"), true);
+}
+
+// Another git client detaching the worktree at the same commit after every read, just before
+// the detach: git refuses the mod's, having changed nothing, so the branch is not deleted and
+// nothing is said to have changed. HEAD being detached isn't taken for the mod's own work.
+if (canDetach) {
+  const { dir, wt } = placed("detached-by-other");
+  const read = await readDetachDelete(git, dir, "w");
+  let first = true;
+  const racing = Object.assign(async (cwd, args, o) => {
+    if (first) { first = false; raw(wt, ["switch", "-q", "--detach"]); }
+    return git(cwd, args, o);
+  }, { read: git.read });
+  const r = await detachAndDelete(racing, dir, read.target);
+  worded(r, "branches.worktreeMoved");
+  assert.equal(r.changed, undefined);
+  assert.equal(headOf(wt), "HEAD");
+  assert.equal(exists(dir, "refs/heads/w"), true);
+}
+
+// git runs its hooks from the worktree's folder, so one that a relative core.hooksPath names there is
+// asked too: a reference-transaction hook that refuses keeps HEAD and the branch.
+if (canDetach) {
+  const { dir, wt } = placed("relative-hooks");
+  mkdirSync(`${wt}/hooks`);
+  writeFileSync(`${wt}/hooks/reference-transaction`, '#!/bin/sh\n[ "$1" != prepared ] || exit 1\n', { mode: 0o755 });
+  raw(dir, ["config", "core.hooksPath", "hooks"]);
+  const read = await readDetachDelete(git, dir, "w");
+  worded(await detachAndDelete(git, dir, read.target), "branches.detachFailed");
+  assert.equal(headOf(wt), "refs/heads/w");
+  assert.equal(exists(dir, "refs/heads/w"), true);
+}
+
+// The detach stopped after its first transaction (a commit came in on the branch) and the
+// put-back failing too: HEAD is still off its branch, so the answer says so, with the way back,
+// and that the repository changed. The way back it names works.
+if (canDetach) {
+  const { dir, wt } = placed("stuck");
+  const read = await readDetachDelete(git, dir, "w");
+  let writes = 0;
+  const failing = Object.assign(async (cwd, args, o) => {
+    writes++;
+    if (writes === 1) raw(dir, ["update-ref", "refs/heads/w", raw(dir, ["commit-tree", "-p", "w", "-m", "late", "w^{tree}"])]);
+    return writes === 2 ? { ok: false, code: 128, out: "", err: "fatal: cannot lock ref 'HEAD'" } : git(cwd, args, o);
+  }, { read: git.read });
+  const r = await detachAndDelete(failing, dir, read.target);
+  assert.equal(raw(wt, ["symbolic-ref", "HEAD"]), "refs/git-tools/detaching/w");
+  worded(r, "branches.detachStuck");
+  assert.equal(r.changed, true);
+  assert.match(r.err, /cannot lock ref 'HEAD'/);
+  assert.equal(exists(dir, "refs/heads/w"), true);
+  raw(wt, ["checkout", "-q", "w"]);
+  assert.equal(headOf(wt), "refs/heads/w");
+}
+
+// HEAD unreadable after the detach: whether the worktree is detached isn't known, so that is
+// what is said, not that nothing changed, and the branch stays. git having refused the detach
+// before it changed anything is still a plain failure.
+if (canDetach) {
+  for (const refuses of [false, true]) {
+    const { dir, wt } = placed(`unread-${refuses}`);
+    const read = await readDetachDelete(git, dir, "w");
+    let wrote = false;
+    const blind = Object.assign(async (cwd, args, o) => {
+      const r = refuses ? { ok: false, code: 128, out: "start: ok\n", err: "fatal: prepare: cannot lock ref 'HEAD'" } : await git(cwd, args, o);
+      wrote = true;
+      return r;
+    }, { read: (cwd, args, o) => (wrote ? Promise.resolve({ ok: false, code: -1, out: "", err: "no answer" }) : git.read(cwd, args, o)) });
+    const r = await detachAndDelete(blind, dir, read.target);
+    assert.equal(r.ok, false);
+    worded(r, refuses ? "branches.detachFailed" : "branches.detachUnread");
+    assert.equal(r.changed, refuses ? undefined : true);
+    assert.equal(headOf(wt), refuses ? "refs/heads/w" : "HEAD");
+    assert.equal(exists(dir, "refs/heads/w"), true);
+  }
 }
 
 // A git that can't detach on a condition (older than 2.46) changes nothing and says why.

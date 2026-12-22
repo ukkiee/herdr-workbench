@@ -111,8 +111,8 @@ export const DEFAULT_WORKTREES = "~/.herdr/worktrees";
 // disk. Anything else gives no folder and the dialog says why rather than suggest one Herdr
 // wouldn't use: a file that can't be read or isn't JSON (an empty one too), a value that
 // isn't a non-empty string
-// starting at "/", "~/" or a drive, and a drive path when the machine isn't known to be
-// Windows (machineOf).
+// starting at "/", "~/", a drive or a share, and a drive or share ("\\server\share") path when
+// the machine isn't known to be Windows (machineOf).
 export function worktreesRoot(settings, home) {
   const file = settings?.file ?? "settings.json";
   if (settings?.state === "error") return refused(`Herdr's settings (${file}) can't be read, so no location is suggested: ${settings.err ?? ""}`, { key: "worktree.settingsUnread", args: { file, err: settings.err ?? "" } });
@@ -132,8 +132,11 @@ export function worktreesRoot(settings, home) {
     if (!own) return noHome();
     path = path === "~" ? own : own.replace(/\/+$/, "") + path.slice(1);
   }
-  if (!path.startsWith("/")) {
-    if (!/^[A-Za-z]:\//.test(path)) return bad();
+  // Told from the setting as written: with its "\" as "/", a share looks like a folder from the
+  // root of a machine that isn't Windows.
+  const share = dir.startsWith("\\\\");
+  if (share || !path.startsWith("/")) {
+    if (!share && !/^[A-Za-z]:\//.test(path)) return bad();
     if (!own) return noHome();
     if (kind !== "windows") return refused(`worktrees.directory in Herdr's settings (${file}) is a Windows path, and the space's machine isn't Windows, so no location is suggested.`, { key: "worktree.settingsNotWindows", args: { file } });
   }
@@ -181,21 +184,23 @@ export function worktreePath(folder, branch) {
 }
 
 // createWorktree(git, root, { source: { name, scope }, newBranch?, path }) → git's result
-// with path and branch (the branch checked out there, null for a detached HEAD). With
+// with path (where the worktree is: the path asked for, but for a drive or share path on a
+// machine that isn't Windows, which git takes as a folder inside the repository) and branch
+// (the branch checked out there, null for a detached HEAD). With
 // newBranch, that branch is made at the source and checked out there; from a remote branch
 // it tracks nothing (--no-track: git would make the remote branch its upstream, and a push
 // would go there).
 // Without one, a local source is checked out there: git refuses one another worktree has,
 // and its words come back. A remote source without one gives a detached HEAD at its
-// commit, as git does for any ref that isn't a local branch. path must be a full path on
-// the repository's machine (fullPath).
+// commit. path must be a full path on the repository's machine (fullPath).
 //
 // git can fail after it has made the worktree (a post-checkout hook that exits non-zero):
-// a worktree on the branch at a location that wasn't one before comes back ok, with git's
-// words as worktree.madeWithError. git makes a new branch before it finds the location
-// taken, and keeps it when it then fails: that failure comes back as worktree.leftTracking
-// or worktree.leftBranch (the branch, and the upstream git saved for it) with changed:
-// true, so the screens read the repository again.
+// a worktree at the location asked for, with the HEAD asked for, that wasn't there before
+// comes back ok, with git's words as worktree.madeWithError. git makes a new branch before it
+// finds the location taken, and keeps it when it then fails: that failure comes back as
+// worktree.leftTracking or worktree.leftBranch (the branch, and the upstream git saved for it)
+// with changed: true, so the screens read the repository again. They say the branch is there,
+// not who made it: another git client may have, just before the add.
 export async function createWorktree(git, root, { source, newBranch, path } = {}) {
   if (!source || typeof source.name !== "string" || !source.name) return refused("Choose a branch to start from.", { key: "worktree.needSource", args: {} });
   const where = String(path ?? "").trim();
@@ -209,25 +214,45 @@ export async function createWorktree(git, root, { source, newBranch, path } = {}
   if (wanted) {
     const check = await checkBranchName(git, root, wanted);
     if (!check.ok) return refused(check.reason, check.msg);
-    // checkBranchName refuses a name a branch has: any branch there after a failure is new.
     branch = wanted;
     // The full ref: a local branch and a tag may share a name.
     args.push(...(remote ? ["--no-track"] : []), "-b", wanted, "--end-of-options", where, remote ? from : HEADS + source.name);
   } else {
-    // A local branch by its short name: the full ref would detach HEAD instead.
-    args.push("--end-of-options", where, from);
+    // A local branch by its short name: the full ref would detach HEAD instead. --detach: git
+    // would check out a local branch whose name is the remote branch's full ref.
+    args.push(...(remote ? ["--detach"] : []), "--end-of-options", where, from);
   }
+  // A detached HEAD is the one asked for only at the remote branch's commit: another git client may
+  // have made its own there. Read before the add, as a fetch may move the branch while it checks out.
+  const tip = branch ? null : await git.read(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${from}^{commit}`]);
   const before = await worktreeList(git, root);
   if (!before.ok) return { ...before, ok: false, err: before.err || "git worktree list failed.", path: where, branch };
   const r = { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
-  if (r.ok) return r;
+  // A drive or share path in a repository on a machine that isn't Windows: `where` names no folder
+  // of its own there, so git is asked which one it made.
+  const inside = !where.startsWith("/") && /^\/(?!\/)/.test(root);
+  if (r.ok) return inside ? { ...r, path: (await topOf(git, root, where)) ?? where } : r;
   const after = await worktreeList(git, root);
-  if (branch && after.ok && after.list.some((w) => w.branch === HEADS + branch && !before.list.some((b) => b.at === w.at))) {
-    const why = (r.err || "").trim();
-    return { ...r, ok: true, err: `The worktree at '${where}' was made, but git reported an error: ${why}`, msg: { key: "worktree.madeWithError", args: { path: where, err: why } } };
+  const asked = (w) => (branch ? w.branch === HEADS + branch : w.branch === null && tip.ok && w.head === tip.out.trim());
+  const fresh = after.ok ? after.list.filter((w) => asked(w) && !before.list.some((b) => b.at === w.at)) : [];
+  const top = fresh.length ? await topOf(git, root, where) : null;
+  if (top !== null && fresh.some((w) => folded(w.at) === folded(`worktree ${top}`))) {
+    const why = (r.err || "").trim(), path = inside ? top : where;
+    return { ...r, ok: true, path, err: `The worktree at '${path}' was made, but git reported an error: ${why}`, msg: { key: "worktree.madeWithError", args: { path, err: why } } };
   }
   return wanted ? leftBehind(git, root, r) : r;
 }
+
+// The top folder of the worktree at `where`, as git run in `root` finds it, its links resolved;
+// null when git can't say.
+async function topOf(git, root, where) {
+  const r = await git.read(root, ["-C", where, "rev-parse", "--show-toplevel"]);
+  return r.ok ? r.out.replace(/\n$/, "") : null;
+}
+
+// git lists a worktree in the case it was asked for and names its top folder in the disk's: on
+// a disk that takes both for one folder the two may differ in case or in Unicode form.
+const folded = (path) => path.normalize("NFC").toLowerCase();
 
 // The local branches by their full names as git keeps them (case and all), each with the
 // upstream git has saved for it ("" for none). → { ok, heads: Map } or git's failure.
@@ -243,14 +268,16 @@ async function localHeads(git, root) {
   return { ...r, heads };
 }
 
-// The worktrees git has registered: { at, branch } each, `at` the "worktree" line as git
-// writes it (the same path is the same line in two lists), branch its full ref or null.
+// The worktrees git has registered: { at, head, branch } each, `at` the "worktree" line as git
+// writes it (the same path is the same line in two lists), head the commit HEAD is at or null,
+// branch its full ref or null.
 async function worktreeList(git, root) {
-  const r = await git.read(root, ["worktree", "list", "--porcelain"]);
+  const r = await git.read(root, ["worktree", "list", "--porcelain", "-z"]);
   if (!r.ok) return r;
   const list = [];
-  for (const line of r.out.split("\n")) {
-    if (line.startsWith("worktree ")) list.push({ at: line, branch: null });
+  for (const line of r.out.split("\0")) {
+    if (line.startsWith("worktree ")) list.push({ at: line, head: null, branch: null });
+    else if (line.startsWith("HEAD ") && list.length) list.at(-1).head = line.slice(5);
     else if (line.startsWith("branch ") && list.length) list.at(-1).branch = line.slice(7);
   }
   return { ...r, list };
@@ -266,8 +293,8 @@ async function leftBehind(git, root, r) {
   const upstream = listed.heads.get(HEADS + r.branch);
   const why = (r.err || "").trim();
   return upstream
-    ? { ...r, changed: true, err: `The worktree wasn't made: ${why} The branch '${r.branch}' git made for it stays, tracking '${upstream}'.`, msg: { key: "worktree.leftTracking", args: { err: why, branch: r.branch, upstream } } }
-    : { ...r, changed: true, err: `The worktree wasn't made: ${why} The branch '${r.branch}' git made for it stays.`, msg: { key: "worktree.leftBranch", args: { err: why, branch: r.branch } } };
+    ? { ...r, changed: true, err: `The worktree wasn't made: ${why} Branch '${r.branch}' is in the repository now, tracking '${upstream}'.`, msg: { key: "worktree.leftTracking", args: { err: why, branch: r.branch, upstream } } }
+    : { ...r, changed: true, err: `The worktree wasn't made: ${why} Branch '${r.branch}' is in the repository now.`, msg: { key: "worktree.leftBranch", args: { err: why, branch: r.branch } } };
 }
 
 // checkoutRef(git, root, text, { run }) → git's result: HEAD detached at the commit a tag,

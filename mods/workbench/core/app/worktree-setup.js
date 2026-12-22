@@ -5,8 +5,8 @@
 // has the variables and what differs from Herdr.
 //
 //   herdrFolders({ xdgConfig, xdgState, home })   Herdr's config and state folders
-//   runWorktreeSetup({ exec, read, hide, worktree, label, windows?, home?, timeout?, report? })
-//     → { ran, notices }
+//   runWorktreeSetup({ exec, read, hide, worktree, label, windows?, home?, timeout?, report?,
+//                      pause? }) → { ran, notices }
 //
 // Each command is one exec of `/bin/sh`, which makes the state folder and then becomes
 // `env -u <another call's variables>… <plugin variables>… <command>`: the process exec started is
@@ -44,8 +44,10 @@ export function herdrFolders({ xdgConfig = "", xdgState = "", home = "" } = {}) 
 }
 
 // What this computer's exec says of Herdr's folders and of the system: the two XDG variables,
-// the home folder, then uname's name for the system.
-const LOOKUP = 'printf "%s\\n%s\\n%s\\n" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$HOME"; uname -s';
+// the home folder, then uname's name for the system, a NUL after each of the first three: a
+// folder's path may hold a line break.
+const LOOKUP = 'printf "%s\\0%s\\0%s\\0" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$HOME"; uname -s';
+const LOOKUP_VALUES = 4;
 // Herdr's name for the system it runs on: linux, macos, and windows for any other
 // (current_platform in Herdr's src/app/api/plugins/manifest.rs).
 const platformOf = (uname) => (uname === "Linux" ? "linux" : uname === "Darwin" ? "macos" : "windows");
@@ -170,11 +172,14 @@ const OUTPUT_CAP = 8 * 1024 * 1024;
 // How much of a stream's end a notice is made from. Hiding costs with the text's length and in
 // the app's engine a task step is cut short (docs/design.md), while a hook may print megabytes.
 const TAIL_WINDOW = 4096;
+// The most characters read one by one in a step: megabytes of them take longer than the app's
+// engine lets one step run (docs/herdr-mod-platform.md).
+const SCAN = 1024 * 1024;
 
 // Whether exec may have cut this stream at its cap: its UTF-8 bytes come within 3 of the cap (a
 // character cut at the end may be dropped or replaced). Bytes are counted only when the length
-// leaves it open, so a short output costs nothing.
-function atCap(text) {
+// leaves it open, so a short output costs nothing. pause(): awaited after each SCAN.
+async function atCap(text, pause) {
   const limit = OUTPUT_CAP - 3;
   if (text.length >= limit) return true;
   if (text.length * 3 < limit) return false;
@@ -184,32 +189,38 @@ function atCap(text) {
     // A surrogate pair is 4 bytes: 4 for its first half, none for its second.
     bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c < 0xdc00 ? 4 : c >= 0xdc00 && c < 0xe000 ? 0 : 3;
     if (bytes >= limit) return true;
+    if (i % SCAN === SCAN - 1) await pause();
   }
   return false;
 }
 
 // The index past a text's last character that isn't a space or a control character; 0 when
-// it has none.
-function contentEnd(s) {
+// it has none. pause(): awaited after each SCAN.
+async function contentEnd(s, pause) {
   let end = s.length;
-  while (end > 0 && s.charCodeAt(end - 1) <= 32) end--;
-  return end;
+  for (;;) {
+    const stop = Math.max(0, end - SCAN);
+    while (end > stop && s.charCodeAt(end - 1) <= 32) end--;
+    if (end > stop || end === 0) return end;
+    await pause();
+  }
 }
 
 // The last lines of what a command said, at most 400 characters, from the window at its end,
-// URL credentials hidden before the cut to 400. A window that starts inside a line leaves that
-// line out: the cut may fall inside a URL's user part, where no hider finds it.
-function tail(s, hide) {
-  const end = contentEnd(s);
+// URL credentials hidden before the cut to 400. end: the text's contentEnd. A window that starts
+// inside a line leaves that line out: the cut may fall inside a URL's user part, where no hider
+// finds it. null when that line is the last one.
+function tail(s, end, hide) {
   let start = Math.max(0, end - TAIL_WINDOW);
   if (start > 0 && s.charCodeAt(start - 1) !== 10) {
     const line = s.indexOf("\n", start);
-    start = line < 0 || line >= end ? end : line + 1;
+    if (line < 0 || line >= end) return null;
+    start = line + 1;
   }
   return hide(s.slice(start, end)).trim().split("\n").slice(-3).join(" ").slice(-400);
 }
 
-// runWorktreeSetup({ exec, read, hide, worktree, label, windows, home, timeout })
+// runWorktreeSetup({ exec, read, hide, worktree, label, windows, home, timeout, report, pause })
 //   → { ran, notices }
 //   exec: Herdr's exec on this computer; read(file) → text, null when there is no file,
 //   rejects when it can't be read (Herdr's readTextFile); hide(text) → text with URL credentials
@@ -218,13 +229,15 @@ function tail(s, hide) {
 //   environment without HOME.
 //   report(notice): called with each notice as soon as it is known, so one command that never
 //   ends holds back no other's notice.
+//   pause() → a promise that settles in a later step of the app's engine: awaited while
+//   megabytes of a failed command's output are read.
 //   ran: the plugin ids whose command was started, in the list's order. notices: the warnings
 //   reported, each { title, body } as { key, args }: one when the setup can't run here (Windows,
 //   the environment can't be read, the plugin list can't be read or isn't a list), else one per
 //   command that failed, ran past `timeout` or couldn't start, in the order they ended. The
 //   commands run together, each with its own time. No plugins.json: nothing at all. The answer
 //   comes once every command has ended.
-export async function runWorktreeSetup({ exec, read, hide, worktree, label = "", windows = false, home = "", timeout = SETUP_TIMEOUT, report = () => {} }) {
+export async function runWorktreeSetup({ exec, read, hide, worktree, label = "", windows = false, home = "", timeout = SETUP_TIMEOUT, report = () => {}, pause = async () => {} }) {
   const notices = [];
   const tell = (title, body) => { const n = { title, body }; notices.push(n); report(n); };
   const skipped = (body) => { tell(msg("worktree.setupSkipped"), body); return { ran: [], notices }; };
@@ -233,7 +246,8 @@ export async function runWorktreeSetup({ exec, read, hide, worktree, label = "",
   try {
     const r = await exec("/bin/sh", ["-c", LOOKUP]);
     if (r.code !== 0) return skipped(msg("worktree.setupNoEnv", { err: String(r.stderr || r.stdout || `exit ${r.code}`).trim() }));
-    said = String(r.stdout).split("\n");
+    said = String(r.stdout).split("\0");
+    if (said.length !== LOOKUP_VALUES) return skipped(msg("worktree.setupNoEnv", { err: `sh: ${said.length}/${LOOKUP_VALUES} values` }));
   } catch (error) {
     return skipped(msg("worktree.setupNoEnv", { err: String(error?.message ?? error) }));
   }
@@ -251,7 +265,7 @@ export async function runWorktreeSetup({ exec, read, hide, worktree, label = "",
   const event = eventJson(worktree, label);
   const hooks = hooksOf(list, platformOf(uname.trim()));
   await Promise.all(hooks.map(async (hook) => {
-    const body = await runHook(exec, hook, { config, state, event, timeout, hide });
+    const body = await runHook(exec, hook, { config, state, event, timeout, hide, pause });
     if (body) tell(msg("worktree.setupFailed", { plugin: hook.name }), body);
   }));
   return { ran: hooks.map((hook) => hook.id), notices };
@@ -260,7 +274,7 @@ export async function runWorktreeSetup({ exec, read, hide, worktree, label = "",
 // One command, as Herdr's terminal app starts it: in its plugin's folder, with its folders and
 // the event. The config folder is only named: Herdr makes it when it moves an older one there,
 // and a folder made here first would stop that move. → a notice's body, null when it worked.
-async function runHook(exec, hook, { config, state, event, timeout, hide }) {
+async function runHook(exec, hook, { config, state, event, timeout, hide, pause }) {
   const part = folderPart(hook.id);
   const stateDir = `${state}/plugins/${part}`;
   const env = {
@@ -283,11 +297,18 @@ async function runHook(exec, hook, { config, state, event, timeout, hide }) {
     return msg("worktree.setupStart", { err: hide(String(error?.message ?? error)) });
   }
   const out = String(r.stdout ?? ""), err = String(r.stderr ?? "");
-  if (out.startsWith(`${NO_STATE}\n`)) return msg("worktree.setupStart", { err: tail(out.slice(NO_STATE.length + 1), hide) });
+  if (out.startsWith(`${NO_STATE}\n`)) {
+    const why = out.slice(NO_STATE.length + 1);
+    return msg("worktree.setupStart", { err: tail(why, await contentEnd(why, pause), hide) ?? "" });
+  }
   if (r.code === 0) return null;
   // stderr when it says anything, else stdout. A stream exec cut shows none of its words: its
-  // real end is gone, and the cut may fall inside a URL's credentials.
-  const said = contentEnd(err) > 0 ? err : out;
-  if (atCap(said)) return msg("worktree.setupExitCut", { code: r.code ?? "?" });
-  return msg("worktree.setupExit", { code: r.code ?? "?", said: tail(said, hide) });
+  // real end is gone, and the cut may fall inside a URL's credentials. Nor does one whose last
+  // line is longer than the window tail() looks at.
+  const errEnd = await contentEnd(err, pause);
+  const said = errEnd > 0 ? err : out, end = errEnd > 0 ? errEnd : await contentEnd(out, pause);
+  const cut = msg("worktree.setupExitCut", { code: r.code ?? "?" });
+  if (await atCap(said, pause)) return cut;
+  const last = tail(said, end, hide);
+  return last === null ? cut : msg("worktree.setupExit", { code: r.code ?? "?", said: last });
 }
