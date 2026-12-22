@@ -95,6 +95,10 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   // Each account's own reason, once the accounts are known.
   const each = half.map((one, i) => ({ ...one, failed: ["HTTP 502", "HTTP 403"][i] }));
   assert.equal(face(model({}, { state: "failed", detail: "HTTP 502", stale: true, accounts: each })).tip, "Couldn't read octo-home: HTTP 502 · Couldn't read octo-work: HTTP 403");
+  // One whose sign-in was refused says what to do about it.
+  const refused = model({}, { stale: true, accounts: [{ ...half[0], failed: "HTTP 502" }, { ...half[1], failed: "gh: Bad credentials (HTTP 401)", signIn: true }] });
+  assert.equal(face(refused).tip, "Couldn't read octo-home: HTTP 502 · octo-work: check its sign-in, then refresh (gh: Bad credentials (HTTP 401))");
+  assert.equal(prFace(refused, { t: ko }).tip, "octo-home 계정을 읽지 못했습니다: HTTP 502 · octo-work: 로그인 확인 후 새로고침 (gh: Bad credentials (HTTP 401))");
   assert.equal(faceWidth(null), 0);
   assert.ok(faceWidth(face(model({}, { turn: 4 }))) > faceWidth(face(model({}, { turn: 4 }), { narrow: true })));
 }
@@ -117,6 +121,24 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   assert.deepEqual(keys(prLines(some, { folded: { team: false, waiting: true, "team-quiet": false }, t: ko })).slice(-3), ["fold:team-quiet", "pr:4", "pr:5"]);
 }
 
+// An account shown couldn't be read: a turn of none isn't known, so none is claimed, also past a
+// search's page. An account that was read, shown alone, has none; and those read count.
+{
+  const accounts = [{ login: "octo-home", count: 1, failed: null }, { login: "octo-work", count: null, failed: "HTTP 502" }];
+  const turnOf = (one, { only = null, folded = {}, t = en } = {}) => {
+    const [head, next] = prLines(one, { only, folded, t });
+    return [head.count, next?.kind === "empty" ? next.label : null];
+  };
+  const waiting = { waiting: group("waiting", [row(1)]) }, half = model(waiting, { stale: true, accounts });
+  assert.deepEqual(turnOf(half), ["—", "Some accounts couldn't be checked"]);
+  assert.deepEqual(turnOf(half, { t: ko }), ["—", "일부 계정을 확인하지 못했습니다"]);
+  assert.deepEqual(turnOf(half, { folded: { turn: true } }), ["—", null]);
+  assert.deepEqual(turnOf(half, { only: "octo-home" }), ["0", "Nothing is waiting for you"]);
+  assert.deepEqual(turnOf(half, { only: "octo-work" }), ["—", "Some accounts couldn't be checked"]);
+  assert.deepEqual(turnOf(model(waiting, { stale: true, accounts, over: [{ login: "octo-home", list: "mine", total: 80 }] })), ["—", "Some accounts couldn't be checked"]);
+  assert.deepEqual(turnOf(model({ turn: group("turn", [row(2)]) }, { stale: true, accounts })), ["1", null]);
+}
+
 // Before a read has asked for them, the team requests and bots have a header that claims no number,
 // also over a bot that asked the person directly, which is read already.
 {
@@ -131,15 +153,16 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
 // that couldn't be read is never said to have none.
 {
   const instead = (one, { only = null, reading = false } = {}) => insteadOf(one, { only, reading, t: en });
-  const none = { text: "No open pull requests", busy: false };
+  const none = { text: "No open pull requests", busy: false, failed: false };
   assert.deepEqual(instead(model()), none);
-  assert.deepEqual(instead(model(), { reading: true }), { text: "Reading pull requests…", busy: true });
+  assert.deepEqual(instead(model(), { reading: true }), { text: "Reading pull requests…", busy: true, failed: false });
+  assert.deepEqual([instead(model({}, { state: "failed", detail: "offline", accounts: [] })).failed, instead(model({}, { state: "noGh" })).failed], [true, false]);
   assert.equal(instead(model({ turn: group("turn", [row(1)]) })), null);
   assert.equal(instead(model({}, { hidden: [row(1)] })), null);
   assert.equal(instead(model({}, { over: [{ login: "octo-home", list: "reviewed", total: 80 }] })), null);
   assert.equal(instead(model({}, { partial: true })), null, "the team requests may hold one");
   const accounts = [{ login: "octo-home", count: 0, failed: null }, { login: "octo-work", count: 0, failed: "HTTP 502" }];
-  const half = model({}, { stale: true, accounts }), said = { text: "Couldn't read octo-work: HTTP 502", busy: false };
+  const half = model({}, { stale: true, accounts }), said = { text: "Couldn't read octo-work: HTTP 502", busy: false, failed: true };
   assert.deepEqual([instead(half), instead(half, { only: "octo-work" }), instead(half, { only: "octo-home" })], [said, said, none]);
 }
 

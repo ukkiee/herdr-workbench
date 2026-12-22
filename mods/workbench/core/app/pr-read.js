@@ -7,7 +7,9 @@
 // milliseconds; at: when the answers came; full: team requests and reviewed ones too):
 //   { kind: "noGh", at } | { kind: "signedOut", at } | { kind: "failed", detail, at }
 //   { kind: "read", full, at, accounts }
-//     accounts: [{ login, ok: true, lists } | { login, ok: false, detail }]
+//     accounts: [{ login, ok: true, lists } | { login, ok: false, detail, signIn? }]
+//     signIn: there only when the account's sign-in is what failed (true): GitHub answered 401, or
+//     gh has no token of it.
 //     lists: { mine, direct, assigned, requested?, reviewed? }, each { total, prs, partial? }
 //     partial: there only when some of that search's answer is missing: why, in one line.
 //     a pr: { url, number, repo, title, branch, head, base, fork, draft, updatedAt,
@@ -109,11 +111,11 @@ function listsOf(data, names, errors, said) {
 }
 
 async function readAccount(exec, login, names) {
-  const fail = (detail) => ({ login, ok: false, detail: firstLine(detail) });
+  const fail = (detail, signIn = false) => ({ login, ok: false, detail: firstLine(detail), ...(signIn && { signIn }) });
   const r = await gh(exec, login, ["api", "graphql", "--hostname", HOST, "-f", `query=${queryFor(names)}`]);
   if (r.unstarted !== undefined) return fail(r.unstarted);
   if (r.code === NO_GH) return { gone: "noGh" };
-  if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`);
+  if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`, true);
   // gh exits 1 for an answer that carries `errors`, and still prints all of it.
   let answer = null;
   try {
@@ -121,6 +123,8 @@ async function readAccount(exec, login, names) {
   } catch {
     // Told apart below: no data.
   }
+  // What GitHub answers in place of data, which gh prints as it came.
+  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(firstLine(r.stderr) || answer.message, true);
   const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
   const said = !errors.length && r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
   const lists = listsOf(answer?.data, names, errors, said);
@@ -151,7 +155,7 @@ function settle(pr, before, was, at) {
 }
 
 function keepAccount(before, read, at) {
-  if (!read.ok) return { login: read.login, failed: read.detail, lists: before?.lists ?? null };
+  if (!read.ok) return { login: read.login, failed: read.detail, lists: before?.lists ?? null, ...(read.signIn && { signIn: true }) };
   const known = new Map();
   for (const list of Object.values(before?.lists ?? {})) {
     for (const pr of list.prs) if (!known.has(pr.url) || known.get(pr.url).mergeState === "UNKNOWN") known.set(pr.url, pr);
@@ -172,7 +176,7 @@ function keepAccount(before, read, at) {
 }
 
 // keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue, changedHidden and
-// capHidden: { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }] }.
+// capHidden: { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists, signIn? }] }.
 // failed: why the read, or that account's part of it, isn't whole, else null; a search answered in
 // part says so until it is read whole. A failed account keeps its earlier lists; an account gh no
 // longer has is left out.
@@ -180,7 +184,7 @@ export function keepPrs(kept, read) {
   const before = kept?.kind === "read" ? kept.accounts : [];
   if (read.kind === "noGh" || read.kind === "signedOut") return { kind: read.kind, at: read.at, failed: null, accounts: [] };
   const next = (failed, accounts) => ({ kind: "read", at: read.at, failed, accounts });
-  if (read.kind === "failed") return next(read.detail, before.map((one) => ({ ...one, failed: read.detail })));
+  if (read.kind === "failed") return next(read.detail, before.map(({ login, lists }) => ({ login, failed: read.detail, lists })));
   return next(null, read.accounts.map((one) => keepAccount(before.find((was) => was.login === one.login), one, read.at)));
 }
 

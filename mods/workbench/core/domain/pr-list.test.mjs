@@ -213,11 +213,13 @@ for (const name of PR_LISTS) assert.ok(!prSearch(name, "octo-work").includes("@m
   assert.deepEqual(bare(model({ kind: "read", at: NOW, failed: "offline", accounts: [] })), ["failed", "offline", 0, true]);
   const down = model(keptOf({ login: "octo-home", failed: "Bad credentials", lists: null }));
   assert.deepEqual(bare(down), ["failed", "Bad credentials", 0, true]);
-  assert.deepEqual(down.accounts, [{ login: "octo-home", count: 0, failed: "Bad credentials" }]);
+  assert.deepEqual(down.accounts, [{ login: "octo-home", count: null, failed: "Bad credentials" }], "never read: no count, not one of 0");
   assert.deepEqual(down.groups.map((g) => g.id), PR_GROUPS);
   const one = model(keptOf(account("octo-home", { mine: list([pr(1)]) }), { login: "octo-work", failed: "Bad credentials", lists: null }));
   assert.deepEqual(bare(one), ["shown", null, 1, true]);
-  assert.deepEqual(one.accounts.map((a) => a.failed), [null, "Bad credentials"]);
+  assert.deepEqual(one.accounts.map((a) => [a.count, a.failed]), [[1, null], [null, "Bad credentials"]]);
+  const before = model(keptOf(account("octo-home"), account("octo-work", { direct: list([other(2)]) }, "offline")));
+  assert.deepEqual(before.accounts.map((a) => a.count), [0, 1], "what was read before it failed is counted");
 }
 
 // ---- what a read ends of the hidden list: only the pull requests read with a newer update

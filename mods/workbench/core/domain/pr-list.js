@@ -119,12 +119,15 @@ const recent = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.update
 const emptyGroups = () => PR_GROUPS.map((id) => ({ id, count: 0, rows: [], quiet: [] }));
 const without = (state, detail = null, accounts = []) => ({ state, detail, turn: 0, all: 0, stale: accounts.length > 0 || state === "failed", accounts, groups: emptyGroups(), over: [], partial: false, hidden: [] });
 
+const shownAccount = ({ login, failed, signIn }, count) => ({ login, count, failed, ...(signIn && { signIn }) });
+
 // prModel(kept, { hidden, account, now }) → what the button and the popup draw.
 //   hidden: { [url]: updatedAt } put away until the pull request changes; account: the login the
 //   popup is narrowed to, or null (a login gh no longer has counts as null); now: milliseconds.
 //   { state: "unread" | "shown" | "noGh" | "signedOut" | "failed", detail, turn, all, stale,
-//     accounts: [{ login, count, failed }], groups: [{ id, count, rows, quiet }], over, partial, hidden }
+//     accounts: [{ login, count, failed, signIn? }], groups: [{ id, count, rows, quiet }], over, partial, hidden }
 //   The counts are of the pull requests read, turn and all (every one listed) of every account's.
+//   An account never read has a count of null; signIn is true when its sign-in is what failed.
 //   over: the searches that found more than they hand over, [{ login, list, total }]. partial: the
 //   team requests and bots may be more than these, as an account wasn't asked for them yet. groups,
 //   over, partial and hidden follow `account`.
@@ -132,7 +135,7 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
   if (!kept) return without("unread");
   if (kept.kind !== "read") return without(kept.kind);
   if (!kept.accounts.some((one) => one.lists)) {
-    const failed = kept.accounts.map((one) => ({ login: one.login, count: 0, failed: one.failed }));
+    const failed = kept.accounts.map((one) => shownAccount(one, null));
     return without("failed", kept.failed ?? kept.accounts.find((one) => one.failed !== null)?.failed ?? null, failed);
   }
   const logins = kept.accounts.map((one) => one.login);
@@ -160,11 +163,7 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
     turn: listed.filter((one) => one.group === "turn").length,
     all: listed.length,
     stale: kept.failed !== null || kept.accounts.some((one) => one.failed !== null),
-    accounts: kept.accounts.map((one) => ({
-      login: one.login,
-      count: listed.filter(({ row }) => row.logins.includes(one.login)).length,
-      failed: one.failed,
-    })),
+    accounts: kept.accounts.map((one) => shownAccount(one, one.lists && listed.filter(({ row }) => row.logins.includes(one.login)).length)),
     groups,
     over: viewed.flatMap(overOf),
     partial: viewed.some(partly),

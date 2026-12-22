@@ -165,7 +165,7 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
 {
   scenario({ "octo-home": ok({ mine: found([node(1)]) }), "octo-work": BAD });
   const got = await read();
-  assert.deepEqual(got.accounts[1], { login: "octo-work", ok: false, detail: "gh: Bad credentials (HTTP 401)" });
+  assert.deepEqual(got.accounts[1], { login: "octo-work", ok: false, detail: "gh: Bad credentials (HTTP 401)", signIn: true });
   const m = prModel(keepPrs(null, got), { hidden: {}, account: null, now });
   assert.deepEqual([m.state, m.turn, m.stale], ["shown", 1, true]);
   assert.deepEqual(m.accounts.map((a) => [a.login, a.failed]), [["octo-home", null], ["octo-work", "gh: Bad credentials (HTTP 401)"]]);
@@ -177,6 +177,30 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
   assert.deepEqual(got.accounts.map((a) => [a.ok, a.detail]), [[false, "gh: Bad credentials (HTTP 401)"], [false, "no oauth token found"]]);
   const m = prModel(keepPrs(null, got), { hidden: {}, account: null, now });
   assert.deepEqual([m.state, m.detail, m.stale], ["failed", "gh: Bad credentials (HTTP 401)", true]);
+  assert.deepEqual([got.accounts, m.accounts].map((list) => list.map((a) => a.signIn)), [[true, true], [true, true]]);
+}
+// The sign-in is refused only by GitHub's own answer of 401 or a token gh doesn't have: any other
+// failure, whatever its words, isn't one. What was refused is told until a read says otherwise.
+{
+  const other = [
+    { code: 1, stdout: '{"message":"Server Error","status":"502"}', stderr: "gh: Server Error (HTTP 502)\n" },
+    { code: 1, stdout: "<html>401 Bad credentials</html>", stderr: "gh: HTTP 401: Bad credentials\n" },
+    { code: 1, stdout: '{"status":"401"}', stderr: "gh: HTTP 401\n" },
+    withErrors({ data: null, errors: [{ message: "Bad credentials 401" }] }),
+  ];
+  for (const answer of other) {
+    scenario({ "octo-home": ok(), "octo-work": answer });
+    const [, work] = (await read()).accounts;
+    assert.deepEqual([work.ok, "signIn" in work], [false, false], answer.stdout ?? answer.stderr);
+  }
+  const told = (kept) => prModel(kept, { hidden: {}, account: null, now }).accounts.map((a) => a.signIn ?? false);
+  scenario({ "octo-home": ok(), "octo-work": BAD });
+  const refused = keepPrs(null, await read());
+  assert.deepEqual(told(refused), [false, true]);
+  scenario({}, { code: 1, stderr: "no network\n" });
+  assert.deepEqual(told(keepPrs(refused, await read())), [false, false]);
+  scenario({ "octo-home": ok(), "octo-work": ok() });
+  assert.deepEqual(told(keepPrs(refused, await read())), [false, false]);
 }
 // An answer without data is the account's failure, in GitHub's words.
 for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }, { data: null, errors: [{ message: "API rate limit exceeded" }] }]) {

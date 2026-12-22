@@ -74,7 +74,7 @@ export default class PrPopup {
     const model = prModelNow(now, account);
     // One account shows no login, so no choice of one either.
     const many = model.accounts.length > 1, only = many && model.accounts.some((one) => one.login === account) ? account : null;
-    const lines = prLines(model, { folded, whole: this.whole, t: this.t }), reading = readingAll(now);
+    const lines = prLines(model, { only, folded, whole: this.whole, t: this.t }), reading = readingAll(now);
     const instead = insteadOf(model, { only, reading, t: this.t });
     // The accounts that failed, unless the words in the list's place are the same.
     const said = failedText(model.accounts, this.t), failed = instead?.text === said ? "" : said;
@@ -216,9 +216,11 @@ export default class PrPopup {
 
   accountMenu(cx) {
     if (this.menu) { this.shutMenu(cx); return; }
-    const { model, only } = this.look(), counted = (n) => this.t("prs.count", { n });
+    const { model, only } = this.look(), counted = (n) => (n === null ? "—" : this.t("prs.count", { n }));
+    // A sum of none that leaves out an account never read isn't known either.
+    const all = model.all === 0 && model.accounts.some((one) => one.count === null) ? null : model.all;
     const items = [
-      { label: this.t("prs.allAccounts"), hint: counted(model.all), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
+      { label: this.t("prs.allAccounts"), hint: counted(all), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
       ...model.accounts.map(({ login, count }) => ({ label: login, hint: counted(count), checked: only === login, run: (cx) => this.choose(pickAccount(login), cx) })),
     ];
     this.openMenu("accounts", items, { x: MENU_X, y: HEAD_H + 1 }, cx);
@@ -322,7 +324,7 @@ function headElement(t, { model, many, only, at, reading, menu }, words, does) {
 // The list, or the words in its place (pr-rows.js insteadOf).
 function bodyElement(t, shown, words, does) {
   const { lines, instead, view, room } = shown;
-  if (instead) return notice(instead.text, t, { busy: instead.busy });
+  if (instead) return notice(instead.text, t, { busy: instead.busy, color: instead.failed ? t.ansi3 : t.muted });
   const thumb = view.limit > 0 ? Math.max(24, (room * room) / view.total) : 0, travel = Math.max(1, room - thumb);
   // The pointer is told of in window px, Herdr's zoom many to one of the popup's own.
   const per = view.limit / travel / zoomOf(settings());

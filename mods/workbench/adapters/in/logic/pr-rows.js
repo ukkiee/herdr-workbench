@@ -74,8 +74,9 @@ export function ageOf(updatedAt, now, t) {
   return unit ? t(unit[1], { n: Math.floor(age / unit[0]) }) : t("prs.now");
 }
 
-// failedText(accounts, t) → the accounts that couldn't be read, each with why, or "".
-export const failedText = (accounts, t) => accounts.filter((one) => one.failed !== null).map((one) => t("prs.accountFailed", { login: one.login, detail: one.failed })).join(" · ");
+// failedText(accounts, t) → the accounts that couldn't be read, each with why, or "". One whose
+// sign-in failed says what to do: reading it again alone changes nothing.
+export const failedText = (accounts, t) => accounts.filter((one) => one.failed !== null).map((one) => t(one.signIn ? "prs.accountSignIn" : "prs.accountFailed", { login: one.login, detail: one.failed })).join(" · ");
 
 // rowTip(row, t) → a row's tooltip: everything the row may cut, and the accounts another person's
 // pull request reached.
@@ -137,45 +138,49 @@ const prLine = (row, group, whole, t) => {
   return { kind: "pr", key: `pr:${row.url}`, group, row, whole: row.url === whole, height: ROW_H + (lines - 1) * TITLE.line };
 };
 
-// insteadOf(model, { only, reading, t }) → { text, busy } to show in the list's place, or null when
-// there is a list: nothing read yet, no gh or account, or no pull request to list, folded away ones
-// aside. only: the login shown, or null for all. One that couldn't be read is said to have failed,
-// never to have none.
+// Whether an account shown couldn't be read, or not whole. only: the login shown, or null for all.
+const missed = (model, only) => model.accounts.some((one) => one.failed !== null && (only === null || one.login === only));
+
+// insteadOf(model, { only, reading, t }) → { text, busy, failed } to show in the list's place, or null
+// when there is a list: nothing read yet, no gh or account, or no pull request to list, folded away
+// ones aside. failed: the words are of a read that failed. only: the login shown, or null for all.
+// One that couldn't be read is said to have failed, never to have none.
 export function insteadOf(model, { only, reading, t }) {
-  const say = (text, busy = false) => ({ text, busy });
-  if (model.state === "unread") return say(t("prs.reading"), true);
+  const say = (text, { busy = false, failed = false } = {}) => ({ text, busy, failed });
+  if (model.state === "unread") return say(t("prs.reading"), { busy: true });
   if (model.state === "noGh") return say(t("status.prNoGh"));
   if (model.state === "signedOut") return say(t("status.prSignedOut"));
-  if (model.state === "failed") return say(readFailed(model, t));
+  if (model.state === "failed") return say(readFailed(model, t), { failed: true });
   if (model.over.length || model.hidden.length || model.groups.some((group) => group.count > 0)) return null;
-  if (model.accounts.some((one) => one.failed !== null && (only === null || one.login === only))) return say(failedText(model.accounts, t));
+  if (missed(model, only)) return say(failedText(model.accounts, t), { failed: true });
   // The team requests and bots, not asked for yet, have headers that say so.
   if (model.partial) return null;
-  return say(t(reading ? "prs.reading" : "prs.nothing"), reading);
+  return say(t(reading ? "prs.reading" : "prs.nothing"), { busy: reading });
 }
 
-// prLines(model, { folded, whole, t }) → the popup's lines, top to bottom, each
+// prLines(model, { only, folded, whole, t }) → the popup's lines, top to bottom, each
 // { kind, key, height } and its own:
 //   "group"  { id, label, count, side, open }   a group's header. count: "" while the
-//            model's partial says the group isn't all read. side: the quiet ones a shut group holds.
+//            model's partial says the group isn't all read, "—" for a turn of none that isn't known, as
+//            an account shown couldn't be read. side: the quiet ones a shut group holds.
 //            The hidden pull requests are the last one
 //   "pr"     { row, group, whole }              whole: its title is shown in full
-//   "empty"  { label }                          nothing is the person's turn
+//   "empty"  { label }                          nothing is the person's turn, or that isn't known
 //   "fold"   { id, label, open }                a group's quiet part
 //   "more"   { label, url }                     a search past its page, on GitHub
-// whole: the address of the pull request shown in full, or null. A group with nothing in it is left
-// out but for the person's turn.
-export function prLines(model, { folded, whole = null, t }) {
+// only: the login shown, or null for all. whole: the address of the pull request shown in full, or
+// null. A group with nothing in it is left out but for the person's turn.
+export function prLines(model, { only = null, folded, whole = null, t }) {
   const lines = [];
   const quietWords = (n) => t("prs.quiet", { n });
   for (const { id, count, rows, quiet } of model.groups) {
-    const unread = model.partial && (id === "team" || id === "bot");
+    const unread = model.partial && (id === "team" || id === "bot"), unsure = id === "turn" && count === 0 && missed(model, only);
     if (count === 0 && id !== "turn" && !unread) continue;
     const open = !isFolded(folded, id) && !(unread && count === 0);
-    lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label: t(GROUP_WORDS[id]), count: unread ? "" : String(count), side: !open && !unread && quiet.length ? quietWords(quiet.length) : "", open });
+    lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label: t(GROUP_WORDS[id]), count: unread ? "" : unsure ? "—" : String(count), side: !open && !unread && quiet.length ? quietWords(quiet.length) : "", open });
     if (!open) continue;
     // A search past its page may hold one: nothing is claimed then.
-    if (count === 0 && !model.over.length) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t("prs.turnEmpty") });
+    if (unsure || (count === 0 && !model.over.length)) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t(unsure ? "prs.turnUnsure" : "prs.turnEmpty") });
     for (const row of rows) lines.push(prLine(row, id, whole, t));
     if (quiet.length) {
       const fold = `${id}-quiet`, shown = !isFolded(folded, fold);

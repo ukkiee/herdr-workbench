@@ -385,11 +385,12 @@ apps **before you delete it**: the record it gives them back from is of no use w
     answered yet: the tooltip says which. In a narrow window its word goes and the icon and the
     number stay. Without `gh` or a signed-in account the button isn't there.
   - When an account can't be read, the number stays, dim, and the tooltip names the account and
-    the reason.
+    the reason. When its sign-in is what fails, it says to check that, then refresh.
 - **PR popup** (press the PR button): the pull requests in groups you can fold, newest update first
   - **Your turn**: your own with conflicts, failed checks, requested changes, open conversations
     or a base to catch up with, your own that can be merged, and other people's that ask you by
-    name or are assigned to you.
+    name or are assigned to you. With none, and an account that couldn't be read, it shows — in
+    place of a number.
   - **Waiting**: the rest of your own, and other people's you asked for changes on. **Drafts**:
     your drafts.
   - **Team requests** and **Bots**, folded at first: requests to a team of yours, and everything a

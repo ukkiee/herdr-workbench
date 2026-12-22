@@ -92,6 +92,7 @@ async function exec(command, args) {
   gh.asked.push([login, names.length]);
   // Answers later, or never, when a check holds it; what it answers is decided now.
   await hold?.(names.length);
+  if (lists.code) return lists;
   if (typeof lists === "string") return { code: 1, stdout: "", stderr: lists };
   return { code: 0, stdout: JSON.stringify({ data: Object.fromEntries(names.map((name) => [name, lists[name]])) }), stderr: "" };
 }
@@ -401,6 +402,39 @@ function pressEscape(popup, h) {
   assert.ok(words().endsWith("No open pull requests"), words());
   await pick(2);
   assert.deepEqual([failed(), words().split(said).length - 1], [[], 1]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// GitHub refuses the sign-in of an account never read, and the other has only one that waits: nobody
+// says that nothing is the person's turn, nor that the account has 0. The button, the line under the
+// header and the words in the list's place say the same.
+{
+  const refused = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
+  const said = "octo-work: check its sign-in, then refresh (gh: Bad credentials (HTTP 401))";
+  const { popup, ph, h, block, reread } = await opened({ "octo-home": { ...WORK, mine: found(HOME.mine.nodes[1]) }, "octo-work": refused });
+  const failed = () => find(popup.render(ph.cx), "pr-failed").map(textOf);
+  const account = () => find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx);
+  assert.deepEqual([buttonOf(block, h).calls.tooltip[0], failed()], [said, [said]]);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn—", "Some accounts couldn't be checked", "Waiting1"]);
+  account();
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts1 PR", "octo-home1 PR", "octo-work—"]);
+  menuOf(popup, ph)[1].calls.on_left({}, ph.cx);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn0", "Nothing is waiting for you", "Waiting1"]);
+  // Alone in the list's place, the reason is in the color of a failure; no pull request isn't one.
+  const words = (text) => { const all = []; const walk = (el) => { const node = view(el); if (!node) return; if (textOf(node) === text && node.calls.text_color) all.push(node.calls.text_color[0]); node.children.forEach(walk); }; walk(popup.render(ph.cx)); return all; };
+  account();
+  menuOf(popup, ph)[2].calls.on_left({}, ph.cx);
+  assert.deepEqual([failed(), words(said)], [[], ["ansi3"]]);
+  account();
+  menuOf(popup, ph)[0].calls.on_left({}, ph.cx);
+  await reread({ "octo-home": { ...WORK, mine: found() }, "octo-work": { ...WORK, mine: found() } });
+  assert.deepEqual(words("No open pull requests"), ["muted"]);
+  // With nothing read of an account and none of the others, the sum isn't one of 0 either.
+  await reread({ "octo-home": { ...WORK, mine: found() }, "octo-new": refused });
+  account();
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts—", "octo-home0 PRs", "octo-new—"]);
   popup.close();
   await soon();
   reset();
