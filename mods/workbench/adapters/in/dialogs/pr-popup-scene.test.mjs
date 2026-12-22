@@ -343,7 +343,8 @@ function pressEscape(popup, h) {
 
   // The account menu narrows the popup, not the button.
   find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx);
-  assert.deepEqual(menu().map(textOf), ["All accounts33", "octo-home32", "octo-work1"]);
+  assert.deepEqual(menu().map(textOf), ["All accounts33 PRs", "octo-home32 PRs", "octo-work1 PR"]);
+  assert.deepEqual(menu().map((node) => view(node.children.at(-1)).calls.text_color[0]), ["foreground", "muted", "muted"], "the item the keyboard is on has its background");
   menu()[2].calls.on_left({}, ph.cx);
   await deliver(block, h);
   assert.deepEqual(titlesOf(popup, ph), ["octo-corp/checkout change 831"]);
@@ -756,7 +757,7 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   const press = account();
   await reread({ "octo-home": { ...WORK, mine: found() }, "octo-work": WORK });
   press({}, ph.cx);
-  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts33", "octo-home32", "octo-work1"]);
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts33 PRs", "octo-home32 PRs", "octo-work1 PR"]);
   popup.close();
   await soon();
   reset();

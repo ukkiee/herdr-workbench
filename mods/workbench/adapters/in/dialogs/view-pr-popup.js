@@ -216,10 +216,10 @@ export default class PrPopup {
 
   accountMenu(cx) {
     if (this.menu) { this.shutMenu(cx); return; }
-    const { model, only } = this.look();
+    const { model, only } = this.look(), counted = (n) => this.t("prs.count", { n });
     const items = [
-      { label: this.t("prs.allAccounts"), hint: String(model.all), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
-      ...model.accounts.map(({ login, count }) => ({ label: login, hint: String(count), checked: only === login, run: (cx) => this.choose(pickAccount(login), cx) })),
+      { label: this.t("prs.allAccounts"), hint: counted(model.all), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
+      ...model.accounts.map(({ login, count }) => ({ label: login, hint: counted(count), checked: only === login, run: (cx) => this.choose(pickAccount(login), cx) })),
     ];
     this.openMenu("accounts", items, { x: MENU_X, y: HEAD_H + 1 }, cx);
     this.menu.at = Math.max(0, items.findIndex((item) => item.checked));
@@ -395,5 +395,5 @@ function menuElement(t, { items, at, spot, width }, does) {
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.pick(i, cx); })
       .when(item.checked !== undefined, (el) => el.child(div().size(m.check).flex_none().when(item.checked, (one) => one.child(uiGlyph("check", { size: m.check }).text_color(t.accent)))))
       .child(div().flex_1().min_w(0).truncate().child(item.label))
-      .when(Boolean(item.hint), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint)))));
+      .when(Boolean(item.hint), (el) => el.child(div().flex_none().text_size(11).text_color(i === at ? t.foreground : t.muted).child(item.hint)))));
 }

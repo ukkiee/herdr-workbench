@@ -109,7 +109,7 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   const lines = prLines(some, { folded: {}, t: ko });
   assert.deepEqual(keys(lines), ["group:turn", "empty:turn", "group:waiting", "pr:1", "pr:2", "group:team"]);
   assert.equal(lines[1].label, "지금 내 차례인 PR이 없습니다");
-  assert.deepEqual([lines[5].label, lines[5].count, lines[5].side, lines[5].open], ["팀 요청", "3", "14일 넘게 조용함 2", false]);
+  assert.deepEqual([lines[5].label, lines[5].count, lines[5].side, lines[5].open], ["팀 요청", "3", "14일 넘게 갱신 없음 · 2개", false]);
   // Open, the quiet ones fold once more under the rest.
   const open = prLines(some, { folded: { team: false, waiting: true }, t: ko });
   assert.deepEqual(keys(open), ["group:turn", "empty:turn", "group:waiting", "group:team", "pr:3", "fold:team-quiet"]);

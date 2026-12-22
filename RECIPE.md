@@ -296,7 +296,8 @@ block shrinks to its 4px of padding.
 button while it is open only closes it), `popover` background, 12.8px text:
 
 - **Header** (36px): the icon, `PR`, with more than one account the account menu
-  (`All accounts` or a login, in `accent`), then `Updated <HH:MM>` (`ansi3` once an account couldn't
+  (`All accounts` or a login, in `accent`; its items say at the right how many pull requests each
+  lists, `19 PRs`, in `muted`, `foreground` on the item the keyboard is on), then `Updated <HH:MM>` (`ansi3` once an account couldn't
   be read since), Refresh (turning while a read of everything goes) and ×. A 26px line under it
   in `ansi3` when an account failed, unless the words in the list's place say the same:
   `Couldn't read <login>: <reason>`; what was read of that account before stays in the list.
@@ -304,8 +305,8 @@ button while it is open only closes it), `popover` background, 12.8px text:
   that fits: `Your turn` in `accent`, `Waiting`, `Drafts`, open at first; `Team requests` and `Bots`,
   shut at first. An empty group isn't drawn but Your turn, which says `Nothing is waiting for you`
   unless a search found more than it handed over.
-  In the last two, those with no update for over 14 days fold once more, and their number stands at
-  the right of the shut header. Until a read has asked every account shown for these two, their
+  In the last two, those with no update for over 14 days fold once more under
+  `No updates for over 14 days · <n>`, which stands at the right of the shut header too. Until a read has asked every account shown for these two, their
   headers have no number, also over a bot read already; an account never read doesn't
   count here. The numbers count the pull requests read. For each search that found more than the 50
   it hands over, a line after the groups says so (`<login>: <n> assigned to you · See all on GitHub`, `<n>` all it found) and opens that search on
