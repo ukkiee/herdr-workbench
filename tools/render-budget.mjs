@@ -394,11 +394,11 @@ export default class Budget extends View {
 `;
 
 // The PR popup with 200 pull requests of two accounts in open groups, long Korean titles, the longest
-// one shown whole, the keyboard on a row and that row's menu open, scrolled to the middle of the list.
+// one shown whole with the keyboard on it and its menu open, scrolled to that row.
 const prPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { prPopupElement } from "./adapters/in/dialogs/view-pr-popup.js";
-import { prLines, linesView, failedText, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
+import { prLines, linesView, lineTop, failedText, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const NOW = 1.8e12, ROWS = 200;
@@ -415,15 +415,16 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("ko");
     const start = Date.now();
-    const groups = IDS.map((id, g) => ({ id, rows: Array.from({ length: ROWS / IDS.length }, (_, i) => row(g * 40 + i)), quiet: [], more: 0, count: 40 }));
-    const model = { state: "shown", detail: null, turn: 40, stale: true, accounts: ACCOUNTS, groups, hidden: [] };
+    const groups = IDS.map((id, g) => ({ id, rows: Array.from({ length: ROWS / IDS.length }, (_, i) => row(g * 40 + i)), quiet: [], count: 40 }));
+    const model = { state: "shown", detail: null, turn: 40, stale: true, accounts: ACCOUNTS, groups, over: [{ login: "octo-home", list: "mine", total: 80, read: 50 }], partial: false, hidden: [] };
     const room = PR_POPUP.height - HEAD_H - STRIP_H;
-    const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, partial: false, t: tr });
-    const all = lines.reduce((sum, line) => sum + line.height, 0);
+    const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, t: tr });
+    const at = lines.findIndex((line) => line.whole), view = linesView(lines, lineTop(lines, at) - 100, room);
+    if (at < view.from || at >= view.to || !(lines[at].height > lines[at - 1].height)) throw new Error("the row shown whole isn't drawn");
     const menu = { kind: "row", at: 1, width: 220, spot: { x: 200, y: 200 }, items: ["prs.open", "prs.copyLink", "prs.copyBranch", "prs.hide"].map((key) => ({ label: tr(key) })) };
     prPopupElement(t, {
       now: NOW, at: NOW, model, many: true, only: null, folded: {}, lines, failed: failedText(ACCOUNTS, tr), reading: true, room,
-      view: linesView(lines, all / 2, room), on: lines[80].key, over: null, menu,
+      instead: null, view, on: lines[at].key, over: lines[at + 1].key, menu,
     }, tr, { scroll: 0 });
     throw new Error(\`[budget] \${Date.now() - start} ms, \${lines.filter((line) => line.kind === "pr").length} items\`);
   }
