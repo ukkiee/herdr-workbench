@@ -4,14 +4,17 @@
 // Pure: no `herdr`, tested by pr-rows.test.mjs.
 
 import { textWidth, GIT_BUTTON } from "./ui-size.js";
+import { prSearch } from "../../../core/domain/pr-list.js";
 
 // The popup's size as openOverlay is given it, px, and its parts' heights: the header, the line
 // naming the accounts that couldn't be read, a group's header, a pull request's row.
 export const PR_POPUP = { width: 620, height: 470 };
 export const HEAD_H = 36, STRIP_H = 26, GROUP_H = 28, ROW_H = 44;
-// A row's title size, the room its line has beside the reason, checks and age, and what each
-// further line of a title shown whole adds.
-export const TITLE = { text: 12.8, room: 370, line: 18 };
+// A row's title size, and what each further line of a title shown whole adds.
+export const TITLE = { text: 12.8, line: 18 };
+// A row's columns, px: where its text starts, the gap between them, the … button, the most its reason
+// takes, the checks, the age and the padding at its end. The title has what they leave.
+export const COLUMNS = { indent: 26, gap: 8, more: 22, reason: 170, ci: 14, age: 44, pad: 14 };
 // A menu keeps this far from the popup's edges.
 const EDGE = 6;
 
@@ -47,14 +50,6 @@ export const showPr = (url) => (list) => {
 };
 export const foldAs = (id, shut) => (list) => ({ ...list, folded: { ...list.folded, [id]: shut } });
 export const pickAccount = (login) => (list) => ({ ...list, account: login });
-// dropHidden(was, left) → the change that takes out what `was` holds and `left` doesn't, or null
-// when that is nothing. A pull request hidden again meanwhile, at another update, stays.
-export function dropHidden(was, left) {
-  const gone = Object.keys(was).filter((url) => !Object.hasOwn(left, url));
-  if (!gone.length) return null;
-  return (list) => ({ ...list, hidden: Object.fromEntries(Object.entries(list.hidden).filter(([url, at]) => !(gone.includes(url) && was[url] === at))) });
-}
-
 // ---- words
 
 const REASONS = {
@@ -88,6 +83,9 @@ export function rowTip(row, t) {
   return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through].join(" · ");
 }
 
+// readFailed(model, t) → why the read brought nothing: each account's reason, else the whole read's.
+const readFailed = (model, t) => failedText(model.accounts, t) || t("prs.failed", { detail: model.detail ?? "" });
+
 // ---- the button
 
 // Under this window width (layout px) the button drops its word, so the tabs keep their room.
@@ -103,7 +101,7 @@ export function prFace(model, { t, counted = true, narrow = false }) {
   if (model.state === "unread" || !counted) return { label, count: "", dim: false, tip: t("prs.tipUnread") };
   const count = model.turn > 0 ? String(model.turn) : "";
   const words = model.turn > 0 ? t("prs.tipTurn", { n: model.turn }) : t("prs.tipNone");
-  if (model.state === "failed") return { label, count, dim: true, tip: t("prs.failed", { detail: model.detail ?? "" }) };
+  if (model.state === "failed") return { label, count, dim: true, tip: readFailed(model, t) };
   // A number that may be short says why instead of claiming none.
   if (model.stale) return { label, count, dim: true, tip: failedText(model.accounts, t) };
   return { label, count, dim: false, tip: words };
@@ -120,50 +118,73 @@ export function faceWidth(face) {
 // ---- the popup's lines
 
 const GROUP_WORDS = { turn: "prs.turn", waiting: "prs.waiting", draft: "prs.drafts", team: "prs.team", bot: "prs.bot" };
-// GitHub's own page for what a group left unread.
-const REVIEWS = "https://github.com/pulls/review-requested";
-const GROUP_PAGES = { turn: REVIEWS, team: REVIEWS, bot: REVIEWS };
-const PAGE = "https://github.com/pulls";
+const OVER_WORDS = { mine: "prs.overMine", direct: "prs.overDirect", assigned: "prs.overAssigned", requested: "prs.overRequested", reviewed: "prs.overReviewed" };
+// GitHub's own page of a search.
+const pageOf = ({ login, list }) => `https://github.com/pulls?q=${encodeURIComponent(prSearch(list, login))}`;
 
-const titleLines = (title) => Math.max(1, Math.ceil(textWidth(title, TITLE.text) / TITLE.room));
-const prLine = (row, group, whole) => {
-  const lines = row.url === whole ? titleLines(row.title) : 1;
+// About how many px a text takes in the row's size. The person's font may give every letter one width,
+// so a narrow letter counts as much as any other.
+const rowText = (text) => Math.max(textWidth(text, TITLE.text), [...text].length * 0.61 * TITLE.text);
+// The px a title's line has beside the row's other columns, with that reason among them.
+function titleRoom(reason) {
+  const { indent, gap, more, ci, age, pad } = COLUMNS;
+  return PR_POPUP.width - indent - more - ci - age - pad - 3 * gap - (reason ? gap + Math.min(COLUMNS.reason, rowText(reason)) : 0);
+}
+const prLine = (row, group, whole, t) => {
+  const lines = row.url === whole ? Math.max(1, Math.ceil(rowText(row.title) / titleRoom(reasonText(row.reason, t)))) : 1;
   return { kind: "pr", key: `pr:${row.url}`, group, row, whole: row.url === whole, height: ROW_H + (lines - 1) * TITLE.line };
 };
 
-// prLines(model, { folded, whole, partial, t }) → the popup's lines, top to bottom, each
+// insteadOf(model, { only, reading, t }) → { text, busy } to show in the list's place, or null when
+// there is a list: nothing read yet, no gh or account, or no pull request to list, folded away ones
+// aside. only: the login shown, or null for all. One that couldn't be read is said to have failed,
+// never to have none.
+export function insteadOf(model, { only, reading, t }) {
+  const say = (text, busy = false) => ({ text, busy });
+  if (model.state === "unread") return say(t("prs.reading"), true);
+  if (model.state === "noGh") return say(t("status.prNoGh"));
+  if (model.state === "signedOut") return say(t("status.prSignedOut"));
+  if (model.state === "failed") return say(readFailed(model, t));
+  if (model.over.length || model.hidden.length || model.groups.some((group) => group.count > 0)) return null;
+  if (model.accounts.some((one) => one.failed !== null && (only === null || one.login === only))) return say(failedText(model.accounts, t));
+  // The team requests and bots, not asked for yet, have headers that say so.
+  if (model.partial) return null;
+  return say(t(reading ? "prs.reading" : "prs.nothing"), reading);
+}
+
+// prLines(model, { folded, whole, t }) → the popup's lines, top to bottom, each
 // { kind, key, height } and its own:
-//   "group"  { id, label, count, side, open }   a group's header. count: "" while partial says the
-//            group isn't read yet. side: the quiet pull requests a shut group holds
+//   "group"  { id, label, count, side, open }   a group's header. count: "" while the
+//            model's partial says the group isn't all read. side: the quiet ones a shut group holds
 //   "pr"     { row, group, whole }              whole: its title is shown in full
 //   "empty"  { label }                          nothing is the person's turn
 //   "fold"   { id, label, open }                a group's quiet part, or the hidden pull requests
-//   "more"   { label, url }                     what a group left unread, on GitHub
-// whole: the address of the pull request shown in full, or null. partial: no read has asked for
-// the team requests and bots yet. A group with nothing in it is left out but for the person's turn.
-export function prLines(model, { folded, whole = null, partial = false, t }) {
+//   "more"   { label, url }                     a search past its page, on GitHub
+// whole: the address of the pull request shown in full, or null. A group with nothing in it is left
+// out but for the person's turn.
+export function prLines(model, { folded, whole = null, t }) {
   const lines = [];
   const quietWords = (n) => t("prs.quiet", { n });
-  for (const { id, count, more, rows, quiet } of model.groups) {
-    const unread = partial && (id === "team" || id === "bot") && count === 0;
+  for (const { id, count, rows, quiet } of model.groups) {
+    const unread = model.partial && (id === "team" || id === "bot");
     if (count === 0 && id !== "turn" && !unread) continue;
-    const open = !isFolded(folded, id) && !unread;
-    lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label: t(GROUP_WORDS[id]), count: unread ? "" : String(count), side: !open && quiet.length ? quietWords(quiet.length) : "", open });
+    const open = !isFolded(folded, id) && !(unread && count === 0);
+    lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label: t(GROUP_WORDS[id]), count: unread ? "" : String(count), side: !open && !unread && quiet.length ? quietWords(quiet.length) : "", open });
     if (!open) continue;
-    if (count === 0 && more === 0) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t("prs.turnEmpty") });
-    for (const row of rows) lines.push(prLine(row, id, whole));
+    // A search past its page may hold one: nothing is claimed then.
+    if (count === 0 && !model.over.length) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t("prs.turnEmpty") });
+    for (const row of rows) lines.push(prLine(row, id, whole, t));
     if (quiet.length) {
       const fold = `${id}-quiet`, shown = !isFolded(folded, fold);
       lines.push({ kind: "fold", key: `fold:${fold}`, id: fold, group: id, height: GROUP_H, label: quietWords(quiet.length), open: shown });
-      if (shown) for (const row of quiet) lines.push(prLine(row, fold, whole));
+      if (shown) for (const row of quiet) lines.push(prLine(row, fold, whole, t));
     }
-    // Not the count: the turn's leaves out what wasn't read.
-    if (more > 0) lines.push({ kind: "more", key: `more:${id}`, group: id, height: GROUP_H, label: t("prs.more", { n: rows.length + quiet.length + more }), url: GROUP_PAGES[id] ?? PAGE });
   }
+  for (const one of model.over) lines.push({ kind: "more", key: `more:${one.login}:${one.list}`, height: GROUP_H, label: t(OVER_WORDS[one.list], { login: one.login, n: one.total }), url: pageOf(one) });
   if (model.hidden.length) {
     const shown = !isFolded(folded, "hidden");
     lines.push({ kind: "fold", key: "fold:hidden", id: "hidden", height: GROUP_H, label: t("prs.hidden", { n: model.hidden.length }), open: shown });
-    if (shown) for (const row of model.hidden) lines.push(prLine(row, "hidden", whole));
+    if (shown) for (const row of model.hidden) lines.push(prLine(row, "hidden", whole, t));
   }
   return lines;
 }
@@ -188,6 +209,22 @@ export const lineTop = (lines, i) => lines.slice(0, i).reduce((sum, line) => sum
 export function revealLine(lines, i, scroll, room) {
   const top = lineTop(lines, i), end = top + lines[i].height;
   return top < scroll ? top : end > scroll + room ? end - room : scroll;
+}
+
+// lineShown(lines, i, scroll, room) → whether line i is in view, by its middle.
+export function lineShown(lines, i, scroll, room) {
+  const middle = lineTop(lines, i) + lines[i].height / 2;
+  return middle >= scroll && middle <= scroll + room;
+}
+
+// lineNear(lines, i) → the index that stands for a line gone from index i: the pull request now there
+// or right above, else the closest line above that takes a press, or -1.
+export function lineNear(lines, i) {
+  let at = Math.min(i, lines.length - 1);
+  const pr = [at, at - 1].find((one) => lines[one]?.kind === "pr");
+  if (pr !== undefined) return pr;
+  while (at >= 0 && lines[at].kind === "empty") at--;
+  return at;
 }
 
 // stepLine(lines, at, by) → the index the keyboard goes to from `at` (-1: nowhere yet): the next
