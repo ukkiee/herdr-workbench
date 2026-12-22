@@ -12,7 +12,8 @@ export const SAME_PRESS = 200;
 
 // popupPress({ now? }) → {
 //   opened() → shown   a popup was opened
-//   closed(shown)      that popup's answer came
+//   closed(shown)      that popup's answer came; an older popup's says nothing about a newer one
+//   showing() → bool   a popup opened here is open, as far as is known
 //   opens() → bool     a press on the control: true when it should open the popup, false when
 //                      it is the press that closes it. Asked once per press: a popup whose
 //                      answer never comes costs one press, and the next one opens.
@@ -26,6 +27,7 @@ export function popupPress({ now = Date.now } = {}) {
       showing = null;
       closedAt = now();
     },
+    showing: () => showing !== null,
     opens() {
       const closing = showing !== null || now() - closedAt < SAME_PRESS;
       showing = null;

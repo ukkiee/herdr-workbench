@@ -2,8 +2,8 @@
 // of them are in view, the keyboard's steps, a menu's place, and what the popup remembers (no app).
 import assert from "node:assert/strict";
 import {
-  PR_POPUP, NO_LIST, takePrList, isFolded, hidePr, showPr, foldAs, pickAccount, dropHidden,
-  reasonText, REASON_COLORS, ageOf, rowTip, isNarrow, NARROW, prFace, faceWidth, prLines, linesView, lineTop, revealLine, stepLine, menuSpot,
+  PR_POPUP, NO_LIST, takePrList, isFolded, hidePr, showPr, foldAs, pickAccount,
+  reasonText, REASON_COLORS, ageOf, rowTip, isNarrow, NARROW, prFace, faceWidth, insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot,
 } from "./pr-rows.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
@@ -14,11 +14,11 @@ const row = (n, rest = {}) => ({
   fork: false, draft: false, mine: true, login: "octo-home", logins: ["octo-home"], author: { login: "octo-home", bot: false },
   reason: { id: "ready" }, tone: "good", ci: "pass", updatedAt: "2026-05-20T11:48:00Z", ...rest,
 });
-const group = (id, rows = [], quiet = [], more = 0) => ({ id, rows, quiet, more, count: rows.length + quiet.length + more });
+const group = (id, rows = [], quiet = []) => ({ id, rows, quiet, count: rows.length + quiet.length });
 const model = (groups = {}, rest = {}) => ({
   state: "shown", detail: null, turn: groups.turn?.count ?? 0, stale: false,
   accounts: [{ login: "octo-home", count: 3, failed: null }, { login: "octo-work", count: 2, failed: null }],
-  groups: ["turn", "waiting", "draft", "team", "bot"].map((id) => groups[id] ?? group(id)), hidden: [], ...rest,
+  groups: ["turn", "waiting", "draft", "team", "bot"].map((id) => groups[id] ?? group(id)), over: [], partial: false, hidden: [], ...rest,
 });
 const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
 
@@ -48,11 +48,6 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
     assert.deepEqual(change(list), expected);
     assert.deepEqual(change(change(list)), expected);
   }
-  // One hidden again since, at a newer update, isn't let go of with the old one.
-  const drop = dropHidden({ a: "1", b: "2" }, { b: "2" });
-  assert.deepEqual(drop({ ...list, hidden: { a: "1", b: "2" } }).hidden, { b: "2" });
-  assert.deepEqual(drop({ ...list, hidden: { a: "9" } }).hidden, { a: "9" });
-  assert.equal(dropHidden({ a: "1" }, { a: "1" }), null);
 }
 
 // Every reason the groups give has words in both languages and a color.
@@ -93,8 +88,11 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   assert.deepEqual(face(model({}, { turn: 4 }), { narrow: true }).label, "");
   const half = [{ login: "octo-home", count: 3, failed: null }, { login: "octo-work", count: 2, failed: "HTTP 502" }];
   assert.deepEqual(face(model({}, { turn: 2, stale: true, accounts: half })), { label: "PR", count: "2", dim: true, tip: "Couldn't read octo-work: HTTP 502" });
-  const failed = face(model({}, { state: "failed", detail: "no network", stale: true }));
+  const failed = face(model({}, { state: "failed", detail: "no network", stale: true, accounts: [] }));
   assert.deepEqual([failed.dim, failed.count, failed.tip], [true, "", "Couldn't read the pull requests: no network"]);
+  // Each account's own reason, once the accounts are known.
+  const each = half.map((one, i) => ({ ...one, failed: ["HTTP 502", "HTTP 403"][i] }));
+  assert.equal(face(model({}, { state: "failed", detail: "HTTP 502", stale: true, accounts: each })).tip, "Couldn't read octo-home: HTTP 502 · Couldn't read octo-work: HTTP 403");
   assert.equal(faceWidth(null), 0);
   assert.ok(faceWidth(face(model({}, { turn: 4 }))) > faceWidth(face(model({}, { turn: 4 }), { narrow: true })));
 }
@@ -117,34 +115,60 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   assert.deepEqual(keys(prLines(some, { folded: { team: false, waiting: true, "team-quiet": false }, t: ko })).slice(-3), ["fold:team-quiet", "pr:4", "pr:5"]);
 }
 
-// Before a read has asked for them, the team requests and bots have a header that claims no number.
+// Before a read has asked for them, the team requests and bots have a header that claims no number,
+// also over a bot that asked the person directly, which is read already.
 {
-  const lines = prLines(model({ turn: group("turn", [row(1)]) }), { folded: { team: false }, partial: true, t: en });
+  const lines = prLines(model({ turn: group("turn", [row(1)]), bot: group("bot", [row(2)], [row(3)]) }, { partial: true }), { folded: { team: false }, t: en });
   assert.deepEqual(keys(lines), ["group:turn", "pr:1", "group:team", "group:bot"]);
-  assert.deepEqual(lines.slice(2).map((line) => [line.count, line.open]), [["", false], ["", false]]);
+  assert.deepEqual(lines.slice(2).map((line) => [line.count, line.side, line.open]), [["", "", false], ["", "", false]]);
+  const open = prLines(model({ bot: group("bot", [row(2)]) }, { partial: true }), { folded: { bot: false }, t: en });
+  assert.deepEqual([open.at(-2).count, keys(open).at(-1)], ["", "pr:2"]);
 }
 
-// What a group left unread is one line to GitHub's page, and hidden ones fold at the very end.
+// Words stand in the list's place only when no pull request is there, whatever is folded away. One
+// that couldn't be read is never said to have none.
 {
-  const lines = prLines(model({ team: group("team", [row(1)], [], 12) }, { hidden: [row(8)] }), { folded: { team: false }, t: en });
-  assert.deepEqual(keys(lines), ["group:turn", "empty:turn", "group:team", "pr:1", "more:team", "fold:hidden"]);
-  assert.deepEqual([lines[4].label, lines[4].url], ["See all 13 on GitHub", "https://github.com/pulls/review-requested"]);
+  const instead = (one, { only = null, reading = false } = {}) => insteadOf(one, { only, reading, t: en });
+  const none = { text: "No open pull requests", busy: false };
+  assert.deepEqual(instead(model()), none);
+  assert.deepEqual(instead(model(), { reading: true }), { text: "Reading pull requests…", busy: true });
+  assert.equal(instead(model({ turn: group("turn", [row(1)]) })), null);
+  assert.equal(instead(model({}, { hidden: [row(1)] })), null);
+  assert.equal(instead(model({}, { over: [{ login: "octo-home", list: "reviewed", total: 80, read: 50 }] })), null);
+  assert.equal(instead(model({}, { partial: true })), null, "the team requests may hold one");
+  const accounts = [{ login: "octo-home", count: 0, failed: null }, { login: "octo-work", count: 0, failed: "HTTP 502" }];
+  const half = model({}, { stale: true, accounts }), said = { text: "Couldn't read octo-work: HTTP 502", busy: false };
+  assert.deepEqual([instead(half), instead(half, { only: "octo-work" }), instead(half, { only: "octo-home" })], [said, said, none]);
+}
+
+// Each search past its page is one line to GitHub's page of that search, for that account, after the
+// groups; the hidden ones fold at the very end.
+{
+  const over = [{ login: "octo-home", list: "assigned", total: 57, read: 50 }, { login: "octo-work", list: "reviewed", total: 80, read: 50 }];
+  const lines = prLines(model({ team: group("team", [row(1)]) }, { over, hidden: [row(8)] }), { folded: { team: false }, t: en });
+  assert.deepEqual(keys(lines), ["group:turn", "group:team", "pr:1", "more:octo-home:assigned", "more:octo-work:reviewed", "fold:hidden"], "nothing says that no pull request waits");
+  assert.deepEqual(lines.slice(3, 5).map((line) => line.label), ["octo-home: 57 assigned to you · See all on GitHub", "octo-work: 80 you reviewed · See all on GitHub"]);
+  const page = new URL(lines[3].url);
+  assert.deepEqual([page.origin + page.pathname, page.searchParams.get("q")], ["https://github.com/pulls", "is:pr is:open assignee:octo-home -author:octo-home archived:false sort:updated-desc"]);
+  for (const t of [en, ko]) for (const list of ["mine", "direct", "assigned", "requested", "reviewed"]) {
+    const { label } = prLines(model({}, { over: [{ login: "octo-home", list, total: 57, read: 50 }] }), { folded: {}, t }).at(-1);
+    assert.ok(label.startsWith("octo-home") && label.includes("57") && label.includes("GitHub"), label);
+  }
   assert.equal(lines[5].label, "Hidden PRs 1");
-  // The turn's count leaves out the requests not read, so they are told of by the line alone, and
-  // nothing says that no pull request waits.
-  const turn = prLines(model({ turn: { ...group("turn", [], [], 7), count: 0 } }), { folded: {}, t: en });
-  assert.deepEqual(keys(turn), ["group:turn", "more:turn"]);
-  assert.deepEqual([turn[0].count, turn[1].label], ["0", "See all 7 on GitHub"]);
   assert.equal(keys(prLines(model({}, { hidden: [row(8)] }), { folded: { hidden: false }, t: en })).at(-1), "pr:8");
 }
 
-// A title shown whole gives its row the lines it needs; the others stay 44 px.
+// A title shown whole gives its row the lines it needs beside its own reason; the others stay 44 px.
 {
-  const long = row(2, { title: "한 줄에 다 들어가지 않는 긴 제목을 ".repeat(5) });
-  const lines = prLines(model({ turn: group("turn", [row(1), long]) }), { folded: {}, whole: long.url, t: en }).filter((line) => line.kind === "pr");
+  const shown = (one) => prLines(model({ turn: group("turn", [row(1), one]) }), { folded: {}, whole: one.url, t: en }).filter((line) => line.kind === "pr");
+  const lines = shown(row(2, { title: "한 줄에 다 들어가지 않는 긴 제목을 ".repeat(5) }));
   assert.equal(lines[0].height, 44);
   assert.ok(lines[1].height > 44 + 18, String(lines[1].height));
   assert.deepEqual(lines.map((line) => line.whole), [false, true]);
+  // 50 letters: about 390 px in a font of one width, which fit beside no reason but not beside this.
+  const title = "Fix sidebar width when switching to the active tab";
+  const heights = [null, { id: "threads", n: 2 }].map((reason) => shown(row(2, { title, reason }))[1].height);
+  assert.deepEqual(heights, [44, 62]);
 }
 
 // Only the lines in view, whatever their heights, and never past the list's end.
@@ -157,6 +181,16 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   assert.equal(linesView([], 10, 100).to, 0);
   assert.deepEqual([lineTop(lines, 0), lineTop(lines, 4)], [0, 160]);
   assert.deepEqual([revealLine(lines, 0, 30, 100), revealLine(lines, 1, 10, 100), revealLine(lines, 5, 0, 100)], [0, 10, 132]);
+}
+
+// A line is in view by its middle, and one that is gone hands over to the pull request in its place
+// or right above it, else to the closest line that takes a press.
+{
+  const lines = ["group", "pr", "pr", "group", "empty"].map((kind, i) => ({ kind, key: String(i), height: 40 }));
+  assert.deepEqual([19, 21, 0].map((scroll) => lineShown(lines, 0, scroll, 100)), [true, false, true]);
+  assert.deepEqual([lineShown(lines, 2, 0, 100), lineShown(lines, 2, 0, 99)], [true, false]);
+  assert.deepEqual([1, 3, 4, 9].map((i) => lineNear(lines, i)), [1, 2, 3, 3]);
+  assert.equal(lineNear([], 3), -1);
 }
 
 // The keyboard starts on the first pull request, steps over the line that says nothing is there,
