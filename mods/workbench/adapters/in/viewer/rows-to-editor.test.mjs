@@ -236,4 +236,29 @@ function keptOf({ marks = false } = {}) {
   assert.deepEqual(colorsOn(), { line: 5000, column: 7 }, "the colored editor keeps the cursor's place");
 }
 
+// Code within the limits whose long words would take as long to color as a large file's: rows in
+// the preview tab, an editor without colors in a kept one, each under a line that says why.
+{
+  const WORDS = Array(10).fill("x".repeat(1000)).join("\n");
+  const said = [];
+  const tr = translator("en");
+  for (const [preview, body, words] of [[true, "rows", "editor.rows.words"], [false, "plain", "editor.plain.words"]]) {
+    const host = {
+      words: () => tr, features: featuresOf({}), editorKey: null, previewing: () => preview,
+      makeEditor: (_view, options) => editorOf(options.value), freeEditor() {}, pin() {}, typed() {},
+    };
+    const view = new FileView(host, { id: "t1", file: null }, cx);
+    view.file = FILE;
+    const shows = (text) => {
+      steps(() => view.apply(FILE, { state: "code", text, language: "javascript", bytes: text.length }, cx));
+      view.renderBar = (_t, note) => { said.push(note); return ANY; };
+      view.renderBody(ANY, tr, cx);
+      return said.pop();
+    };
+    assert.equal(shows(WORDS), tr(words));
+    assert.equal(view.content[body], true);
+    assert.equal(shows(BIG), tr(preview ? "editor.rows.note" : "editor.plain.note"), "a large file is called one");
+  }
+}
+
 console.log("ok");

@@ -1,7 +1,7 @@
 // node editor-language.test.mjs: which syntax the Files preview asks the editor for, by
 // file name.
 import assert from "node:assert/strict";
-import { editorLanguage } from "./editor-language.js";
+import { colorsFor, editorLanguage } from "./editor-language.js";
 
 // Every file extension the editor (herdr-app 0.1.15) has a syntax for, read out of the app:
 // its syntaxes are syntect's default set. A language name outside this list gets plain text.
@@ -103,5 +103,14 @@ assert.equal(editorLanguage("infra/modules/net/main.tf"), "rb");
 assert.equal(editorLanguage("src/.env.local"), "sh");
 assert.equal(editorLanguage(""), "txt");
 assert.equal(editorLanguage(undefined), "txt");
+
+// JavaScript whose long words would take longer to color than the limit's size of code shows
+// without colors; another syntax isn't slow in them, and a text past the limit is the screen's.
+const words = Array(30).fill("x".repeat(1000)).join("\n");
+assert.equal(colorsFor("src/a.ts", words, 400000), "txt");
+assert.equal(colorsFor("src/a.ts", words, 2000000), "js");
+assert.equal(colorsFor("src/a.ts", "const a = 1;\n".repeat(3000), 400000), "js");
+assert.equal(colorsFor("src/a.ts", words, 30000), "js");
+assert.equal(colorsFor("data/a.json", words, 400000), "json");
 
 console.log("editor-language: ok");

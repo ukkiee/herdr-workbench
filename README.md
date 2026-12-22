@@ -624,7 +624,10 @@ conversation printed and opens the one you pick, for the paths a cmd-click can't
   `Large file preview: shown without the editor`; `Edit` keeps the tab open in the editor.
   Code over 100 KB opens in a kept tab without colors, under
   `Large file: shown without colors`, and `Turn on colors` colors it. Coloring a large file
-  holds up every mod while it runs.
+  holds up every mod while it runs. JavaScript and TypeScript with unbroken words hundreds of
+  characters long (hex data, say) take as long at a smaller size, so they open the same way,
+  under `Very long words: shown without colors`. The Revision file tab leaves the colors out too,
+  without a line that says so.
 - **Closing.** `×` closes a tab. A tab with unsaved edits asks first, in a band under the
   row: `Save the changes to <name> before closing?` with `Save`, `Don't Save` and `Cancel`.
 - **The tab menu.** Right-click a tab for `Close Tab`, `Close Other Tabs`, `Close All Tabs`,

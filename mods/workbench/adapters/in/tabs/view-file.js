@@ -22,7 +22,7 @@ import { makeGit } from "../../out/git.js";
 import { readRevisionFile } from "../../../core/app/git-compare.js";
 import { editorTabOf, editorSpace } from "../../../core/app/open-file.js";
 import { opensInEditor } from "../../../core/app/editor-start.js";
-import { editorLanguage } from "../logic/editor-language.js";
+import { colorsFor } from "../logic/editor-language.js";
 import { oneTimer, spawnOrUndo } from "../logic/later.js";
 import { withSortedProps } from "../../../core/domain/props-order.js";
 import { joinPath, touchesFile, readOf, readRefusal, readStep, headerMarks, keyboardOf, lineStart, reloadEdit, NOTES, EDIT_CHARS, SHOW_LINES, SHOW_CHARS } from "../logic/file-edit.js";
@@ -151,10 +151,11 @@ export default class FileTab {
 
   // A read-only text that changed on disk goes into the editor or the rows already showing
   // it, not new ones: a released editor's memory may not come back to the mods' heap.
-  // False when it needs show (another kind of text, or a size that needs the other body).
+  // False when it needs show (another kind of text, a size that needs the other body, or long
+  // words that need an editor without colors, or no longer do).
   refresh(text, read) {
     if (read.kind !== "text" || this.note) return false;
-    if (this.editor && text.length <= EDIT_CHARS) this.setText(text);
+    if (this.editor && text.length <= EDIT_CHARS && colorsFor(this.path, text, EDIT_CHARS) === this.language) this.setText(text);
     else if (this.rows && text.length > EDIT_CHARS) this.rows.show(text, this.path);
     else return false;
     this.shown = text;
@@ -198,8 +199,9 @@ export default class FileTab {
       return;
     }
     const t = theme(), tabs = /^\t/m.test(text);
+    this.language = colorsFor(this.path, text, EDIT_CHARS);
     this.editor = EditorState.new({
-      language: editorLanguage(this.path), readonly: true, value: text,
+      language: this.language, readonly: true, value: text,
       font_family: settings().font_family, font_size: SIZE,
       tab_size: tabs ? 4 : 2, hard_tabs: tabs,
       syntax: Object.fromEntries(Object.entries(SYNTAX).filter(([kind]) => kind !== "plain").map(([kind, color]) => [kind, t[color]])),

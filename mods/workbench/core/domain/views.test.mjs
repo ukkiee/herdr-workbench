@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { viewOf, groupsOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, switchable, editedContentOf, opensInTab, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf, lookOf, reusable, viewPlan, PREVIEW_BYTES, COLOR_BYTES } from "./views.js";
+import { viewOf, groupsOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, switchable, editedContentOf, opensInTab, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf, lookOf, reusable, viewPlan, PREVIEW_BYTES, COLOR_BYTES, colorBytesOf } from "./views.js";
 
 import { readProbe, PROBE } from "../app/file-probe.js";
 import { contentOf } from "./document.js";
@@ -481,6 +481,26 @@ test("the limits sit at 15 KB for a preview and 100 KB for colors", () => {
   assert.equal(bodyOf("code", 15361, true), "rows");
   assert.equal(bodyOf("code", 102400, false), "editor");
   assert.equal(bodyOf("code", 102401, false), "plain-editor");
+});
+
+test("long unbroken words in JavaScript count as the code that takes as long to color", () => {
+  const bodies = (text, language = "javascript") => [true, false].map((preview) => bodyOf("code", colorBytesOf(text, text.length, language), preview));
+  const lines = (count, line) => Array(count).fill(line).join("\n");
+  // 99 KB of 1,000-character words takes some 15 seconds, 3 KB of them half a second.
+  assert.deepEqual(bodies(lines(99, "x".repeat(1000))), ["rows", "plain-editor"]);
+  assert.deepEqual(bodies(lines(4, `const a = "${"0a1B_$".repeat(170)}";`)), ["rows", "plain-editor"]);
+  assert.deepEqual(bodies(lines(20, "가".repeat(500))), ["rows", "plain-editor"], "a word of any script");
+  // One such word is one short stop, however long it is.
+  assert.deepEqual(bodies(`const a = "${"f".repeat(50000)}";`)[1], "editor");
+  // Ordinary code, and words broken by other characters, count as their size, in long lines too.
+  for (const line of ["const a1=f(b,\"cc\",[1,2]);", "identifier-".repeat(100), "aB3/".repeat(250), "x".repeat(60), "7".repeat(1000)]) {
+    const text = lines(5, line);
+    assert.equal(colorBytesOf(text, text.length, "javascript"), text.length, line.slice(0, 20));
+  }
+  // Only JavaScript's coloring is slow in them, and past the color limit the size is enough.
+  for (const language of ["json", "python", "yaml", "html", null]) assert.deepEqual(bodies(lines(10, "x".repeat(1000)), language), ["editor", "editor"], String(language));
+  assert.equal(colorBytesOf("x".repeat(COLOR_BYTES + 1), COLOR_BYTES + 1, "javascript"), COLOR_BYTES + 1);
+  assert.ok(colorBytesOf("x".repeat(COLOR_BYTES + 1), COLOR_BYTES + 1, "js", 400000) > COLOR_BYTES + 1, "up to the limit it is asked for");
 });
 
 test("the sources keep their editor at any size, and states without one have no body choice", () => {

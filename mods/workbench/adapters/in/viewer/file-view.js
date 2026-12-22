@@ -55,7 +55,7 @@ import * as fs from "fs/promises";
 import { contentOf, failedContentOf } from "../../../core/domain/document.js";
 import { failureOf, unavailable } from "../../../core/ports/remote-results.js";
 import { readProbe, PROBE } from "../../../core/app/file-probe.js";
-import { viewOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, editedContentOf, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf } from "../../../core/domain/views.js";
+import { viewOf, textViewOf, editedViewOf, blockerOf, showsLoading, refreshOf, waitsForRead, settledProbe, sameProbe, editable, editorOf, imageState, editedContentOf, blankSvg, sourceOnlySvg, rendersEmpty, bodyOf, colorBytesOf } from "../../../core/domain/views.js";
 import { noEdits, typed, unsaved, shownText, saveOf, saved, overtaken, diskRead, statusOf, discarded, overwritten, startSave, takeEdit, putEdit, checkboxToggled, writeFailed } from "../../../core/domain/edit-state.js";
 import { toggleCheckbox } from "../../../core/domain/checkbox.js";
 import { kindOf, copyName, sizeOf, staleCopies, olderCopies, FOLDER, LIST } from "../../../core/app/image-copies.js";
@@ -194,6 +194,9 @@ function bodyIn(content) {
   if (content.plain) return "plain-editor";
   return editorOf(content.state) ? "editor" : null;
 }
+
+// The size of content of an editor state in bytes, by its text when its disk size was not taken.
+const bytesOf = (content) => (Number.isInteger(content.bytes) ? content.bytes : byteLength(content.text ?? ""));
 
 // A text's length in UTF-8 bytes, for content whose disk size was not taken (edits over a notice).
 function byteLength(text) {
@@ -1021,6 +1024,7 @@ export class FileView {
     if (step === "retext") {
       shown.text = next.text;
       shown.bytes = next.bytes;
+      shown.longWords = this.longWords(shown, body);
       if (next.state === "svg") Object.assign(shown, { path: next.path, size: next.size });
       const text = shownText(this.edits, shown.file, next.text);
       if (shown.editor.value() !== text) this.putText(shown.editor, text);
@@ -1040,6 +1044,7 @@ export class FileView {
   // Gives content of an editor state its body (bodyFor): code rows, or an editor, made here,
   // once the text is in: editor state cannot be created while drawing.
   fill(content, body) {
+    content.longWords = this.longWords(content, body);
     if (body === "rows") {
       content.rows = true;
       this.rows ??= new CodeRows("side-viewer-rows", this);
@@ -1057,9 +1062,14 @@ export class FileView {
   bodyFor(content) {
     if (!this.features.editor) return editorOf(content.state) ? "rows" : null;
     const preview = this.host.previewing(this);
-    const bytes = Number.isInteger(content.bytes) ? content.bytes : byteLength(content.text ?? "");
-    const body = bodyOf(content.state, bytes, preview);
+    const body = bodyOf(content.state, colorBytesOf(content.text, bytesOf(content), content.language), preview);
     return body === "plain-editor" && this.colored ? "editor" : body;
+  }
+
+  // Whether only its long words (views.js colorBytesOf) keep `content`, whose body is `body`,
+  // from an editor with colors: the line over the body then names them, not the file's size.
+  longWords(content, body) {
+    return body !== "editor" && this.features.editor && bodyOf(content.state, bytesOf(content), this.host.previewing(this)) === "editor";
   }
 
   // The shown content takes the body it should have now: after its tab was pinned (rows give
@@ -2578,14 +2588,14 @@ export class FileView {
     if (this.rowsShown()) {
       const changes = this.changes?.file === content.file ? this.changes.marks : null;
       return v_flex().size_full().min_h(0)
-        .child(this.renderBar(t, tr("editor.rows.note"), tr("editor.rows.edit"), (cx) => this.host.pin(this, cx)))
+        .child(this.renderBar(t, tr(content.longWords ? "editor.rows.words" : "editor.rows.note"), tr("editor.rows.edit"), (cx) => this.host.pin(this, cx)))
         .child(div().flex_1().min_h(0).w_full().child(this.rows.render(t, cx, rowsFind, changes)));
     }
     // The code view and the markdown and svg sources are the same editable editor; sources
     // wrap their lines (views.js, editorOf).
     if (editable(content.state, this.raw)) {
       const marks = this.find?.target === "editor" ? this.find.marks : null;
-      const bar = content.plain ? this.renderBar(t, tr("editor.plain.note"), tr("editor.plain.colors"), (cx) => this.colorsOn(cx)) : null;
+      const bar = content.plain ? this.renderBar(t, tr(content.longWords ? "editor.plain.words" : "editor.plain.note"), tr("editor.plain.colors"), (cx) => this.colorsOn(cx)) : null;
       const changes = this.changes?.file === content.file ? this.changes.marks : null;
       return renderCode(t, content, marks && { ...this.marksOf(t), ...marks }, bar, this.bodyMenu(), changes);
     }
