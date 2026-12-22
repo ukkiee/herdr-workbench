@@ -48,6 +48,8 @@ export const showPr = (url) => (list) => {
   const { [url]: _shown, ...hidden } = list.hidden;
   return { ...list, hidden };
 };
+// changed: entries of hidden (pr-list.js changedHidden). One hidden again since, at another update, stays.
+export const showChanged = (changed) => (list) => ({ ...list, hidden: Object.fromEntries(Object.entries(list.hidden).filter(([url, at]) => changed[url] !== at)) });
 export const foldAs = (id, shut) => (list) => ({ ...list, folded: { ...list.folded, [id]: shut } });
 export const pickAccount = (login) => (list) => ({ ...list, account: login });
 // ---- words

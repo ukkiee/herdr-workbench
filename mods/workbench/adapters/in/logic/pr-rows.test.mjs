@@ -2,7 +2,7 @@
 // of them are in view, the keyboard's steps, a menu's place, and what the popup remembers (no app).
 import assert from "node:assert/strict";
 import {
-  PR_POPUP, NO_LIST, takePrList, isFolded, hidePr, showPr, foldAs, pickAccount,
+  PR_POPUP, NO_LIST, takePrList, isFolded, hidePr, showPr, showChanged, foldAs, pickAccount,
   reasonText, REASON_COLORS, ageOf, rowTip, isNarrow, NARROW, prFace, faceWidth, insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot,
 } from "./pr-rows.js";
 import { translator } from "../../../core/i18n/i18n.js";
@@ -42,6 +42,8 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   for (const [change, expected] of [
     [hidePr("b", "2"), { ...list, hidden: { a: "1", b: "2" } }],
     [showPr("a"), { ...list, hidden: {} }],
+    [showChanged({ a: "1" }), { ...list, hidden: {} }],
+    [showChanged({ a: "0", c: "1" }), list],
     [foldAs("turn", true), { ...list, folded: { team: false, turn: true } }],
     [pickAccount(null), { ...list, account: null }],
   ]) {
@@ -134,7 +136,7 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   assert.deepEqual(instead(model(), { reading: true }), { text: "Reading pull requests…", busy: true });
   assert.equal(instead(model({ turn: group("turn", [row(1)]) })), null);
   assert.equal(instead(model({}, { hidden: [row(1)] })), null);
-  assert.equal(instead(model({}, { over: [{ login: "octo-home", list: "reviewed", total: 80, read: 50 }] })), null);
+  assert.equal(instead(model({}, { over: [{ login: "octo-home", list: "reviewed", total: 80 }] })), null);
   assert.equal(instead(model({}, { partial: true })), null, "the team requests may hold one");
   const accounts = [{ login: "octo-home", count: 0, failed: null }, { login: "octo-work", count: 0, failed: "HTTP 502" }];
   const half = model({}, { stale: true, accounts }), said = { text: "Couldn't read octo-work: HTTP 502", busy: false };
@@ -144,14 +146,14 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
 // Each search past its page is one line to GitHub's page of that search, for that account, after the
 // groups; the hidden ones fold at the very end.
 {
-  const over = [{ login: "octo-home", list: "assigned", total: 57, read: 50 }, { login: "octo-work", list: "reviewed", total: 80, read: 50 }];
+  const over = [{ login: "octo-home", list: "assigned", total: 57 }, { login: "octo-work", list: "reviewed", total: 80 }];
   const lines = prLines(model({ team: group("team", [row(1)]) }, { over, hidden: [row(8)] }), { folded: { team: false }, t: en });
   assert.deepEqual(keys(lines), ["group:turn", "group:team", "pr:1", "more:octo-home:assigned", "more:octo-work:reviewed", "fold:hidden"], "nothing says that no pull request waits");
   assert.deepEqual(lines.slice(3, 5).map((line) => line.label), ["octo-home: 57 assigned to you · See all on GitHub", "octo-work: 80 you reviewed · See all on GitHub"]);
   const page = new URL(lines[3].url);
   assert.deepEqual([page.origin + page.pathname, page.searchParams.get("q")], ["https://github.com/pulls", "is:pr is:open assignee:octo-home -author:octo-home archived:false sort:updated-desc"]);
   for (const t of [en, ko]) for (const list of ["mine", "direct", "assigned", "requested", "reviewed"]) {
-    const { label } = prLines(model({}, { over: [{ login: "octo-home", list, total: 57, read: 50 }] }), { folded: {}, t }).at(-1);
+    const { label } = prLines(model({}, { over: [{ login: "octo-home", list, total: 57 }] }), { folded: {}, t }).at(-1);
     assert.ok(label.startsWith("octo-home") && label.includes("57") && label.includes("GitHub"), label);
   }
   assert.equal(lines[5].label, "Hidden PRs 1");

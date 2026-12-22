@@ -416,7 +416,7 @@ export default class Budget extends View {
     const tr = translator("ko");
     const start = Date.now();
     const groups = IDS.map((id, g) => ({ id, rows: Array.from({ length: ROWS / IDS.length }, (_, i) => row(g * 40 + i)), quiet: [], count: 40 }));
-    const model = { state: "shown", detail: null, turn: 40, stale: true, accounts: ACCOUNTS, groups, over: [{ login: "octo-home", list: "mine", total: 80, read: 50 }], partial: false, hidden: [] };
+    const model = { state: "shown", detail: null, turn: 40, stale: true, accounts: ACCOUNTS, groups, over: [{ login: "octo-home", list: "mine", total: 80 }], partial: false, hidden: [] };
     const room = PR_POPUP.height - HEAD_H - STRIP_H;
     const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, t: tr });
     const at = lines.findIndex((line) => line.whole), view = linesView(lines, lineTop(lines, at) - 100, room);

@@ -1981,8 +1981,8 @@ no file is open.
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget and the PR button are at the
   left end of its toolbar, and the PR button reads only while the Log panel shows.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
-  for an account. Where a search finds more, a line at the end of the list says how many in all and
-  opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
+  for an account, and while a search answers only in part, those it found before too. Where a search
+  finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English

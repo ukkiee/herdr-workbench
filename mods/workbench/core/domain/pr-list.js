@@ -108,7 +108,7 @@ function place({ pr, seen }, logins) {
 
 // The searches of one account that found more than their page.
 const overOf = ({ login, lists }) => PR_LISTS.filter((list) => lists?.[list]?.total > PR_PAGE)
-  .map((list) => ({ login, list, total: lists[list].total, read: lists[list].prs.length }));
+  .map((list) => ({ login, list, total: lists[list].total }));
 // Whether an account's pull requests were read, but not by every search yet.
 const partly = ({ lists }) => Boolean(lists) && PR_LISTS.some((name) => !lists[name]);
 // A pull request stays hidden until a newer update of it is read: an older copy, kept from a search
@@ -117,16 +117,17 @@ const stillHidden = (hidden, { url, updatedAt }) => Object.hasOwn(hidden, url) &
 const recent = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 
 const emptyGroups = () => PR_GROUPS.map((id) => ({ id, count: 0, rows: [], quiet: [] }));
-const without = (state, detail = null, accounts = []) => ({ state, detail, turn: 0, stale: accounts.length > 0 || state === "failed", accounts, groups: emptyGroups(), over: [], partial: false, hidden: [] });
+const without = (state, detail = null, accounts = []) => ({ state, detail, turn: 0, all: 0, stale: accounts.length > 0 || state === "failed", accounts, groups: emptyGroups(), over: [], partial: false, hidden: [] });
 
 // prModel(kept, { hidden, account, now }) → what the button and the popup draw.
 //   hidden: { [url]: updatedAt } put away until the pull request changes; account: the login the
 //   popup is narrowed to, or null (a login gh no longer has counts as null); now: milliseconds.
-//   { state: "unread" | "shown" | "noGh" | "signedOut" | "failed", detail, turn, stale,
+//   { state: "unread" | "shown" | "noGh" | "signedOut" | "failed", detail, turn, all, stale,
 //     accounts: [{ login, count, failed }], groups: [{ id, count, rows, quiet }], over, partial, hidden }
-//   The counts are of the pull requests read. over: the searches that found more than they hand
-//   over, [{ login, list, total, read }]. partial: the team requests and bots may be more than these,
-//   as an account wasn't asked for them yet. groups, over, partial and hidden follow `account`.
+//   The counts are of the pull requests read, turn and all (every one listed) of every account's.
+//   over: the searches that found more than they hand over, [{ login, list, total }]. partial: the
+//   team requests and bots may be more than these, as an account wasn't asked for them yet. groups,
+//   over, partial and hidden follow `account`.
 export function prModel(kept, { hidden = {}, account = null, now }) {
   if (!kept) return without("unread");
   if (kept.kind !== "read") return without(kept.kind);
@@ -157,6 +158,7 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
     state: "shown",
     detail: null,
     turn: listed.filter((one) => one.group === "turn").length,
+    all: listed.length,
     stale: kept.failed !== null || kept.accounts.some((one) => one.failed !== null),
     accounts: kept.accounts.map((one) => ({
       login: one.login,
@@ -170,13 +172,20 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
   };
 }
 
-// pruneHidden(hidden, kept) → hidden without the pull requests read with a newer update since. One
-// absent from the lists stays: it may have closed, or its account signed out, failed or found more
-// than a page. Past HIDDEN_MAX those absent go first, the oldest update first.
-export function pruneHidden(hidden, kept) {
+// changedHidden(hidden, kept) → the entries of hidden whose pull request was read with a newer update
+// since. One absent from the lists isn't among them: it may have closed, or its account signed out,
+// failed or found more than a page.
+export function changedHidden(hidden, kept) {
   const found = collect(kept?.accounts ?? []);
-  const left = Object.entries(hidden).filter(([url]) => !found.has(url) || stillHidden(hidden, found.get(url).pr));
-  if (left.length <= HIDDEN_MAX) return Object.fromEntries(left);
+  return Object.fromEntries(Object.entries(hidden).filter(([url]) => found.has(url) && !stillHidden(hidden, found.get(url).pr)));
+}
+
+// capHidden(hidden, kept) → hidden, HIDDEN_MAX entries at most: those absent from the lists go first,
+// the oldest update first.
+export function capHidden(hidden, kept) {
+  const left = Object.entries(hidden);
+  if (left.length <= HIDDEN_MAX) return hidden;
+  const found = collect(kept?.accounts ?? []);
   const listed = ([url]) => Number(found.has(url));
   left.sort((a, b) => listed(b) - listed(a) || (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0));
   return Object.fromEntries(left.slice(0, HIDDEN_MAX));

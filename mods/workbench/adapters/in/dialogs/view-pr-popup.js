@@ -74,19 +74,20 @@ export default class PrPopup {
     const many = model.accounts.length > 1, only = many && model.accounts.some((one) => one.login === account) ? account : null;
     const lines = prLines(model, { folded, whole: this.whole, t: this.t }), reading = readingAll(now);
     const instead = insteadOf(model, { only, reading, t: this.t });
-    // The accounts that failed: the words in the list's place name them already.
-    const failed = instead ? "" : failedText(model.accounts, this.t);
+    // The accounts that failed, unless the words in the list's place are the same.
+    const said = failedText(model.accounts, this.t), failed = instead?.text === said ? "" : said;
     return { stamp: this.stamp(), now, model, many, only, folded, lines, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
   }
 
-  // Other lines came in place of `before`'s: the keyboard's line stays in view if it was, and one
-  // that is gone hands the keyboard to the line now nearest its place.
+  // Other lines came in place of `before`'s: one that is gone hands the keyboard to the line now
+  // nearest its place. The keyboard's line stays in view if it was, where its place or the room
+  // changed: else the list stands as the person scrolled it, and always under a held thumb.
   follow(before) {
     const was = before.lines.findIndex((line) => line.key === this.at);
     if (was < 0) return;
-    const { lines } = this.looked, shown = lineShown(before.lines, was, this.scroll, before.room);
+    const { lines, room } = this.looked, shown = lineShown(before.lines, was, this.scroll, before.room);
     if (this.index() < 0) this.at = lines[lineNear(lines, was)]?.key ?? null;
-    if (shown) this.reveal();
+    if (shown && !this.thumb && (room !== before.room || lineTop(lines, this.index()) !== lineTop(before.lines, was))) this.reveal();
   }
 
   touch(cx) { this.stale = true; cx.notify(); }
@@ -213,10 +214,9 @@ export default class PrPopup {
 
   accountMenu(cx) {
     if (this.menu) { this.shutMenu(cx); return; }
-    const { model, only, now } = this.look();
-    const all = only === null ? model : prModelNow(now);
+    const { model, only } = this.look();
     const items = [
-      { label: this.t("prs.allAccounts"), hint: String(all.groups.reduce((sum, group) => sum + group.count, 0)), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
+      { label: this.t("prs.allAccounts"), hint: String(model.all), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
       ...model.accounts.map(({ login, count }) => ({ label: login, hint: String(count), checked: only === login, run: (cx) => this.choose(pickAccount(login), cx) })),
     ];
     this.openMenu("accounts", items, { x: MENU_X, y: HEAD_H + 1 }, cx);

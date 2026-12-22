@@ -388,6 +388,23 @@ function pressEscape(popup, h) {
   reset();
 }
 
+// The account shown has no pull request and the other couldn't be read: both are said. The words in
+// the list's place that name the failure say it alone.
+{
+  const { popup, ph, h, block } = await opened({ "octo-home": { ...WORK, mine: found() }, "octo-work": "HTTP 403" });
+  const pick = async (i) => { find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx); menuOf(popup, ph)[i].calls.on_left({}, ph.cx); await deliver(block, h); };
+  const failed = () => find(popup.render(ph.cx), "pr-failed").map(textOf), words = () => textOf(view(popup.render(ph.cx)));
+  const said = "Couldn't read octo-work: HTTP 403";
+  await pick(1);
+  assert.deepEqual(failed(), [said]);
+  assert.ok(words().endsWith("No open pull requests"), words());
+  await pick(2);
+  assert.deepEqual([failed(), words().split(said).length - 1], [[], 1]);
+  popup.close();
+  await soon();
+  reset();
+}
+
 // Every account fails with nothing read before: each one's reason, never a zero.
 {
   gh.accounts = { "octo-home": "HTTP 502", "octo-work": "HTTP 403" };
@@ -466,6 +483,36 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   reset();
 }
 
+// A newer update ends a hiding for good: the copy from before, all that is left once the search that
+// brought the update lacks the pull request, stays listed while the save waits and after it. One the
+// person hides again meanwhile stays hidden.
+{
+  const { changePrChoices, savePrChoices, loadPrChoices, prModelNow, readPrList } = await import("../shared/pr-state.js");
+  const { hidePr } = await import("../logic/pr-rows.js");
+  const before = pr("octo-org/shop", 1, "mona", 120), after = pr("octo-org/shop", 1, "mona", 20);
+  const read = (full, ...direct) => { gh.accounts = { "octo-home": { ...WORK, mine: found(), requested: found(before), direct: found(...direct) } }; return readPrList({ full }); };
+  for (const again of [false, true]) {
+    forgetPrState();
+    saveHidden({ [before.url]: before.updatedAt });
+    await loadPrChoices();
+    await read(true);
+    assert.equal(prModelNow(clock).hidden.length, 1);
+    await read(false, after);
+    let free;
+    reading = () => new Promise((done) => { free = done; });
+    const saving = savePrChoices();
+    while (!free) await soon();
+    reading = () => {};
+    await read(false);
+    assert.equal(prModelNow(clock).hidden.length, 0, "while the save waits");
+    if (again) changePrChoices(hidePr(before.url, before.updatedAt));
+    free();
+    await saving;
+    assert.deepEqual([prModelNow(clock).hidden.length, settingsFile().prList.hidden], again ? [1, { [before.url]: before.updatedAt }] : [0, {}]);
+  }
+  reset();
+}
+
 // The settings file can't be read at first: no number until it can, as what is hidden isn't known.
 // After three tries the number shows all the same. A file that isn't JSON hides nothing.
 {
@@ -495,6 +542,35 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   const broken = await openButton();
   await broken.start();
   assert.equal(numberOf(broken.block, broken.h), "2");
+  files.delete(SETTINGS_FILE);
+  reset();
+}
+
+// A settings read given up fails once, also when its error comes after all, and that late error doesn't
+// end the wait for the read going since.
+{
+  saveHidden({ [URL_831]: AT_831 });
+  const { block, h, start } = await openButton();
+  const failing = [];
+  reading = () => new Promise((_done, fail) => failing.push(() => fail(new Error("EIO"))));
+  const started = start();
+  await soon();
+  clock += 10000;
+  const rung = h.ring();
+  await soon();
+  failing[0]();
+  await soon();
+  for (const one of h.timers) if (one.every) one.fn(h.cx);
+  await soon();
+  assert.equal(failing.length, 2, "the second read is still waited for");
+  failing[1]();
+  await Promise.all([started, rung]);
+  await soon();
+  assert.equal(numberOf(block, h), "", "two reads failed, not three");
+  reading = () => {};
+  clock += 5000;
+  await h.ring();
+  assert.equal(numberOf(block, h), "1");
   files.delete(SETTINGS_FILE);
   reset();
 }
@@ -560,6 +636,51 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   reset();
 }
 
+// Another copy of the button starts during a read of everything, and its shorter read is answered
+// first: what the longer one brings is taken all the same, and the next shorter reads leave it.
+{
+  gh.accounts = { "octo-home": HOME };
+  const { block, h, start } = await openButton();
+  await start();
+  let free;
+  gh.hold = (searches) => (searches === 5 ? new Promise((done) => { free = done; }) : null);
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await soon();
+  const { popup, h: ph } = openPopup(overlays[0]);
+  clock += 60000;
+  const next = await openButton("en", { again: true });
+  await next.start();
+  assert.deepEqual(gh.asked.map(([, searches]) => searches), [3, 5, 3]);
+  free();
+  await h.settle();
+  const all = ["Your turn1", "Waiting1", "Team requests30"];
+  assert.deepEqual(linesOf(popup, ph), all);
+  clock += 60000;
+  await next.h.ring();
+  assert.deepEqual([gh.asked.length, linesOf(popup, ph)], [4, all]);
+  popup.close();
+  await h.settle();
+  reset();
+}
+
+// A shorter read answered after the read of everything that started later changes nothing.
+{
+  const { readPrList, prModelNow } = await import("../shared/pr-state.js");
+  forgetPrState();
+  let free;
+  gh.accounts = only(...turnPrs(1, 1));
+  gh.hold = () => new Promise((done) => { free = done; });
+  const late = readPrList();
+  while (!free) await soon();
+  gh.hold = null;
+  gh.accounts = only(...turnPrs(1, 3));
+  await readPrList({ full: true });
+  free();
+  await late;
+  assert.equal(prModelNow(clock).turn, 3);
+  reset();
+}
+
 // Another account signed in after everything was read of the one before: its team requests weren't
 // asked for, so their header claims no number.
 {
@@ -601,6 +722,23 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   key("enter");
   assert.deepEqual(closed, ["overlay-1"]);
   popup.render(ph.cx);
+  reset();
+}
+
+// The account menu opened between a read and the draw that shows it: every number is of the list on
+// the screen.
+{
+  const { popup, ph, h, block, reread } = await opened({ "octo-home": HOME, "octo-work": WORK });
+  const account = () => find(popup.render(ph.cx), "pr-account")[0].calls.on_left;
+  account()({}, ph.cx);
+  menuOf(popup, ph)[1].calls.on_left({}, ph.cx);
+  await deliver(block, h);
+  const press = account();
+  await reread({ "octo-home": { ...WORK, mine: found() }, "octo-work": WORK });
+  press({}, ph.cx);
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts33", "octo-home32", "octo-work1"]);
+  popup.close();
+  await soon();
   reset();
 }
 
@@ -647,6 +785,29 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   reset();
 }
 
+// The wheel left the keyboard's row half out of view. A minute later the list stands where it did: only
+// a read that moves the row, or a list left less room, brings the row back whole.
+{
+  const { popup, ph, key, reread } = await opened(only(...turnPrs(1, 30)));
+  const thumb = () => find(popup.render(ph.cx), "pr-thumb")[0].calls.top[0];
+  key("down");
+  find(popup.render(ph.cx), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -48 } }, ph.cx);
+  const left = thumb();
+  clock += 60000;
+  await ph.ring();
+  assert.equal(thumb(), left);
+  await reread(only(...turnPrs(1, 30)));
+  assert.equal(thumb(), left, "a read that moves nothing");
+  key("up");
+  for (let i = 0; i < 9; i++) key("down");
+  assert.equal(thumb(), 0, "the ninth row is the last whole one");
+  await reread({ "octo-home": "HTTP 502" });
+  assert.ok(thumb() > 0, "the line that names the account took room");
+  popup.close();
+  await soon();
+  reset();
+}
+
 // The keyboard's row is gone: the one in its place has the keyboard.
 {
   const { popup, ph, key, h, reread } = await opened(only(...turnPrs(1, 3)));
@@ -679,6 +840,24 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   move(300, null);
   move(320);
   assert.deepEqual(numbers(), there);
+  reset();
+}
+// A read that moves the keyboard's row while the thumb is held leaves the list under the hand.
+for (const size of [30, 35]) {
+  const { popup, ph, key, reread, numbers } = await opened(only(...turnPrs(1, 30)));
+  for (let i = 0; i < 30; i++) key("down");
+  const move = (y) => find(popup.render(ph.cx), "pr-list")[0].calls.on_mouse_move[0]({ position: { y }, pressed_button: "left" }, ph.cx);
+  find(popup.render(ph.cx), "pr-thumb")[0].calls.on_left({ position: { y: 400 } }, ph.cx);
+  move(395);
+  const [held] = numbers(), near = () => assert.ok(Math.abs(numbers()[0] - held) <= 1, `${size}: ${held} → ${numbers()[0]}`);
+  const updated = turnPrs(1, size);
+  updated[29].updatedAt = new Date(NOW).toISOString();
+  await reread(only(...updated));
+  near();
+  move(394);
+  near();
+  popup.close();
+  await soon();
   reset();
 }
 for (const zoom of [1, 2]) {

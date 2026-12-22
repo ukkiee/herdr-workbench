@@ -143,11 +143,11 @@ export async function readPrs({ exec, now }, { full = false } = {}) {
 
 // GitHub answers UNKNOWN while it works a merge out: the same head's earlier answer stands
 // (before), and unsettled says since when this search has been answered so for that head (was, its
-// last copy), which a read soon after is to settle (prsDue).
+// last copy), which a read soon after is to settle (prsDue). A draft waits for no merge: it has none.
 function settle(pr, before, was, at) {
   const known = (field) => (pr[field] === "UNKNOWN" && pr.head && before?.head === pr.head ? before[field] : pr[field]);
   if (pr.mergeable !== "UNKNOWN" && pr.mergeState !== "UNKNOWN") return pr;
-  return { ...pr, mergeable: known("mergeable"), mergeState: known("mergeState"), unsettled: (was?.head === pr.head ? was.unsettled : null) ?? at };
+  return { ...pr, mergeable: known("mergeable"), mergeState: known("mergeState"), unsettled: pr.draft ? undefined : (was?.head === pr.head ? was.unsettled : null) ?? at };
 }
 
 function keepAccount(before, read, at) {
@@ -171,8 +171,8 @@ function keepAccount(before, read, at) {
   return { login: read.login, failed: Object.values(lists).find((list) => list.partial)?.partial ?? null, lists };
 }
 
-// keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue and pruneHidden:
-// { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }] }.
+// keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue, changedHidden and
+// capHidden: { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }] }.
 // failed: why the read, or that account's part of it, isn't whole, else null; a search answered in
 // part says so until it is read whole. A failed account keeps its earlier lists; an account gh no
 // longer has is left out.
@@ -191,6 +191,6 @@ export function prsDue(kept, now, busySince) {
   if (busySince !== null && busySince !== undefined && now - busySince < PR_LIST_STUCK_MS) return false;
   if (!kept) return true;
   // A read made before the sooner one was due leaves it still to come.
-  const soon = kept.accounts.some((one) => one.lists?.mine?.prs.some((pr) => !pr.draft && pr.unsettled !== undefined && kept.at - pr.unsettled < SOON_MS - EARLY_MS));
+  const soon = kept.accounts.some((one) => one.lists?.mine?.prs.some((pr) => pr.unsettled !== undefined && kept.at - pr.unsettled < SOON_MS - EARLY_MS));
   return now - kept.at >= (soon ? SOON_MS : PR_LIST_MS) - EARLY_MS;
 }

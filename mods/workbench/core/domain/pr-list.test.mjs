@@ -1,7 +1,7 @@
 // bun pr-list.test.mjs: the PR list's groups, reasons and counts (pr-list.js), on what keepPrs
 // keeps of the reads. Accounts, repositories and titles are made up.
 import assert from "node:assert/strict";
-import { prModel, prSearch, pruneHidden, HIDDEN_MAX, PR_GROUPS, PR_LISTS } from "./pr-list.js";
+import { prModel, prSearch, changedHidden, capHidden, HIDDEN_MAX, PR_GROUPS, PR_LISTS } from "./pr-list.js";
 
 const NOW = Date.parse("2026-03-20T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -168,7 +168,7 @@ const two = () => keptOf(
 // The account filter narrows the groups, never the button's count.
 {
   const m = model(two(), { account: "octo-home" });
-  assert.deepEqual([numbers(group(m, "turn").rows), numbers(group(m, "team").rows), m.turn], [[1], [3], 2]);
+  assert.deepEqual([numbers(group(m, "turn").rows), numbers(group(m, "team").rows), m.turn, m.all], [[1], [3], 2, 3]);
   assert.deepEqual(m.accounts.map((one) => one.count), [2, 1]);
   assert.equal(group(model(two(), { account: "octo-gone" }), "turn").rows.length, 2, "an account gh no longer has: all");
 }
@@ -183,10 +183,10 @@ const two = () => keptOf(
   assert.deepEqual(m.groups.map((g) => [g.id, g.count]), [["turn", 3], ["waiting", 0], ["draft", 0], ["team", 1], ["bot", 0]]);
   assert.equal(m.turn, 3);
   assert.deepEqual(m.accounts.map((one) => one.count), [3, 1]);
-  const work = { login: "octo-work", list: "assigned", total: 52, read: 1 };
+  const work = { login: "octo-work", list: "assigned", total: 52 };
   assert.deepEqual(m.over, [
-    { login: "octo-home", list: "mine", total: 73, read: 1 }, { login: "octo-home", list: "requested", total: 51, read: 1 },
-    { login: "octo-home", list: "reviewed", total: 80, read: 0 }, work,
+    { login: "octo-home", list: "mine", total: 73 }, { login: "octo-home", list: "requested", total: 51 },
+    { login: "octo-home", list: "reviewed", total: 80 }, work,
   ]);
   assert.deepEqual(model(kept, { account: "octo-work" }).over, [work]);
 }
@@ -220,14 +220,14 @@ for (const name of PR_LISTS) assert.ok(!prSearch(name, "octo-work").includes("@m
   assert.deepEqual(one.accounts.map((a) => a.failed), [null, "Bad credentials"]);
 }
 
-// ---- what stays of the hidden list: all but the pull requests read with a newer update
+// ---- what a read ends of the hidden list: only the pull requests read with a newer update
 {
   const gone = "https://github.com/octo-org/demo/pull/99";
   const hidden = { [pr(1).url]: pr(1).updatedAt, [other(2).url]: "2026-01-01T00:00:00Z", [other(3).url]: at(NOW), [gone]: "2026-01-01T00:00:00Z" };
-  const { [other(2).url]: _updated, ...left } = hidden;
-  assert.deepEqual(pruneHidden(hidden, two()), left, "2 was updated since; 3's copy is older than its entry; 99 isn't listed");
-  assert.deepEqual(pruneHidden(hidden, null), hidden);
-  assert.deepEqual(pruneHidden(hidden, { kind: "signedOut", at: NOW, failed: null, accounts: [] }), hidden);
+  assert.deepEqual(changedHidden(hidden, two()), { [other(2).url]: "2026-01-01T00:00:00Z" }, "2 was updated since; 3's copy is older than its entry; 99 isn't listed");
+  assert.deepEqual(changedHidden(hidden, null), {});
+  assert.deepEqual(changedHidden(hidden, { kind: "signedOut", at: NOW, failed: null, accounts: [] }), {});
+  assert.deepEqual(capHidden(hidden, two()), hidden, "few enough: all stay");
 }
 // No more than HIDDEN_MAX are kept: those listed stay before those not, the newest first.
 {
@@ -235,7 +235,7 @@ for (const name of PR_LISTS) assert.ok(!prSearch(name, "octo-work").includes("@m
   const old = Object.fromEntries(Array.from({ length: HIDDEN_MAX + 1 }, (_, i) => [url(i), day(i + 1)]));
   const listed = other(3, { updatedAt: day(900) });
   const kept = keptOf(account("octo-home", { requested: list([listed]) }));
-  const left = pruneHidden({ ...old, [listed.url]: listed.updatedAt }, kept);
+  const left = capHidden({ ...old, [listed.url]: listed.updatedAt }, kept);
   assert.equal(Object.keys(left).length, HIDDEN_MAX);
   assert.ok(listed.url in left, "listed, though the oldest");
   assert.deepEqual([url(HIDDEN_MAX - 2) in left, url(HIDDEN_MAX - 1) in left, url(HIDDEN_MAX) in left], [true, false, false]);

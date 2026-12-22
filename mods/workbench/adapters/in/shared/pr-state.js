@@ -9,9 +9,9 @@
 
 import { exec } from "herdr";
 import { readPrs, keepPrs, prsDue, PR_LIST_STUCK_MS } from "../../../core/app/pr-read.js";
-import { prModel, pruneHidden } from "../../../core/domain/pr-list.js";
+import { prModel, changedHidden, capHidden } from "../../../core/domain/pr-list.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
-import { NO_LIST, PR_LIST_KEY, takePrList } from "../logic/pr-rows.js";
+import { NO_LIST, PR_LIST_KEY, takePrList, showChanged } from "../logic/pr-rows.js";
 
 // The bus events a popup sends the copy whose bus id is `owner`: read everything again, and save
 // what changed.
@@ -27,11 +27,10 @@ const START = {
   at: null, // when a read last brought pull requests in
   copies: 0, // the PR button's copies started
   busy: null, // the read going: { turn, since, full, copies }, copies as it started
-  asked: 0, taken: 0, // reads started, and the newest one whose answer was taken
+  asked: 0, taken: 0, // reads started, and the last started of those whose answer was taken
   saved: NO_LIST, // the choices last read from the settings file or written to it
   looked: false, // what the settings file holds is known
   looking: null, // when the settings read going started
-  missed: 0, // settings reads that failed or never answered
   looks: 0, lookTaken: 0, // as asked and taken, for the settings file; a save counts as both
   changes: [], // choices not saved yet ((list) => list, pr-rows.js), in the order made
   saving: null, // the save going: { since }
@@ -48,7 +47,8 @@ export const prRevision = () => state.revision;
 // prChoices() → { hidden, folded, account }, the changes not saved yet over what was saved.
 export const prChoices = () => state.changes.reduce((list, change) => change(list), state.saved);
 // choicesKnown() → whether the number can be shown: what was hidden is known, or can't be read.
-export const choicesKnown = () => state.looked || state.missed >= LOOKS_ENOUGH;
+// Every settings read started but the one going brought nothing, while the file isn't known.
+export const choicesKnown = () => state.looked || state.looks - Number(state.looking !== null) >= LOOKS_ENOUGH;
 // choicesDue(now) → whether to read the settings file now (loadPrChoices): until it has answered.
 export const choicesDue = (now) => !state.looked && (state.looking === null || now - state.looking >= LOOK_STUCK_MS);
 // prUnread() → whether no read has answered yet.
@@ -73,12 +73,10 @@ export const prModelNow = (now, account = null) => prModel(state.kept, { hidden:
 // prReadDue(now, copy) → whether that copy's timer should read now (prsDue).
 export const prReadDue = (now, copy) => prsDue(state.kept, now, going(now, copy)?.since ?? null);
 
-// The choices without the hidden pull requests that have changed since, or are too many.
-const tidy = (list) => ({ ...list, hidden: pruneHidden(list.hidden, state.kept) });
-
-// readPrList({ full, now }) → reads the pull requests and takes the answer, unless a read started
-// later was taken before it. Whether one going should be waited for is the caller's to ask
-// (readingAll, prReadDue).
+// readPrList({ full, now }) → reads the pull requests and takes the answer. A shorter one's is
+// dropped when a read started later was taken before it; one of everything is always taken, as the
+// shorter reads never bring all it does, and the next read corrects what is seconds older in it.
+// Whether one going should be waited for is the caller's to ask (readingAll, prReadDue).
 export async function readPrList({ full = false, now = Date.now } = {}) {
   const turn = ++state.asked;
   state.busy = { turn, since: now(), full, copies: state.copies };
@@ -86,27 +84,25 @@ export async function readPrList({ full = false, now = Date.now } = {}) {
   const read = await readPrs({ exec, now }, { full });
   if (state.busy?.turn === turn) state.busy = null;
   changed();
-  if (turn < state.taken) return;
-  state.taken = turn;
+  if (!full && turn < state.taken) return;
+  state.taken = Math.max(state.taken, turn);
   state.kept = keepPrs(state.kept, read);
   if (read.kind === "read" && read.accounts.some((one) => one.ok)) state.at = read.at;
-  // What changed since it was hidden leaves the file with the next save.
-  const choices = prChoices();
-  if (state.looked && Object.keys(tidy(choices).hidden).length < Object.keys(choices.hidden).length) state.changes = [...state.changes, tidy];
+  // What changed since it was hidden leaves the file with the next save. Told from this read: a later
+  // one may hold only an older copy.
+  const freed = changedHidden(prChoices().hidden, state.kept);
+  if (Object.keys(freed).length) state.changes = [...state.changes, showChanged(freed)];
 }
 
 // loadPrChoices(now) → reads the settings file and takes its choices. With no file, or one that isn't
 // one JSON object, nothing is hidden; a file that couldn't be read leaves them unknown (choicesDue).
 export async function loadPrChoices(now = Date.now) {
-  if (state.looking !== null) state.missed++;
   const look = ++state.looks;
   state.looking = now();
   const read = await readAppSettings();
-  if (look < state.lookTaken) return;
-  state.lookTaken = look;
-  state.looking = null;
-  if (read.state === "error") state.missed++;
-  else {
+  if (look === state.looks) state.looking = null;
+  if (look > state.lookTaken && read.state !== "error") {
+    state.lookTaken = look;
     state.saved = takePrList(read.value?.[PR_LIST_KEY]);
     state.looked = true;
   }
@@ -135,7 +131,8 @@ export async function savePrChoices(now = Date.now) {
     let written = null;
     const r = await changeAppSetting(PR_LIST_KEY, (value) => {
       if (!mine()) return LEAVE;
-      written = tidy(sent.reduce((list, change) => change(list), takePrList(value)));
+      const list = sent.reduce((list, change) => change(list), takePrList(value));
+      written = { ...list, hidden: capHidden(list.hidden, state.kept) };
       return written;
     });
     if (!mine()) return failed;

@@ -232,7 +232,7 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   const kept = keepPrs(null, await read());
   assert.deepEqual([kept.accounts[0].lists.mine.total, kept.accounts[0].lists.mine.prs.length], [73, 50]);
   const m = prModel(kept, { hidden: {}, account: null, now });
-  assert.deepEqual([m.turn, m.over], [50, [{ login: "octo-home", list: "mine", total: 73, read: 50 }]]);
+  assert.deepEqual([m.turn, m.over], [50, [{ login: "octo-home", list: "mine", total: 73 }]]);
 }
 
 // ---- what is kept from read to read
@@ -324,6 +324,10 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   dueIn(await answers(opened, { mine: found([node(1, unknown)]) }, { full: true }), 10000);
   // Not for a draft or other people's.
   dueIn(await answers(null, { mine: found([node(1, { ...unknown, isDraft: true })]), direct: found([node(2, unknown)]) }), PR_LIST_MS);
+  // One taken out of draft is asked about as soon as a new one, whatever its draft was answered.
+  const draft = await answers(null, { mine: found([node(1, { ...unknown, isDraft: true })]) });
+  now += PR_LIST_MS;
+  dueIn(await answers(draft, { mine: found([node(1, unknown)]) }), 10000);
   // A merge worked out before is shown as it was, and asked again just as soon, once.
   const settled = await answers(null, { mine: found([node(1)]) });
   const asks = await answers(settled, { mine: found([node(1, unknown)]) });
