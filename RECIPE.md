@@ -27,10 +27,10 @@ computer the viewer shows none of that computer's own files (it reads them with 
 There are two ways to add it. From Herdr's gallery, `layouts/workbench.json` and the
 mods are copied into the app home as they are. That layout file is one build
 for every OS, made from `main` of the Herdr version in its `cloned_from`: it has no Git
-button, and the VCS widget sits in the Log panel's Commit list toolbar. Or run
+button, and the VCS widget and the PR button sit in the Log panel's Commit list toolbar. Or run
 `node install.mjs` while Herdr runs: it copies `mods/workbench/` and `mods/workbench-commit/`,
 builds the `workbench` layout as a clone of the running Herdr's `main` with the screens' blocks added (on macOS
-also the Git button and the VCS widget beside the tab bar), switches to it and adds the
+also the Git button, the VCS widget and the PR button beside the tab bar), switches to it and adds the
 keys: `cmd-o` (the path picker) for every layout, the rest for that layout. Copying the mod
 folder alone shows no git panel: the panels are blocks of that layout, and every other git
 screen opens from them. The viewer needs no block: Herdr adds the mod to a personal
@@ -51,6 +51,8 @@ right-click opens small popup menus. A rollback is recorded first and can be res
 staging included; a deleted branch is recorded first and can be restored from a notice
 under the Log panel or, later, from the Deleted Branches dialog. A **VCS widget** left of
 the Git button (without one, at the left of the Log panel's toolbar) shows the branch and any operation in progress and opens a branch popup;
+a **PR button** right of it shows how many pull requests are the person's turn, over every
+repository and every account gh is signed in with, and opens the **PR popup** that lists them;
 `cmd-shift-v` opens the **VCS Operations popup**. Stash, merge, rebase, pull, update,
 cherry-pick, revert, reset, history edits, tags, remotes and worktrees run from the
 menus, toolbars and dialogs; conflicts open the Conflicts and Merge Revisions dialogs,
@@ -272,8 +274,52 @@ the tab bar's own Files and Changes buttons: 28px tall, 9px side padding, 7px co
 the `branch-item` icon at 14px, a 6px gap, `Git` at 12.5px. `muted` on `chrome`;
 `foreground` on `selected` while the Git panel shows; `hover` under the pointer. Tooltip
 `Git Log`. Between the Changes button and it are the tab bar's 12px right padding and the
-VCS widget's block. Dragging the block around the button moves the window, as dragging
+blocks of the VCS widget and the PR button. Dragging the block around the button moves the window, as dragging
 the tab bar does.
+
+### PR button and PR popup
+
+**PR button** (block `git-pr-button`, macOS, between the VCS widget and the Git button; elsewhere
+right of the VCS widget in the Commit list's toolbar): one button of the Git button's size on the
+same `chrome` band, the `git-pull-request` icon, `PR` and, in semibold `accent`, how many open
+pull requests are the person's turn. No number for none, and only `PR` until the first read and the
+settings file have answered. The block starts at 76px, then is as wide as the button plus 2px each
+side. In a window under 900px wide (at Herdr's zoom), and in a toolbar without room for the word,
+the icon and the number stay; a toolbar that would leave the search box under its least width has
+no PR button. The tooltip says the count in words. When an account can't be read the number stays
+at half strength and the tooltip names the account with gh's reason; with no number to dim, the
+button dims. Without gh, or with no account signed in on github.com, there is no button: the
+block shrinks to its 4px of padding.
+
+**PR popup** (620×470, 2px under the button, its right edge kept inside the block's; a press on the
+button while it is open only closes it), `popover` background, 12.8px text:
+
+- **Header** (36px): the icon, `PR`, with more than one account the account menu
+  (`All accounts` or a login, in `accent`), then `Updated <HH:MM>` (`ansi3` once an account couldn't
+  be read since), Refresh (turning while a read of everything goes) and ×. A 26px line under it
+  in `ansi3` when an account failed: `Couldn't read <login>: <reason>`; what was read of that account
+  before stays in the list.
+- **Groups** (28px headers with a fold arrow, the name, the count), each pull request in the first
+  that fits: `Your turn` in `accent`, `Waiting`, `Drafts`, open at first; `Team requests` and `Bots`,
+  shut at first. An empty group isn't drawn but Your turn, which says `Nothing is waiting for you`.
+  In the last two, those with no update for over 14 days fold once more, and their number stands at
+  the right of the shut header. Until a read has asked for these two, their headers have no number.
+  Past the 50 a search hands over, a line `See all <n> on GitHub` ends the group. Hidden ones are
+  under `Hidden PRs <n>` at the list's end. Newest update first.
+- **A row** (44px, two lines): the title over `<owner>/<repo> #<number>` and, for the person's own
+  with more than one account, the login in `accent`, or `@<author>` for another's. At the right the …
+  button's place, always kept, the reason in its color (`Conflicts` and `Checks failed` `ansi1`;
+  `Changes requested`, `<n> open conversations` and `Update needed` `ansi3`; `Ready to merge` `done`;
+  `Review requested` and `Assigned to you` `accent`; the rest `muted`), the checks' icon (faint on
+  another's) and the age (`now`, `12m`, `3h`, `5d`). The tooltip holds all of it, the branches and the
+  accounts another's reached.
+- **A row's menu** (right-click or …), drawn inside the popup: `Open on GitHub`, `Copy Link`,
+  `Copy Branch Name`, `Hide Until It Changes` (`Show Again` on a hidden one). It turns over at the
+  popup's bottom edge and moves left at its right one.
+- **Keys**: ↑ ↓ from line to line, ← shuts the group the line is in, → opens it, Space shows the
+  row's whole title and one line again, Enter opens the row, Esc closes an open menu, else the popup.
+- **Nothing to list**: `Reading pull requests…` with the loading arc, `No open pull requests`, or why
+  the read failed.
 
 ### Git panel
 
@@ -2892,6 +2938,22 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   may close while the picker is open. One picker at a time per bar. Ticking a folder again drops every removal that names
   it, by its path, its real path or a link path to it.
 
+### PR button and PR popup
+
+- **When it reads.** Every 60 s while the window shows (in the Log panel, while that shows too),
+  looked at every 5 s; one read at a time, given up after 2 min. Opening the popup and Refresh read
+  everything, the team requests and the pull requests reviewed too; the reads between keep those
+  two lists as they were. The first read starts from a timer.
+- **The popup draws what the button read** at once and reads nothing itself: it asks the button's
+  copy over the bus (`pr-read`, `pr-save`, with `owner`), and both draw one module state
+  (`pr-state.js`). So the button's number follows the popup's read.
+- **What is remembered** is in the app-wide `settings.json` under `prList`:
+  `{ hidden: { <address>: <update time> }, folded: { <group>: true | false }, account }`. A choice shows
+  at once on both; a save that fails takes it back and notifies. A hidden pull request is back once
+  its update time differs, and its entry then leaves the file.
+- **Opening** hands the address to `open` or `xdg-open` and closes the popup. The account chosen
+  narrows the popup only.
+
 ### Errors and limits on screen
 
 - git's words go in the error strip of the panel or dialog where it happened, and what
@@ -3667,16 +3729,19 @@ changes, nothing else:
   over such a layout puts the stack in its place; a copy from the gallery keeps the block
   until it is replaced (README).
 - `work` > `tabs` (the tab bar's block) is replaced by a row `git-tabs` =
-  `[tabs, git-vcs-widget, git-log-button]`, so `work` = `[git-tabs, work-body, work-bottom]`.
+  `[tabs, git-vcs-widget, git-pr-button, git-log-button]`, so `work` = `[git-tabs, work-body, work-bottom]`.
   The row takes the tab bar's `size` (its height) and is `resizable: false`; `tabs` keeps
   everything else it had. `git-vcs-widget`:
   `{ "id": "git-vcs-widget", "type": "block", "size": { "px": 240 }, "window_drag": true, "content": { "mod": "workbench", "props": { "view": "vcs-widget" } } }`;
+  `git-pr-button`:
+  `{ "id": "git-pr-button", "type": "block", "size": { "px": 76 }, "window_drag": true, "content": { "mod": "workbench", "props": { "view": "pr-button" } } }`;
   `git-log-button`:
   `{ "id": "git-log-button", "type": "block", "size": { "px": 68 }, "window_drag": true, "content": { "mod": "workbench", "props": { "view": "log-button" } } }`,
-  where `window_drag` is the tab bar's own and is left out of both when the tab bar has
+  where `window_drag` is the tab bar's own and is left out of the three when the tab bar has
   none. The 240px is where the widget block starts: the widget then resizes it to its own
   width plus 2px each side (`layout.resize {id: "git-vcs-widget", px}` from
-  `view-vcs-widget.js`, only when it changes), and the layout file keeps 240. Installing over a `workbench` layout made before the widget adds it in place.
+  `view-vcs-widget.js`, only when it changes), and the layout file keeps 240. The PR button's block does the same from its 76px
+  (`view-pr-button.js`). Installing over a `workbench` layout made without one of the blocks adds it in place.
   The tab bar's mod draws the Files and Changes buttons itself and takes no others,
   which is why the Git button is a block beside it. With `button: false` the tab bar is
   left as Herdr has it (and put back on a layout that has the row), so `work` =
@@ -4025,7 +4090,7 @@ out adapters (`makeGit`, the locks, the bus) directly; an out adapter never impo
 screen. A file's name is unique across the folders, so the rest of this brief names files
 alone. Every `*.test.mjs` sits beside the module it tests; one that reads several
 files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start`, `status-bar-scene` in `adapters/in/panels/`;
-`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
+`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene`, `pr-popup-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
 `adapters/in/shared/`).
 
 ```text
@@ -4034,7 +4099,7 @@ mods/workbench/
                             and nothing imports them
   mod.json, extensions.json the mod's settings; the viewer's listed extensions
   icons/                    theme/ (the Icon theme), ui/ (UI icons), phosphor/ (the Status bar's
-                            icons), the mod's own line icons
+                            and the PR screens' icons), the mod's own line icons
   jsconfig.json, gpui-kit.d.ts   types for an editor
   core/                     knows neither herdr nor the screens
     domain/                 rules as pure functions: git's (tree, merge-chunks, rebase-plan,
@@ -4045,7 +4110,8 @@ mods/workbench/
                             (all but git.js, git-console.js and git-port.js); what the viewer,
                             the path picker and the link handler decide; system-open; what
                             the Status bar reads and shows (status-read, status-system,
-                            status-settings)
+                            status-settings); gh and the pull requests it reads (github,
+                            pr-read)
     ports/                  git-port.js: what core expects of a git runner; mod-name.js: the
                             installed name; remote-results.js, write-refusal.js;
                             status-port.js: the Status bar's port
@@ -4054,7 +4120,7 @@ mods/workbench/
     in/                     the Herdr screens
       panels/               view-commit, commit-form, commit-stash-tab, view-log, log-branches,
                             log-list, log-details, log-filters, log-pick, log-rewrite,
-                            view-files, view-vcs-widget, view-log-button, view-panel-tabs,
+                            view-files, view-vcs-widget, view-pr-button, view-log-button, view-panel-tabs,
                             view-status-bar
       tabs/                 view-diff, view-console, view-compare-files, view-compare-branches,
                             view-file, view-revision-tree, view-history-tab, view-update-info,
@@ -4065,11 +4131,12 @@ mods/workbench/
                             markdown-view, code-card, code-view, image-view, markdown-document
       picker/               picker-view.js (the path picker)
       shared/               ui.js, serve-actions.js, space-tabs.js, code-rows.js (the git
-                            screens'); notice-view.js (the viewer's and the picker's)
+                            screens'); notice-view.js (the viewer's and the picker's);
+                            pr-state.js (what the PR button's and the popup's copies share)
       logic/                the screens' pure modules and data (graph, read-turns, later,
                             icon-theme, icon-theme-data, files-tree, file-edit, ui-size, recent,
                             entry-screen, find, find-turns, rendered-find, markdown-chunks,
-                            status-face, system-rows, status-settings-rows, ...)
+                            status-face, system-rows, status-settings-rows, pr-rows, ...)
     out/                    git.js (the runner), git-console, clock, folder-watch,
                             app-files, bus, lock, files-data, host-failure,
                             system-lang; file-access, open-beside, markdown-image-loader,
@@ -4242,6 +4309,8 @@ copy's locks (`locks.releaseAll()`) before the screen's own `close`:
 | `files` | `view-files.js` | layout block `files` |
 | `log` | `view-log.js` (+ `log-branches.js`, `log-filters.js`, `log-list.js`, `log-details.js`) | layout block `git-log-panel` in the stack `git-log` (an older layout: the block `git-log`) |
 | `log-button` | `view-log-button.js` | layout block `git-log-button` |
+| `pr-button` | `view-pr-button.js` | layout block `git-pr-button` (elsewhere drawn by the Log panel) |
+| `pr-popup` | `view-pr-popup.js` | popup 620×470, 2px below the PR button and inside the block's right end |
 | `panel-tabs` | `view-panel-tabs.js` | the stack `git-log`'s header (the Git panel's tab line) |
 | `diff` | `view-diff.js` | Diff popup: dialog 0.8×0.8 of the window, not modal (`openDiffPopup` in `ui.js`); Keep Beside: `pane.split { pane, direction: "right", mod, props }`, then `pane.rename { pane, name }`; Open in New Tab and a dialog's Diff: `tab.new { name, mod, props }` |
 | `push` | `view-push.js` | modal dialog 760×480 |
@@ -4781,6 +4850,10 @@ repositories):
 | `status-held.js` | `keepFaces(kind, key, faces)` (the faces a read of this visit drew for an agent or a folder, kept as plain values without the tooltip, the newest of its kind), `heldFaces(kind, key)` → the faces kept for it, as `heldOf` draws them, or null when none are kept (the bar then holds the faces of its frame before); `heldOf(faces)` → copies at full strength, without a tooltip and marked inert (no press); `forgetHeld()`, `HELD_MAX` (8 per kind, the one drawn longest ago dropped first), `HELD_KINDS` (`agent`, `git`); an unknown kind throws. Module state, shared by every copy of the bar |
 | `status-git.js` | `gitStates(heads, op, last)` → `{ states: { branch, sync, operation }, last }` (the Git Section's states from what the Status bar's VCS widget read, decided by `widgetFace`: the branch or a detached HEAD's short commit, the commits to push and to pull when either is not 0, an operation in progress in place of both; a failed read dim with git's first line as `status.gitFailed` and `last`, the values read before in that repository; no repository: all none) |
 | `status-pr.js` | `readPr({ exec, git, root }, accounts)` → `{ kind: "shown", pr: { number, state, ci, url }, owner, login }`, `{ kind: "none", reason, args }` or `{ kind: "failed", detail }` (the branch's pull request on GitHub under its name on the remote it tracks, else `origin`: an open one before the newest; gh on this computer through `sh -c` with the repository named, `gh api --hostname github.com --include` GETs only; the reason by the shell's 127 (`noGh`), gh's exit 4 (`signedOut`), GitHub's 401, 403 but the rate limit, and 404 for every account gh lists on github.com (`noAccess`), an address not on github.com or no such remote (`notGithub`), an empty list (`noPr`), a detached HEAD (`noBranch`); another account's token read by the shell from `gh auth token` into `GH_TOKEN`, never an argument; the account that answered first for the owner next time), `githubRepo(url)` → `{ owner, name }` or null (git's URL and scp-like forms, github.com only), `ciOf(runs, status)` (`fail`, `pending`, `pass` or `none` from the check runs and the commit statuses; null when fewer runs were read than GitHub counts and none of them failed), `prKey(widget)`, `keepPr(kept, key, result, now)`, `prDue(kept, key, now, busySince)` (at once for a new folder, repository or branch, then every `PR_MS`, never while a read younger than `PR_STUCK_MS` goes), `prState(kept, key)` (the pr item's state; none with `why` `{ key, args }`), `prReason(kept, key)` (that reason alone, for the Settings popup), `PR_REASONS`, `PR_MS` (60 s), `PR_STUCK_MS` (2 min) |
+| `github.js` | `HOST` (`github.com`), `NO_GH` (127), `NO_TOKEN` (97) and `SIGNED_OUT` (4) (the exit codes of a gh run that say why), `firstLine(text)`, `githubRepo(url)` → `{ owner, name }` or null, `gh(exec, login, args)` → `{ code, stdout, stderr }` or `{ unstarted }` (gh as that account, null for the active one, its token from `gh auth token` in `GH_TOKEN`), `accountsOf(exec)` → `{ logins, active }`, `{ gone: "noGh" }` or `{ failed }` |
+| `pr-read.js` | `PR_LIST_MS` (60 s), `PR_LIST_STUCK_MS` (2 min), `readPrs({ exec, now }, { full })` (one GraphQL request an account, the accounts at once; `full`: also the requests to teams and the pull requests reviewed), `keepPrs(kept, read)` (an account that failed keeps its earlier lists), `prsDue(kept, now, busySince)` |
+| `pr-list.js` | `PR_GROUPS` (`turn`, `waiting`, `draft`, `team`, `bot`), `PR_LISTS` (the searches), `PR_PAGE` (50), `prModel(kept, { hidden, account, now })` → `{ state, detail, turn, stale, accounts, groups, hidden }` (each pull request once, by its address, with one reason; `turn` over every account), `pruneHidden(hidden, kept)` (without those that changed or closed) |
+| `pr-rows.js` | `PR_POPUP` (620×470), `HEAD_H`, `STRIP_H`, `GROUP_H`, `ROW_H`, `TITLE` (px), `PR_LIST_KEY` (`prList`), `NO_LIST`, `takePrList(value)` → `{ hidden, folded, account }`, `isFolded(folded, id)`, `hidePr(url, updatedAt)`, `showPr(url)`, `foldAs(id, shut)`, `pickAccount(login)`, `dropHidden(was, left)` (each a change to make to the choices, so it can be made again over what the file holds), `reasonText(reason, t)`, `REASON_COLORS`, `ageOf(updatedAt, now, t)`, `failedText(accounts, t)`, `rowTip(row, t)`, `NARROW` (900), `isNarrow(viewportWidth, zoom)`, `prFace(model, { t, counted, narrow })` → `{ label, count, dim, tip }` or null for no button, `faceWidth(face)`, `prLines(model, { folded, whole, partial, t })` (the popup's lines with their heights), `linesView(lines, scroll, room)` (those in view), `lineTop(lines, i)`, `revealLine(lines, i, scroll, room)`, `stepLine(lines, at, by)`, `menuSpot(at, size, box)` (a menu's place inside the popup) |
 | `claude-models.js` | `modelName(model)` (`claude-opus-5-5` → `Opus 5.5`, an id it doesn't know as it is), `windowOf(model, requested)` → `{ window, compactAt, idleFrom }` or null (Claude Code's model rules: Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later 1M compacting near 365K and, idle, from 200K, Opus 4.6 and Sonnet 4.6 1M only as `[1m]`, other Claude models 200K, Mythos none), `PRICES_AS_OF` (the day of the list prices), `tokenCount(value)` (a usage field's tokens: a finite positive number, else 0), `tokensOf(usage)` → `{ input, write5m, write1h, read, output }` (a write not split by lifetime counts as 5-minute), `costOf(model, usage)` → dollars at list prices, US-only inference 1.1 times, Haiku 5.5's dearer prices over a 100K prompt, or null for a model without a price or a fast-mode request, `priceRules()` → `{ pattern, prices, long, longPrompt, usOnly }` (the prices and rules `costOf` goes by, as plain data, for the session helper that prices requests in node) |
 | `active-session.js` | `followAgent(memory, { focused, agents, spaces })` → `{ memory, agent }` (the Active session: the focused pane's agent, a layout terminal block's by its terminal, else the agent focused last in the same space, which `memory` keeps per space; none once its pane closes or it moves to another space; a space no longer listed is forgotten; the same `memory` object when nothing changed), `agentKind(agent)` → the agent reader table key the agent is read by, or null |
 | `agent-readers.js` | `AGENT_READERS` (the agent reader table, one frozen entry per agent whose records are read: `key` Herdr's `Program.key` and the readers' kind, `app` its own report, `name`, `short` (before an account row's name while the agent's icon is missing), `folder` (how its account folders' names start), `holds` (the folders under one that hold its records; the first marks an added folder), `remote` (read on another machine), `limits` `account`, `record` or null, `dir` and `finds` (`tty` by the note it writes per terminal, `cwd` by the process's folder and start, a guess) for an agent of Pi's session format, `db` (the database under the home) and `finds` (`db`) for one that keeps its sessions in SQLite, `summary` (This session sums it up), `tagged` (Today's session rows name it); Claude Code, Codex, Pi, omp and OpenCode, the last three with `folder` null), `ACCOUNT_READERS` (the entries with account folders, for `agent-accounts.js` and `usage-index.js`), `readerByKey(key)` → the entry or null, `readerOf(agent)` → the entry by the program's key, else by the agent's report, or null |
@@ -5232,7 +5305,7 @@ dialogs), `messages-remote.js` (Pull, Update Project, Update Info), `messages-pi
 (Create Patch, Apply Patch, Git Remotes), `messages-worktree.js`,
 `messages-graph.js` (graph and view options), `messages-branch-tree.js`,
 `messages-vcs.js` (VCS widget), `messages-vcs-ops.js`, `messages-console.js` and
-`messages-status.js` (Status bar); new keys
+`messages-status.js` (Status bar) and `messages-prs.js` (PR button and popup); new keys
 of the older areas (the Log panel's menus in `messages-log.js` and `messages-branches.js`,
 Restore's `Reset` and `Checkout` records in `messages-restore.js`) are there too. The
 Korean names are the ones Korean developer tools give the same actions (`현재 브랜치를
@@ -5729,7 +5802,7 @@ plain strings (`VIEWER_TABLES`).
   faces kept for the targets in front drawn in place of reads not answered yet, the memory full (no
   budget line unless it left the visit before, scheduled the widget's catch-up and the agent's read,
   and the faces drawn are the ones kept for the targets now, which differ from every other target's), `system-popup`, the System popup
-  with its four rows, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
+  with its four rows, `pr-popup`, the PR popup with 200 pull requests in open groups, one title whole and a row's menu open, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, `agent-popup-codex`, This session for a Codex session at its fullest in tokens, with the pointer on a bar of This session's chart and of Today's days, Accounts with more limits' cards than the tab is tall over `MODEL_ROWS` model rows with each agent's other and unknown ones,
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
   `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
@@ -5846,6 +5919,12 @@ plain strings (`VIEWER_TABLES`).
   `auth status --hostname github.com --json hosts`. The remote's
   address comes from `git remote get-url` on the space's machine. When it reads: "Status bar"
   under How it behaves.
+- **For the PR button and popup**, on this computer, by the same `GH_SCRIPT` and 20 s timeout:
+  `auth status --hostname github.com --json hosts`, then for each account `api graphql --hostname
+  github.com -f query=<query>`, one query that searches (50 newest each) for the open pull requests
+  the account opened, is asked by name to review and is assigned to, and in a full read those that
+  ask it or a team of its and those it reviewed. It holds no mutation. When it reads: "PR button and
+  PR popup" under How it behaves.
 - **For the Agent popup**, `/bin/sh -c` that runs `command -v node` and then `node -e <script>`
   with the script and its arguments (a JSON line back, at most 64 KiB): This session's on the
   session's machine, the usage index's and the node check on this computer. Node with
@@ -5916,7 +5995,8 @@ plain strings (`VIEWER_TABLES`).
   is written only by a deleted branch's Restore, putting back that branch's
   `branch.<name>.remote` and `.merge`. The Files panel writes nothing.
 - **Outside the mod folder**: the clipboard (Copy Revision Number, Copy Path, Copy
-  Relative Path, Create Patch to the clipboard, a code card's copy, the Files panel's Copy), thirteen keys of the app
+  Relative Path, Create Patch to the clipboard, a code card's copy, the PR popup's Copy Link and
+  Copy Branch Name, the Files panel's Copy), thirteen keys of the app
   home's `shared.json` (through `setShared`): `workbench.bus` (the last 8 events),
   `git-tools.bus` (the last 8 repository changes, every installed copy's),
   `workbench.copy` (the app's scratch index id, `appCopyId`), `workbench.file-popup-closed` (the
@@ -6678,6 +6758,12 @@ plain strings (`VIEWER_TABLES`).
   as turned away; a 403 with `x-ratelimit-remaining: 0` is a failure, not a reason.
 - Leave the Settings popup's reason line to the bars' reads (`latestGitStates`): the popup runs
   no gh of its own.
+- Let the PR button's copy read, save and open for the PR popup: a popup's copy runs nothing after
+  its next await once it has closed, so a save it made itself could be lost.
+- Don't show the PR button's number before the settings file has answered: hidden pull requests
+  would count until then. Nor a 0 for a read that failed.
+- The PR popup's rows have several heights, so it keeps its own scroll (`linesView`), not
+  `WindowedList`, which takes one height for all.
 - Check the choices before any read: until this copy has read the file every item counts as on,
   so the tick reads nothing, the widget is `quiet` and gh waits for `choicesRead`.
 - Keep the four commands in one `exec`: Herdr runs at most 16 at once for every screen, and
@@ -7121,7 +7207,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (212 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (217 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -9234,7 +9320,7 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     it: the pull request opens in the browser. Check out a branch with none: the item leaves the
     bar, and the Settings popup's Pull request row says `No pull request · <branch>` under
     its name.
-23. In a terminal, run `while sleep 0.5; do pgrep -fl 'gh api'; done`: a gh about every 60
+23. In a terminal, run `while sleep 0.5; do pgrep -fl 'gh api --hostname'; done`: a gh about every 60
     seconds. Uncheck Pull request: none for 2 minutes, and its row has no reason line. Check it
     again: one within 60 seconds. Stop the loop.
 24. With the Git panel closed, run `git config --global trace2.eventTarget /tmp/git-events.json`
@@ -9253,3 +9339,39 @@ app home's `workbench/settings.json` aside first (`cp` it), and put it back at t
     and focus the first terminal again: the branch shown then, and the popup a press on it opens,
     are the new repository's.
 26. `herdr-app status` reports no mod error after steps 1–25.
+
+### PR button and PR popup
+
+Each step is one check, by hand, in the `workbench` layout after `node install.mjs`, with `gh`
+signed in to two accounts on github.com that have open pull requests. Keep the app home's
+`workbench/settings.json` aside first and put it back at the end.
+
+1. On a Mac, `PR` and a number stand between the VCS widget and the Git button, as tall as the Git
+   button, with no empty space around them; `PR` alone shows until the first read answers. Dragging
+   the strip above the button moves the window. Switch to `main` and back: the number is there
+   within 60 seconds.
+2. Press it: the popup opens right under it, inside the window, with rows at once. The number is
+   `Your turn`'s. Press the button again: it only closes.
+3. Point at rows one after another: the … button comes and goes and no title moves. The tooltip
+   holds the whole title.
+4. Right-click a row near the popup's right and bottom edges, and press … on the last row: the menu
+   stays whole inside the popup. Esc closes the menu alone, a second Esc the popup. A press beside
+   the menu only closes the menu.
+5. Copy Link and Copy Branch Name, each pasted in a terminal, give the address and the branch.
+6. Hide Until It Changes on a row of Your turn: the row leaves, the number on the button goes down
+   by one, and `Hidden PRs 1` ends the list. Open it, right-click the row, Show Again: both are back.
+7. The account menu: a login shows its pull requests only and the button's number stays. Close and
+   open the popup: the login is still chosen. Choose All accounts.
+8. Keys: ↓ through the whole list with Team requests open (the list scrolls along), ← and → on a
+   row and on a header, Space on a long title, Enter: the browser opens and the popup closes.
+9. Scroll with the wheel and drag the thumb with Team requests open.
+10. Narrow the window under 900px: the icon and the number stay, the word goes.
+11. Turn the network off and press Refresh: the rows stay, the line under the header names the
+    accounts and the reason, and the button's number goes dim. Turn it on and press Refresh.
+12. `gh auth status` names the same active account as before step 1, and `ps -axo args` during a
+    Refresh shows no token.
+13. With the first preferred language Korean, the groups read `내 차례`, `기다리는 중`, `초안`,
+    `팀 요청` and `봇`.
+14. On Windows or Linux, the PR button is right of the VCS widget in the Commit list's toolbar; on
+    Linux its popup opens from there inside the window.
+15. `herdr-app status` reports no mod error after these steps.
