@@ -1,0 +1,261 @@
+// bun pr-read.test.mjs: the PR list's reads (pr-read.js). gh is a stand-in on PATH that serves
+// answers in GitHub's shapes (exit 1 with the whole body for an answer with `errors`) and writes
+// down every call's arguments and the token it was given, so a case can show no token ever is an
+// argument. Accounts, tokens, repositories and titles are made up.
+import "../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../tools/temp-dir.mjs";
+import { execFile } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import { readPrs, keepPrs, prsDue, PR_LIST_MS, PR_LIST_STUCK_MS } from "./pr-read.js";
+import { prModel } from "../domain/pr-list.js";
+
+const tmp = tempDir("pr-read-");
+const bin = join(tmp, "bin"), fake = join(tmp, "fake-gh.mjs"), file = join(tmp, "scenario.json");
+mkdirSync(bin);
+writeFileSync(fake, `
+import { readFileSync, appendFileSync } from "node:fs";
+const scenario = JSON.parse(readFileSync(process.env.FAKE_GH, "utf8"));
+const args = process.argv.slice(2);
+const token = process.env.GH_TOKEN || null;
+appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, token }) + "\\n");
+const answer = ({ code = 0, stdout = "", stderr = "" }) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exitCode = code; };
+const tokens = scenario.tokens;
+if (args[0] === "auth" && args[1] === "token") {
+  const given = tokens[args[args.indexOf("--user") + 1]];
+  answer(given ? { stdout: given + "\\n" } : { code: 1, stderr: "no oauth token found\\n" });
+} else if (args[0] === "auth" && args[1] === "status") {
+  answer(scenario.status);
+} else if (args[0] === "api" && args[1] === "graphql") {
+  const who = Object.keys(tokens).find((login) => tokens[login] === token);
+  answer(scenario.api[who] ?? { code: 1, stderr: "stand-in: no answer\\n" });
+} else answer({ code: 1, stderr: "stand-in: unknown command\\n" });
+`);
+writeFileSync(join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+chmodSync(join(bin, "gh"), 0o755);
+
+const TOKENS = { "octo-home": "gho_FAKEHOMETOKEN1111", "octo-work": "gho_FAKEWORKTOKEN0000" };
+const account = (login, active) => ({ state: "success", active, host: "github.com", login });
+const hosts = (...accounts) => ({ code: 0, stdout: JSON.stringify({ hosts: accounts.length ? { "github.com": accounts } : {} }) });
+const TWO = hosts(account("octo-work", false), account("octo-home", true));
+
+let calls = [], log = "", runs = 0, going = 0, most = 0;
+const execWith = (path) => (cmd, args = [], options = {}) => new Promise((resolve, reject) => {
+  calls.push([cmd, ...args]);
+  most = Math.max(most, ++going);
+  execFile(cmd, args, { env: { ...process.env, PATH: path, GH_TOKEN: "", FAKE_GH: file, FAKE_GH_LOG: log }, timeout: options.timeout }, (err, stdout, stderr) => {
+    going--;
+    if (err && typeof err.code !== "number") return reject(err);
+    resolve({ code: err ? err.code : 0, stdout, stderr });
+  });
+});
+const exec = execWith(`${bin}:/usr/bin:/bin`);
+function scenario(api, status = TWO, tokens = TOKENS) {
+  writeFileSync(file, JSON.stringify({ api, status, tokens }));
+  log = join(tmp, `gh-${++runs}.log`);
+  writeFileSync(log, "");
+  calls = [];
+  most = going = 0;
+}
+const ghCalls = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const queries = () => ghCalls().filter((one) => one.args[0] === "api").map((one) => one.args.find((a) => a.startsWith("query=")));
+let now = 1000000;
+const read = (options, run = exec) => readPrs({ exec: run, now: () => now }, options);
+
+// ---- GitHub's answers
+const node = (number, more = {}) => ({
+  number, title: `change ${number}`, url: `https://github.com/octo-org/demo/pull/${number}`, isDraft: false,
+  updatedAt: "2026-03-20T10:00:00Z", headRefName: "topic", headRefOid: "a".repeat(40), baseRefName: "main", isCrossRepository: false,
+  repository: { nameWithOwner: "octo-org/demo" }, author: { login: "octo-home", __typename: "User" }, reviewDecision: "APPROVED",
+  mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+  latestReviews: { nodes: [{ state: "APPROVED", author: { login: "someone" } }] },
+  reviewThreads: { totalCount: 0, nodes: [] }, ...more,
+});
+const found = (nodes = [], issueCount = nodes.length) => ({ issueCount, nodes });
+const data = (lists = {}) => ({ mine: found(), direct: found(), assigned: found(), requested: found(), reviewed: found(), ...lists });
+const ok = (lists) => ({ code: 0, stdout: JSON.stringify({ data: data(lists) }) });
+const withErrors = (body) => ({ code: 1, stdout: JSON.stringify(body), stderr: `gh: ${body.errors[0].message}\n` });
+const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
+
+// ---- two accounts: one request each, at once, with its own token and never as an argument
+{
+  scenario({ "octo-home": ok({ mine: found([node(1)]) }), "octo-work": ok({ direct: found([node(2, { author: { login: "someone", __typename: "User" } })]) }) });
+  const got = await read({ full: false });
+  assert.deepEqual([got.kind, got.full, got.at], ["read", false, now]);
+  assert.deepEqual(got.accounts.map((a) => [a.login, a.ok, a.partial]), [["octo-home", true, undefined], ["octo-work", true, undefined]], "the active account first");
+  assert.deepEqual(Object.keys(got.accounts[0].lists), ["mine", "direct", "assigned"]);
+  assert.deepEqual(got.accounts[0].lists.mine, { total: 1, prs: [{
+    url: "https://github.com/octo-org/demo/pull/1", number: 1, repo: "octo-org/demo", title: "change 1", branch: "topic", head: "a".repeat(40),
+    base: "main", fork: false, draft: false, updatedAt: "2026-03-20T10:00:00Z", author: { login: "octo-home", bot: false },
+    review: "APPROVED", mergeable: "MERGEABLE", mergeState: "CLEAN", ci: "pass", reviews: [{ login: "someone", state: "APPROVED" }],
+    threads: { open: 0, whole: true },
+  }] });
+  assert.equal(got.accounts[1].lists.direct.prs[0].threads, null, "no threads on other people's lists");
+
+  const api = ghCalls().filter((one) => one.args[0] === "api");
+  assert.equal(api.length, 2);
+  assert.deepEqual(api.map((one) => one.token).sort(), Object.values(TOKENS).sort());
+  for (const one of api) assert.deepEqual(one.args.slice(0, 4), ["api", "graphql", "--hostname", "github.com"]);
+  for (const one of ghCalls()) for (const token of Object.values(TOKENS)) assert.ok(!one.args.some((a) => a.includes(token)), "gh's arguments hold no token");
+  for (const call of calls) for (const token of Object.values(TOKENS)) assert.ok(!call.some((a) => a.includes(token)), "no exec argument holds a token");
+  assert.ok(!ghCalls().some((one) => one.args[1] === "switch"), "the active account is never switched");
+  assert.equal(most, 2, "the accounts are read at once");
+
+  const [query] = queries();
+  for (const search of [
+    "is:pr is:open author:@me archived:false sort:updated-desc",
+    "is:pr is:open user-review-requested:@me archived:false sort:updated-desc",
+    "is:pr is:open assignee:@me -author:@me archived:false sort:updated-desc",
+  ]) assert.ok(query.includes(`search(query: "${search}", type: ISSUE, first: 50)`), search);
+  assert.equal(query.split("search(").length - 1, 3);
+  assert.equal(query.split("reviewThreads(first: 100)").length - 1, 1, "threads are asked of one search");
+  assert.ok(query.indexOf("reviewThreads") < query.indexOf("direct:"), "the user's own");
+
+  // A full read adds the team requests and the reviewed ones.
+  scenario({ "octo-home": ok(), "octo-work": ok() });
+  const full = await read({ full: true });
+  assert.deepEqual(Object.keys(full.accounts[0].lists), ["mine", "direct", "assigned", "requested", "reviewed"]);
+  for (const search of [
+    "is:pr is:open review-requested:@me archived:false sort:updated-desc",
+    "is:pr is:open reviewed-by:@me -author:@me archived:false sort:updated-desc",
+  ]) assert.ok(queries()[0].includes(search), search);
+  assert.equal(queries()[0].split("reviewThreads").length - 1, 1);
+}
+
+// ---- no gh, no account, and failures: each its own value
+{
+  scenario({}, hosts());
+  assert.deepEqual(await read(), { kind: "signedOut", at: now });
+  assert.deepEqual(await read({}, execWith("/usr/bin:/bin")), { kind: "noGh", at: now });
+  scenario({}, { code: 1, stderr: "unknown flag: --json\n" });
+  assert.deepEqual(await read(), { kind: "failed", detail: "unknown flag: --json", at: now });
+  assert.deepEqual(await read({}, async () => { throw new Error("cannot run sh"); }), { kind: "failed", detail: "cannot run sh", at: now });
+}
+// One account fails: the other's pull requests are shown, the failed one with its words.
+{
+  scenario({ "octo-home": ok({ mine: found([node(1)]) }), "octo-work": BAD });
+  const got = await read();
+  assert.deepEqual(got.accounts[1], { login: "octo-work", ok: false, detail: "gh: Bad credentials (HTTP 401)" });
+  const m = prModel(keepPrs(null, got), { hidden: {}, account: null, now });
+  assert.deepEqual([m.state, m.turn, m.stale], ["shown", 1, true]);
+  assert.deepEqual(m.accounts.map((a) => [a.login, a.failed]), [["octo-home", null], ["octo-work", "gh: Bad credentials (HTTP 401)"]]);
+}
+// Every account fails: a failure, not a list of none. So is an account without a token.
+{
+  scenario({ "octo-home": BAD }, TWO, { "octo-home": TOKENS["octo-home"] });
+  const got = await read();
+  assert.deepEqual(got.accounts.map((a) => [a.ok, a.detail]), [[false, "gh: Bad credentials (HTTP 401)"], [false, "no oauth token found"]]);
+  const m = prModel(keepPrs(null, got), { hidden: {}, account: null, now });
+  assert.deepEqual([m.state, m.detail, m.stale], ["failed", "gh: Bad credentials (HTTP 401)", true]);
+}
+// An answer without data is the account's failure, in GitHub's words.
+for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }, { data: null, errors: [{ message: "API rate limit exceeded" }] }]) {
+  scenario({ "octo-home": withErrors(body), "octo-work": { code: 0, stdout: "<html>" } });
+  const got = await read();
+  assert.deepEqual(got.accounts.map((a) => [a.ok, a.detail]), [[false, "API rate limit exceeded"], [false, "gh api graphql: no data"]]);
+}
+
+// ---- some of the answer missing: what was read, marked as not whole
+{
+  const SSO = "Resource protected by organization SAML enforcement.";
+  const checks = (rollup) => ({ commits: { nodes: [{ commit: { statusCheckRollup: rollup } }] } });
+  scenario({
+    "octo-home": withErrors({
+      data: data({ mine: found([null, node(1, checks(null)), node(2, checks(null))], 3) }),
+      errors: [{ message: SSO, path: ["mine", "nodes", 0] }, { message: "no access", path: ["mine", "nodes", 2, "commits", "nodes", 0, "commit", "statusCheckRollup"] }],
+    }),
+    // A node GitHub leaves out without a word is missing all the same.
+    "octo-work": ok({ direct: found([null, node(3)]) }),
+  });
+  const got = await read();
+  const [home, work] = got.accounts;
+  assert.deepEqual([home.ok, home.partial, home.lists.mine.total], [true, SSO, 3]);
+  assert.deepEqual(home.lists.mine.prs.map((p) => [p.number, p.ci]), [[1, "none"], [2, null]], "no checks, and checks not read");
+  assert.deepEqual([work.ok, work.partial, work.lists.direct.prs.length], [true, "Some pull requests couldn't be read", 1]);
+  const kept = keepPrs(null, got);
+  assert.deepEqual(kept.accounts.map((a) => a.failed), [SSO, "Some pull requests couldn't be read"]);
+  assert.equal(prModel(kept, { hidden: {}, account: null, now }).stale, true);
+}
+// Nodes without a github.com address are never listed: the address is opened.
+{
+  scenario({ "octo-home": ok({ mine: found([node(1, { url: "https://example.com/pull/1" }), {}]) }), "octo-work": ok() });
+  assert.deepEqual((await read()).accounts[0].lists.mine.prs, []);
+}
+// What the fields say: threads left and not all read, a bot, a deleted author.
+{
+  const threads = (totalCount, ...resolved) => ({ reviewThreads: { totalCount, nodes: resolved.map((isResolved) => ({ isResolved })) } });
+  scenario({
+    "octo-home": ok({
+      mine: found([node(1, threads(3, true, false, false)), node(2, threads(101, true)), node(3, { reviewThreads: null })]),
+      direct: found([node(4, { author: { login: "helper", __typename: "Bot" } }), node(5, { author: null })]),
+    }),
+    "octo-work": ok(),
+  });
+  const { mine, direct } = (await read()).accounts[0].lists;
+  assert.deepEqual(mine.prs.map((p) => p.threads), [{ open: 2, whole: true }, { open: 0, whole: false }, null]);
+  assert.deepEqual(direct.prs.map((p) => p.author), [{ login: "helper", bot: true }, { login: "ghost", bot: false }]);
+}
+// Past 50: the count GitHub gives is kept with the 50 read.
+{
+  scenario({ "octo-home": ok({ mine: found(Array.from({ length: 50 }, (_, i) => node(i + 1)), 73) }), "octo-work": ok() });
+  const kept = keepPrs(null, await read());
+  assert.deepEqual([kept.accounts[0].lists.mine.total, kept.accounts[0].lists.mine.prs.length], [73, 50]);
+  const waiting = prModel(kept, { hidden: {}, account: null, now }).groups.find((g) => g.id === "waiting");
+  assert.deepEqual([waiting.more, waiting.count], [23, 23]);
+}
+
+// ---- what is kept from read to read
+{
+  const unknown = { mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" };
+  scenario({
+    "octo-home": ok({ mine: found([node(1), node(2)]), requested: found([node(3)]), reviewed: found([node(4)]) }),
+    "octo-work": ok({ mine: found([node(5)]) }),
+  });
+  const first = keepPrs(null, await read({ full: true }));
+  // GitHub still working out the merge: the same head's answer stands, a new head's doesn't.
+  scenario({ "octo-home": ok({ mine: found([node(1, unknown), node(2, { ...unknown, headRefOid: "b".repeat(40) })]) }), "octo-work": BAD });
+  now += PR_LIST_MS;
+  const next = keepPrs(first, await read({ full: false }));
+  const [home, work] = next.accounts;
+  assert.deepEqual(home.lists.mine.prs.map((p) => [p.mergeable, p.mergeState]), [["MERGEABLE", "CLEAN"], ["UNKNOWN", "UNKNOWN"]]);
+  assert.deepEqual([home.lists.requested.prs.length, home.lists.reviewed.prs.length, home.failed], [1, 1, null], "a short read leaves the others");
+  assert.deepEqual([work.failed, work.lists.mine.prs[0].number], ["gh: Bad credentials (HTTP 401)", 5], "a failed account keeps what was read");
+  assert.equal(next.at, now);
+  // The kept answer stands through more than one UNKNOWN.
+  scenario({ "octo-home": ok({ mine: found([node(1, unknown)]) }), "octo-work": ok() });
+  assert.equal(keepPrs(next, await read()).accounts[0].lists.mine.prs[0].mergeState, "CLEAN");
+  // A full read replaces the others too.
+  scenario({ "octo-home": ok(), "octo-work": ok() });
+  assert.deepEqual(keepPrs(next, await read({ full: true })).accounts[0].lists.requested, { total: 0, prs: [] });
+  // A list answered in part stays marked while it is kept.
+  scenario({ "octo-home": ok({ requested: found([null]) }), "octo-work": ok() });
+  const part = keepPrs(first, await read({ full: true }));
+  scenario({ "octo-home": ok(), "octo-work": ok() });
+  const after = keepPrs(part, await read({ full: false }));
+  assert.deepEqual([after.accounts[0].failed, after.accounts[0].lists.requested.partial], [null, true]);
+
+  // The whole read failing keeps every account's lists, each marked: never a count of 0.
+  scenario({}, { code: 1, stderr: "no network\n" });
+  const down = keepPrs(first, await read());
+  assert.deepEqual(down.accounts.map((a) => [a.login, a.failed, a.lists.mine.prs.length]), [["octo-home", "no network", 2], ["octo-work", "no network", 1]]);
+  const m = prModel(down, { hidden: {}, account: null, now });
+  assert.deepEqual([m.state, m.turn, m.stale], ["shown", 3, true]);
+  // A signed-out account is left out, and with none signed in nothing is kept.
+  scenario({ "octo-home": ok() }, hosts(account("octo-home", true)));
+  assert.deepEqual(keepPrs(first, await read()).accounts.map((a) => a.login), ["octo-home"]);
+  scenario({}, hosts());
+  assert.deepEqual(keepPrs(first, await read()), { kind: "signedOut", at: now, failed: null, accounts: [] });
+}
+
+// ---- when to read
+{
+  const kept = { kind: "noGh", at: 1000, failed: null, accounts: [] };
+  assert.equal(prsDue(null, 0, null), true, "nothing read: at once");
+  assert.equal(prsDue(kept, 1000 + PR_LIST_MS - 5000, null), false);
+  assert.equal(prsDue(kept, 1000 + PR_LIST_MS, null), true);
+  assert.equal(prsDue(null, 2000, 1500), false, "not while a read goes");
+  assert.equal(prsDue(null, 1500 + PR_LIST_STUCK_MS, 1500), true, "a read going too long is given up");
+}
+
+console.log("ok");
