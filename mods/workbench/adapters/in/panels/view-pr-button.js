@@ -21,14 +21,13 @@ import { pressSpot, widgetBlockWidth, zoomOf, TAB_BAND, GIT_BUTTON } from "../lo
 import { PR_POPUP, prFace, faceWidth, isNarrow } from "../logic/pr-rows.js";
 import { STATUS_ICONS } from "../logic/status-face.js";
 import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prModelNow, prReadDue, prUnread, readPrList, readingAll, loadPrChoices, choicesKnown, savePrChoices, prUnsaved } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
 import { MOD, tip, notify, sentence } from "../shared/ui.js";
 
 // How often the copy looks whether a read is due and whether what it shows changed, ms.
 const TICK_MS = 5000;
-// ms after the copy starts: choices still unread at the first, and pull requests at the second (gh
-// takes seconds), are read again once.
-const FIRST_LOOK = 6000, LATE_READ = 15000;
+// ms after the copy starts: pull requests still unread then are read again once (gh takes seconds).
+const LATE_READ = 15000;
 // The layout block install.mjs gives the button, sized to it, and its padding each side.
 const BLOCK_ID = "git-pr-button";
 const PAD = 2;
@@ -41,7 +40,7 @@ export class PrButton {
     this.host = host;
     this.drawn = null; // the face last drawn, as JSON: a tick draws again only when it differs
     this.presses = popupPress();
-    this.open = false; // its popup is open
+    this.copy = prCopy();
     this.begun = false; // begin() ran
     this.starting = oneTimer();
   }
@@ -52,10 +51,7 @@ export class PrButton {
   begin(cx) {
     if (this.begun) return;
     this.begun = true;
-    // The settings file first and apart from GitHub's answer, so what was hidden is known when the
-    // number comes.
-    each(() => this.look(cx), () => this.tick(cx),
-      () => cx.timer.after(FIRST_LOOK, (cx) => { if (!choicesKnown()) this.look(cx); }),
+    each(() => this.tick(cx),
       () => cx.timer.after(LATE_READ, (cx) => { if (prUnread() && window()?.visible) this.read(cx, false); }));
   }
 
@@ -68,15 +64,19 @@ export class PrButton {
 
   tick(cx) {
     if (!this.begun) { this.begin(cx); return; }
+    // The settings file first and apart from GitHub's answer, so what was hidden is known when the
+    // number comes.
+    if (choicesDue(Date.now())) each(() => this.look(cx));
     if (!window()?.visible) return;
-    if (prReadDue(Date.now())) this.read(cx, false);
+    if (prReadDue(Date.now(), this.copy)) this.read(cx, false);
     // Left by a read that found hidden pull requests gone, or by a save its copy didn't finish.
     if (prUnsaved()) each(() => this.save(cx));
     this.redraw(cx);
   }
 
+  // A read of everything that goes brings all the others would.
   read(cx, full) {
-    if (full && readingAll(Date.now())) return;
+    if (readingAll(Date.now(), this.copy)) return;
     each(() => cx.spawn(async (cx) => {
       await readPrList({ full });
       if (prUnsaved()) this.save(cx);
@@ -113,13 +113,12 @@ export class PrButton {
 
   // A press on the button: opens the popup and reads everything again, or is the press that closes it.
   press(e, cx) {
-    if (!this.presses.opens()) return;
+    if (!this.presses.opens()) { cx.notify(); return; }
     const { host } = this, key = popupKey(), answer = host.bus.wait(key), shown = this.presses.opened();
     const at = pressSpot(e, { width: PR_POPUP.width * zoomOf(settings()), right: (origin) => host.popupRight?.(origin) });
     openOverlay({ mod: MOD, kind: "popup", ...PR_POPUP, ...(at ? { at } : {}), props: { view: "pr-popup", key, lang: host.lang, owner: host.bus.id } });
-    this.open = true;
     this.read(cx, true);
-    const closed = () => { this.open = false; this.presses.closed(shown); };
+    const closed = () => this.presses.closed(shown);
     spawnOrUndo(cx, closed, async (cx) => {
       let pick = null;
       try { pick = await answer; } finally { closed(); }
@@ -140,11 +139,11 @@ export class PrButton {
   render(cx, { tight = false } = {}) {
     this.tight = tight;
     if (!this.begun) this.starting.after(cx, 0, (cx) => this.begin(cx));
-    const t = theme(), face = this.face(tight), b = GIT_BUTTON;
+    const t = theme(), face = this.face(tight), b = GIT_BUTTON, open = this.presses.showing();
     this.drawn = JSON.stringify(face);
     if (!face) return div().id("pr-button-none");
     return h_flex().id("git-pr-button").h(b.height).px(b.pad).gap(b.gap).flex_none().items_center().rounded(b.rounded).text_size(b.text)
-      .text_color(this.open ? t.foreground : t.muted).when(this.open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .text_color(open ? t.foreground : t.muted).when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
       // With no number to dim, the button itself says that the read failed.
       .when(face.dim && !face.count, (el) => el.opacity(DIM))
       .map((el) => tip(el, face.tip, "git-pr-button"))
@@ -181,8 +180,8 @@ export default class PrButtonBlock {
 
   // The popup keeps inside the block's right edge. origin: the button's top left, PAD in from the
   // block's left edge. The width is the one fit() gave the block, as a size watch on the strip
-  // would stop the window drag there.
-  popupRight(origin) { return this.fitted ? origin.x - PAD + this.fitted : undefined; }
+  // would stop the window drag there. That and PAD are layout px, the origin window px.
+  popupRight(origin) { return this.fitted ? origin.x + (this.fitted - PAD) * zoomOf(settings()) : undefined; }
 
   render(cx) {
     if (this.unset.length) this.resetting.after(cx, 0, (cx) => this.startTimers(cx, this.unset.splice(0)));
@@ -196,9 +195,10 @@ export default class PrButtonBlock {
           .child(this.button.render(cx))));
   }
 
-  // The layout block to the button's width plus the padding; asked only when that changes.
+  // The layout block to the button's width plus the padding; asked only when that changes. content:
+  // as measured, in window px, of which a layout px is Herdr's zoom many.
   fit(content) {
-    const px = widgetBlockWidth(content, this.fitted ?? null, PAD);
+    const px = widgetBlockWidth(content / zoomOf(settings()), this.fitted ?? null, PAD);
     if (px === null) return;
     this.fitted = px;
     run("layout.resize", { id: BLOCK_ID, px });

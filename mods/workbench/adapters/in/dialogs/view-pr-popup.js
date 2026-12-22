@@ -18,18 +18,17 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, settings, window, closeOverlay } from "herdr";
 import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import {
-  PR_POPUP, HEAD_H, STRIP_H, TITLE, REASON_COLORS, reasonText, ageOf, rowTip, failedText,
-  prLines, linesView, lineTop, revealLine, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
+  PR_POPUP, HEAD_H, STRIP_H, TITLE, COLUMNS, REASON_COLORS, reasonText, ageOf, rowTip, failedText,
+  insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
 } from "../logic/pr-rows.js";
 import { STATUS_ICONS, CI_ICONS, CI_COLORS, CI_WORDS, clock } from "../logic/status-face.js";
 import { menuWidth, zoomOf } from "../logic/ui-size.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prPartial, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
 import { answerMenu, broadcast, darkLook, iconButton, menuMetrics, notice, notify, takeEscape, tip, uiGlyph } from "../shared/ui.js";
 
 // How often the popup looks whether what it shows changed, ms, and how often an age may.
 const TICK_MS = 500, MINUTE = 60000;
-// Px: the side padding, where a group's name and a row's text start, a row's columns.
-const PAD = 14, INDENT = 26, REASON_MAX = 170, AGE_W = 44, MORE_W = 22, CI_ICON = 14;
+const PAD = COLUMNS.pad, INDENT = COLUMNS.indent, ICON = COLUMNS.ci; // px
 const TEXT = 12.8, SMALL = 11.5;
 const MENU_X = 54; // where the account menu starts
 const FAINT = 0.55; // the checks of another person's pull request
@@ -45,33 +44,52 @@ export default class PrPopup {
     this.over = null; // the key of the row under the pointer
     this.menu = null; // { kind: "accounts" | "row", items, at, spot, width }
     this.scroll = 0;
-    this.wheelDrag = null; // the thumb held: { y, scroll }
+    this.thumb = null; // the thumb held: { y, scroll, per }, from where and list px a window px of it
     this.answered = false;
-    this.seen = null; // what the last render was made from (stamp)
+    this.looked = null; // what the popup shows (look)
+    this.stale = false; // the person changed something since `looked` was made
     this.handle = cx.focus_handle();
     this.handle.focus();
-    cx.timer.every(TICK_MS, (cx) => { if (window()?.visible && this.stamp() !== this.seen) cx.notify(); });
+    cx.timer.every(TICK_MS, (cx) => { if (window()?.visible && !this.menu && this.stamp() !== this.looked?.stamp) cx.notify(); });
   }
 
   // What changes the popup when nobody touches it: a read or a save, and an age.
   stamp() { return `${prRevision()} ${readingAll(Date.now())} ${Math.floor(Date.now() / MINUTE)}`; }
 
-  // Everything a render needs, worked out once for a stamp and what the person did since (touch).
+  // Everything a render needs. Only a render takes up what was read since (render): what a press or
+  // a key acts on is what the popup shows.
   look() {
-    const stamp = this.stamp();
-    if (this.looked?.stamp === stamp) return this.looked;
+    if (this.looked && !this.stale) return this.looked;
+    const before = this.looked;
+    this.looked = this.work();
+    this.stale = false;
+    if (before) this.follow(before);
+    return this.looked;
+  }
+
+  work() {
     const now = Date.now(), { account, folded } = prChoices();
     const model = prModelNow(now, account);
     // One account shows no login, so no choice of one either.
     const many = model.accounts.length > 1, only = many && model.accounts.some((one) => one.login === account) ? account : null;
-    const partial = prPartial();
-    const lines = prLines(model, { folded, whole: this.whole, partial, t: this.t });
-    const failed = model.state === "shown" ? failedText(model.accounts, this.t) : "";
-    this.looked = { stamp, now, model, many, only, folded, lines, failed, reading: readingAll(now), at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
-    return this.looked;
+    const lines = prLines(model, { folded, whole: this.whole, t: this.t }), reading = readingAll(now);
+    const instead = insteadOf(model, { only, reading, t: this.t });
+    // The accounts that failed: the words in the list's place name them already.
+    const failed = instead ? "" : failedText(model.accounts, this.t);
+    return { stamp: this.stamp(), now, model, many, only, folded, lines, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
   }
 
-  touch(cx) { this.looked = null; cx.notify(); }
+  // Other lines came in place of `before`'s: the keyboard's line stays in view if it was, and one
+  // that is gone hands the keyboard to the line now nearest its place.
+  follow(before) {
+    const was = before.lines.findIndex((line) => line.key === this.at);
+    if (was < 0) return;
+    const { lines } = this.looked, shown = lineShown(before.lines, was, this.scroll, before.room);
+    if (this.index() < 0) this.at = lines[lineNear(lines, was)]?.key ?? null;
+    if (shown) this.reveal();
+  }
+
+  touch(cx) { this.stale = true; cx.notify(); }
 
   // A choice: shown at once here and on the button, saved by the button's copy.
   choose(change, cx) {
@@ -88,7 +106,11 @@ export default class PrPopup {
     answerMenu(this.bus, this.key, value);
   }
 
-  close() { this.answer(null); }
+  // The app keeps a closed popup's objects (let-go.js): the list goes here.
+  close() {
+    this.answer(null);
+    this.looked = this.menu = null;
+  }
 
   // Opens an address in the browser and closes the popup. A command is the button's copy's to run
   // (it outlives the popup); the window's own opener wants the press itself.
@@ -161,6 +183,17 @@ export default class PrPopup {
     if (this.scroll !== before) cx.notify();
   }
 
+  // The thumb held at the pointer. per: list px a window px of its way. Where that changed under it,
+  // as a read brought other lines, it is held anew from there; with no button down it was let go
+  // outside the list, which isn't told.
+  hold(e, per) { this.thumb = { y: e.position.y, scroll: this.scroll, per }; }
+  drag(e, per, cx) {
+    if (!this.thumb) return;
+    if (e.pressed_button !== "left") this.thumb = null;
+    else if (this.thumb.per !== per) this.hold(e, per);
+    else this.scrollTo(this.thumb.scroll + (e.position.y - this.thumb.y) * per, cx);
+  }
+
   // The pointer came onto a row or left it. A leave told after another row was entered changes nothing.
   hover(key, over, cx) {
     const next = over ? key : this.over === key ? null : this.over;
@@ -190,11 +223,13 @@ export default class PrPopup {
     this.menu.at = Math.max(0, items.findIndex((item) => item.checked));
   }
 
-  // e: the press on the row, or null for its … button, whose menu hangs under it.
-  rowMenu(line, e, cx) {
-    const { lines, room, failed } = this.look(), { row } = line;
-    this.at = line.key;
-    const top = HEAD_H + (failed ? STRIP_H : 0) + lineTop(lines, lines.indexOf(line)) - linesView(lines, this.scroll, room).scroll;
+  // key: the row's line. e: the press on the row, or null for its … button, whose menu hangs under it.
+  rowMenu(key, e, cx) {
+    const { lines, room, failed } = this.look(), i = lines.findIndex((one) => one.key === key);
+    if (i < 0) return;
+    const line = lines[i], { row } = line;
+    this.at = key;
+    const top = HEAD_H + (failed ? STRIP_H : 0) + lineTop(lines, i) - linesView(lines, this.scroll, room).scroll;
     // A press is in window px, the popup's own px are Herdr's zoom times smaller.
     const zoom = zoomOf(settings()), local = e?.local_position;
     const spot = local ? { x: local.x / zoom, y: top + local.y / zoom } : { x: PR_POPUP.width, y: top + line.height - 8, above: top + 8 };
@@ -231,8 +266,10 @@ export default class PrPopup {
     else if (e.key === "right") this.sideways(true, cx);
     else if (e.key === "space") this.widen(cx);
     else if (e.key === "enter") {
-      const line = this.look().lines[this.index()];
-      if (line) this.act(line, cx);
+      const { lines, room } = this.look(), i = this.index();
+      // A line out of view is shown first: nobody opens what they don't see.
+      if (i >= 0 && lineShown(lines, i, this.scroll, room)) this.act(lines[i], cx);
+      else this.reveal();
     } else if (e.key === "escape") closeOverlay(this.overlay);
     else return;
     cx.stop_propagation();
@@ -240,8 +277,9 @@ export default class PrPopup {
   }
 
   render() {
+    // An open menu is of a row where it stands: what was read since waits until it shut.
+    if (!this.menu && this.looked?.stamp !== this.stamp()) this.stale = true;
     const looked = this.look();
-    this.seen = looked.stamp;
     const view = linesView(looked.lines, this.scroll, looked.room);
     this.scroll = view.scroll;
     return prPopupElement(theme(), { ...looked, view, on: this.at, over: this.over, menu: this.menu }, this.t, this)
@@ -265,7 +303,7 @@ export function prPopupElement(t, shown, words, does) {
 function headElement(t, { model, many, only, at, reading, menu }, words, does) {
   const dark = darkLook(t.popover);
   return h_flex().id("pr-head").h(HEAD_H).flex_none().pl(PAD).pr(8).gap(8).items_center().border_b(1).border_color(t.border)
-    .child(svg(STATUS_ICONS.pr).size(CI_ICON).flex_none().text_color(t.accent))
+    .child(svg(STATUS_ICONS.pr).size(ICON).flex_none().text_color(t.accent))
     .child(div().flex_none().font_semibold().child(words("prs.button")))
     .when(many, (el) => el.child(h_flex().id("pr-account").h(22).px(4).gap(3).min_w(0).items_center().rounded(5).text_color(t.accent).cursor_pointer()
       .when(menu?.kind === "accounts", (one) => one.bg(t.selected)).hover((s) => s.bg(t.hover))
@@ -279,28 +317,22 @@ function headElement(t, { model, many, only, at, reading, menu }, words, does) {
     .child(iconButton("pr-close", "x", t, { title: menu ? null : words("prs.close"), onClick: () => closeOverlay(does.overlay) }));
 }
 
-// The list, or the words in its place: nothing read yet, no gh or account, a read that failed with
-// nothing from before, nothing open.
+// The list, or the words in its place (pr-rows.js insteadOf).
 function bodyElement(t, shown, words, does) {
-  const { model, lines } = shown;
-  if (model.state === "unread") return notice(words("prs.reading"), t, { busy: true });
-  if (model.state === "noGh") return notice(words("status.prNoGh"), t);
-  if (model.state === "signedOut") return notice(words("status.prSignedOut"), t);
-  if (model.state === "failed") return notice(words("prs.failed", { detail: model.detail ?? "" }), t);
-  if (!lines.some((line) => line.kind !== "empty" && line.key !== "group:turn")) return notice(words(shown.reading ? "prs.reading" : "prs.nothing"), t, { busy: shown.reading });
-  const { view, room } = shown;
+  const { lines, instead, view, room } = shown;
+  if (instead) return notice(instead.text, t, { busy: instead.busy });
   const thumb = view.limit > 0 ? Math.max(24, (room * room) / view.total) : 0, travel = Math.max(1, room - thumb);
+  // The pointer is told of in window px, Herdr's zoom many to one of the popup's own.
+  const per = view.limit / travel / zoomOf(settings());
   return div().id("pr-list").relative().size_full().overflow_hidden()
     .on_scroll_wheel((e, cx) => { if (!shown.menu) does.scrollTo(does.scroll - e.delta.y, cx); })
     // The thumb is dragged from the whole list's box, as shared/windowed-list.js drags its own.
-    .on_mouse_move((e, cx) => { if (does.wheelDrag) does.scrollTo(does.wheelDrag.scroll + ((e.position.y - does.wheelDrag.y) * view.limit) / travel, cx); })
-    .on_mouse_up("left", () => { does.wheelDrag = null; })
-    .on_mouse_down("left", () => { does.wheelDrag = null; })
-    .on_mouse_down_out(() => { does.wheelDrag = null; })
+    .on_mouse_move((e, cx) => does.drag(e, per, cx))
+    .on_mouse_up("left", () => { does.thumb = null; })
     .child(v_flex().absolute().top(view.top).left(0).w_full()
       .children(lines.slice(view.from, view.to).map((line, i) => lineElement(t, line, view.from + i, shown, words, does))))
     .when(thumb > 0, (el) => el.child(div().id("pr-thumb").absolute().right(1).w(5).rounded(3).h(thumb).top((travel * view.scroll) / view.limit).bg(t.border).hover((s) => s.bg(t.muted))
-      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); does.wheelDrag = { y: e.position.y, scroll: does.scroll }; })));
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); does.hold(e, per); })));
 }
 
 function lineElement(t, line, i, shown, words, does) {
@@ -326,24 +358,24 @@ function prElement(t, { key, row, whole, height }, i, shown, words, does) {
   const { menu, many, now } = shown, line = shown.lines[i];
   const reason = reasonText(row.reason, words), near = !menu && (shown.over === key || shown.on === key);
   const who = row.mine ? (many ? row.login : "") : `@${row.author.login}`;
-  const el = h_flex().id(`pr-row-${i}`).h(height).w_full().flex_none().pl(INDENT).pr(PAD).gap(8).items_center().cursor_pointer()
+  const el = h_flex().id(`pr-row-${i}`).h(height).w_full().flex_none().pl(INDENT).pr(PAD).gap(COLUMNS.gap).items_center().cursor_pointer()
     .when(key === shown.on, (one) => one.bg(t.selected)).when(!menu, (one) => one.hover((s) => s.bg(t.hover)))
     .on_hover((over, cx) => does.hover(key, over, cx))
     .on_click((_e, cx) => does.act(line, cx))
-    .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); does.rowMenu(line, e, cx); });
+    .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); does.rowMenu(key, e, cx); });
   return tip(el, menu ? null : rowTip(row, words), `pr-row-${i}`)
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().id("pr-title").min_w(0).font_medium().map((one) => (whole ? one.whitespace_normal().line_height(TITLE.line) : one.truncate())).child(row.title))
       .child(h_flex().min_w(0).gap(6).text_size(SMALL).text_color(t.muted).overflow_hidden()
         .child(div().flex_none().child(`${row.repo} #${row.number}`))
         .when(Boolean(who), (one) => one.child(div().id("pr-who").min_w(0).truncate().text_color(row.mine ? t.accent : t.muted).child(who)))))
-    .child(div().id("pr-more").size(MORE_W).flex_none().flex().items_center().justify_center().rounded(5)
-      .when(near, (one) => tip(one, words("prs.menu"), `pr-more-${i}`).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.rowMenu(line, null, cx); })
+    .child(div().id("pr-more").size(COLUMNS.more).flex_none().flex().items_center().justify_center().rounded(5)
+      .when(near, (one) => tip(one, words("prs.menu"), `pr-more-${i}`).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.rowMenu(key, null, cx); })
         .child(uiGlyph("more", { dark: darkLook(t.popover) }))))
-    .when(Boolean(reason), (one) => one.child(div().id("pr-reason").flex_none().max_w(REASON_MAX).truncate().text_color(t[REASON_COLORS[row.tone]] ?? t.muted).child(reason)))
-    .child(div().size(CI_ICON).flex_none().when(row.ci !== null, (one) => one.child(tip(div().id(`pr-ci-${i}`).size(CI_ICON), menu ? null : words(CI_WORDS[row.ci]))
-      .child(svg(CI_ICONS[row.ci]).size(CI_ICON).text_color(t[CI_COLORS[row.ci]]).when(!row.mine, (icon) => icon.opacity(FAINT))))))
-    .child(h_flex().w(AGE_W).flex_none().justify_end().text_color(t.muted).child(ageOf(row.updatedAt, now, words)));
+    .when(Boolean(reason), (one) => one.child(div().id("pr-reason").flex_none().max_w(COLUMNS.reason).truncate().text_color(t[REASON_COLORS[row.tone]] ?? t.muted).child(reason)))
+    .child(div().size(ICON).flex_none().when(row.ci !== null, (one) => one.child(tip(div().id(`pr-ci-${i}`).size(ICON), menu ? null : words(CI_WORDS[row.ci]))
+      .child(svg(CI_ICONS[row.ci]).size(ICON).text_color(t[CI_COLORS[row.ci]]).when(!row.mine, (icon) => icon.opacity(FAINT))))))
+    .child(h_flex().w(COLUMNS.age).flex_none().justify_end().text_color(t.muted).child(ageOf(row.updatedAt, now, words)));
 }
 
 // Under an open menu, over the rest: a press beside the menu shuts it and does nothing else.
