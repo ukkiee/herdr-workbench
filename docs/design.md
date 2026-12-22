@@ -11,7 +11,7 @@ Commit, Reset과 지난 커밋 고치기, 충돌 해결, 비교 화면도 이 �
 cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 새 탭의 편집기 pane, 또는 파일 팝업에
 보여 주고, 편집기 pane의 파일 탭에서 마크다운·svg 원문과 코드를 고쳐 저장한다. 의존성과 빌드 단계가 없는 JS 파일 묶음이다. Git
 화면은 `workbench` 레이아웃 안에서 돌고, 뷰어는 `link_handlers`가 이 mod를 부르는 레이아웃이면 어디서든
-돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `workbench` 레이아웃 맨 아래의 Status bar는 함께 일하는 에이전트(Claude Code, Codex, Pi, omp, OpenCode)의 모델·컨텍스트·캐시·토큰·한도·버전, 포커스된 저장소의 브랜치·앞선·뒤진 커밋·진행 중인 작업·풀 리퀘스트, 이 Mac의 CPU, 메모리, 메모리 압력, 디스크를 보인다. `cmd-k`가 여는 작은 두
+돈다. space가 다른 기계에 있으면 git 명령과 파일 읽기·쓰기를 그 기계에서 한다. `workbench` 레이아웃 맨 아래의 Status bar는 함께 일하는 에이전트(Claude Code, Codex, Pi, omp, OpenCode)의 모델·컨텍스트·캐시·토큰·한도·버전, 포커스된 저장소의 브랜치·보낼·받을 커밋·진행 중인 작업·풀 리퀘스트, 이 Mac의 CPU, 메모리, 메모리 압력, 디스크를 보인다. `cmd-k`가 여는 작은 두
 번째 mod `workbench-commit`(Launcher)이 함께 깔린다.
 
 ## 2. 화면 구성
@@ -67,7 +67,7 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   1~0 번호를 단 팝업.
 - **Status bar** (`view-status-bar.js`): `workbench` 레이아웃 맨 아래 블록 `status-bar`(26px)에 창 폭 전체로 그리는 줄.
   항목 표(`status-items.js`)의 Status item을 Section별로 놓는다: 왼쪽에 Agent와 Git, 오른쪽에 System, 오른쪽 끝에 설정
-  단추. Agent(Active session의 모델, 컨텍스트, 캐시, 토큰, 사용 한도, 버전), Git(포커스된 저장소의 브랜치, 앞선·뒤진 커밋,
+  단추. Agent(Active session의 모델, 컨텍스트, 캐시, 토큰, 사용 한도, 버전), Git(포커스된 저장소의 브랜치, 보낼·받을 커밋,
   진행 중인 작업, 풀 리퀘스트), System(CPU, 메모리, 메모리 압력과 스왑, 디스크) 세 Section을 다 그린다. Git 항목을 누르면
   VCS widget의 팝업이, 풀 리퀘스트 항목을 누르면 브라우저가 열린다. 항목은 아이콘, 값, 몇 항목에는 6칸 미터다. 읽기와 항목
   상태는 `status-read.js`, 그리는 모양은 `status-face.js`가 정한다(4절 "Status bar").
@@ -2153,7 +2153,7 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   읽기(`readHeads`를 태그 없이, `readOperation`), 이 컴퓨터의 git 폴더 감시(`watchSettled`), `changed` 이벤트, 떠난 폴더의
   기억, 팝업과 그 쓰기·대화상자 처리를 그대로 쓴다. 읽기는 `POLL`(10초)마다, 감시가 ref·HEAD·진행 중인 작업의 변화를
   알리면 곧바로다. 다른 기계의 space에서는 git을 그 기계에서 돌리고 감시 없이 `POLL`만 받친다. 항목 상태는 `gitStates`가
-  위젯과 같은 `widgetFace`로 정해, 블록과 Status bar가 다르게 말하지 않는다. 진행 중인 작업이 있으면 브랜치와 앞선·뒤진
+  위젯과 같은 `widgetFace`로 정해, 블록과 Status bar가 다르게 말하지 않는다. 진행 중인 작업이 있으면 브랜치와 보낼·받을
   커밋 자리에 그것 하나를 보인다. 저장소가 아닌 폴더나 닿지 않는 기계(`repoRoot` 실패)는 위젯과 같이 none이고, 읽기
   실패는 git의 첫 줄과 같은 폴더에서 전에 읽은 값을 흐리게 보인다(그 값은 폴더가 바뀌면 버린다). 브랜치와 진행 중인
   작업은 툴팁에 그 전체 이름을 실패 이유 앞에 둔다(`status-face.js`의 `named`). 글은 240px에서 줄어 이름이 잘릴 수 있어서다. 위젯의 값은 공유 상태로

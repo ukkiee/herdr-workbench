@@ -423,7 +423,7 @@ export const ko = {
   "status.item.limits": "사용 한도",
   "status.item.version": "버전",
   "status.item.branch": "브랜치",
-  "status.item.sync": "앞선·뒤진 커밋",
+  "status.item.sync": "보낼·받을 커밋",
   "status.item.operation": "진행 중인 작업",
   "status.item.pr": "풀 리퀘스트",
   "status.item.cpu": "CPU",
