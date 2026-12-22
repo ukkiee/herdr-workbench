@@ -34,7 +34,8 @@ function element(kind, arg) {
       if (k === "map") return (fn) => fn(self);
       if (k === "child") return (c) => { node.children.push(c); return self; };
       if (k === "children") return (cs) => { node.children.push(...cs); return self; };
-      // The handlers of the two buttons are kept apart.
+      // The handlers of the two buttons are kept apart, and those of each action.
+      if (k === "on_action") return (action, fn) => { (node.actions ??= {})[action] = fn; return self; };
       if (k === "on_mouse_down") return (button, fn) => { node.calls[`on_${button}`] = fn; return self; };
       return (...args) => { node.calls[k] = args; return self; };
     },
@@ -151,6 +152,7 @@ function busStandIn() {
   return { id: "bus-1", open: () => waits.size, wait: (key) => new Promise((done) => waits.set(key, done)), answer: (key, value) => { waits.get(key)?.(value); waits.delete(key); } };
 }
 const bus = busStandIn();
+const bound = []; // the app's key bindings
 function host() {
   // refuses: Herdr's limit on outstanding tasks is reached. stopped: the press or key being handled
   // was kept from what lies outside the element that took it.
@@ -162,6 +164,7 @@ function host() {
       if (k === "notify") return () => { h.notified++; };
       if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => task(() => { h.timers.push({ after: ms, fn }); return ANY; }) };
       if (k === "stop_propagation") return () => { h.stopped = true; };
+      if (k === "bind_keys") return (keys) => bound.push(...keys);
       if (k === "write_to_clipboard") return (text) => h.copied.push(text);
       return k === "then" ? undefined : ANY;
     },
@@ -227,10 +230,18 @@ const soon = async () => { for (let i = 0; i < 20; i++) await new Promise((done)
 // Esc as Herdr handles it: its action goes up from the keyboard's element, and closes the overlay
 // unless an element on the way kept it.
 function pressEscape(popup, h) {
-  const [action, handler] = view(popup.render(h.cx)).calls.on_action ?? [];
+  const { actions } = view(popup.render(h.cx));
   h.stopped = false;
-  if (action === "overlay.close") handler({}, h.cx);
+  actions?.["overlay.close"]?.({}, h.cx);
   if (!h.stopped) closed.push("by Esc");
+}
+// Tab as Herdr hands it out: the action bound to it in the popup's key context, or, with none, the
+// window's own Tab, of which the popup isn't told. Whether the popup took it.
+function pressTab(popup, h) {
+  const { calls, actions } = view(popup.render(h.cx)), context = calls.key_context?.[0];
+  const key = context && bound.find((one) => one.keystroke === "tab" && one.context === context);
+  if (key) actions[key.action]({}, h.cx);
+  return Boolean(key);
 }
 
 // The button: its word alone until read, nothing started from init, then the number of the
@@ -874,6 +885,108 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   popup.close();
   await h.settle();
   assert.deepEqual(ran, [["open", "https://github.com/octo-org/shop/pull/3"]]);
+  reset();
+}
+
+// Another account picked: its list starts at the top, with no line the keyboard or the pointer is on
+// and no title shown whole, though the row they were on is in it. The one shown picked again leaves
+// all as it was.
+{
+  const work = Array.from({ length: 20 }, (_, i) => pr("octo-corp/checkout", 101 + i, "octo-work", 101 + i));
+  const { popup, ph, key, h, block, numbers } = await opened({ ...only(...turnPrs(1, 30)), "octo-work": { ...WORK, mine: found(...work) } });
+  const root = () => popup.render(ph.cx);
+  const pick = async (i) => { find(root(), "pr-account")[0].calls.on_left({}, ph.cx); menuOf(popup, ph)[i].calls.on_left({}, ph.cx); await deliver(block, h); };
+  const stands = () => [
+    find(root(), "pr-thumb")[0].calls.top[0], numbers()[0],
+    rowsOf(popup, ph).filter((node) => node.calls.bg).length,
+    find(root(), "pr-title").filter((node) => "whitespace_normal" in node.calls).length,
+    find(root(), "pr-more").filter((node) => node.calls.tooltip).length,
+  ];
+  for (let i = 0; i < 20; i++) key("down");
+  key("space");
+  rowsOf(popup, ph)[2].calls.on_hover[0](true, ph.cx);
+  const before = stands();
+  assert.ok(before[0] > 0 && before[1] > 1, String(before));
+  assert.deepEqual(before.slice(2), [1, 1, 2]);
+  await pick(0);
+  assert.deepEqual(stands(), before);
+  await pick(1);
+  assert.deepEqual(stands(), [0, 1, 0, 0, 0]);
+  key("down"); key("down");
+  find(root(), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -600 } }, ph.cx);
+  await pick(2);
+  assert.deepEqual(stands(), [0, 101, 0, 0, 0]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// → on a row opens its menu where the … button does, after the row is brought into view; the menu's
+// own keys go on from there.
+{
+  const { popup, ph, key, numbers } = await opened(only(...turnPrs(1, 30)));
+  const spot = () => { const { left, top } = find(popup.render(ph.cx), "pr-menu").find((node) => node.calls.id[0] === "pr-menu").calls; return [left[0], top[0]]; };
+  key("down"); key("down");
+  find(popup.render(ph.cx), "pr-more")[1].calls.on_left({}, ph.cx);
+  const there = spot();
+  key("left");
+  assert.equal(menuOf(popup, ph).length, 0);
+  key("right");
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["Open on GitHub", "Copy Link", "Copy Branch Name", "Hide Until It Changes"]);
+  assert.deepEqual(spot(), there);
+  key("down"); key("enter");
+  assert.deepEqual(ph.copied, ["https://github.com/octo-org/shop/pull/2"]);
+  find(popup.render(ph.cx), "pr-list")[0].calls.on_scroll_wheel[0]({ delta: { y: -600 } }, ph.cx);
+  assert.ok(!numbers().includes(2));
+  key("right");
+  assert.deepEqual([numbers()[0], menuOf(popup, ph).length], [2, 4]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Tab opens the account menu, on the account shown. With a menu open or one account it stays the
+// window's own.
+{
+  const { popup, ph, key } = await opened({ "octo-home": HOME, "octo-work": WORK });
+  assert.equal(pressTab(popup, ph), true);
+  assert.deepEqual(menuOf(popup, ph).map(textOf), ["All accounts33 PRs", "octo-home32 PRs", "octo-work1 PR"]);
+  assert.equal(pressTab(popup, ph), false);
+  assert.equal(menuOf(popup, ph).length, 3);
+  key("down"); key("enter");
+  assert.equal(textOf(find(popup.render(ph.cx), "pr-account")[0]), "octo-home");
+  popup.close();
+  await soon();
+  const one = await opened({ "octo-home": HOME });
+  assert.deepEqual([pressTab(one.popup, one.ph), menuOf(one.popup, one.ph).length], [false, 0]);
+  one.popup.close();
+  await soon();
+  reset();
+}
+
+// The line the keyboard is on has a bar over its left end, of whatever kind it is; the one under the
+// pointer has none. The bar takes no room of the line's.
+{
+  const old = Array.from({ length: 2 }, (_, i) => pr("octo-org/shop", 50 + i, "mona", 30 * 24 * 60));
+  const { popup, ph, key } = await opened({ "octo-home": { ...WORK, mine: { issueCount: 80, nodes: turnPrs(1, 2) }, requested: found(...old) } });
+  const root = () => popup.render(ph.cx);
+  const lines = () => [...find(root(), "pr-row-"), ...find(root(), "pr-line-")];
+  const marked = () => lines().filter((node) => find(node, "pr-on").length);
+  find(root(), "pr-line-")[1].calls.on_click[0]({}, ph.cx);
+  rowsOf(popup, ph)[1].calls.on_hover[0](true, ph.cx);
+  const seen = [];
+  for (let i = 0; i < 6; i++) key("up");
+  for (let i = 0; i < 6; i++) {
+    const [line] = marked();
+    assert.equal(marked().length, 1);
+    seen.push(textOf(find(line, "pr-title")[0] ?? line));
+    const { absolute, left, top, bottom, w, bg } = find(line, "pr-on")[0].calls;
+    assert.deepEqual([absolute, left, top, bottom, w, bg], [[], [0], [0], [0], [2], ["accent"]]);
+    key("down");
+  }
+  assert.deepEqual(seen, ["Your turn2", "octo-org/shop change 1", "octo-org/shop change 2", "Team requests2", "No updates for over 14 days · 2", "octo-home: 80 of your own · See all on GitHub"]);
+  popup.close();
+  await soon();
   reset();
 }
 

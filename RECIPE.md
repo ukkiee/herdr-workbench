@@ -326,8 +326,11 @@ button while it is open only closes it), `popover` background, 12.8px text:
   `Copy Branch Name`, `Hide Until It Changes` (`Show Again` on a hidden one). It turns over at the
   popup's bottom edge and moves left at its right one. While a menu is open the list stays as it was:
   what was read since shows once it shut, so a menu always acts on the row it stands on.
-- **Keys**: ↑ ↓ from line to line, ← shuts the group the line is in, → opens it, Space shows the
-  row's whole title and one line again, Enter opens the row, Esc closes an open menu, else the popup.
+- **Keys**: ↑ ↓ from line to line, ← shuts the group the line is in, → opens it and on a row opens the
+  row's menu where … does (the row is brought into view first), Tab opens the account menu when there
+  is one, Space shows the row's whole title and one line again, Enter opens the row, Esc closes an open
+  menu, else the popup. The line the keyboard is on has the `selected` background and a 2px `accent` bar
+  over its left end; the one under the pointer has `hover` and no bar.
   A read that moves the keyboard's row keeps it in view, but not while the thumb is held; scrolled away
   from it, the list stays where it is, and Enter first shows the row and opens it when pressed again.
   A row that is gone hands the keyboard to the one in its place.
@@ -2975,7 +2978,8 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   then leaves the file. One that isn't listed keeps its entry; past 200 entries those not listed go
   first, the oldest update first. While the file can't be read, each tick tries again.
 - **Opening** hands the address to `open` or `xdg-open` and closes the popup. The account chosen
-  narrows the popup only.
+  narrows the popup only. Another one's list starts at its top, with no line the keyboard is on and no
+  title shown whole; the one shown, picked again, leaves the list as it was.
 
 ### Errors and limits on screen
 
@@ -6790,6 +6794,9 @@ plain strings (`VIEWER_TABLES`).
   `gh api` prints to stdout as it came) and by the exit code for a missing token, not by gh's words.
 - Don't take a pull request's absence from the lists for its closing: an account signed out, a search
   that failed and one past its page look the same. Only a newer update ends a hiding.
+- Bind Tab in the PR popup's own key context (`cx.bind_keys`): it doesn't reach a popup's
+  `on_key_down`. Give the popup that context only while Tab opens the account menu, so it stays the
+  window's own otherwise.
 - The PR popup's rows have several heights, so it keeps its own scroll (`linesView`), not
   `WindowedList`, which takes one height for all.
 - Check the choices before any read: until this copy has read the file every item counts as on,
@@ -9388,10 +9395,12 @@ signed in to two accounts on github.com that have open pull requests. Keep the a
 5. Copy Link and Copy Branch Name, each pasted in a terminal, give the address and the branch.
 6. Hide Until It Changes on a row of Your turn: the row leaves, the number on the button goes down
    by one, and `Hidden PRs 1` ends the list. Open it, right-click the row, Show Again: both are back.
-7. The account menu: a login shows its pull requests only and the button's number stays. Close and
-   open the popup: the login is still chosen. Choose All accounts.
-8. Keys: ↓ through the whole list with Team requests open (the list scrolls along), ← and → on a
-   row and on a header, Space on a long title, Enter: the browser opens and the popup closes.
+7. The account menu, opened with the list scrolled down: a login shows its pull requests only, from
+   the first, and the button's number stays. Close and open the popup: the login is still chosen.
+   Choose All accounts.
+8. Keys: ↓ through the whole list with Team requests open (the list scrolls along), ← on a row,
+   ← and → on a header, → on a row: its menu opens under its …, Tab: the account menu opens, Space on
+   a long title, Enter: the browser opens and the popup closes.
 9. Scroll with the wheel and drag the thumb with Team requests open.
 10. Narrow the window under 900px: the icon and the number stay, the word goes.
 11. Turn the network off and press Refresh: the rows stay, the line under the header names the

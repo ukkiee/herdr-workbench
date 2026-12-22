@@ -403,7 +403,8 @@ apps **before you delete it**: the record it gives them back from is of no use w
     the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
     Show Again.
   - While a row's menu is open the list stays as it is; what was read meanwhile shows once it closes.
-  - Keys: ↑ ↓ move, ← → fold and unfold, Space shows the whole title, Enter opens, Esc closes.
+  - Keys: ↑ ↓ move, ← → fold and unfold, → on a row opens its menu, Tab opens the account menu, Space
+    shows the whole title, Enter opens, Esc closes.
 - **VCS Operations popup** (`cmd-shift-v`)
   - The Git menu in one popup: Commit, Push, Update Project, Pull, Fetch, Merge, Rebase,
     Branches, New Branch, New Tag, Reset HEAD, New Worktree, Show Git Log, Patch (Create

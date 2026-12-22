@@ -35,6 +35,16 @@ const FAINT = 0.85; // the checks of another person's pull request
 // The badge's colors but for none, whose thin dashes don't show in dim on the popup.
 const CHECK_COLORS = { ...CI_COLORS, none: "muted" };
 const stop = (_e, cx) => cx.stop_propagation();
+// Tab is bound in a key context of the popup's own: the window takes it before any on_key_down, to
+// move the focus (docs/herdr-mod-platform.md). The keymap is the app's, so it is bound once a load,
+// under names that every installed copy of the mod shares.
+const KEY_CONTEXT = "WorkbenchPrPopup", ACCOUNTS_ACTION = "pr_popup_accounts";
+let tabBound = false;
+function bindTab(cx) {
+  if (tabBound) return;
+  cx.bind_keys([{ keystroke: "tab", action: ACCOUNTS_ACTION, context: KEY_CONTEXT }]);
+  tabBound = true;
+}
 
 export default class PrPopup {
   init(p, cx) {
@@ -50,6 +60,7 @@ export default class PrPopup {
     this.answered = false;
     this.looked = null; // what the popup shows (look)
     this.stale = false; // the person changed something since `looked` was made
+    bindTab(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
     cx.timer.every(TICK_MS, (cx) => { if (window()?.visible && !this.menu && this.stamp() !== this.looked?.stamp) cx.notify(); });
@@ -156,13 +167,18 @@ export default class PrPopup {
     cx.notify();
   }
 
-  // ←: shuts the group the line is in and goes to its header; on a header, shuts it. →: opens it.
+  // ←: shuts the group the line is in and goes to its header; on a header, shuts it. →: opens it, and on
+  // a row opens the row's menu, once the row is in view.
   sideways(open, cx) {
     const { lines, folded } = this.look(), line = lines[this.index()];
     if (!line) return;
     const own = line.kind === "group" || line.kind === "fold";
     if (open) {
       if (own && !line.open) this.fold(line.id, false, cx);
+      else if (line.kind === "pr") {
+        this.reveal();
+        this.rowMenu(line.key, null, cx);
+      }
       return;
     }
     const id = own && line.open ? line.id : line.group;
@@ -220,11 +236,21 @@ export default class PrPopup {
     // A sum of none that leaves out an account never read isn't known either.
     const all = model.all === 0 && model.accounts.some((one) => one.count === null) ? null : model.all;
     const items = [
-      { label: this.t("prs.allAccounts"), hint: counted(all), checked: only === null, run: (cx) => this.choose(pickAccount(null), cx) },
-      ...model.accounts.map(({ login, count }) => ({ label: login, hint: counted(count), checked: only === login, run: (cx) => this.choose(pickAccount(login), cx) })),
+      { label: this.t("prs.allAccounts"), hint: counted(all), checked: only === null, run: (cx) => this.narrow(null, cx) },
+      ...model.accounts.map(({ login, count }) => ({ label: login, hint: counted(count), checked: only === login, run: (cx) => this.narrow(login, cx) })),
     ];
     this.openMenu("accounts", items, { x: MENU_X, y: HEAD_H + 1 }, cx);
     this.menu.at = Math.max(0, items.findIndex((item) => item.checked));
+  }
+
+  // An account picked in the menu. Another one's list starts at its top: the line the keyboard or the
+  // pointer was on stands elsewhere in it, or isn't there.
+  narrow(login, cx) {
+    if (login !== this.look().only) {
+      this.scroll = 0;
+      this.at = this.over = this.whole = null;
+    }
+    this.choose(pickAccount(login), cx);
   }
 
   // key: the row's line. e: the press on the row, or null for its … button, whose menu hangs under it.
@@ -288,6 +314,8 @@ export default class PrPopup {
     this.scroll = view.scroll;
     return prPopupElement(theme(), { ...looked, view, on: this.at, over: this.over, menu: this.menu }, this.t, this)
       .track_focus(this.handle)
+      // With a menu open or one account, Tab stays the window's own.
+      .when(looked.many && !this.menu, (el) => el.key_context(KEY_CONTEXT).on_action(ACCOUNTS_ACTION, (_e, cx) => this.accountMenu(cx)))
       .when(Boolean(this.menu), (el) => takeEscape(el, (cx) => this.shutMenu(cx)))
       .on_key_down((e, cx) => this.keyDown(e, cx));
   }
@@ -339,11 +367,15 @@ function bodyElement(t, shown, words, does) {
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); does.hold(e, per); })));
 }
 
+// The line the keyboard is on: the background, and over the line's left end a bar, which tells it from
+// the line under the pointer and moves none of its text.
+const lit = (el, t) => el.relative().bg(t.selected).child(div().id("pr-on").absolute().left(0).top(0).bottom(0).w(2).bg(t.accent));
+
 function lineElement(t, line, i, shown, words, does) {
   if (line.kind === "pr") return prElement(t, line, i, shown, words, does);
   const base = h_flex().id(`pr-line-${i}`).h(line.height).w_full().flex_none().pr(PAD).gap(8).items_center();
   if (line.kind === "empty") return base.pl(INDENT).text_color(t.muted).child(line.label);
-  const row = base.when(line.key === shown.on, (el) => el.bg(t.selected)).when(!shown.menu, (el) => el.hover((s) => s.bg(t.hover)))
+  const row = base.when(line.key === shown.on, (el) => lit(el, t)).when(!shown.menu, (el) => el.hover((s) => s.bg(t.hover)))
     .cursor_pointer().on_click((_e, cx) => does.act(line, cx));
   if (line.kind === "more") return row.pl(INDENT).text_color(t.accent).child(div().min_w(0).truncate().child(line.label));
   const group = line.kind === "group", turn = line.id === "turn";
@@ -363,7 +395,7 @@ function prElement(t, { key, row, whole, height }, i, shown, words, does) {
   const reason = reasonText(row.reason, words), near = !menu && (shown.over === key || shown.on === key);
   const who = row.mine ? (many ? row.login : "") : `@${row.author.login}`;
   const el = h_flex().id(`pr-row-${i}`).h(height).w_full().flex_none().pl(INDENT).pr(PAD).gap(COLUMNS.gap).items_center().cursor_pointer()
-    .when(key === shown.on, (one) => one.bg(t.selected)).when(!menu, (one) => one.hover((s) => s.bg(t.hover)))
+    .when(key === shown.on, (one) => lit(one, t)).when(!menu, (one) => one.hover((s) => s.bg(t.hover)))
     .on_hover((over, cx) => does.hover(key, over, cx))
     .on_click((_e, cx) => does.act(line, cx))
     .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); does.rowMenu(key, e, cx); });
