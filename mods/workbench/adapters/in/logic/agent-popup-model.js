@@ -1107,6 +1107,13 @@ export function forgetUsage(entry) {
   if (entry && usageKept && usageKept.usage === entry.usage) usageKept = null;
 }
 
+// forgetLimits(folders, accounts) drops, of the limits kept for the account folders chosen, those of
+// a folder not found now or found with another real path: a folder found at that path later may be
+// another account's, with the same real path.
+export function forgetLimits(folders, accounts) {
+  if (limitsKept && sameFolders(limitsKept.folders, folders)) limitsKept = { ...limitsKept, limits: limitsFor(folders, accounts) ?? {} };
+}
+
 // keptLimits(folders, accounts) → the Claude accounts' limits kept for the account folders chosen
 // now and found now (limitsFor), to stand before a popup's first read of them (usage-index.js
 // accountLimits' kept): a read that fails keeps them. Whether an index answer was kept beside them

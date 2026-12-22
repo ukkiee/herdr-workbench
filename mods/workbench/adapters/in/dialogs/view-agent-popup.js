@@ -38,7 +38,7 @@ import { readUsage, accountLimits, TODAY_ROWS } from "../../../core/app/usage-in
 import { usageIndexFile } from "../../out/app-files.js";
 import { statusFolders } from "../panels/view-status-bar.js";
 import { AGENT_POPUP, USAGE_SPANS, TOP_ROWS, sameBar, openingTab, agentTabs, stepTab, chartLanes, NO_WALK, walkOn, litBar, pointAt, pointOff, walkKey, popupHead, headSummary, sessionModel, todayModel, accountsModel, nextRun, rememberSession, recallSession,
-  usageShown, rememberUsage, recallUsage, forgetUsage, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
+  usageShown, rememberUsage, recallUsage, forgetUsage, forgetLimits, keptLimits, sameAccounts, sameFolders, nextMarksAsk, rememberMarks, agentMarks } from "../logic/agent-popup-model.js";
 import { STATUS_ICONS, TONE_COLORS } from "../logic/status-face.js";
 import { answerMenu, tip } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
@@ -259,6 +259,7 @@ export default class AgentPopup {
         this.recalled = null;
         cx.notify();
       }
+      forgetLimits(asked, read.accounts);
       this.accounts = read.accounts;
     }
     const accounts = this.accounts;
@@ -328,7 +329,7 @@ export default class AgentPopup {
   // again, as usageShown no longer draws them as today's, rather than waiting for a run that may
   // be going still. One timer for the day drawn last. The timer forgets the day it was set for when
   // it rings: a clock set back makes it ring before that day ends, and the draw it asks for then
-  // sets it again for the rest.
+  // sets it again for the rest. A timer the host refuses leaves the end of the day to the tick.
   dayEnds(cx, usage, now) {
     const ends = usage?.usage?.ends ?? null;
     if (ends === null || ends === this.endsAt) return;
@@ -336,7 +337,7 @@ export default class AgentPopup {
     this.endsTimer?.cancel?.();
     try {
       this.endsTimer = cx.timer.after(Math.max(0, ends - now), (cx) => { this.endsTimer = null; this.dayEnded(cx); });
-    } catch { this.endsAt = null; this.endsTimer = null; }
+    } catch { this.endsTimer = null; }
   }
 
   // The day drawn ended (its timer rang, or a tick found the clock past it): the tab is drawn again.

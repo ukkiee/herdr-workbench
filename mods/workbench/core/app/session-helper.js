@@ -303,11 +303,11 @@ export function summaryDue(kept, target, now) {
 // readSummary(port, target, kept) → what the tab keeps after one run of the helper for target:
 //   { target, at, stamp, summary, missing, fail, why }
 //     summary  takeSummary's, kept from the run before for the same target when this one failed
-//              or found the records unchanged; its recent.at is when the answer came, by this
-//              computer's clock: the helper counts the minutes back from its machine's now, and
-//              another machine's clock may be off from this one's. A remote one's cacheFrom moves
-//              by that same difference (the helper's now to when the answer came), so its cache
-//              is timed by this computer's clock, late by up to how long the run took
+//              or found the records unchanged. The helper counts recent's minutes back from its
+//              machine's now (recent.at), and another machine's clock may be off from this one's: a
+//              remote one's recent.at is when the answer came, by this computer's clock, and its
+//              cacheFrom moves by that same difference (the helper's now to when the answer came), so
+//              both are timed by this computer's clock, late by up to how long the run took
 //              readSummary adds window, compactAt and idleFrom (windowFor), and justCompacted:
 //              { at } when a Claude Code session was compacted after its last request, so its
 //              context is the one from before, else null
@@ -337,7 +337,7 @@ export async function readSummary(port, target, kept) {
   const compacted = target.kind === "claude" && last && last.n === summary.requests && summary.context !== null;
   const justCompacted = compacted ? { at: Number.isFinite(last.at) ? last.at : null } : null;
   const cacheFrom = target.on && summary.cacheFrom !== null ? summary.cacheFrom + (at - summary.recent.at) : summary.cacheFrom;
-  return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary: { ...summary, window, compactAt, idleFrom, justCompacted, cacheFrom, recent: { ...summary.recent, at } } };
+  return { ...base, stamp: typeof ran.value.stamp === "string" ? ran.value.stamp : null, summary: { ...summary, window, compactAt, idleFrom, justCompacted, cacheFrom, recent: target.on ? { ...summary.recent, at } : summary.recent } };
 }
 
 // The context window of a summary's last request and where the agent compacts on its own, as the

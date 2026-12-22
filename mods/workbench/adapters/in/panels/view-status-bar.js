@@ -374,10 +374,12 @@ export default class StatusBar extends WidgetHost {
     this.soon = oneTimer();
     this.answered = false;
     this.picking = false; // the system's folder picker is open (addFolder)
-    cx.timer.after(0, (cx) => this.readChoices(cx));
-    cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
-    cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx));
-    cx.timer.every(FAST_MS, (cx) => this.tick(cx));
+    this.startTimers(cx, [
+      (cx) => cx.timer.after(0, (cx) => this.readChoices(cx)),
+      (cx) => cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx)),
+      (cx) => cx.timer.after(LAST_LOOK, (cx) => this.lastLook(cx)),
+      (cx) => cx.timer.every(FAST_MS, (cx) => this.tick(cx)),
+    ]);
     this.gitKept = null; // { key, last }: what status-git.js kept of the widget's folder and repository (gitItems)
     this.pr = null; // what status-pr.js keepPr kept of the pr item's reads
     this.prBusy = null; // when the pr read going started, or null
@@ -699,6 +701,7 @@ export default class StatusBar extends WidgetHost {
   }
 
   render(cx) {
+    this.keepTimers(cx);
     // Another folder to follow, taken up in a timer (render may start no work): after the visit is
     // noted, which may have the widget let its folder go.
     this.noteGitVisit(cx);

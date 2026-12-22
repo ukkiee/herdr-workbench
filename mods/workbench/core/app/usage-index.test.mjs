@@ -1014,10 +1014,16 @@ const longTokens = Array.from({ length: MODEL_ROWS - 1 }, (_, j) => 100 + j).red
   const h = place("wide");
   // Folders that aren't there, of one length wherever the test runs.
   const long = (i) => join("/", "d".repeat(200), "d".repeat(200), "d".repeat(200), "a".repeat(260) + "-" + String(i).padStart(2, "0"));
-  const wide = JSON.parse(h.list).concat(Array.from({ length: 62 }, (_, i) => ({ kind: "claude", path: long(i), sessions: null, projects: join(long(i), "projects") })));
+  const wide = JSON.parse(h.list).concat(Array.from({ length: 62 }, (_, i) => ({ kind: "claude", path: long(i), real: long(i), sessions: null, projects: join(long(i), "projects") })));
   lines(join(h.dir, "w.jsonl"), longModels());
-  const kept = await readUsage({ exec: execReal, now: () => NOW }, h.file, wide, null);
+  let longest = 0;
+  const exec = (command, args, options) => {
+    longest = Math.max(longest, ...args.map((arg) => Buffer.byteLength(arg)));
+    return execReal(command, args, options);
+  };
+  const kept = await readUsage({ exec, now: () => NOW }, h.file, wide, null);
   assert.equal(kept.fail, null);
+  assert.ok(longest < 128 * 1024, "Linux takes no argument of 128 KiB: " + longest);
   const m = kept.usage;
   assert.deepEqual(m.accounts.map((one) => one.path), wide.map((one) => one.path));
   assert.equal(m.models.filter((one) => one.model !== null).length, MODEL_ROWS);
@@ -1163,6 +1169,30 @@ assert.equal(usageDue({ at: NOW, usage: { done: false }, fail: {}, why: "failed"
   symlinkSync(two, link);
   const kept = await accountLimits(port, home, [found], null, NOW);
   assert.deepEqual(kept[link].limits.windows, [{ id: "7d", used: 0.4, resetsAt: null }]);
+}
+
+// The same for the index: a Claude session is the account's whose folder found holds its
+// session-env, and a Codex session's the folder's that was signed in to its account when found,
+// wherever the links lead by the time the helper runs.
+{
+  const there = join(base, "moved");
+  const dirOf = (name) => join(there, name);
+  for (const dir of ["claude-one/projects/-work-app", "claude-one/session-env/moved", "claude-two/projects", "claude-two/session-env", "codex-one/sessions", "codex-one/archived_sessions", "codex-two/sessions"]) mkdirSync(dirOf(dir), { recursive: true });
+  for (const id of ["one", "two"]) writeFileSync(dirOf(`codex-${id}/auth.json`), JSON.stringify({ tokens: { account_id: "moved-" + id, access_token: "x" } }));
+  lines(dirOf("claude-one/projects/-work-app/moved.jsonl"), [answer({ session: "moved", id: "mv", request: "rv", at: T })]);
+  lines(dirOf("codex-one/sessions/rollout-2026-12-01T10-00-00-mv.jsonl"), [meta("mv", T, "moved-one"), counted(T, 30, LIMITS)]);
+  lines(dirOf("codex-one/archived_sessions/rollout-2026-12-01T10-01-00-ma.jsonl"), [meta("ma", T, "moved-one"), counted(T, 12)]);
+  const link = { claude: dirOf(".claude"), codex: dirOf(".codex") };
+  for (const kind of ["claude", "codex"]) symlinkSync(dirOf(kind + "-one"), link[kind]);
+  const found = (await readAccounts({ exec: execReal }, there, null)).accounts;
+  assert.deepEqual(found.map((one) => one.path), [link.claude, link.codex]);
+  for (const kind of ["claude", "codex"]) { rmSync(link[kind]); symlinkSync(dirOf(kind + "-two"), link[kind]); }
+  // The helper's clock is its next argument.
+  const at = { ...port, exec: (command, args, options) => execReal(command, [...args, String(NOW)], options) };
+  const { usage, fail } = await readUsage(at, join(there, "index.json"), found, null);
+  assert.equal(fail, null);
+  assert.deepEqual(usage.sessions.map((one) => [one.account, one.tokens]), [[link.claude, 2000], [link.codex, 30], [link.codex, 12]]);
+  assert.deepEqual(usage.accounts.map((one) => [one.path, one.other, one.limits?.raw.plan_type ?? null]), [[link.claude, false, null], [link.codex, false, "prolite"]]);
 }
 
 assert.ok(!existsSync(indexFile + ".tmp-" + process.pid));

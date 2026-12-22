@@ -493,9 +493,28 @@ export class WidgetHost {
     // From a timer, not from init: see VcsWidget.firstLook. The widget's catchUp (render) sets
     // a timer at 0 too, and which of the two rings first is not promised: the one that rings
     // second finds the folder taken up and reads nothing.
-    cx.timer.after(0, (cx) => { if (this.widget.contextKey() !== this.widget.context) this.widget.refresh(cx); });
-    cx.timer.after(FIRST_LOOK, (cx) => this.widget.firstLook(cx));
-    cx.timer.every(POLL, (cx) => this.widget.refresh(cx));
+    this.startTimers(cx, [
+      (cx) => cx.timer.after(0, (cx) => { if (this.widget.contextKey() !== this.widget.context) this.widget.refresh(cx); }),
+      (cx) => cx.timer.after(FIRST_LOOK, (cx) => this.widget.firstLook(cx)),
+      (cx) => cx.timer.every(POLL, (cx) => this.widget.refresh(cx)),
+    ]);
+  }
+
+  // The timers a copy starts with, each set by a function of sets. One the host refuses would leave
+  // the copy without that read for as long as it lives, so it is kept for keepTimers.
+  startTimers(cx, sets) {
+    this.unset ??= [];
+    this.starting ??= oneTimer();
+    each(...sets.map((set) => () => {
+      try { set(cx); }
+      catch (error) { this.unset.push(set); throw error; }
+    }));
+  }
+
+  // From render: the timers refused before are asked for again, from a timer (render may start
+  // nothing itself).
+  keepTimers(cx) {
+    if (this.unset.length) this.starting.after(cx, 0, (cx) => this.startTimers(cx, this.unset.splice(0)));
   }
 
   get repo() { return this.widget?.repo ?? null; }
@@ -536,6 +555,7 @@ export default class VcsWidgetBlock extends WidgetHost {
   popupSide() { return "left"; }
 
   render(cx) {
+    this.keepTimers(cx);
     const t = theme();
     // The strip continues the tab bar's row: its color, and the widget in the row's bottom
     // TAB_BAND px, where the tab bar puts its own buttons (ui-size.js). The widget sits at

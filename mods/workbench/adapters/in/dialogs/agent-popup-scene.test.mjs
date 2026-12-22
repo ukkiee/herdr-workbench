@@ -151,7 +151,7 @@ function host() {
     get: (_t, k) => {
       if (k === "spawn") return (fn) => { h.tasks.push(fn(h.cx)); return ANY; };
       if (k === "notify") return () => { h.notified++; };
-      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return ANY; } };
+      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { if (h.refuse) throw new Error("cx.timer.after(ms, fn) exceeded the per-runtime outstanding host task limit of 1024"); h.timers.push({ after: ms, fn }); return ANY; } };
       if (k === "stop_propagation") return () => { h.stopped++; };
       return k === "then" ? undefined : ANY;
     },
@@ -1253,12 +1253,14 @@ let spec;
   const total = (el) => (one(el, "agent-today-total") ? textOf(one(el, "agent-today-total")) : null);
   const later = () => new Promise((done) => setTimeout(done, 0));
   // A popup on Today, its session summary answered; first: its first draw after the press.
-  const openToday = async () => {
+  // refuse: the host refuses the timers that draw sets.
+  const openToday = async ({ refuse = false } = {}) => {
     runs = [];
     const { popup, h } = openPopup(spec);
     await h.after0();
     helperRuns()[0].done(sayJson(SUMMARY));
     await h.settle();
+    h.refuse = refuse;
     press(find(popup.render(h.cx), "agent-tab-today")[0], h);
     return { popup, h, first: popup.render(h.cx) };
   };
@@ -1406,6 +1408,37 @@ let spec;
   }
   forgetPopupMemory();
 
+  // The account folder is gone when Today lists the folders, then a folder of another account is at
+  // the same path: the limits read before it went aren't that account's, so a failed read of them
+  // shows its reason alone.
+  {
+    const accounts = async () => {
+      const { popup, h } = await openToday();
+      press(find(popup.render(h.cx), "agent-tab-accounts")[0], h);
+      await later();
+      indexRuns()[0].done(sayJson(sums(1200000)));
+      await h.settle();
+      const drawn = popup.render(h.cx);
+      popup.close();
+      await later();
+      return find(drawn, "agent-limit-percent-0-0").map(textOf);
+    };
+    limitsOut = "@@usage\n" + JSON.stringify({ cachedUsageUtilization: { fetchedAtMs: clock - 60000, utilization: { five_hour: { utilization: 40, resets_at: iso(clock + 3600000) } } } }, null, 2).split("\n").slice(1, -1).join("\n") + "\n";
+    assert.deepEqual(await accounts(), ["60%"]);
+    limitsOut = "@@usage\n";
+    assert.deepEqual(await accounts(), ["60%"], "the same account's, kept over a failed read");
+    found = FOUND.replaceAll("/.claude", "/.claude-2");
+    const { popup, h } = await openToday();
+    await later();
+    indexRuns()[0].done(sayJson(sums(1200000)));
+    await h.settle();
+    popup.close();
+    await later();
+    found = FOUND;
+    assert.deepEqual(await accounts(), [], "not the limits of the account that was there before");
+  }
+  forgetPopupMemory();
+
   // The clock set back after the day's timer was set: the timer rings before the day ends, and the
   // draw it asks for sets it again for what is left of the day.
   await seed(1200000);
@@ -1481,6 +1514,23 @@ let spec;
     assert.equal(total(popup.render(h.cx)), null, "yesterday's sums are no longer drawn as today's");
     popup.tick(h.cx);
     assert.equal(h.notified, notified + 1, "once");
+    indexRuns()[0].done(sayJson(sums(300000)));
+    await h.settle();
+    popup.close();
+  }
+  // The host refuses the day's timer (past its limit of outstanding tasks): the tick still finds the
+  // day over and draws the tab again.
+  await seed(1200000);
+  {
+    const { popup, h } = await openToday({ refuse: true });
+    assert.equal(h.timers.some((one) => one.after > 0), false, "no timer for the end of the day");
+    await later();
+    assert.equal(indexRuns().length, 1, "a run goes");
+    clock = dayEnd(clock);
+    const notified = h.notified;
+    popup.tick(h.cx);
+    assert.equal(h.notified, notified + 1, "drawn again at the tick");
+    assert.equal(total(popup.render(h.cx)), null, "yesterday's sums are no longer drawn as today's");
     indexRuns()[0].done(sayJson(sums(300000)));
     await h.settle();
     popup.close();
