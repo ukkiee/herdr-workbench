@@ -41,7 +41,7 @@ const asked = (value, fields) => {
 const answer = ({ code = 0, stdout = "", stderr = "" }) => { process.stdout.write(stdout); process.stderr.write(stderr); process.exitCode = code; };
 const tokens = scenario.tokens;
 if (args[0] === "auth" && args[1] === "token") {
-  const given = tokens[args[args.indexOf("--user") + 1]];
+  const given = (scenario.stored ?? tokens)[args[args.indexOf("--user") + 1]];
   answer(given ? { stdout: given + "\\n" } : { code: 1, stderr: "no oauth token found\\n" });
 } else if (args[0] === "auth" && args[1] === "status") {
   answer(scenario.status);
@@ -62,18 +62,19 @@ const hosts = (...accounts) => ({ code: 0, stdout: JSON.stringify({ hosts: accou
 const TWO = hosts(account("octo-work", false), account("octo-home", true));
 
 let calls = [], log = "", runs = 0, going = 0, most = 0;
-const execWith = (path) => (cmd, args = [], options = {}) => new Promise((resolve, reject) => {
+const execWith = (path, token = "") => (cmd, args = [], options = {}) => new Promise((resolve, reject) => {
   calls.push([cmd, ...args]);
   most = Math.max(most, ++going);
-  execFile(cmd, args, { env: { ...process.env, PATH: path, GH_TOKEN: "", FAKE_GH: file, FAKE_GH_LOG: log }, timeout: options.timeout }, (err, stdout, stderr) => {
+  execFile(cmd, args, { env: { ...process.env, PATH: path, GH_TOKEN: token, FAKE_GH: file, FAKE_GH_LOG: log }, timeout: options.timeout }, (err, stdout, stderr) => {
     going--;
     if (err && typeof err.code !== "number") return reject(err);
     resolve({ code: err ? err.code : 0, stdout, stderr });
   });
 });
 const exec = execWith(`${bin}:/usr/bin:/bin`);
-function scenario(api, status = TWO, tokens = TOKENS) {
-  writeFileSync(file, JSON.stringify({ api, status, tokens }));
+// stored: the tokens gh itself keeps, all of them unless given.
+function scenario(api, status = TWO, tokens = TOKENS, stored = tokens) {
+  writeFileSync(file, JSON.stringify({ api, status, tokens, stored }));
   log = join(tmp, `gh-${++runs}.log`);
   writeFileSync(log, "");
   calls = [];
@@ -178,6 +179,20 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
   const m = prModel(keepPrs(null, got), { hidden: {}, account: null, now });
   assert.deepEqual([m.state, m.detail, m.stale], ["failed", "gh: Bad credentials (HTTP 401)", true]);
   assert.deepEqual([got.accounts, m.accounts].map((list) => list.map((a) => a.signIn)), [[true, true], [true, true]]);
+}
+// An account signed in by a token in gh's environment alone, which gh keeps no token of: read with that one.
+{
+  const ENV = { ...account("octo-home", true), tokenSource: "GH_TOKEN" };
+  scenario({ "octo-home": ok({ mine: found([node(1)]) }), "octo-work": ok() }, hosts(ENV, account("octo-work", false)), TOKENS, { "octo-work": TOKENS["octo-work"] });
+  const got = await read({}, execWith(`${bin}:/usr/bin:/bin`, TOKENS["octo-home"]));
+  assert.deepEqual(got.accounts.map((a) => [a.login, a.ok]), [["octo-home", true], ["octo-work", true]]);
+  assert.ok(ghCalls().every((one) => !one.args.join(" ").includes("gho_")), "no token is an argument");
+}
+// A token in the environment that gh couldn't tell the account of, as with no network: a failure, which
+// keeps what was read, not an account signed out.
+{
+  scenario({}, hosts({ state: "error", error: "error connecting to api.github.com", active: true, host: "github.com", login: "", tokenSource: "GH_TOKEN" }));
+  assert.deepEqual(await read(), { kind: "failed", detail: "error connecting to api.github.com", at: now });
 }
 // The sign-in is refused only by GitHub's own answer of 401 or a token gh doesn't have: any other
 // failure, whatever its words, isn't one. What was refused is told until a read says otherwise.

@@ -18,7 +18,7 @@
 //       threads: { open, whole } | null, reviews: [{ login, state }] (both the user's own only),
 //       opinions: [{ login, state }] (other people's only) }
 
-import { PR_LISTS, PR_PAGE, prSearch } from "../domain/pr-list.js";
+import { PR_LISTS, PR_ALWAYS, PR_PAGE, prSearch } from "../domain/pr-list.js";
 import { HOST, NO_GH, NO_TOKEN, firstLine, gh, accountsOf } from "./github.js";
 
 // A read every PR_LIST_MS; one still going after PR_LIST_STUCK_MS is given up.
@@ -29,8 +29,6 @@ const EARLY_MS = 1000;
 // GitHub works a merge out only once asked, so a first answer may be UNKNOWN: one read comes sooner.
 const SOON_MS = 10000;
 
-// The searches every read makes; a full one makes them all.
-const ALWAYS = ["mine", "direct", "assigned"];
 const FIELDS = "number title url isDraft updatedAt headRefName headRefOid baseRefName isCrossRepository " +
   "repository { nameWithOwner } author { login __typename } reviewDecision mergeable mergeStateStatus " +
   "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
@@ -110,9 +108,10 @@ function listsOf(data, names, errors, said) {
   return lists;
 }
 
-async function readAccount(exec, login, names) {
+// as: the account gh runs as, null for its active one.
+async function readAccount(exec, login, as, names) {
   const fail = (detail, signIn = false) => ({ login, ok: false, detail: firstLine(detail), ...(signIn && { signIn }) });
-  const r = await gh(exec, login, ["api", "graphql", "--hostname", HOST, "-f", `query=${queryFor(names)}`]);
+  const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, "-f", `query=${queryFor(names)}`]);
   if (r.unstarted !== undefined) return fail(r.unstarted);
   if (r.code === NO_GH) return { gone: "noGh" };
   if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`, true);
@@ -137,8 +136,8 @@ export async function readPrs({ exec, now }, { full = false } = {}) {
   if (known.gone) return came({ kind: known.gone });
   if (known.failed !== undefined) return came({ kind: "failed", detail: known.failed });
   if (!known.logins.length) return came({ kind: "signedOut" });
-  const names = full ? PR_LISTS : ALWAYS;
-  const accounts = await Promise.all(known.logins.map((login) => readAccount(exec, login, names)));
+  const names = full ? PR_LISTS : PR_ALWAYS;
+  const accounts = await Promise.all(known.logins.map((login) => readAccount(exec, login, known.fromEnv && login === known.active ? null : login, names)));
   if (accounts.some((one) => one.gone)) return came({ kind: "noGh" });
   return came({ kind: "read", full, accounts });
 }

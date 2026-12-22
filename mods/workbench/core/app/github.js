@@ -69,8 +69,13 @@ export async function gh(exec, login, args) {
   }
 }
 
+// Where gh says a token came from its environment, which it then uses for the active account.
+const FROM_ENV = ["GH_TOKEN", "GITHUB_TOKEN"];
+
 // accountsOf(exec) → the accounts gh is signed in with on github.com, its active one first,
-// { logins, active } | { gone: "noGh" } | { failed: detail }.
+// { logins, active, fromEnv? } | { gone: "noGh" } | { failed: detail }.
+// fromEnv: there only when the active account's token is one in gh's environment (true). gh may keep
+// none of its own for that account, so only gh run as the active account (login null) has it.
 export async function accountsOf(exec) {
   const r = await gh(exec, null, ["auth", "status", "--hostname", HOST, "--json", "hosts"]);
   if (r.unstarted !== undefined) return { failed: r.unstarted };
@@ -82,8 +87,12 @@ export async function accountsOf(exec) {
   } catch {
     return { failed: "gh auth status: not JSON" };
   }
-  const entries = Array.isArray(hosts?.[HOST]) ? hosts[HOST].filter((one) => typeof one?.login === "string" && one.login) : [];
-  const active = entries.find((one) => one.active)?.login ?? null;
+  const told = Array.isArray(hosts?.[HOST]) ? hosts[HOST] : [];
+  const entries = told.filter((one) => typeof one?.login === "string" && one.login);
+  // A token in the environment names no account until GitHub is reached: that isn't being signed out.
+  const refused = entries.length ? null : told.find((one) => one?.state && one.state !== "success");
+  if (refused) return { failed: firstLine(refused.error) || "gh auth status: no account" };
+  const first = entries.find((one) => one.active), active = first?.login ?? null;
   const logins = [...(active ? [active] : []), ...entries.map((one) => one.login).filter((login) => login !== active)];
-  return { logins, active };
+  return { logins, active, ...(FROM_ENV.includes(first?.tokenSource) && { fromEnv: true }) };
 }
