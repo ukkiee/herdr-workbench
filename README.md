@@ -1298,7 +1298,8 @@ Claude Code agent after it, the tokens count on from where they were.
   - **This session**, for a Claude Code session: its whole record summed up in tokens, on the
     machine of its space; amounts at API list prices show only in tooltips. At the top, the
     context now out of the model's window with about how much is left before it compacts on its
-    own, and the prompt cache: whether it is still kept, an estimate from the lifetime the last
+    own (from 200K also the 55 idle minutes after which it may, an estimate; after a compaction
+    its time, until the next request), and the prompt cache: whether it is still kept, an estimate from the lifetime the last
     request asked for with the minutes left, and the share of the input it read. What isn't known
     says `unknown` (a window or compaction point of a model Workbench has no rule for, a cache with no lifetime). Then
     the new tokens (cache writes, output and input, without the cache's reads) as a band, and the

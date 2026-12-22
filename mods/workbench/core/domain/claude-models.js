@@ -5,14 +5,20 @@
 // Gotchas:
 // - The window is not in the session record. It follows Claude Code's model configuration
 //   page: Fable models, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later run with a 1M
-//   window by default and compact near 400K; Opus 4.6 and Sonnet 4.6 reach 1M only as their
-//   "[1m]" variant and otherwise have 200K. A window lowered by an environment variable
-//   (CLAUDE_CODE_DISABLE_1M_CONTEXT, CLAUDE_CODE_AUTO_COMPACT_WINDOW) can't be seen from here.
+//   window by default. That page says they compact near 400K, but the records show Claude Code
+//   starting about 35K earlier, so NATIVE_COMPACT_AT is what the records show. Opus 4.6 and
+//   Sonnet 4.6 reach 1M only as their "[1m]" variant and otherwise have 200K. A window lowered
+//   by an environment variable (CLAUDE_CODE_DISABLE_1M_CONTEXT, CLAUDE_CODE_AUTO_COMPACT_WINDOW)
+//   can't be seen from here.
+// - The records also show those models compacting after about 55 minutes without a request, before
+//   an hour's cache runs out, from about IDLE_COMPACT_FROM on. Claude Code documents no such rule
+//   and doesn't always do it, so it is only ever said as something that may happen.
 // - The prices are the list prices of the date in PRICES_AS_OF, not what a subscription is
 //   billed. A model missing here, and a request in fast mode, get no amount.
 
 const K = 1000;
 const M = 1000 * K;
+const NATIVE_COMPACT_AT = 365 * K, IDLE_COMPACT_FROM = 200 * K;
 
 // claude-<family>-<major>[-<minor>][-<yyyymmdd>][[1m]]
 const MODEL_ID = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/;
@@ -34,9 +40,10 @@ export function modelName(model) {
   return `${FAMILY_NAMES[one.family]} ${one.major}${one.minor ? `.${one.minor}` : ""}`;
 }
 
-// windowOf(model, requested) → { window, compactAt } in tokens, or null for a model the rules
-// don't cover. requested: the model the session asked for (the record's requestedModel), which
-// alone carries a "[1m]" suffix.
+// windowOf(model, requested) → { window, compactAt, idleFrom } in tokens, or null for a model the
+// rules don't cover. idleFrom: the context from which an idle session may be compacted too, null
+// for a model not seen to. requested: the model the session asked for (the record's
+// requestedModel), which alone carries a "[1m]" suffix.
 export function windowOf(model, requested) {
   const one = parse(model);
   if (!one || one.family === "mythos") return null;
@@ -44,11 +51,11 @@ export function windowOf(model, requested) {
     || (one.family === "sonnet" && atLeast(one, 5, 0))
     || (one.family === "haiku" && atLeast(one, 5, 5))
     || (one.family === "opus" && atLeast(one, 4, 7));
-  if (native) return { window: M, compactAt: 400 * K };
+  if (native) return { window: M, compactAt: NATIVE_COMPACT_AT, idleFrom: IDLE_COMPACT_FROM };
   const asked = parse(requested);
   const oneM = one.oneM || Boolean(asked?.oneM && asked.key === one.key);
-  if (oneM && (one.family === "opus" || one.family === "sonnet") && one.major === 4 && one.minor === 6) return { window: M, compactAt: M };
-  return { window: 200 * K, compactAt: 200 * K };
+  if (oneM && (one.family === "opus" || one.family === "sonnet") && one.major === 4 && one.minor === 6) return { window: M, compactAt: M, idleFrom: null };
+  return { window: 200 * K, compactAt: 200 * K, idleFrom: null };
 }
 
 // nameRules() → what modelName names by, as plain data, for a helper that names models apart from

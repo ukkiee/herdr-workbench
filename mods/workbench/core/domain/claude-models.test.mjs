@@ -14,15 +14,15 @@ assert.equal(modelName("claude-opus-5"), "Opus 5");
 assert.equal(modelName("claude-haiku-4-5-20251001"), "Haiku 4.5");
 assert.equal(modelName("gpt-something"), "gpt-something");
 
-// Windows: the current models run 1M and compact near 400K; Opus 4.6 is 1M only as [1m];
+// Windows: the current models run 1M and compact near 365K, idle ones from 200K; Opus 4.6 is 1M only as [1m];
 // older models 200K; a model the rules don't name has none.
 for (const id of ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5", "claude-haiku-5-5", "claude-opus-4-7"]) {
-  assert.deepEqual(windowOf(id), { window: M, compactAt: 400 * K }, id);
+  assert.deepEqual(windowOf(id), { window: M, compactAt: 365 * K, idleFrom: 200 * K }, id);
 }
-assert.deepEqual(windowOf("claude-opus-4-6"), { window: 200 * K, compactAt: 200 * K });
-assert.deepEqual(windowOf("claude-opus-4-6", "claude-opus-4-6[1m]"), { window: M, compactAt: M });
-assert.deepEqual(windowOf("claude-sonnet-4-6", "claude-opus-4-6[1m]"), { window: 200 * K, compactAt: 200 * K }, "another model's [1m] doesn't count");
-assert.deepEqual(windowOf("claude-haiku-4-5-20251001"), { window: 200 * K, compactAt: 200 * K });
+assert.deepEqual(windowOf("claude-opus-4-6"), { window: 200 * K, compactAt: 200 * K, idleFrom: null });
+assert.deepEqual(windowOf("claude-opus-4-6", "claude-opus-4-6[1m]"), { window: M, compactAt: M, idleFrom: null });
+assert.deepEqual(windowOf("claude-sonnet-4-6", "claude-opus-4-6[1m]"), { window: 200 * K, compactAt: 200 * K, idleFrom: null }, "another model's [1m] doesn't count");
+assert.deepEqual(windowOf("claude-haiku-4-5-20251001"), { window: 200 * K, compactAt: 200 * K, idleFrom: null });
 assert.equal(windowOf("claude-mythos-5-2"), null);
 assert.equal(windowOf("<synthetic>"), null);
 

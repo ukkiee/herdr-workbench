@@ -261,6 +261,32 @@ function bodyWords(node, out = []) {
   assert.deepEqual([k.context.right, k.cache.text, k.cache.left, k.chart.title, k.chart.note, k.lists[0].rows[1].why], ["압축까지 약 243K", "유지 추정", "약 50분 남음", "본 대화 24회", "8건씩 묶어 최댓값", "재작성 추정"]);
 }
 
+// Compacted after the last request: the compaction's time, not the context from before it, and no
+// rewrite of that context in the cache's tooltip.
+{
+  const view = (over, words = t) => sessionModel({ kept: { summary: { ...FULL, ...over }, fail: null } }, words, NOW_S);
+  const m = view({ justCompacted: { at: at(23, 15) } });
+  assert.deepEqual([m.context.used, m.context.of, m.context.share, m.context.mark, m.context.right], ["Compacted 23:15", null, null, null, null]);
+  assert.equal(m.context.tip, "157K before the compaction · The context isn't known until the next response");
+  assert.doesNotMatch(m.cache.tip, /Written again/);
+  assert.equal(view({ justCompacted: { at: at(23, 15) } }, translator("ko")).context.used, "23:15 압축됨");
+  assert.equal(view({ justCompacted: { at: null } }).context.used, "Compacted");
+}
+
+// An idle session may be compacted before the point: said from idleFrom on, for an hour's cache,
+// until 55 minutes have passed since the last request.
+{
+  const view = (over, words = t) => sessionModel({ kept: { summary: { ...FULL, context: 279000, compactAt: 365000, idleFrom: 200000, ...over }, fail: null } }, words, NOW_S).context;
+  assert.equal(view({}).right, "compacts in 86K or 55m idle");
+  assert.match(view({}).tip, / · from 200K, about 55 minutes without a request may compact it sooner \(est\.\)$/);
+  assert.equal(view({}, translator("ko")).right, "86K 쓰거나 55분 쉬면 압축");
+  const plain = "about 86K to compaction";
+  assert.equal(view({ cacheFrom: NOW_S - 55 * 60000 + 1 }).right, "compacts in 86K or 55m idle");
+  assert.equal(view({ cacheFrom: NOW_S - 55 * 60000 }).right, plain, "55 minutes passed without one");
+  assert.deepEqual([view({ ttl: "5m" }).right, view({ idleFrom: null }).right], [plain, plain]);
+  assert.deepEqual([view({ context: 200000 }).right, view({ context: 199999 }).right], ["compacts in 165K or 55m idle", "about 165K to compaction"]);
+}
+
 // The cache's state by the clock, counted from the last request's start (cacheFrom), not from when
 // its response was written: expired once its lifetime passed.
 {

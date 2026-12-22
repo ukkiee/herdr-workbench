@@ -306,7 +306,7 @@ export function sessionModel(view, t, now) {
   return {
     kind: "summary",
     note: kept.fail ? { text: t("status.agent.rereadFailed"), tip: t(kept.fail.key, kept.fail.args) } : null,
-    context: contextPart(summary, t),
+    context: contextPart(summary, when, now, t),
     cache: cache.part,
     fresh: freshPart(summary, t),
     read: readPart(summary, t),
@@ -338,19 +338,32 @@ const tenths = (part, whole) => (100 * share(part, whole)).toFixed(1);
 // compaction point for, says it isn't known rather than guess. { title, used, of, share, mark,
 // right, tip }: of the window's words after the used tokens; share and mark the used tokens and
 // the compaction point as shares of the window (null without one); right how many tokens are left
-// to it, or that it isn't known.
-function contextPart(summary, t) {
+// to it, or that it isn't known. Compacted after the last request (justCompacted), it gives the
+// compaction's time in place of the tokens: the record's own size after one leaves out the system
+// prompt and the tools. While an idle session may still be compacted before the point (idleFrom,
+// an hour's cache, IDLE_MS not passed since the last request), right says that too; the cache's
+// minutes left redraw it in time.
+const IDLE_MS = 55 * 60000;
+function contextPart(summary, when, now, t) {
   const window = summary.window ?? null;
   const compactAt = summary.compactAt ?? null;
   const used = summary.context;
   const title = t("status.agent.context");
   if (used === null) return { title, used: t("status.agent.unknown"), of: null, share: null, mark: null, right: null, tip: t("status.agent.contextUnknown") };
+  if (summary.justCompacted) {
+    const time = when(summary.justCompacted.at);
+    return { title, used: time === null ? t("status.agent.compacted") : t("status.agent.compactedAt", { time }), of: null, share: null, mark: null, right: null,
+      tip: t("status.agent.beforeCompaction", { tokens: compact(used) }) + " · " + t("status.agent.contextUnknown") };
+  }
+  const idle = Boolean(compactAt && summary.idleFrom) && used >= summary.idleFrom && summary.ttl === "1h" && summary.cacheFrom !== null && now < summary.cacheFrom + IDLE_MS;
+  const left = compact(Math.max(0, (compactAt ?? 0) - used));
   const tip = [window ? t("status.agent.windowShare", { percent: tenths(used, window) }) : t("status.agent.windowUnknown"),
     compactAt ? t("status.agent.compactLine", { tokens: compact(compactAt) }) : t("status.agent.compactUnknownTip")];
+  if (idle) tip.push(t("status.agent.idleTip", { tokens: compact(summary.idleFrom) }));
   return {
     title, used: compact(used), of: window ? "/ " + compact(window) : t("status.agent.windowUnknown"),
     share: window ? Math.min(1, used / window) : null, mark: window && compactAt ? Math.min(1, compactAt / window) : null,
-    right: compactAt ? t("status.agent.toCompact", { tokens: compact(Math.max(0, compactAt - used)) }) : t("status.agent.compactUnknown"),
+    right: compactAt ? t(idle ? "status.agent.toCompactIdle" : "status.agent.toCompact", { tokens: left }) : t("status.agent.compactUnknown"),
     tip: tip.join(" · "),
   };
 }
@@ -388,7 +401,7 @@ function cachePart(summary, now, t) {
   } else tips.push(t("status.agent.cacheUnknownTip"));
   if (hits !== null) tips.push(t("status.agent.hitsTip", { percent: hits }));
   const lines = [tips.join(" · ")];
-  const again = life && summary.context ? summary.rewrite?.[life.ttl] ?? null : null;
+  const again = life && summary.context && !summary.justCompacted ? summary.rewrite?.[life.ttl] ?? null : null;
   if (again !== null) lines.push(t("status.agent.rewriteTip", { n: summary.context, tokens: compact(summary.context), cost: money(again) }));
   return {
     part: { title: t("status.agent.cache"), hits: hits === null ? t("status.agent.hitsUnknown") : t("status.agent.hits", { percent: hits }), state, text, left, tip: lines.join("\n") },

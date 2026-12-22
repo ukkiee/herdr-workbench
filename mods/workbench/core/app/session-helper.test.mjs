@@ -389,6 +389,16 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(takeSummary(summarize(line("terms-fast.jsonl", { speed: "fast" }))).rewrite, { "5m": null, "1h": null }, "fast mode has no list price");
   const read = await readSummary(port, { path: record, on: null, address: "t1", kind: "claude" }, null);
   assert.deepEqual([read.summary.window, read.summary.compactAt], [1000000, 1000000], "Sonnet 4.6 asked for as [1m]");
+  // A compaction after the last request leaves the context the one from before it; a request after it
+  // is the context again.
+  {
+    const ask = (id, second) => JSON.stringify({ type: "assistant", timestamp: iso(T0 + second * 1000), requestId: id, message: { id, model: "claude-opus-5-5", content: [], usage: usage({ input: 1000, w5: 99000 }) } });
+    const cut = JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: iso(T0 + 60000), compactMetadata: { trigger: "auto", preTokens: 100000, postTokens: 20000 } });
+    const summed = async (name, lines, kind = "claude") => (await readSummary(port, { path: write(join(base, name), lines), on: null, address: "t1", kind }, null)).summary;
+    const ended = await summed("compacted-last.jsonl", [ask("a", 0), cut]);
+    assert.deepEqual([ended.justCompacted, ended.context], [{ at: T0 + 60000 }, 100000]);
+    assert.equal((await summed("compacted-then.jsonl", [ask("a", 0), cut, ask("b", 90)])).justCompacted, null);
+  }
   // A cache_creation with no number in it names no cache writes.
   const bare = write(join(base, "bare.jsonl"), [JSON.stringify({ type: "assistant", timestamp: iso(T0), requestId: "b", message: { id: "b", model: "claude-opus-5-5", content: [],
     usage: { input_tokens: 10, cache_creation: {}, cache_read_input_tokens: 0, output_tokens: 1 } } })]);
