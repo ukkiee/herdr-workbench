@@ -148,7 +148,7 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
 {
   const over = [{ login: "octo-home", list: "assigned", total: 57 }, { login: "octo-work", list: "reviewed", total: 80 }];
   const lines = prLines(model({ team: group("team", [row(1)]) }, { over, hidden: [row(8)] }), { folded: { team: false }, t: en });
-  assert.deepEqual(keys(lines), ["group:turn", "group:team", "pr:1", "more:octo-home:assigned", "more:octo-work:reviewed", "fold:hidden"], "nothing says that no pull request waits");
+  assert.deepEqual(keys(lines), ["group:turn", "group:team", "pr:1", "more:octo-home:assigned", "more:octo-work:reviewed", "group:hidden"], "nothing says that no pull request waits");
   assert.deepEqual(lines.slice(3, 5).map((line) => line.label), ["octo-home: 57 assigned to you · See all on GitHub", "octo-work: 80 you reviewed · See all on GitHub"]);
   const page = new URL(lines[3].url);
   assert.deepEqual([page.origin + page.pathname, page.searchParams.get("q")], ["https://github.com/pulls", "is:pr is:open assignee:octo-home -author:octo-home archived:false sort:updated-desc"]);
@@ -156,7 +156,7 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
     const { label } = prLines(model({}, { over: [{ login: "octo-home", list, total: 57 }] }), { folded: {}, t }).at(-1);
     assert.ok(label.startsWith("octo-home") && label.includes("57") && label.includes("GitHub"), label);
   }
-  assert.equal(lines[5].label, "Hidden PRs 1");
+  assert.deepEqual([lines[5].label, lines[5].count], ["Hidden PRs", "1"]);
   assert.equal(keys(prLines(model({}, { hidden: [row(8)] }), { folded: { hidden: false }, t: en })).at(-1), "pr:8");
 }
 

@@ -333,7 +333,7 @@ function pressEscape(popup, h) {
   assert.ok(h.notified > marked, "the button draws its new number");
   assert.equal(numberOf(block, h), "1");
   assert.deepEqual(settingsFile().prList.hidden, { "https://github.com/octo-corp/checkout/pull/831": new Date(NOW - 12 * 60000).toISOString() });
-  assert.equal(linesOf(popup, ph).at(-1), "Hidden PRs 1");
+  assert.equal(linesOf(popup, ph).at(-1), "Hidden PRs1");
   find(popup.render(ph.cx), "pr-line-").at(-1).calls.on_click[0]({}, ph.cx);
   rowsOf(popup, ph).at(-1).calls.on_right(rightPress, ph.cx);
   assert.equal(textOf(menu()[3]), "Show Again");

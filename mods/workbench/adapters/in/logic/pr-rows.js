@@ -157,10 +157,11 @@ export function insteadOf(model, { only, reading, t }) {
 // prLines(model, { folded, whole, t }) → the popup's lines, top to bottom, each
 // { kind, key, height } and its own:
 //   "group"  { id, label, count, side, open }   a group's header. count: "" while the
-//            model's partial says the group isn't all read. side: the quiet ones a shut group holds
+//            model's partial says the group isn't all read. side: the quiet ones a shut group holds.
+//            The hidden pull requests are the last one
 //   "pr"     { row, group, whole }              whole: its title is shown in full
 //   "empty"  { label }                          nothing is the person's turn
-//   "fold"   { id, label, open }                a group's quiet part, or the hidden pull requests
+//   "fold"   { id, label, open }                a group's quiet part
 //   "more"   { label, url }                     a search past its page, on GitHub
 // whole: the address of the pull request shown in full, or null. A group with nothing in it is left
 // out but for the person's turn.
@@ -185,7 +186,7 @@ export function prLines(model, { folded, whole = null, t }) {
   for (const one of model.over) lines.push({ kind: "more", key: `more:${one.login}:${one.list}`, height: GROUP_H, label: t(OVER_WORDS[one.list], { login: one.login, n: one.total }), url: pageOf(one) });
   if (model.hidden.length) {
     const shown = !isFolded(folded, "hidden");
-    lines.push({ kind: "fold", key: "fold:hidden", id: "hidden", height: GROUP_H, label: t("prs.hidden", { n: model.hidden.length }), open: shown });
+    lines.push({ kind: "group", key: "group:hidden", id: "hidden", height: GROUP_H, label: t("prs.hidden"), count: String(model.hidden.length), side: "", open: shown });
     if (shown) for (const row of model.hidden) lines.push(prLine(row, "hidden", whole, t));
   }
   return lines;
