@@ -390,12 +390,13 @@ export default class Budget extends View {
 `;
 
 // The Settings popup with every Section listed, the most it can hold: every item of the table,
-// two of them off, the pull request with its longest reason line, and both notes; under the Agent Section twelve
-// account folders of every kind, two of their notes.
+// two of them off, the pull request with its longest reason line, and a note of two causes; under them
+// twelve account folders of every kind, and their note of two causes.
 const statusSettingsHarness = () => `import { View } from "gpui-kit";
+import { ScrollHandle } from "gpui-base";
 import { theme } from "herdr";
 import { statusSettingsElement } from "./adapters/in/dialogs/view-status-settings.js";
-import { settingsModel, foldersModel } from "./adapters/in/logic/status-settings-rows.js";
+import { settingsModel, foldersModel, settingsNote, folderNote } from "./adapters/in/logic/status-settings-rows.js";
 import { STATUS_ITEMS, SECTIONS } from "./core/domain/status-items.js";
 import { translator } from "./core/i18n/i18n.js";
 
@@ -408,16 +409,18 @@ const FOLDERS = { ok: true, rows: Array.from({ length: 12 }, (_, i) => ({
   how: HOWS[i % 3], on: i % 3 !== 2, removedBy: [] })) };
 
 export default class Budget extends View {
+  init() { this.scroll = ScrollHandle.new(); }
   render() {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
     const model = settingsModel(ITEMS, CHOICES, tr, SECTIONS);
-    const notes = [tr("status.settings.broken", { file: "/app/workbench/settings.json" }), tr("status.settings.saveFailed", { err: "denied" })];
-    const folders = { model: foldersModel(FOLDERS, "/Users/me", tr), forgetTip: tr("status.folders.forget"),
-      notes: [tr("status.folders.dropped", { file: "/app/workbench/settings.json", count: 2 }), tr("status.folders.refusedNoRecords", { path: "/Users/me/plain" })],
+    const file = "/Users/me/.config/herdr-app/workbench/settings.json", home = "/Users/me";
+    const note = settingsNote(tr, home, { reason: { key: "status.settings.broken", args: { file } }, failed: { msg: null, err: "denied" } });
+    const folders = { model: foldersModel(FOLDERS, home, tr), scroll: this.scroll,
+      note: folderNote(tr, home, { reason: { key: "status.folders.dropped", args: { file, count: 2 } }, note: { key: "status.folders.refusedNoRecords", args: { path: "/Users/me/plain" } } }),
       flip: () => {}, forget: () => {}, add: () => {} };
-    statusSettingsElement(t, model, notes, () => {}, folders);
+    statusSettingsElement(t, model, note, () => {}, folders);
     throw new Error(\`[budget] \${Date.now() - start} ms, \${ITEMS.length} items, \${FOLDERS.rows.length} folders\`);
   }
 }

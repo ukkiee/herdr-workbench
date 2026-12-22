@@ -2,9 +2,9 @@
 // bar open the Settings popup (view-status-settings.js) right over the bar, and the press that
 // closes it opens nothing. A row turned off leaves the bar at once and is saved app-wide, where a
 // copy of the bar in another layout reads it too, as does the System popup. A settings file that
-// is missing, broken or unreadable is told apart. However many account folders there are, every
-// folder row sits in the popup's one scrolling area, with a scrollbar over it. Herdr's modules are stood in (as
-// system-popup-scene.test.mjs does); the settings file lives in a map.
+// is missing, broken or unreadable is told apart. However many account folders there are, their
+// rows alone scroll, with a scrollbar over them, and one just added is brought into sight. Herdr's
+// modules are stood in (as system-popup-scene.test.mjs does); the settings file lives in a map.
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
@@ -85,12 +85,14 @@ symlinkSync(join(USER, ".claude"), join(USER, ".claude-link"));
 let picks = [];
 // How many times the system's folder picker was opened.
 let pickCalls = 0;
+// The rows a scroll area was asked to bring into sight.
+const scrolledTo = [];
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
 const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", ansi3: "#ff0", ansi6: "#0ff" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
-  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex"), Scrollbar: { vertical: (id) => element("scrollbar", id) } },
+  "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex"), Scrollbar: { vertical: (id) => element("scrollbar", id) }, ScrollHandle: { new: () => ({ scroll_to_item: (i) => { scrolledTo.push(i); } }) } },
   herdr: {
     exec: async (command, args) => {
       execs++;
@@ -190,7 +192,7 @@ const press = (node, button, h) => {
 const shownItems = (bar, h) => find(bar.render(h.cx), "status-item-").map(idOf);
 const settingsButton = (bar, h) => find(bar.render(h.cx), "status-settings").filter((n) => idOf(n) === "status-settings")[0];
 const rows = (popup, h) => find(popup.render(h.cx), "status-settings-row-");
-const notes = (popup, h) => find(popup.render(h.cx), "status-settings-note-").map(textOf);
+const notes = (popup, h) => find(popup.render(h.cx), "status-settings-note").map(textOf);
 const ALL = ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk"];
 // What a broadcast put on the bus: the types of the events the shared value holds.
 const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.events) ? v.events.map((e) => e.type) : []));
@@ -241,7 +243,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   const { popup: p2, h: ph } = await openPopup(StatusSettings, overlays[1]);
   const ROWS = ["model", "context", "cache", "tokens", "limits", "version", "branch", "sync", "operation", "pr", "cpu", "memory", "pressure", "disk"];
   assert.deepEqual(rows(p2, ph).map(idOf), ROWS.map((id) => `status-settings-row-${id}`));
-  assert.equal(textOf(find(p2.render(ph.cx), "status-settings-count")[0]), "14 of 14 shown");
+  assert.equal(textOf(find(p2.render(ph.cx), "status-settings-count")[0]), "14 of 14 on");
   assert.deepEqual(find(p2.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent", "status-settings-section-git", "status-settings-section-system"]);
   // No pull request read yet: no reason line.
   assert.deepEqual(find(p2.render(ph.cx), "status-settings-why-"), []);
@@ -286,7 +288,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   await settleAll(bar, h, [ph], seen);
   assert.deepEqual(JSON.parse(files.get(SETTINGS)), { statusItems: { cpu: false } });
   assert.ok(posted().includes("status-choices"));
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "13 of 14 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "13 of 14 on");
   popup.close();
   await h.settle();
   bar.event({ type: "status-choices" }, h.cx);
@@ -329,8 +331,8 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   assert.equal(files.get(SETTINGS), "{ oops", "left as it is");
   assert.deepEqual(shownItems(bar, h), ALL);
   const said = notes(popup, ph);
-  assert.equal(said.length, 2);
-  assert.ok(said[1].startsWith("고른 것을 저장하지 못했습니다: "), said[1]);
+  assert.equal(said.length, 1, "one note for one cause");
+  assert.ok(said[0].startsWith(`고른 것을 저장하지 못했습니다: ${SETTINGS}`), said[0]);
   popup.close();
   await h.settle();
 }
@@ -344,7 +346,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "12 of 14 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "12 of 14 on");
   const seen = lastSeq();
   rows(popup, ph).find((n) => idOf(n) === "status-settings-row-cpu").calls.on_mouse_down[1](PRESS, ph.cx);
   await settleAll(bar, h, [ph], seen);
@@ -372,11 +374,11 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   readFails = false;
 }
 
-// The account folders, under the Agent Section: those found under the home, each once by its real
+// The account folders, under the Sections: those found under the home, each once by its real
 // path. Unticked: removed at once for the Agent Section's next read on every copy, saved under its
 // own key, the other copies told; ticked again: back, the key gone. A folder picked to add is
 // refused with its reason when it holds no records or is one of the list's by its real path, and
-// added otherwise; an added folder can be taken off the list.
+// added otherwise, its row brought into sight; an added folder can be taken off the list.
 {
   files.delete(SETTINGS);
   const { bar, h } = await openBar();
@@ -385,8 +387,9 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
   const folderRows = () => find(popup.render(ph.cx), "status-folder-").filter((n) => /^status-folder-\d+$/.test(idOf(n)));
-  const listed = () => folderRows().map((n) => textOf(n));
-  const folderNotes = () => find(popup.render(ph.cx), "status-folder-note-").map(textOf);
+  // Each row's words, and whether its box is ticked (it holds the mark).
+  const listed = () => folderRows().map((n) => [textOf(n), find(n, `${idOf(n)}-check`)[0].children.length > 0]);
+  const folderNotes = () => find(popup.render(ph.cx), "status-folder-note").map(textOf);
   const accounts = () => bar.port.settings()?.accounts ?? null;
   const saved = () => JSON.parse(files.get(SETTINGS) ?? "{}");
   // The bar saves and adds (SAVE_EVENT, FOLDER_EVENT); both copies are handed what is posted.
@@ -401,8 +404,11 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
       seen = next;
     }
   };
-  assert.deepEqual(listed(), ["~/.claudeClaude Code · found", "~/.codexCodex · found"]);
-  assert.match(textOf(find(popup.render(ph.cx), "status-folder-local")[0]), /^This computer's only/);
+  assert.deepEqual(listed(), [["~/.claudeClaude Code", true], ["~/.codexCodex", true]]);
+  const about = find(popup.render(ph.cx), "status-folders-about")[0];
+  assert.equal(textOf(about), "Where session records are found on this computer");
+  assert.match(about.calls.tooltip[0], /another machine/);
+  assert.deepEqual(find(folderRows()[0], "status-folder-0-path")[0].calls.tooltip, [join(USER, ".claude")], "the whole path on hover");
   assert.equal(accounts(), null);
 
   folderRows()[1].calls.on_mouse_down[1](PRESS, ph.cx);
@@ -410,7 +416,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   await settle();
   assert.deepEqual(saved(), { accountFolders: { add: [], remove: [join(USER, ".codex")] } });
   assert.ok(posted().includes("status-choices"));
-  assert.deepEqual(listed(), ["~/.claudeClaude Code · found", "~/.codexCodex · removed"]);
+  assert.deepEqual(listed(), [["~/.claudeClaude Code", true], ["~/.codexCodex", false]]);
   // Another copy, as a layout starts it, goes by the same file.
   const other = await openBar();
   assert.deepEqual(other.bar.port.settings().accounts, { add: [], remove: [join(USER, ".codex")] });
@@ -421,34 +427,45 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   assert.deepEqual(accounts(), { add: [], remove: [join(USER, ".claude-link")] });
   popup.event({ type: "status-choices" }, ph.cx);
   await settle();
-  assert.deepEqual(listed(), ["~/.claudeClaude Code · removed", "~/.codexCodex · found"], "removed by a path linked to it");
+  assert.deepEqual(listed(), [["~/.claudeClaude Code", false], ["~/.codexCodex", true]], "removed by a path linked to it");
   // Ticked again: back, and only the items' choice stays in the file.
   find(popup.render(ph.cx), "status-folder-0-check")[0].calls.on_click[0](PRESS, ph.cx);
   assert.equal(accounts(), null);
   await settle();
   assert.deepEqual(saved(), { statusItems: { cpu: false } });
-  assert.deepEqual(listed(), ["~/.claudeClaude Code · found", "~/.codexCodex · found"]);
+  assert.deepEqual(listed(), [["~/.claudeClaude Code", true], ["~/.codexCodex", true]]);
 
   const add = () => find(popup.render(ph.cx), "status-folder-add")[0].calls.on_click[0](PRESS, ph.cx);
   picks = [join(USER, "elsewhere", "plain")];
   add();
   await settle();
-  assert.deepEqual(folderNotes(), [`${join(USER, "elsewhere", "plain")} holds no session records (sessions/ or projects/), so it wasn't added.`]);
+  assert.deepEqual(folderNotes(), ["Not added · no session records · ~/elsewhere/plain"]);
+  assert.deepEqual(find(popup.render(ph.cx), "status-folder-said")[0].calls.tooltip, [`${join(USER, "elsewhere", "plain")} holds no session records (sessions/ or projects/), so it wasn't added.`]);
   picks = [join(USER, ".claude-link")];
   add();
   await settle();
-  assert.deepEqual(folderNotes(), [`${join(USER, ".claude-link")} is the same folder as ${join(USER, ".claude")}, which is in the list already.`]);
+  assert.deepEqual(folderNotes(), ["Not added · already in the list · ~/.claude"]);
   assert.deepEqual(saved(), { statusItems: { cpu: false } }, "nothing saved for a refused folder");
   picks = [];
   add();
   await settle();
   assert.deepEqual(folderNotes(), [], "cancelled: nothing said");
   picks = [join(USER, "elsewhere", "agent-two")];
+  assert.deepEqual(scrolledTo, []);
   add();
   await settle();
+  assert.deepEqual(scrolledTo, [2], "the folder added is brought into sight, once");
+  // Listed again, or by a popup opened later, the folder is no longer one just added.
+  popup.event({ type: "status-choices" }, ph.cx);
+  await settle();
+  const later = await openPopup(StatusSettings, overlays[0]);
+  await later.h.settle();
+  assert.equal(find(later.popup.render(later.h.cx), "status-folder-2-path").length, 1);
+  assert.deepEqual(scrolledTo, [2]);
   assert.deepEqual(accounts(), { add: [join(USER, "elsewhere", "agent-two")], remove: [] });
   assert.deepEqual(saved().accountFolders, { add: [join(USER, "elsewhere", "agent-two")], remove: [] });
-  assert.deepEqual(listed(), ["~/.claudeClaude Code · found", "~/.codexCodex · found", "~/elsewhere/agent-twoClaude Code · added"]);
+  assert.deepEqual(listed(), [["~/.claudeClaude Code", true], ["~/.codexCodex", true], ["~/elsewhere/agent-twoClaude Codeadded", true]]);
+  assert.deepEqual(find(popup.render(ph.cx), "status-folder-2-forget")[0].calls.tooltip, ["Remove from List Only · ~/elsewhere/agent-two"]);
   find(popup.render(ph.cx), "status-folder-2-forget")[0].calls.on_click[0](PRESS, ph.cx);
   assert.equal(accounts(), null);
   await settle();
@@ -468,7 +485,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0], "ko");
-  assert.deepEqual(find(popup.render(ph.cx), "status-folder-note-").map(textOf), [`${SETTINGS} 파일의 accountFolders에서 폴더 경로가 아닌 값 1개를 뺐습니다.`]);
+  assert.deepEqual(find(popup.render(ph.cx), "status-folder-note").map(textOf), [`${SETTINGS} 파일의 accountFolders에서 폴더 경로가 아닌 값 1개를 뺐습니다.`]);
   readFails = true;
   bar.event({ type: "status-choices" }, h.cx);
   await h.settle();
@@ -478,18 +495,22 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   await h.settle();
 }
 
-// Six account folders: every folder row sits in the one area of the popup that scrolls, below
-// the header, with a scrollbar of the same id laid over it, so a row cut at the popup's bottom
-// edge shows there is more and can be scrolled to. The overlay keeps the height it was opened
-// with (SETTINGS_POPUP), whatever the rows need.
+// Six account folders: their rows, and nothing else, are in the one area of the popup that
+// scrolls, each a direct child of it (ScrollHandle.scroll_to_item counts those), with a scrollbar
+// of the same id laid over it, so a row cut at the popup's bottom edge shows there is more and can
+// be scrolled to. The items, the add button and a note of either kind stay outside it, a note at
+// two lines at most. The overlay keeps the height it was opened with (SETTINGS_POPUP), whatever
+// the rows need.
 {
   const { statusSettingsElement } = await import("./view-status-settings.js");
   const { settingsModel, foldersModel, SETTINGS_POPUP } = await import("../logic/status-settings-rows.js");
   const { translator } = await import("../../../core/i18n/i18n.js");
   const t = translator("en");
   const rows = Array.from({ length: 6 }, (_, i) => ({ path: `/home/someone/.agent-${i}`, how: "found", kind: "claude", on: true }));
-  const drawn = view(statusSettingsElement(COLORS, settingsModel([], null, t), [], () => {}, {
-    model: foldersModel({ ok: true, rows }, "/home/someone", t), notes: [], forgetTip: "", flip: () => {}, forget: () => {}, add: () => {},
+  const long = { text: "a long note ".repeat(40), tip: "whole" };
+  const scroll = {};
+  const drawn = view(statusSettingsElement(COLORS, settingsModel([], null, t), long, () => {}, {
+    model: foldersModel({ ok: true, rows }, "/home/someone", t), note: long, scroll, flip: () => {}, forget: () => {}, add: () => {},
   }));
   assert.deepEqual(drawn.calls.h, [SETTINGS_POPUP.height]);
   // The path from the popup down to a node, or null.
@@ -507,7 +528,12 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   const area = scrolls[0];
   const folders = find(drawn, "status-folder-").filter((n) => /^status-folder-\d+$/.test(idOf(n)));
   assert.equal(folders.length, 6);
-  for (const row of folders) assert.ok(pathTo(area, row), `${idOf(row)} is in the scrolling area`);
+  assert.deepEqual(area.children.map((c) => idOf(view(c))), folders.map(idOf));
+  assert.deepEqual(area.calls.track_scroll, [scroll]);
+  assert.equal(find(drawn, "status-settings-row-").length, 14);
+  assert.ok(find(drawn, "status-folder-add").length === 1);
+  const said = [...find(drawn, "status-settings-said"), ...find(drawn, "status-folder-said")];
+  assert.deepEqual(said.map((n) => [n.calls.line_height, n.calls.max_h, "overflow_hidden" in n.calls, n.calls.tooltip]), Array(2).fill([["16px"], [32], true, ["whole"]]));
   // Its height is the popup's below the header: each element from the popup down to it fills
   // what its parent leaves (flex_1 with min_h 0, or full height).
   const down = pathTo(drawn, area).slice(1);
@@ -625,8 +651,8 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   assert.equal(files.get(SETTINGS), text, "left as it is");
   assert.deepEqual(shownItems(bar, h), ALL);
   const said = notes(popup, ph);
-  assert.equal(said.length, 2);
-  assert.ok(said[1].startsWith("Couldn't save the choice: ") && said[1].includes("statusItems"), said[1]);
+  assert.equal(said.length, 1, "one note for one cause");
+  assert.ok(said[0].startsWith("Couldn't save the choice: ") && said[0].includes("statusItems"), said[0]);
   popup.close();
   await h.settle();
 }
@@ -643,7 +669,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0]);
   assert.deepEqual(find(popup.render(ph.cx), "status-settings-section-").map(idOf), ["status-settings-section-agent", "status-settings-section-git"]);
   assert.equal(rows(popup, ph).filter((n) => ["cpu", "memory", "pressure", "disk"].includes(idOf(n).slice("status-settings-row-".length))).length, 0);
-  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "10 of 10 shown");
+  assert.equal(textOf(find(popup.render(ph.cx), "status-settings-count")[0]), "10 of 10 on");
   assert.deepEqual(notes(popup, ph), []);
   popup.close();
   await h.settle();
@@ -700,7 +726,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
 }
 
 // The file's accountFolders isn't an object: a folder unticked leaves the file as it is, and the
-// popup says why under the folders.
+// popup says why over the folders.
 {
   const text = JSON.stringify({ accountFolders: [join(USER, ".codex")] });
   files.set(SETTINGS, text);
@@ -714,7 +740,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   find(popup.render(ph.cx), "status-folder-").filter((n) => /^status-folder-\d+$/.test(idOf(n)))[0].calls.on_mouse_down[1](PRESS, ph.cx);
   await settleAll(bar, h, [ph], seen);
   assert.equal(files.get(SETTINGS), text, "left as it is");
-  const said = find(popup.render(ph.cx), "status-folder-note-").map(textOf);
+  const said = find(popup.render(ph.cx), "status-folder-note").map(textOf);
   assert.ok(said.some((note) => note.includes("accountFolders") && note.includes("left as it is")), said.join(" | "));
   assert.equal(bar.port.settings()?.accounts ?? null, null, "the bar goes by the file");
   popup.close();
@@ -996,7 +1022,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
     await opened.h.settle();
     return opened;
   };
-  const folderNotes = (popup, ph) => find(popup.render(ph.cx), "status-folder-note-").map(textOf);
+  const folderNotes = (popup, ph) => find(popup.render(ph.cx), "status-folder-note").map(textOf);
   const { popup, h: ph } = await reopen();
   const seen = lastSeq();
   readFails = true;

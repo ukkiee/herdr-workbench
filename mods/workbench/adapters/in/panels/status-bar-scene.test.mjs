@@ -478,7 +478,7 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   const agentSection = find(popup.render(ph.cx), "status-settings-section-agent")[0];
   const agentRows = agentSection.children.flatMap((c) => find(c, "status-settings-row-"));
   assert.deepEqual(agentRows.map((n) => n.calls.id[0].split("~")[0]), ["model", "context", "cache", "tokens", "limits", "version"].map((id) => `status-settings-row-${id}`));
-  assert.equal(shownIn(popup.render(ph.cx)), "14 of 14 shown");
+  assert.equal(shownIn(popup.render(ph.cx)), "14 of 14 on");
   agentRows[1].calls.on_mouse_down[1](PRESS, ph.cx);
   const ids = () => items(bar, h).map((n) => n.calls.id[0].split("~")[0].slice("status-item-".length));
   assert.deepEqual(ids(), ["model", "cache", "tokens", "limits", "version", "cpu", "memory", "pressure", "disk"]);
@@ -486,7 +486,7 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
   // The bar that opened the popup saves the press (SAVE_EVENT).
   bar.event({ type: "status-save", owner: "bar" }, h.cx);
   await h.settle();
-  assert.equal(shownIn(popup.render(ph.cx)), "13 of 14 shown");
+  assert.equal(shownIn(popup.render(ph.cx)), "13 of 14 on");
   const saved = Object.entries(files).find(([path]) => path.startsWith(HOME) && path.endsWith("/settings.json"));
   assert.deepEqual(JSON.parse(saved[1]), { statusItems: { context: false } });
 
@@ -766,7 +766,7 @@ const ghAnswer = async (cmd, args) => {
   const PRESS = { position: { x: 1892, y: 880 }, local_position: { x: 4, y: 6 }, bounds: { width: 12, height: 26 } };
   find(bar.render(h.cx), "status-settings").find((n) => idOf(n) === "status-settings").calls.on_mouse_down[1](PRESS, h.cx);
   assert.equal(overlays.length, 1);
-  for (const [lang, words] of [["en", "No pull request from next"], ["ko", "next 브랜치의 풀 리퀘스트가 없습니다"]]) {
+  for (const [lang, words] of [["en", "No pull request · next"], ["ko", "풀 리퀘스트 없음 · next"]]) {
     const ph = host();
     const popup = new StatusSettings();
     Object.assign(popup, { t: translator(lang), lang, bus: bar.bus });

@@ -370,7 +370,7 @@ const noToken = () => {
     const t = translator(lang);
     for (const words of Object.values(PR_REASONS)) assert.ok(!t(words, { repo: "o/r", branch: "b" }).startsWith("status."), `${lang} ${words}`);
   }
-  assert.equal(translator("en")(prReason(hidden, other).key, prReason(hidden, other).args), "No signed-in gh account can read octo-home/demo");
+  assert.equal(translator("en")(prReason(hidden, other).key, prReason(hidden, other).args), "No signed-in gh account can read it · octo-home/demo");
 }
 
 console.log("ok");
