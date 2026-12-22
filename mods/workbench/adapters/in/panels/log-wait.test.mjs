@@ -542,6 +542,24 @@ for (const state of ["waiting", "found"]) {
   assert.equal(draw(log).has("git-pr-button"), true);
   assert.equal(draw(tab).has("git-pr-button"), false);
 }
+// At no width does it take from the VCS widget's most or the search box's least: it gives up its word
+// for them, then its place.
+{
+  const log = panel({ view: "log" });
+  found(log, "/a"); widgetOn(log, log.context, "main");
+  const drawn = (width) => { log.width = width; const seen = draw(log); return { seen, words: texts.includes("PR"), room: [maxes.get("log-vcs-widget"), mins.get("log-search")] }; };
+  const faces = new Set();
+  for (let px = 300; px <= 1700; px += 5) {
+    delete log.prs.width;
+    const one = drawn(px);
+    faces.add(!one.seen.has("git-pr-button") ? "none" : one.words ? "words" : "icon");
+    log.prs.width = () => 0;
+    const bare = drawn(px);
+    assert.equal(bare.seen.has("git-pr-button"), false);
+    assert.deepEqual(one.room, bare.room, `${px}px: the widget's most and the search box's least`);
+  }
+  assert.deepEqual([...faces].sort(), ["icon", "none", "words"]);
+}
 
 // A column too narrow for the filter row folds the filter buttons behind ⋯ (log-filter-more),
 // from the last, so none is cut: those left in the row fit beside the search box's kept width

@@ -1108,14 +1108,21 @@ export default class LogView {
     // (faceWidth) rather than measured. The row's least width counts the widget's widest: an
     // estimate a little short then costs the search box some of its kept width, not the row's end.
     const all = c.list - TOOLBAR_PAD * 2 - tools.length * (ICON_BUTTON + TOOLBAR_GAP);
-    // The PR button gives up its word where the widget and the filter row would lose room to it,
-    // and is left out where the search box would.
-    const tight = widget && all < WIDGET_MAX + FILTERS_MIN + this.prs.width(false);
-    const pr = widget ? this.prs.width(tight) : 0, prs = pr > 0 && all - pr - TOOLBAR_GAP >= SEARCH_MIN;
-    const left = all - (prs ? pr + TOOLBAR_GAP : 0);
-    const widest = widget ? Math.max(0, Math.min(WIDGET_MAX, left - TOOLBAR_GAP - SEARCH_MIN)) : 0;
-    const least = left - (widget ? widest + TOOLBAR_GAP : 0);
-    const room = left - (widget ? Math.min(widest, this.widget.faceWidth()) + TOOLBAR_GAP : 0);
+    const share = (left) => {
+      const widest = widget ? Math.max(0, Math.min(WIDGET_MAX, left - TOOLBAR_GAP - SEARCH_MIN)) : 0;
+      const least = left - (widget ? widest + TOOLBAR_GAP : 0);
+      const room = Math.max(0, left - (widget ? Math.min(widest, this.widget.faceWidth()) + TOOLBAR_GAP : 0));
+      return { widest, least, room };
+    };
+    // The PR button takes only what neither the widget's most nor the search box's least loses: it
+    // gives up its word for them, then its place. Its word also makes way for a filter button.
+    const bare = share(all), had = this.filters.fitIn(bare.room);
+    const beside = (tight) => {
+      const got = share(all - this.prs.width(tight) - TOOLBAR_GAP), fit = this.filters.fitIn(got.room);
+      return got.widest >= bare.widest && fit.least >= had.least && (tight || fit.shown >= had.shown) ? { ...got, tight } : null;
+    };
+    const prs = widget && this.prs.width(true) > 0 ? beside(false) ?? beside(true) : null;
+    const { widest, least, room } = prs ?? bare;
     // A plain flex row: its children stretch to the panel's height.
     return div().id("log-columns").flex().flex_1().min_h(0).w_full()
       // Dragged from the whole body: moves only arrive while the pointer is over it.
@@ -1132,9 +1139,9 @@ export default class LogView {
       .child(v_flex().id("log-center").flex_1().min_w(0).h_full().min_h(0)
         .child(toolbar(t)
           .when(widget, (el) => el.child(div().id("log-vcs-widget").flex_none().max_w(widest).min_w(0).child(this.widget.render(cx))))
-          .when(widget && (prs || pr === 0), (el) => el.child(this.prs.render(cx, { tight })))
+          .when(Boolean(prs), (el) => el.child(this.prs.render(cx, { tight: prs.tight })))
           // A running write is named by the progress strip under the panel.
-          .child(div().id("log-filter-box").flex_1().min_w(Math.min(FILTERS_MIN, Math.max(0, least))).h_full().child(this.filters.render(cx, Math.max(0, room))))
+          .child(div().id("log-filter-box").flex_1().min_w(Math.min(FILTERS_MIN, Math.max(0, least))).h_full().child(this.filters.render(cx, room)))
           .children(tools.map((it) => this.toolButton(it, t, it.id === "log.refresh" && loading))))
         .child(div().flex_1().min_h(0).w_full().child(this.list.render(cx))))
       .when(c.showDetails, (el) => el

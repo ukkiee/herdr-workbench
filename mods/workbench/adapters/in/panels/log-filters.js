@@ -788,21 +788,11 @@ export default class LogFilters {
     cx.notify();
   }
 
-  // While the panel still looks for its repository (log-frame.js) the row stands faded and
-  // empty, and takes no presses or keys, without tooltips: its popups would read no
-  // repository, and a value set here would go to whichever one is found. No value shows
-  // then, the Branch filter's included: they are the repository left's, gone when another
-  // one is found (follow). The search box is its placeholder (ui.js heldText).
-  // room: the row's width in px, as the toolbar shares it out; the filter buttons that don't
-  // fit there fold behind ⋯ (more), and in a narrower row the search box's toggles and Clear
-  // all filters with them.
-  render(cx, room = Infinity) {
+  // laid(room) → what a row `room` px wide shows: the filter buttons (chips), how they and the search
+  // box share it (fit, ui-size.js foldFilters), the values shown (v), and whether there is anything
+  // to clear, the list is narrow and the panel still looks for its repository.
+  laid(room) {
     const { host } = this, t = theme(), tr = host.t, waiting = host.frame.waiting, v = waiting ? EMPTY : this.values;
-    const said = (title) => (waiting ? undefined : title);
-    this.follow(cx);
-    // Not here: render may not make the redraw new inputs need. A timer the host refuses
-    // leaves nothing set: the next render tries again (later.js).
-    if (this.inputsLang !== host.lang) this.relabeling.after(cx, 1, (cx) => { if (this.inputsLang !== this.host.lang) { this.makeInputs(); cx.notify(); } });
     const narrow = (host.listWidth ?? 9999) < 760, clearing = !waiting && this.any();
     // tip: the tooltip's text after the label, when the value is only a summary (filter).
     const chips = [
@@ -816,6 +806,29 @@ export default class LogFilters {
       gap: ROW_GAP, more: ICON_BUTTON, tail: clearing ? ROW_GAP + ICON_BUTTON : 0,
       box: { bare: SEARCH_BARE, toggles: SEARCH_TOGGLES, input: INPUT_LEAST },
     });
+    return { chips, fit, v, clearing, narrow, waiting };
+  }
+
+  // fitIn(room) → { shown, least }: how many filter buttons stay in a row `room` px wide, and the
+  // search box's least width there.
+  fitIn(room) { return this.laid(room).fit; }
+
+  // While the panel still looks for its repository (log-frame.js) the row stands faded and
+  // empty, and takes no presses or keys, without tooltips: its popups would read no
+  // repository, and a value set here would go to whichever one is found. No value shows
+  // then, the Branch filter's included: they are the repository left's, gone when another
+  // one is found (follow). The search box is its placeholder (ui.js heldText).
+  // room: the row's width in px, as the toolbar shares it out; the filter buttons that don't
+  // fit there fold behind ⋯ (more), and in a narrower row the search box's toggles and Clear
+  // all filters with them.
+  render(cx, room = Infinity) {
+    const { host } = this, t = theme(), tr = host.t;
+    this.follow(cx);
+    // Not here: render may not make the redraw new inputs need. A timer the host refuses
+    // leaves nothing set: the next render tries again (later.js).
+    if (this.inputsLang !== host.lang) this.relabeling.after(cx, 1, (cx) => { if (this.inputsLang !== this.host.lang) { this.makeInputs(); cx.notify(); } });
+    const { chips, fit, v, clearing, narrow, waiting } = this.laid(room);
+    const said = (title) => (waiting ? undefined : title);
     // With nothing folded there is no ⋯: when it comes back, its popup comes closed.
     if (fit.shown === chips.length) this.moreOpen = false;
     const toggles = [
