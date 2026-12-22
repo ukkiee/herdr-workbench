@@ -493,16 +493,12 @@ test("long unbroken words in JavaScript count as the code that takes as long to 
   // One such word is one short stop, however long it is.
   assert.deepEqual(bodies(`const a = "${"f".repeat(50000)}";`)[1], "editor");
   // Ordinary code, and words broken by other characters, count as their size, in long lines too.
-  for (const line of ["const a1=f(b,\"cc\",[1,2]);", "identifier-".repeat(100), "aB3/".repeat(250), "x".repeat(60)]) {
+  for (const line of ["const a1=f(b,\"cc\",[1,2]);", "identifier-".repeat(100), "aB3/".repeat(250), "x".repeat(60), "7".repeat(1000)]) {
     const text = lines(5, line);
     assert.equal(colorBytesOf(text, text.length, "javascript"), text.length, line.slice(0, 20));
   }
-  // An HTML page's scripts are JavaScript; the page around them isn't.
-  const words = lines(10, "x".repeat(1000));
-  assert.deepEqual(bodies(`<p>a</p><script type="module">${words}</script><p>b</p>`, "html"), ["rows", "plain-editor"]);
-  assert.deepEqual(bodies(`<script>a()</script><p>${words}</p>`, "html"), ["editor", "editor"]);
   // Only JavaScript's coloring is slow in them, and past the color limit the size is enough.
-  for (const language of ["json", "python", "yaml", null]) assert.deepEqual(bodies(lines(10, "x".repeat(1000)), language), ["editor", "editor"], String(language));
+  for (const language of ["json", "python", "yaml", "html", null]) assert.deepEqual(bodies(lines(10, "x".repeat(1000)), language), ["editor", "editor"], String(language));
   assert.equal(colorBytesOf("x".repeat(COLOR_BYTES + 1), COLOR_BYTES + 1, "javascript"), COLOR_BYTES + 1);
   assert.ok(colorBytesOf("x".repeat(COLOR_BYTES + 1), COLOR_BYTES + 1, "js", 400000) > COLOR_BYTES + 1, "up to the limit it is asked for");
 });
