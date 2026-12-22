@@ -12,8 +12,9 @@
 //     partial: there only when some of the answer is missing: why, in one line.
 //     a pr: { url, number, repo, title, branch, head, base, fork, draft, updatedAt,
 //       author: { login, bot }, review, mergeable, mergeState (GitHub's words or null),
-//       ci: "pass" | "fail" | "pending" | "none" | null (not read), reviews: [{ login, state }],
-//       threads: { open, whole } | null (the user's own only) }
+//       ci: "pass" | "fail" | "pending" | "none" | null (not read),
+//       threads: { open, whole } | null, reviews: [{ login, state }] (both the user's own only),
+//       opinions: [{ login, state }] (other people's only) }
 
 import { PR_LISTS, PR_PAGE } from "../domain/pr-list.js";
 import { HOST, NO_GH, NO_TOKEN, firstLine, gh, accountsOf } from "./github.js";
@@ -23,6 +24,8 @@ export const PR_LIST_MS = 60000;
 export const PR_LIST_STUCK_MS = 2 * 60000;
 // A tick a little early still reads.
 const EARLY_MS = 1000;
+// GitHub works a merge out only once asked, so a first answer may be UNKNOWN: one read comes sooner.
+const SOON_MS = 10000;
 
 const SEARCHES = {
   mine: "is:pr is:open author:@me archived:false",
@@ -35,12 +38,17 @@ const SEARCHES = {
 const ALWAYS = ["mine", "direct", "assigned"];
 const FIELDS = "number title url isDraft updatedAt headRefName headRefOid baseRefName isCrossRepository " +
   "repository { nameWithOwner } author { login __typename } reviewDecision mergeable mergeStateStatus " +
-  "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } latestReviews(first: 100) { nodes { state author { login } } }";
-// Threads for the user's own only: on other people's lists they make the answer several times slower.
-const THREADS = "reviewThreads(first: 100) { totalCount nodes { isResolved } }";
+  "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
+const REVIEWS = "(first: 100) { nodes { state author { login } } }";
+// For the user's own: latestReviews leaves out a reviewer asked again, so asking again ends their
+// request for changes. Threads for these only: on other people's lists they make the answer
+// several times slower.
+const OWN_FIELDS = `reviewThreads(first: 100) { totalCount nodes { isResolved } } latestReviews${REVIEWS}`;
+// For other people's: a comment after a request for changes doesn't replace it here.
+const OTHER_FIELDS = `latestOpinionatedReviews${REVIEWS}`;
 
 const searchFor = (name) => `${name}: search(query: ${JSON.stringify(`${SEARCHES[name]} sort:updated-desc`)}, type: ISSUE, first: ${PR_PAGE}) ` +
-  `{ issueCount nodes { ... on PullRequest { ${FIELDS}${name === "mine" ? ` ${THREADS}` : ""} } } }`;
+  `{ issueCount nodes { ... on PullRequest { ${FIELDS} ${name === "mine" ? OWN_FIELDS : OTHER_FIELDS} } } }`;
 const queryFor = (names) => `query { ${names.map(searchFor).join(" ")} }`;
 
 const CI = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "pending", EXPECTED: "pending" };
@@ -55,6 +63,9 @@ function threadsOf(connection) {
   const read = connection.nodes.filter((one) => typeof one?.isResolved === "boolean");
   return { open: read.filter((one) => !one.isResolved).length, whole: read.length >= connection.totalCount };
 }
+
+const reviewsOf = (connection) =>
+  (connection?.nodes ?? []).filter((one) => one?.author?.login).map((one) => ({ login: one.author.login, state: one.state }));
 
 // One node of a search, or null when it lacks what names a pull request. Its address is opened
 // in the browser, so only one on github.com passes.
@@ -78,8 +89,9 @@ function prOf(node, own, noChecks) {
     mergeable: node.mergeable ?? null,
     mergeState: node.mergeStateStatus ?? null,
     ci: noChecks ? null : ciOf(node),
-    reviews: (node.latestReviews?.nodes ?? []).filter((one) => one?.author?.login).map((one) => ({ login: one.author.login, state: one.state })),
     threads: own ? threadsOf(node.reviewThreads) : null,
+    reviews: own ? reviewsOf(node.latestReviews) : [],
+    opinions: own ? [] : reviewsOf(node.latestOpinionatedReviews),
   };
 }
 
@@ -161,22 +173,39 @@ function keepAccount(before, read, full) {
   return { login: read.login, failed: read.partial ?? null, lists };
 }
 
+// The user's own pull requests still without a merge answer, drafts aside: url and head → when
+// first read so.
+function unsettledOf(accounts, before, at) {
+  const unsettled = {};
+  for (const account of accounts) {
+    for (const pr of account.lists?.mine?.prs ?? []) {
+      if (pr.draft || (pr.mergeState !== "UNKNOWN" && pr.mergeable !== "UNKNOWN")) continue;
+      const key = `${pr.url} ${pr.head}`;
+      unsettled[key] = before?.[key] ?? at;
+    }
+  }
+  return unsettled;
+}
+
 // keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue and pruneHidden:
-// { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }] }.
+// { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists }], unsettled }.
 // failed: why the read, or that account's part of it, isn't whole, else null. A failed account
 // keeps its earlier lists; an account gh no longer has is left out.
 export function keepPrs(kept, read) {
   const before = kept?.kind === "read" ? kept.accounts : [];
   if (read.kind === "noGh" || read.kind === "signedOut") return { kind: read.kind, at: read.at, failed: null, accounts: [] };
-  if (read.kind === "failed") return { kind: "read", at: read.at, failed: read.detail, accounts: before.map((one) => ({ ...one, failed: read.detail })) };
-  const accounts = read.accounts.map((one) => keepAccount(before.find((was) => was.login === one.login), one, read.full));
-  return { kind: "read", at: read.at, failed: null, accounts };
+  const next = (failed, accounts) => ({ kind: "read", at: read.at, failed, accounts, unsettled: unsettledOf(accounts, kept?.unsettled, read.at) });
+  if (read.kind === "failed") return next(read.detail, before.map((one) => ({ ...one, failed: read.detail })));
+  return next(null, read.accounts.map((one) => keepAccount(before.find((was) => was.login === one.login), one, read.full)));
 }
 
 // prsDue(kept, now, busySince) → whether to read now: never while a read younger than
-// PR_LIST_STUCK_MS goes; at once when nothing was read; else every PR_LIST_MS.
+// PR_LIST_STUCK_MS goes; at once when nothing was read; SOON_MS after a merge was first read as
+// UNKNOWN, once; else every PR_LIST_MS.
 export function prsDue(kept, now, busySince) {
   if (busySince !== null && busySince !== undefined && now - busySince < PR_LIST_STUCK_MS) return false;
   if (!kept) return true;
-  return now - kept.at >= PR_LIST_MS - EARLY_MS;
+  // A read made before the sooner one was due leaves it still to come.
+  const soon = Object.values(kept.unsettled ?? {}).some((first) => kept.at - first < SOON_MS - EARLY_MS);
+  return now - kept.at >= (soon ? SOON_MS : PR_LIST_MS) - EARLY_MS;
 }

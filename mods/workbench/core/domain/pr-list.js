@@ -12,9 +12,9 @@ export const PR_LISTS = ["mine", "direct", "assigned", "requested", "reviewed"];
 export const PR_PAGE = 50;
 const QUIET_MS = 14 * 24 * 60 * 60 * 1000;
 const QUIET_GROUPS = ["team", "bot"];
-// Where the pull requests past a search's page are counted. Which group each would be in is not
-// known, so the user's own are not counted as their turn, and the reviewed ones, most of which
-// are never listed, are not counted at all.
+// Where the pull requests past a search's page are told of (a group's more). Which group each
+// would be in is not known, so the user's own are not put in their turn, and the reviewed ones,
+// most of which are never listed, are left out.
 const MORE_GROUP = { mine: "waiting", direct: "turn", assigned: "turn", requested: "team" };
 // The account a row of someone else's pull request names: the one asked most directly.
 const ROLES = ["direct", "assigned", "reviewed", "requested"];
@@ -46,7 +46,7 @@ function ownReason(pr) {
 // → { group, reason } for someone else's pull request, or null when it isn't listed.
 function otherPlace(pr, names, logins) {
   const asked = names.has("direct"), assigned = names.has("assigned");
-  const fixing = !asked && pr.reviews.some((one) => one.state === "CHANGES_REQUESTED" && logins.includes(one.login));
+  const fixing = !asked && pr.opinions.some((one) => one.state === "CHANGES_REQUESTED" && logins.includes(one.login));
   let group, reason = null;
   if (asked || assigned) [group, reason] = ["turn", { id: asked ? "asked" : "assigned" }];
   else if (fixing) [group, reason] = ["waiting", { id: "author" }];
@@ -101,6 +101,9 @@ function place({ pr, seen }, logins) {
 // The pull requests past each search's page, of one account: [group, how many].
 const overflow = (account) => Object.entries(MORE_GROUP).map(([name, group]) => [group, Math.max(0, (account.lists?.[name]?.total ?? 0) - PR_PAGE)]);
 const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
+// What a group's more adds to its count. Nothing to the turn's, the button's number: the unread
+// direct requests may be mostly bots'.
+const counted = (group, more) => (group === "turn" ? 0 : more);
 const recent = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 
 const emptyGroups = () => PR_GROUPS.map((id) => ({ id, count: 0, more: 0, rows: [], quiet: [] }));
@@ -135,17 +138,17 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
       (quiet ? group.quiet : group.rows).push(row);
     }
     group.more = sum(more.filter((one) => one.group === group.id && (only === null || one.login === only)).map((one) => one.n));
-    group.count = group.rows.length + group.quiet.length + group.more;
+    group.count = group.rows.length + group.quiet.length + counted(group.id, group.more);
     return group;
   });
   return {
     state: "shown",
     detail: null,
-    turn: listed.filter((one) => one.group === "turn").length + sum(more.filter((one) => one.group === "turn").map((one) => one.n)),
+    turn: listed.filter((one) => one.group === "turn").length,
     stale: kept.failed !== null || kept.accounts.some((one) => one.failed !== null),
     accounts: kept.accounts.map((one) => ({
       login: one.login,
-      count: listed.filter(({ row }) => row.logins.includes(one.login)).length + sum(overflow(one).map(([, n]) => n)),
+      count: listed.filter(({ row }) => row.logins.includes(one.login)).length + sum(overflow(one).map(([group, n]) => counted(group, n))),
       failed: one.failed,
     })),
     groups,

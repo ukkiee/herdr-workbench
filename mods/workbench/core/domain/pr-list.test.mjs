@@ -10,7 +10,7 @@ const pr = (number, more = {}) => ({
   url: `https://github.com/octo-org/demo/pull/${number}`, number, repo: "octo-org/demo", title: `change ${number}`,
   branch: "topic", head: "a".repeat(40), base: "main", fork: false, draft: false, updatedAt: at(NOW - number * 1000),
   author: { login: "octo-home", bot: false }, review: null, mergeable: "MERGEABLE", mergeState: "CLEAN", ci: "pass",
-  reviews: [], threads: { open: 0, whole: true }, ...more,
+  threads: { open: 0, whole: true }, reviews: [], opinions: [], ...more,
 });
 // Someone else's: the lists of other people's pull requests read no threads.
 const other = (number, more = {}) => pr(number, { author: { login: "someone", bot: false }, threads: null, ...more });
@@ -72,7 +72,7 @@ for (const threads of [{ open: 0, whole: false }, null]) {
 // ---- other people's
 {
   const bot = { author: { login: "helper", bot: true } };
-  const changes = { reviews: [{ login: "octo-home", state: "CHANGES_REQUESTED" }] };
+  const changes = { opinions: [{ login: "octo-home", state: "CHANGES_REQUESTED" }] };
   const conflict = { mergeable: "CONFLICTING", mergeState: "DIRTY", ci: "fail" };
   const cases = [
     [["direct"], {}, "turn", "asked", "ask"],
@@ -89,8 +89,8 @@ for (const threads of [{ open: 0, whole: false }, null]) {
     [["reviewed", "direct"], changes, "turn", "asked", "ask"],
     [["reviewed", "assigned"], changes, "turn", "assigned", "ask"],
     // Another person's request for changes is not the user's to wait on.
-    [["reviewed"], { reviews: [{ login: "third", state: "CHANGES_REQUESTED" }] }],
-    [["reviewed"], { reviews: [{ login: "octo-home", state: "APPROVED" }] }],
+    [["reviewed"], { opinions: [{ login: "third", state: "CHANGES_REQUESTED" }] }],
+    [["reviewed"], { opinions: [{ login: "octo-home", state: "APPROVED" }] }],
     [["reviewed"], bot],
   ];
   for (const [names, more, where, reason, tone] of cases) {
@@ -113,7 +113,9 @@ for (const threads of [{ open: 0, whole: false }, null]) {
   assert.deepEqual([row.mine, row.login, row.logins], [true, "octo-work", ["octo-home", "octo-work"]]);
   assert.equal(m.turn, 1);
   // Its author's own search didn't list it (past its page, or not answered): still the user's.
-  const only = model(keptOf(account("octo-home", { direct: list([{ ...own, threads: null }]) }), account("octo-work")));
+  // Opinions are read for other people's: a reviewer asked again doesn't hold the user's own back.
+  const seen = { ...own, threads: null, review: null, opinions: [{ login: "someone", state: "CHANGES_REQUESTED" }] };
+  const only = model(keptOf(account("octo-home", { direct: list([seen]) }), account("octo-work")));
   assert.deepEqual(placed(only), [["waiting", "unknown", "muted"]]);
   assert.deepEqual([group(only, "waiting").rows[0].mine, group(only, "waiting").rows[0].login], [true, "octo-work"]);
 }
@@ -163,17 +165,18 @@ const two = () => keptOf(
   assert.deepEqual(m.accounts.map((one) => one.count), [2, 1]);
   assert.equal(group(model(two(), { account: "octo-gone" }), "turn").rows.length, 2, "an account gh no longer has: all");
 }
-// Past a search's 50: counted as more, the user's own not as their turn.
+// Past a search's 50: told as more, counted in every group's number but the turn's.
 {
   const kept = keptOf(
     account("octo-home", { mine: list([pr(1)], 73), direct: list([other(2)], 60), requested: list([other(3)], 51), reviewed: list([], 80) }),
     account("octo-work", { assigned: list([other(4)], 52) }),
   );
   const m = model(kept);
-  assert.deepEqual(m.groups.map((g) => [g.id, g.more, g.count]), [["turn", 12, 15], ["waiting", 23, 23], ["draft", 0, 0], ["team", 1, 2], ["bot", 0, 0]]);
-  assert.equal(m.turn, group(m, "turn").count, "the button's number is the popup's");
-  assert.deepEqual(m.accounts.map((one) => one.count), [3 + 23 + 10 + 1, 1 + 2]);
-  assert.equal(group(model(kept, { account: "octo-work" }), "turn").count, 3);
+  assert.deepEqual(m.groups.map((g) => [g.id, g.more, g.count]), [["turn", 12, 3], ["waiting", 23, 23], ["draft", 0, 0], ["team", 1, 2], ["bot", 0, 0]]);
+  assert.deepEqual([m.turn, group(m, "turn").count], [3, 3], "the button's number is the rows read, the popup's too");
+  assert.deepEqual(m.accounts.map((one) => one.count), [3 + 23 + 1, 1]);
+  const work = group(model(kept, { account: "octo-work" }), "turn");
+  assert.deepEqual([work.count, work.more], [1, 2]);
 }
 
 // ---- states: nothing read, no gh, no account, and failures are never 0 of a good read

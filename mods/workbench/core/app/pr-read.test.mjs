@@ -70,6 +70,7 @@ const node = (number, more = {}) => ({
   repository: { nameWithOwner: "octo-org/demo" }, author: { login: "octo-home", __typename: "User" }, reviewDecision: "APPROVED",
   mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
   latestReviews: { nodes: [{ state: "APPROVED", author: { login: "someone" } }] },
+  latestOpinionatedReviews: { nodes: [{ state: "CHANGES_REQUESTED", author: { login: "third" } }] },
   reviewThreads: { totalCount: 0, nodes: [] }, ...more,
 });
 const found = (nodes = [], issueCount = nodes.length) => ({ issueCount, nodes });
@@ -88,10 +89,12 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
   assert.deepEqual(got.accounts[0].lists.mine, { total: 1, prs: [{
     url: "https://github.com/octo-org/demo/pull/1", number: 1, repo: "octo-org/demo", title: "change 1", branch: "topic", head: "a".repeat(40),
     base: "main", fork: false, draft: false, updatedAt: "2026-03-20T10:00:00Z", author: { login: "octo-home", bot: false },
-    review: "APPROVED", mergeable: "MERGEABLE", mergeState: "CLEAN", ci: "pass", reviews: [{ login: "someone", state: "APPROVED" }],
-    threads: { open: 0, whole: true },
+    review: "APPROVED", mergeable: "MERGEABLE", mergeState: "CLEAN", ci: "pass", threads: { open: 0, whole: true },
+    reviews: [{ login: "someone", state: "APPROVED" }], opinions: [],
   }] });
-  assert.equal(got.accounts[1].lists.direct.prs[0].threads, null, "no threads on other people's lists");
+  const theirs = got.accounts[1].lists.direct.prs[0];
+  assert.equal(theirs.threads, null, "no threads on other people's lists");
+  assert.deepEqual([theirs.reviews, theirs.opinions], [[], [{ login: "third", state: "CHANGES_REQUESTED" }]]);
 
   const api = ghCalls().filter((one) => one.args[0] === "api");
   assert.equal(api.length, 2);
@@ -111,6 +114,11 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
   assert.equal(query.split("search(").length - 1, 3);
   assert.equal(query.split("reviewThreads(first: 100)").length - 1, 1, "threads are asked of one search");
   assert.ok(query.indexOf("reviewThreads") < query.indexOf("direct:"), "the user's own");
+  // Their own by the latest reviews; other people's by the latest approvals and requests for changes.
+  const [own, ...others] = query.split(/(?= (?:direct|assigned): search)/);
+  assert.ok(own.includes("latestReviews(first: 100)") && !own.includes("latestOpinionatedReviews"), own);
+  assert.equal(others.length, 2);
+  for (const part of others) assert.ok(part.includes("latestOpinionatedReviews(first: 100)") && !part.includes("latestReviews"), part);
 
   // A full read adds the team requests and the reviewed ones.
   scenario({ "octo-home": ok(), "octo-work": ok() });
@@ -246,6 +254,51 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   assert.deepEqual(keepPrs(first, await read()).accounts.map((a) => a.login), ["octo-home"]);
   scenario({}, hosts());
   assert.deepEqual(keepPrs(first, await read()), { kind: "signedOut", at: now, failed: null, accounts: [] });
+}
+
+// ---- a request for changes of the user's still stands after their comment
+{
+  const commented = { author: { login: "someone", __typename: "User" }, latestReviews: { nodes: [{ state: "COMMENTED", author: { login: "octo-home" } }] },
+    latestOpinionatedReviews: { nodes: [{ state: "CHANGES_REQUESTED", author: { login: "octo-home" } }] } };
+  scenario({ "octo-home": ok({ reviewed: found([node(1, commented)]) }), "octo-work": ok() });
+  const waiting = prModel(keepPrs(null, await read({ full: true })), { hidden: {}, account: null, now }).groups.find((g) => g.id === "waiting");
+  assert.deepEqual(waiting.rows.map((row) => [row.number, row.reason.id]), [[1, "author"]]);
+}
+
+// ---- a merge GitHub hasn't worked out yet: one read comes after 10 seconds
+{
+  const unknown = { mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" };
+  const answers = async (before, lists, options) => {
+    scenario({ "octo-home": ok(lists), "octo-work": ok() });
+    return keepPrs(before, await read(options));
+  };
+  // Whether the next read is due `ms` after this one, and not a moment before.
+  const dueIn = (kept, ms) => assert.deepEqual([prsDue(kept, kept.at + ms - 1001, null), prsDue(kept, kept.at + ms - 1000, null)], [false, true], `due in ${ms}`);
+  now += PR_LIST_MS;
+  const first = await answers(null, { mine: found([node(1, unknown)]) });
+  dueIn(first, 10000);
+  now += 10000;
+  const again = await answers(first, { mine: found([node(1, unknown)]) });
+  dueIn(again, PR_LIST_MS);
+  now += PR_LIST_MS;
+  dueIn(await answers(again, { mine: found([node(1, unknown)]) }), PR_LIST_MS);
+  // A new head is a new question, and so is a merge that settled and is asked anew.
+  now += PR_LIST_MS;
+  dueIn(await answers(again, { mine: found([node(1, { ...unknown, headRefOid: "b".repeat(40) })]) }), 10000);
+  // A read before the sooner one was due (the popup's) leaves it still to come.
+  now += PR_LIST_MS;
+  const opened = await answers(null, { mine: found([node(1, unknown)]) });
+  now += 2000;
+  dueIn(await answers(opened, { mine: found([node(1, unknown)]) }, { full: true }), 10000);
+  // Not for a draft, other people's, or a merge the earlier answer still tells.
+  dueIn(await answers(null, { mine: found([node(1, { ...unknown, isDraft: true })]), direct: found([node(2, unknown)]) }), PR_LIST_MS);
+  const settled = await answers(null, { mine: found([node(1)]) });
+  dueIn(await answers(settled, { mine: found([node(1, unknown)]) }), PR_LIST_MS);
+  // The sooner read failing doesn't bring another.
+  const asked = await answers(null, { mine: found([node(1, unknown)]) });
+  now += 10000;
+  scenario({}, { code: 1, stderr: "no network\n" });
+  dueIn(keepPrs(asked, await read()), PR_LIST_MS);
 }
 
 // ---- when to read
