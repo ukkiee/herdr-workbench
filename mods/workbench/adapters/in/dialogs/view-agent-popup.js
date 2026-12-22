@@ -306,7 +306,7 @@ export default class AgentPopup {
   }
 
   // A key on the popup, other than Esc (Herdr's overlay.close takes that first and closes it).
-  // The chart takes the keys walkKey takes (Tab, and while it walks ←/→, Home/End and ↑/↓);
+  // The chart takes the keys walkKey takes (↓, and while it walks ←/→, Home/End and ↑/↓);
   // otherwise ←/→ move between the tabs. A key with a modifier is another keystroke and none of
   // these. lanes: chartLanes of the body drawn. ←/→ step from the tab now rather than the one drawn,
   // so two before the next draw move two tabs. Whether it took the key.

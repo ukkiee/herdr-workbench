@@ -176,6 +176,7 @@
 - `notify`는 알림을 눌렀을 때 실행할 `action`을 하나만 받는다. "계속 · 중단"처럼 둘 가운데 고르게 할 수 없다. [문서]
 - mod가 메뉴 막대에 항목을 넣는 API는 찾지 못했다. [미확인]
 - 전역 키가 mod보다 먼저 받는다. Log panel에 포커스가 있어도 F2는 Herdr의 탭 이름 바꾸기(`tab.rename`)로 가고, mod의 `on_key_down`에 오지 않았다. [실험]
+- **Tab은 팝업의 `on_key_down`에 오지 않는다.** Agent popup의 같은 처리기에 ←/→는 왔고 Tab은 오지 않았다. [관찰: macOS, 실행 중인 앱] 앱 실행 파일에 창 루트(`ShellRoot`)의 키로 보이는 `tab`, `shift-tab`과 동작 이름 `shell_root::Tab`, `shell_root::TabPrev`가 나란히 있다. [관측: 실행 파일 문자열] 창이 포커스를 옮기는 키로 먼저 받는 것으로 본다. [짐작] 레이아웃 블록인 패널에서도 그런지는 [미확인: 화면].
 - **오버레이 위의 Esc는 Herdr의 `overlay.close` 동작이다.** 문서는 "Esc closes the top dialog or popup"까지만 말한다. [문서] 앱 실행 파일의 기본 키 바인딩 문자열에 `escape`, `overlay.close`, `Overlay`(바인딩 문맥으로 보인다)가 나란히 있다. [관측: 실행 파일 문자열] 내장 설정 화면(`frame/settings`)은 글꼴 목록이 열린 동안 `on_action("overlay.close", …)`에서 `stop_propagation()`해 목록만 닫고, 내장 `win98` 메뉴는 Esc가 "앱의 것이라 우리 키 처리기보다 먼저 오버레이를 닫는다"고 적고 더 안쪽 문맥의 자체 바인딩(`cx.bind_keys` + `key_context` + `on_action`)으로 먼저 받는다. [코드] 키 바인딩의 동작이 `on_key_down`보다 먼저 가므로 키 처리기의 `stop_propagation`으로는 막지 못한다. [짐작: GPUI의 키 처리 순서] 팝업 안의 메뉴에서 ←는 mod의 처리기에 왔는데 Esc는 팝업째 닫혔고, 창 위에 그린 카드에서 Enter는 왔는데 Esc는 창째 닫혔다. [관찰] 반면 커밋 리베이스 창의 바탕에서는 Esc가 `on_key_down`에 와서 질문을 띄웠다는 관찰도 있다. [관찰] 어떤 때 동작이 먼저 오지 않는지, Workbench의 `on_action("overlay.close")`(`ui.js` `takeEscape`)로 창이 실제로 남는지는 [미확인].
 - mod 명령 키(`keys.json`의 `<mod>.<command>`)는 보이는 사본 모두에 간다. 하나만 반응하게 하려면 사본들이 같은 규칙으로 스스로 고른다. [문서/코드]
 - `writeTextFile(path, text, expected)`는 파일이 아직 `expected`와 같을 때만 쓴다(`null`은 새 파일). 그사이 다른 사본이 쓴 파일을 덮지 않으려면 거절 뒤 다시 읽어 합친다. [문서]

@@ -81,8 +81,9 @@ export function stepTab(tabs, dir) {
   return null;
 }
 
-// ---- Walking a chart's bars by keyboard (view-agent-popup.js): Tab starts on the bar lit, or
-// else on startBar.
+// ---- Walking a chart's bars by keyboard (view-agent-popup.js): ↓ starts on the bar lit, or
+// else on startBar; ↑ from the first lane ends it. Not Tab: it doesn't reach a popup's
+// on_key_down (docs/herdr-mod-platform.md).
 // The keys that move the bar while the keyboard walks a chart.
 export const BAR_KEYS = ["left", "right", "home", "end", "up", "down"];
 
@@ -98,7 +99,8 @@ export function chartLanes(body) {
 // A bar of a lane as the models take it (sameBar's): Today's an index, This session's { row, i }.
 const barOf = (lane, i) => (lane.row === null ? i : { row: lane.row, i });
 
-// startBar(lanes) → the bar Tab lights: the last (newest) of the first lane; null without lanes.
+// startBar(lanes) → the bar the walk starts on with none lit: the last (newest) of the first lane;
+// null without lanes.
 export function startBar(lanes) {
   return lanes.length ? barOf(lanes[0], lanes[0].count - 1) : null;
 }
@@ -142,7 +144,7 @@ export function stepBar(lanes, bar, key) {
 
 // ---- What the chart lights: one state for the pointer and the keys (view-agent-popup.js).
 // { pointer, walk, last }: pointer the bar under the pointer (sameBar's) or null; walk the bar the
-// keys stand on, or null when the keyboard doesn't walk the chart (Tab starts the walk); last the
+// keys stand on, or null when the keyboard doesn't walk the chart (↓ starts the walk); last the
 // input that came last, "pointer" or "keys". NO_WALK: neither, as a popup and a tab change start.
 export const NO_WALK = Object.freeze({ pointer: null, walk: null, last: "pointer" });
 
@@ -188,26 +190,27 @@ export function pointOff(state, row) {
 }
 
 // walkKey(state, lanes, keystroke) → state after a key on a chart of lanes (chartLanes'), or null
-// for a key the chart doesn't take. Tab starts the walk on the bar lit, or on startBar without
-// one; Tab or Shift-Tab again ends it, the pointer's bar lit again. While it goes, BAR_KEYS move
-// it by stepBar from the bar lit. Shift-Tab with no walk, Tab without lanes and a key with a
-// modifier (another keystroke: "cmd-left") are not taken.
+// for a key the chart doesn't take. ↓ starts the walk on the bar lit, or on startBar without one.
+// While it goes, BAR_KEYS move it by stepBar from the bar lit, and ↑ from a bar of the first lane
+// ends it, the pointer's bar lit again. Any key but ↓ with no walk, ↓ without lanes and a key with
+// a modifier (another keystroke: "cmd-left") are not taken.
 export function walkKey(state, lanes, keystroke) {
   const at = walkOn(state, lanes);
-  if (keystroke === "tab" || keystroke === "shift-tab") {
-    if (at.walk !== null) return { ...at, walk: null };
-    if (keystroke === "shift-tab" || lanes.length === 0) return null;
+  if (at.walk === null) {
+    if (keystroke !== "down" || lanes.length === 0) return null;
     return { ...at, walk: litBar(at) ?? startBar(lanes), last: "keys" };
   }
-  if (at.walk === null || !BAR_KEYS.includes(keystroke)) return null;
-  return { ...at, walk: stepBar(lanes, litBar(at), keystroke), last: "keys" };
+  if (!BAR_KEYS.includes(keystroke)) return null;
+  const from = litBar(at);
+  if (keystroke === "up" && walkedLane(lanes, from) === 0) return { ...at, walk: null };
+  return { ...at, walk: stepBar(lanes, from, keystroke), last: "keys" };
 }
 
 // chartKeysTip(lanes, t) → the line a chart's tooltip ends with on its keys, null without bars to
-// walk; ↑/↓ named only where there is another row to go to.
+// walk; ↑/↓ between the rows named only where there is another row to go to.
 export function chartKeysTip(lanes, t) {
   if (lanes.length === 0) return null;
-  return [t("status.usage.chartKeys"), lanes.length > 1 ? t("status.agent.rowKeys") : null].filter(Boolean).join(" · ");
+  return [t("status.usage.chartKeys"), t(lanes.length > 1 ? "status.agent.rowKeys" : "status.usage.chartKeysEnd")].join(" · ");
 }
 
 // agentHead(items) → what the Agent popup's header shows of the bar's Agent items
