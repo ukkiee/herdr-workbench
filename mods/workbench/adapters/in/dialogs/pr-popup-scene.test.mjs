@@ -423,7 +423,7 @@ function pressTab(popup, h) {
 // header and the words in the list's place say the same.
 {
   const refused = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
-  const said = "octo-work: check its sign-in, then refresh (gh: Bad credentials (HTTP 401))";
+  const said = "Check the sign-in of octo-work, then refresh: gh: Bad credentials (HTTP 401)";
   const { popup, ph, h, block, reread } = await opened({ "octo-home": { ...WORK, mine: found(HOME.mine.nodes[1]) }, "octo-work": refused });
   const failed = () => find(popup.render(ph.cx), "pr-failed").map(textOf);
   const account = () => find(popup.render(ph.cx), "pr-account")[0].calls.on_left({}, ph.cx);

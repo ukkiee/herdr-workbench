@@ -97,8 +97,8 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   assert.equal(face(model({}, { state: "failed", detail: "HTTP 502", stale: true, accounts: each })).tip, "Couldn't read octo-home: HTTP 502 · Couldn't read octo-work: HTTP 403");
   // One whose sign-in was refused says what to do about it.
   const refused = model({}, { stale: true, accounts: [{ ...half[0], failed: "HTTP 502" }, { ...half[1], failed: "gh: Bad credentials (HTTP 401)", signIn: true }] });
-  assert.equal(face(refused).tip, "Couldn't read octo-home: HTTP 502 · octo-work: check its sign-in, then refresh (gh: Bad credentials (HTTP 401))");
-  assert.equal(prFace(refused, { t: ko }).tip, "octo-home 계정을 읽지 못했습니다: HTTP 502 · octo-work: 로그인 확인 후 새로고침 (gh: Bad credentials (HTTP 401))");
+  assert.equal(face(refused).tip, "Couldn't read octo-home: HTTP 502 · Check the sign-in of octo-work, then refresh: gh: Bad credentials (HTTP 401)");
+  assert.equal(prFace(refused, { t: ko }).tip, "octo-home 계정을 읽지 못했습니다: HTTP 502 · octo-work 로그인 확인 후 새로고침: gh: Bad credentials (HTTP 401)");
   assert.equal(faceWidth(null), 0);
   assert.ok(faceWidth(face(model({}, { turn: 4 }))) > faceWidth(face(model({}, { turn: 4 }), { narrow: true })));
 }

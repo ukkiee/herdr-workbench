@@ -289,7 +289,7 @@ toolbar where the word would take from the VCS widget's widest, the search box's
 filter buttons' room; one where the icon and the number still would from the first two has no PR
 button. The tooltip says the count in words. When an account can't be read the number stays
 at half strength and the tooltip names the account with gh's reason (`Couldn't read <login>: <reason>`,
-or `<login>: check its sign-in, then refresh (<reason>)` when GitHub answered 401 or gh has no token of
+or `Check the sign-in of <login>, then refresh: <reason>` when GitHub answered 401 or gh has no token of
 it); with no number to dim, the button dims. Without gh, or with no account signed in on github.com, there is no button: the
 block shrinks to its 4px of padding.
 
