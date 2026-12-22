@@ -7,7 +7,10 @@
 // props (props.kept), and each tick it takes the bar's newer read, if any (latestKept), so its
 // values change as often as the bar reads (status-read.js FAST_MS while the window is in front).
 // The tick draws again only when what the popup shows changed (a new read, a value turning stale,
-// the age it shows), and never while the window is hidden.
+// an age it shows), and never while the window is hidden.
+//
+// The bar under the pointer is read out in the header, not in a tooltip: Herdr shows a tooltip only
+// once the pointer rests, and takes it down when its text changes, as each new read would.
 // props: { key, lang, kept, height, overlay }, height being the popup's as it was opened, px. The popup answers key with null when it closes.
 
 import { div } from "gpui-kit";
@@ -43,6 +46,8 @@ export default class SystemPopup {
     this.take();
     this.handle = cx.focus_handle();
     this.handle.focus();
+    // The chart's bar under the pointer: { id, back } (system-rows.js systemRows), or null.
+    this.pointed = null;
     // What the last render drew (the model as JSON): the tick draws again only when it differs.
     this.drawn = null;
     cx.timer.every(TICK_MS, (cx) => this.tick(cx));
@@ -57,7 +62,15 @@ export default class SystemPopup {
 
   model() {
     const kept = this.kept ?? keepReading(null, null);
-    return systemRows(statusItems(kept, this.port), kept.series, this.t, memoryTotal(kept));
+    return systemRows(statusItems(kept, this.port), kept.series, this.t, memoryTotal(kept), this.pointed && { ...this.pointed, now: this.port.now() });
+  }
+
+  // The pointer came onto a bar (over, at { id, back }) or left a row's bars (at { id }). That leave
+  // may come after another row's bar was entered, and then changes nothing.
+  point(at, over, cx) {
+    const was = this.pointed;
+    this.pointed = over ? at : was?.id === at.id ? null : was;
+    if (this.pointed?.id !== was?.id || this.pointed?.back !== was?.back) cx.notify();
   }
 
   // The bar's read, when it is as new as the one shown or newer.
@@ -74,7 +87,7 @@ export default class SystemPopup {
   render() {
     const model = this.model();
     this.drawn = JSON.stringify(model);
-    return systemPopupElement(theme(), model, settings()?.font_family, this.t, this.height)
+    return systemPopupElement(theme(), model, settings()?.font_family, this.t, this.height, (at, over, cx) => this.point(at, over, cx))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -86,21 +99,24 @@ export default class SystemPopup {
 
 // The popup for a model (system-rows.js systemRows): the header, then the rows, or a line saying
 // nothing has been read. height: the popup's, px (systemPopupSize): a popup overlay is as tall as
-// what its mod draws, so size_full() there would end the card under its content.
-export function systemPopupElement(t, model, font, words, height) {
+// what its mod draws, so size_full() there would end the card under its content. point(at, over,
+// cx): the pointer on the charts' bars (SystemPopup point).
+export function systemPopupElement(t, model, font, words, height, point = () => {}) {
   const body = model.rows.length
-    ? v_flex().id("system-popup-rows").flex_1().min_h(0).overflow_hidden().px(PAD).children(model.rows.map((row, i) => rowElement(t, row, i, font ?? "JetBrains Mono")))
+    ? v_flex().id("system-popup-rows").flex_1().min_h(0).overflow_hidden().px(PAD).children(model.rows.map((row, i) => rowElement(t, row, i, font ?? "JetBrains Mono", point)))
     : v_flex().id("system-popup-empty").flex_1().items_center().justify_center().text_color(t.muted).child(words("status.popup.empty"));
   return v_flex().id("system-popup").w_full().h(height).min_h(0).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(12.8)
     .child(h_flex().id("system-popup-head").h(HEAD_H).flex_none().px(PAD).gap(8).items_center().border_b(1).border_color(t.border)
       .child(div().flex_none().font_semibold().child(model.head.title))
-      .when(Boolean(model.head.detail), (el) => el.child(div().flex_none().text_color(t.muted).child(model.head.detail))))
+      .when(Boolean(model.head.detail), (el) => el.child(div().flex_none().text_color(t.muted).child(model.head.detail)))
+      .child(div().flex_1())
+      .when(Boolean(model.head.read), (el) => el.child(div().id("system-popup-read").flex_none().child(model.head.read))))
     .child(body);
 }
 
 // A row: on the left the item's title, its value and the value's bar; on the right its chart, or a
 // line with its own bar, and under it why the row is dim. That reason stays at full strength.
-function rowElement(t, row, i, font) {
+function rowElement(t, row, i, font, point) {
   const tone = toneOf(t, row.tone);
   const faint = (el) => el.when(row.dim, (one) => one.opacity(DIM));
   return h_flex().id(`system-row-${row.id}`).h(row.height).flex_none().min_w(0).gap(SIDE_GAP).items_center().when(i > 0, (el) => el.border_t(1).border_color(t.border))
@@ -111,7 +127,7 @@ function rowElement(t, row, i, font) {
         .when(Boolean(row.rest), (el) => el.child(div().id("system-rest").flex_none().font_family(font).text_color(t.muted).child(row.rest))))
       .when(row.share !== null, (el) => el.child(bar(t, row.share, tone))))
     .child(v_flex().flex_1().min_w(0).gap(NOTE_GAP)
-      .when(Boolean(row.chart?.length), (el) => el.child(faint(chart(t, row.chart, tone, row.note ? NOTED_CHART_H : CHART_H))))
+      .when(Boolean(row.chart?.length), (el) => el.child(faint(chart(t, row, tone, row.note ? NOTED_CHART_H : CHART_H, point))))
       .when(Boolean(row.line), (el) => el.child(faint(lineElement(t, row.line, font))))
       .when(Boolean(row.note), (el) => el.child(tip(h_flex().h(NOTE_H).items_center().min_w(0).text_size(11.5).text_color(row.failed ? toneOf(t, "warn") : t.muted), row.note, `system-note-${row.id}`)
         .child(div().flex_initial().min_w(0).truncate().child(row.note)))));
@@ -129,13 +145,18 @@ function lineElement(t, line, font) {
 }
 
 // One bar per reading, oldest at the left, as tall as its share of height (at least 1 px): the
-// last, which is the value shown, in the tone's color, and the ones before it faint. Fewer than
-// SERIES readings gather at the right.
-function chart(t, shares, color, height) {
-  const last = shares.length - 1;
-  return h_flex().id("system-chart").min_w(0).overflow_hidden().justify_end().h(height).gap(CHART_GAP).items_end()
-    .children(shares.map((share, i) => div().flex_none().w(CHART_BAR_W).h(Math.max(1, Math.round(share * height))).rounded(1)
-      .bg(i === last ? color : t.accent).when(i < last, (el) => el.opacity(PAST_BAR))));
+// last, which is the value shown, in the tone's color, and the ones before it faint but the one the
+// pointer is on. Each stands in a column as tall as the chart, so a low bar is as easy to point at.
+// Fewer than SERIES readings gather at the right.
+function chart(t, row, color, height, point) {
+  return h_flex().id("system-chart").min_w(0).overflow_hidden().justify_end().h(height)
+    .child(h_flex().id(`system-cols-${row.id}`).flex_none().h(height).gap(CHART_GAP)
+      .on_hover((over, cx) => { if (!over) point({ id: row.id }, false, cx); })
+      // Only a column's enter: its leave into the gap keeps it lit, so a slow drag doesn't flicker.
+      .children(row.chart.map(({ share, back, on }) => v_flex().id(`system-col-${row.id}-${back}`).flex_none().w(CHART_BAR_W).h(height).justify_end().rounded(1)
+        .when(on, (el) => el.bg(t.hover))
+        .on_hover((over, cx) => { if (over) point({ id: row.id, back }, true, cx); })
+        .child(div().h(Math.max(1, Math.round(share * height))).w_full().rounded(1).bg(back === 0 ? color : t.accent).when(back > 0 && !on, (el) => el.opacity(PAST_BAR))))));
 }
 
 // A bar filled as far as the share, in the color.

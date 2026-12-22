@@ -63,7 +63,7 @@ let answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
 let overlays = [], closed = [];
 // What Herdr's settings() answers: its zoom, when set.
 let appSettings = {};
-const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0" };
+const COLORS = { chrome: "#111", muted: "#888", foreground: "#eee", accent: "#0af", border: "#333", popover: "#222", hover: "#444", ansi1: "#f00", ansi3: "#ff0", ansi4: "#00f", ansi5: "#f0f", ansi2: "#0f0" };
 const FAKES = {
   "gpui-kit": { div: () => element("div"), svg: (path) => element("svg", path), image: (path) => element("image", path), View: class {} },
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
@@ -227,10 +227,43 @@ const rows = (popup, h) => find(popup.render(h.cx), "system-row-");
   await h.ring();
   await ph.ring();
   assert.equal(textOf(find(rows(popup, ph)[0], "system-big")[0]), "64%");
-  const bars = find(rows(popup, ph)[0], "system-chart")[0].children.map((bar) => view(bar).calls);
-  assert.deepEqual(bars.map((bar) => "opacity" in bar), [true, false]);
+  assert.deepEqual(find(rows(popup, ph)[0], "system-col-").map((col) => "opacity" in view(col.children[0]).calls), [true, false]);
   popup.close();
   answer = async () => ({ code: 0, stdout: BUNDLE, stderr: "" });
+}
+
+// The pointer on a bar: that bar at full strength on the hover color, and read out in the header
+// with no wait. Its age goes on by the ticks. The pointer moving within the bar draws nothing more,
+// a leave told after another chart's bar was entered leaves that one lit, and a leave of the bars
+// clears the header.
+{
+  overlays = [];
+  const { bar, h } = openBar();
+  await h.settle();
+  clock += 5000;
+  await h.ring();
+  press(find(bar.render(h.cx), "status-item-")[0], h);
+  const { popup, h: ph } = openPopup(overlays[0]);
+  const read = () => find(popup.render(ph.cx), "system-popup-read").map(textOf);
+  const hover = (id, over) => find(popup.render(ph.cx), id)[0].calls.on_hover[0](over, ph.cx);
+  const lit = () => find(popup.render(ph.cx), "system-col-").filter((col) => col.calls.bg).map((col) => [col.calls.id[0], col.calls.bg[0], "opacity" in view(col.children[0]).calls]);
+  assert.deepEqual([read(), lit()], [[], []]);
+  hover("system-col-cpu-1", true);
+  assert.equal(ph.notified, 1);
+  assert.deepEqual([read(), lit()], [["CPU 29% · 5 seconds ago"], [["system-col-cpu-1", COLORS.hover, false]]]);
+  hover("system-col-cpu-1", false);
+  hover("system-col-cpu-1", true);
+  assert.equal(ph.notified, 1, "the same bar");
+  clock += 1000;
+  await ph.ring();
+  assert.equal(ph.notified, 2, "its age");
+  assert.deepEqual(read(), ["CPU 29% · 6 seconds ago"]);
+  hover("system-col-memory-0", true);
+  hover("system-cols-cpu", false);
+  assert.deepEqual(read(), ["Memory 86% · 1 second ago"]);
+  hover("system-cols-memory", false);
+  assert.deepEqual([read(), lit()], [[], []]);
+  popup.close();
 }
 
 // While open the popup draws again only when what it shows changes: a new read, a value turning
@@ -276,7 +309,7 @@ const rows = (popup, h) => find(popup.render(h.cx), "system-row-");
 // end, and a note under it takes its room from the chart, so the row's other parts don't move. The
 // note says a failure in the warning color and an age muted, at full strength while the rest is dim.
 {
-  const history = Array.from({ length: SERIES }, (_, i) => i / SERIES);
+  const history = Array.from({ length: SERIES }, (_, i) => ({ share: i / SERIES, at: i }));
   const item = (state, rest) => ({ id: "cpu", section: "system", state, ...rest });
   const drawn = (one) => {
     const model = systemRows([one], { cpu: history }, translator("en"));
@@ -287,7 +320,8 @@ const rows = (popup, h) => find(popup.render(h.cx), "system-row-");
   assert.deepEqual([fresh.calls.w_full, fresh.calls.h], [[], [36 + 82]]);
   const [box] = find(fresh, "system-popup-rows"), [row] = find(fresh, "system-row-"), [reading] = find(row, "system-reading"), [chart] = find(row, "system-chart");
   const right = systemPopupSize([]).width - 2 * box.calls.px[0] - reading.calls.w[0] - row.calls.gap[0];
-  assert.equal(SERIES * view(chart.children[0]).calls.w[0] + (SERIES - 1) * chart.calls.gap[0], right);
+  const [cols] = find(chart, "system-cols-");
+  assert.equal(SERIES * view(cols.children[0]).calls.w[0] + (SERIES - 1) * cols.calls.gap[0], right);
   const reason = "Couldn't read what iostat printed";
   for (const [one, words, color] of [
     [item("failed", { msg: { key: "status.unreadable", args: { command: "iostat" } }, last: value }), reason, COLORS.ansi3],

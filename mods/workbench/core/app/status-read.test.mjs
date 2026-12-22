@@ -250,19 +250,19 @@ const agentIds = ["model", "context", "cache", "tokens", "limits", "version"];
   assert.equal(dueRead(kept, farPort(T0 + SLOW_MS, { snapshot: { ...MAC, visible: false } }), null), false, "hidden window");
 }
 
-// Each good read adds its CPU share and memory share to a short history, oldest first, for the
-// System popup's charts: two minutes of reads while the window is in front. A failed reading
+// Each good read adds its CPU share and memory share, with its time, to a short history, oldest
+// first, for the System popup's charts: two minutes of reads while the window is in front. A failed reading
 // adds nothing to its own history; only the last SERIES stay.
 {
   assert.equal(SERIES * FAST_MS, 120000);
   assert.deepEqual(keepReading(null, null).series, { cpu: [], memory: [] });
   let kept = keepReading(null, reading(1000));
   kept = keepReading(kept, reading(6000, { cpu: ok({ used: 0.2 }), memory: failed("vm_stat") }));
-  assert.deepEqual(kept.series, { cpu: [0.55, 0.2], memory: [40 / 48] });
+  assert.deepEqual(kept.series, { cpu: [{ share: 0.55, at: 1000 }, { share: 0.2, at: 6000 }], memory: [{ share: 40 / 48, at: 1000 }] });
   for (let i = 0; i < SERIES + 5; i++) kept = keepReading(kept, reading(10000 + i * 5000, { cpu: ok({ used: i / 100 }) }));
   assert.equal(kept.series.cpu.length, SERIES);
-  assert.equal(kept.series.cpu[0], 5 / 100);
-  assert.equal(kept.series.cpu.at(-1), (SERIES + 4) / 100);
+  assert.equal(kept.series.cpu[0].share, 5 / 100);
+  assert.equal(kept.series.cpu.at(-1).share, (SERIES + 4) / 100);
 }
 
 // What the System popup is handed: the System part of what the bar kept, without the agent read

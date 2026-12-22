@@ -1454,8 +1454,9 @@ pressure; with no swap in use at such pressure, the value takes the color instea
 
 - **Press a System item** to open the System popup right above it: `This Mac` with its memory
   size, then a row per item: CPU and memory with a bar chart of the last 24 reads (2 minutes while the
-  window is in front), memory pressure with the swap in use, the disk with how much is free. It
-  shows the bar's reads as they come, and says why when one failed. Esc, a click outside it, or pressing the item again closes it.
+  window is in front), memory pressure with the swap in use, the disk with how much is free. Point at
+  a chart's bar to read its value and age in the header. The popup shows the bar's reads as they
+  come, and says why when one failed. Esc, a click outside it, or pressing the item again closes it.
 
 ### Account folders
 

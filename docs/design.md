@@ -2128,13 +2128,18 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   읽기(`kept`)를 props로 받고, 열린 동안 1초마다 사본들이 남긴 가장 새 읽기(`latestKept`, 모듈 상태)를 가져온다. 그래서
   값은 Status bar의 주기로 바뀌고, 같은 값을 얻으려 `exec`를 두 번 돌리지 않는다. 다시 그리기는 창 전체를 칠하므로 1초 틱은
   줄의 모델(`systemRows`)이 마지막으로 그린 것과 다를 때만 `notify`한다: 새 읽기, stale로 바뀌는 값, 보이는 경과
-  시간. 창이 보이지 않으면(`window().visible`) 아무것도 하지 않는다. CPU·메모리 줄의 막대그래프는 `keepReading`이 남긴
+  시간(마우스를 올린 막대의 것도). 창이 보이지 않으면(`window().visible`) 아무것도 하지 않는다. CPU·메모리 줄의 막대그래프는 `keepReading`이 남긴
   최근 좋은 읽기 `SERIES`(24)번의 몫이다(창이 앞이면 2분). 머리줄의 메모리 크기는 System 읽기가 남긴 총량
   (`memoryTotal`)이라, Memory 항목을 꺼서 그 줄이 없어도 남는다.
 - **System popup의 막대는 바로 위에 적힌 값을 잰다**(`system-rows.js`). 메모리 압력은 몫이 아니라 단계라 막대가 없고, 그
   줄의 막대는 `스왑 사용량` 아래에 스왑의 몫을 보인다. 압력의 경고색도 단계 글자에만 칠한다: 스왑 막대까지 칠하면 막대가
   압력을 재는 것으로 읽힌다. 흐린 줄의 이유(실패나 지난 시간)는 흐리게 하지 않는다. 팝업 높이는 연 때의 줄 수를
   따르고(`systemPopupSize`), 열린 동안에는 그대로다: 팝업은 위 끝에서 놓이므로 높이가 바뀌면 막대와 띄거나 막대를 덮는다.
+- **System popup의 추이는 마우스를 올린 막대를 머리줄에서 읽는다**(`view-system-popup.js` `point`). 툴팁은 포인터가 멈춰야
+  뜨고 글이 바뀌면 빠지는데, 창이 앞이면 5초마다 막대가 밀려 글이 바뀐다. 들어감·나감의 규칙은 Agent popup의 차트와
+  같다. 가리킨 자리는 가장 새 막대에서부터 센다(`{ id, back }`): 막대는 오른쪽 끝에 붙어 왼쪽으로 밀리므로, 그래야 새 읽기가
+  와도 포인터 아래의 막대를 읽는다. 읽은 간격이 5초와 30초로 섞여 자리만으로는 시각을 알 수 없어, `keepReading`이 몫마다 읽은
+  시각을 남긴다.
 - **Git Section은 VCS widget 하나를 품어 읽는다**(`view-status-bar.js`, `status-git.js`). Status bar는 VCS widget 블록과
   같은 `WidgetHost`를 상속해 자기 `VcsWidget`을 하나 두고, 저장소 고르기(포커스된 pane의 폴더, `ui.js`의 `location`),
   읽기(`readHeads`를 태그 없이, `readOperation`), 이 컴퓨터의 git 폴더 감시(`watchSettled`), `changed` 이벤트, 떠난 폴더의
