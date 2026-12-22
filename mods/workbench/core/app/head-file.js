@@ -6,6 +6,9 @@ import { ASK_IN_C, outsideRepo } from "../ports/git-port.js";
 import { headCommit } from "./git-branch.js";
 
 const LITERAL = "--literal-pathspecs";
+// A partial clone's git fetches an object it lacks when asked for it: a read here must not go to
+// the network or write into the repository. git before 2.45 doesn't know the variable and fetches.
+const NO_FETCH = { env: { GIT_NO_LAZY_FETCH: "1" } };
 // The most UTF-8 bytes one UTF-16 unit of the text can take: a blob more bytes than this many
 // times the limit is past it without being read.
 const BYTES_PER_UNIT = 3;
@@ -34,8 +37,11 @@ export function headMoved(known, read) {
 //                                   whose blob is no text the file's lines can be measured against
 //   { state: "converted", head }    checkout writes the file other than the blob holds: the
 //                                   path has the ident, filter (Git LFS's among them) or
-//                                   working-tree-encoding attribute, so the blob's lines aren't
-//                                   the working file's to measure against or roll back to
+//                                   working-tree-encoding attribute, from the working folder's
+//                                   .gitattributes or from HEAD's, which the file may have been
+//                                   checked out by, so the blob's lines aren't the working
+//                                   file's to measure against or roll back to
+//   { state: "unfetched", head }    a partial clone that hasn't fetched the blob
 //   { state: "binary", head }       a NUL byte in it
 //   { state: "notUtf8", head }      U+FFFD in it: bytes that aren't UTF-8 come back as that mark,
 //                                   which a blob holding the mark itself can't be told from, so
@@ -57,15 +63,19 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   if (head === null) return { state: "nocommit" };
   // The entry first, from the commit just read: a blob's id and size, and whether it is one.
   // Asking `head:path` alone would tell a missing path only by git's words.
-  const listed = await git.read(root, [LITERAL, "ls-tree", "-z", "-l", head, "--", path]);
+  const listed = await git.read(root, [LITERAL, "ls-tree", "-z", "-l", head, "--", path], NO_FETCH);
   if (!listed.ok) return { state: "failed", err: listed.err };
-  const entry = entryOf(listed.out, path);
+  const entry = entryOf(listed.out);
   if (!entry || entry.type !== "blob" || entry.mode === "120000") return { state: "none", head };
-  const attrs = await checkoutConverts(git, root, path);
-  if (!attrs.ok) return { state: "failed", err: attrs.err };
-  if (attrs.converts) return { state: "converted", head };
+  // Before the attributes: git fetches the rules it lacks for a commit, or with NO_FETCH reads them
+  // as none. A blob that is here has its rules beside it, as checkout read them.
+  if (entry.size === null) return { state: "unfetched", head };
+  const both = await Promise.all([checkoutConverts(git, root, path), checkoutConverts(git, root, path, { commit: head })]);
+  const broken = both.find((attrs) => !attrs.ok);
+  if (broken) return { state: "failed", err: broken.err };
+  if (both.some((attrs) => attrs.converts)) return { state: "converted", head };
   if (entry.size > limit * BYTES_PER_UNIT) return { state: "large", head };
-  const r = await git.read(root, ["cat-file", "blob", entry.object]);
+  const r = await git.read(root, ["cat-file", "blob", entry.object], NO_FETCH);
   if (!r.ok) return { state: "failed", err: r.err };
   if (r.out.includes("\0")) return { state: "binary", head };
   if (r.out.includes("\uFFFD")) return { state: "notUtf8", head };
@@ -79,32 +89,42 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
 // running a smudge filter here to see could fetch over the network or run another program.
 const CONVERTING = ["ident", "filter", "working-tree-encoding"];
 
-// checkoutConverts(git, root, path) → { ok: true, converts } | { ok: false, err }
-//   converts: the attributes as they are now give `path` (from `root`, with "/") one of
-//   CONVERTING, so checkout writes the file other than its blob ("converted" above).
+// The exit code of git's usage error, as for an option it doesn't know.
+const USAGE = 129;
+
+// checkoutConverts(git, root, path, { commit? }) → { ok: true, converts } | { ok: false, err }
+//   converts: the attributes give `path` (from `root`, with "/") one of CONVERTING, so checkout
+//   writes the file other than its blob ("converted" above): those of the working folder as they
+//   are now, or with `commit` those that commit holds. git before 2.40 can't read a commit's, and
+//   then they give nothing; a commit's filter driver named "unset" isn't told from no filter.
 //   Not ok: git could not be asked.
-export async function checkoutConverts(git, root, path) {
-  const r = await git.read(root, ["check-attr", "-z", ...CONVERTING, "--", path]);
-  return r.ok ? { ok: true, converts: converts(r.out) } : { ok: false, err: r.err };
+export async function checkoutConverts(git, root, path, { commit = null } = {}) {
+  const from = commit === null ? [] : ["--source", commit];
+  const r = await git.read(root, ["check-attr", ...from, "-z", ...CONVERTING, "--", path]);
+  if (!r.ok) return commit !== null && r.code === USAGE ? { ok: true, converts: false } : { ok: false, err: r.err };
+  const values = valuesOf(r.out);
+  if ([...values.values()].some((value) => value !== "unspecified" && value !== "unset")) return { ok: true, converts: true };
+  if (commit !== null || values.get("filter") !== "unset") return { ok: true, converts: false };
+  // check-attr writes a filter driver named "unset" as it writes the filter turned off; a
+  // pathspec on the value lists the file only for the driver.
+  const named = await git.read(root, ["ls-files", "-z", "--", `:(literal,attr:filter=unset)${path}`]);
+  return named.ok ? { ok: true, converts: named.out !== "" } : { ok: false, err: named.err };
 }
 
-// Whether `check-attr -z` output, "<path>\0<attribute>\0<value>\0" each, sets any of them.
-function converts(out) {
-  const fields = out.split("\0");
-  for (let i = 0; i + 2 < fields.length; i += 3) {
-    if (fields[i + 2] !== "unspecified" && fields[i + 2] !== "unset") return true;
-  }
-  return false;
+// `check-attr -z` output, "<path>\0<attribute>\0<value>\0" each, as attribute → value.
+function valuesOf(out) {
+  const fields = out.split("\0"), values = new Map();
+  for (let i = 0; i + 2 < fields.length; i += 3) values.set(fields[i + 1], fields[i + 2]);
+  return values;
 }
 
-// The entry of `ls-tree -z -l` output named `path` exactly: "<mode> <type> <object> <size>\t<path>\0"
-// each, the size padded with spaces and "-" for what is no blob.
-function entryOf(out, path) {
-  for (const record of out.split("\0")) {
-    const tab = record.indexOf("\t");
-    if (tab < 0 || record.slice(tab + 1) !== path) continue;
-    const [mode, type, object, size] = record.slice(0, tab).split(/ +/);
-    return { mode, type, object, size: Number(size) };
-  }
-  return null;
+// The entry of `ls-tree -z -l` output for one literal path, null for none:
+// "<mode> <type> <object> <size>\t<path>\0", the size padded with spaces, "-" for what is no blob
+// and "BAD" for a blob the repository lacks (size null). The name is not compared: git on macOS
+// writes one asked for in separate parts (NFD) put together.
+function entryOf(out) {
+  const tab = out.indexOf("\t");
+  if (tab < 0) return null;
+  const [mode, type, object, size] = out.slice(0, tab).split(/ +/);
+  return { mode, type, object, size: /^\d+$/.test(size) ? Number(size) : null };
 }
