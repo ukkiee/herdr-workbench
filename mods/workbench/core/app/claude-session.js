@@ -76,14 +76,15 @@ function parsed(text) {
 }
 
 // Run as `sh -c RECORD_SCRIPT sh <path> <inode known or -> <offset> <max>`: "@@missing", or a
-// line "@@record <inode> <size> <from>" and then the record's bytes from <from> to <size>.
+// line "@@record <inode> <size> <from>" and then the record's bytes from <from> to <size>. For a
+// link, all of them are the file's it leads to (ls -L).
 // <from> is the offset, or 0 for another file or one cut short, moved up to the last <max>.
 const RECORD_SCRIPT = [
   "set -f",
   "f=$1; known=$2; off=$3; max=$4",
   "[ -e \"$f\" ] || { echo \"@@missing\"; exit 0; }",
   "[ -r \"$f\" ] || { echo \"cannot read $f\" >&2; exit 3; }",
-  "set -- $(ls -i \"$f\"); id=$1",
+  "set -- $(ls -iL \"$f\"); id=$1",
   "set -- $(wc -c < \"$f\"); size=$1",
   "from=$off",
   "if [ \"$id\" != \"$known\" ] || [ \"$size\" -lt \"$off\" ]; then from=0; fi",
@@ -166,7 +167,7 @@ const LOOK_SCRIPT = [
   "f=$1; known=$2; start=$3; end=$4",
   "set -f; LC_ALL=C; export LC_ALL",
   "[ -r \"$f\" ] || { echo \"cannot read $f\" >&2; exit 3; }",
-  "set -- $(ls -i \"$f\")",
+  "set -- $(ls -iL \"$f\")",
   "[ \"$1\" = \"$known\" ] || { echo \"@@moved\"; exit 0; }",
   ...ANSWER_SH,
   "pick",
@@ -191,7 +192,12 @@ export async function readRecord(port, path, record, { max = RECORD_MAX } = {}) 
   const end = out.indexOf("\n");
   const head = /^@@record (\S+) (\d+) (\d+)$/.exec(end < 0 ? out : out.slice(0, end));
   if (!head) return failure("status.recordFailed", out);
-  return { ok: true, chunk: { inode: head[1], size: Number(head[2]), from: Number(head[3]), text: end < 0 ? "" : out.slice(end + 1) } };
+  const chunk = { inode: head[1], size: Number(head[2]), from: Number(head[3]), text: end < 0 ? "" : out.slice(end + 1) };
+  // The exit status is head's, not tail's, so a read cut short shows only in its length. A byte that
+  // is no character's counts as three in the text, never as fewer than it was.
+  const due = chunk.size - chunk.from;
+  if (chunk.text.length < due && utf8Length(chunk.text) < due) return failure("status.recordFailed", answer.stderr || `${chunk.text.length ? "part" : "none"} of ${due} bytes read`);
+  return { ok: true, chunk };
 }
 
 // takeRecord(record, chunk) → what the Agent Section keeps of a record, with chunk read into it

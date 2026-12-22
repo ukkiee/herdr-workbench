@@ -136,6 +136,27 @@ write(rollout, lines);
   assert.deepEqual([s.requests, outs(s), s.totals.tokens, s.context], [3, [10, 20, 30], 600, 300]);
 }
 
+// A rollout an older Codex goes on after a newer one: its token_count lines have no record of their
+// own, and each is a request (400 and 500 tokens, the second with the usage of the first record).
+// A token_count right after a record that isn't that record's can't be told from one Codex wrote for
+// it, so it counts none; a record with no token_count of its own doesn't hide the next record's.
+{
+  const u = (tokens) => usage({ input: tokens - 10, output: 10 });
+  const back = (name, more) => summarize(write(join(base, name), [
+    line(T0, "turn_context", { model: "gpt-test-1" }),
+    record(T0, u(500)), count(T0, u(500), 500),
+    record(T0 + 1000, u(200)), record(T0 + 2000, u(300)), count(T0 + 2000, u(300), 1000), count(T0 + 2000, u(300), 1000),
+    ...more,
+  ]));
+  let s = back("rollout-back.jsonl", [count(T0 + 3000, u(400), 1400), count(T0 + 4000, u(500), 1900), count(T0 + 4000, u(500), 1900)]);
+  assert.deepEqual([s.requests, s.totals.tokens], [5, 1900], "each request the older Codex made");
+  // Gone on again by the newer one: its records count, their token_count lines don't.
+  s = back("rollout-back-on.jsonl", [count(T0 + 3000, u(400), 1400), record(T0 + 4000, u(600)), count(T0 + 4000, u(600), 2000)]);
+  assert.deepEqual([s.requests, s.totals.tokens], [5, 2000]);
+  s = back("rollout-back-odd.jsonl", [record(T0 + 3000, u(600)), count(T0 + 3000, u(601), 1601)]);
+  assert.deepEqual([s.requests, s.totals.tokens], [4, 1600]);
+}
+
 // An old rollout whose running totals start at 0 and go back: the first token_count (totals 0)
 // and the one that drops from 5,000 to 4,000 are new starting points, not requests; the next one,
 // grown by 1,000, is a request. A token_count whose totals grow with no input or output in its

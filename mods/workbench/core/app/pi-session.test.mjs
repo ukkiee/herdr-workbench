@@ -22,6 +22,10 @@ mkdirSync(bin, { recursive: true });
 writeFileSync(join(bin, "ps"), '#!/bin/sh\nd=$(dirname "$0"); [ -f "$d/gone" ] && exit 1; [ -f "$d/denied" ] && { echo "sh: ps: Operation not permitted" >&2; exit 126; }; cat "$d/tty"\n');
 chmodSync(join(bin, "ps"), 0o755);
 const fake = (field, text) => writeFileSync(join(bin, field), text);
+// lsof tells the standard input the test wrote, nothing without one, and the f field only when it
+// is asked for, as on Linux.
+writeFileSync(join(bin, "lsof"), '#!/bin/sh\ncase "$*" in *-Ffn*) cat "$(dirname "$0")/stdin";; *) grep -v "^f" "$(dirname "$0")/stdin";; esac 2>/dev/null\n');
+chmodSync(join(bin, "lsof"), 0o755);
 // head and awk stand in for the real ones too: each runs the real one, and fails as a read error
 // does while the file "<name>fail" is there.
 for (const name of ["head", "awk"]) {
@@ -73,6 +77,11 @@ const iso = (ms) => new Date(ms).toISOString();
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--model", "x", "--no-session", "hi"]), off);
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "explain --no-session to me"]), { ok: true, session: { path: file } });
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--", "--no-session"]), { ok: true, session: { path: file } });
+  // Whether --plan takes the next word depends on omp's extensions, which the argv doesn't tell: a run
+  // that keeps no record either way it is read shows none.
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--plan", "--", "--no-session"]), off);
+  assert.equal((await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--plan", "--profile", "--no-session"])).session, null);
+  assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, [...OMP, "--plan", "small", "--", "--no-session"]), { ok: true, session: { path: file } });
   // omp's parser: --no-session=<anything> is --no-session; a flag that takes a value takes the next
   // word whatever it is, "--" and --no-session included (but --plan and --resume only a word that
   // isn't a flag).
@@ -124,17 +133,41 @@ const iso = (ms) => new Date(ms).toISOString();
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, OMP), { ok: true, session: null });
   fake("tty", "??\n");
   assert.deepEqual(await findPiSession(port, omp, home, 4242, cwd, OMP), { ok: true, session: null });
-  // A breadcrumb it can't read is a failure, not "no record".
+  // A breadcrumb it can't read is a failure, not "no record"; nor is one behind a folder that can't be
+  // searched. root reads both.
   fake("tty", "ttys012\n");
-  chmodSync(join(crumbs, "ttys012"), 0o000);
-  const failed = await findPiSession(port, omp, home, 4242, cwd, OMP);
-  chmodSync(join(crumbs, "ttys012"), 0o600);
-  assert.equal(failed.ok, false);
-  assert.equal(failed.msg.key, "status.recordFailed");
+  if (process.getuid?.() === 0) console.log("skip: running as root, so a breadcrumb without permissions can't be tried");
+  else for (const [shut, mode] of [[join(crumbs, "ttys012"), 0o600], [crumbs, 0o755], [join(home, ".omp", "agent"), 0o755]]) {
+    chmodSync(shut, 0o000);
+    const failed = await findPiSession(port, omp, home, 4242, cwd, OMP);
+    chmodSync(shut, mode);
+    assert.deepEqual([failed.ok, failed.msg?.key], [false, "status.recordFailed"], shut);
+  }
+  // No agent folder at all: none.
+  assert.deepEqual(await findPiSession(port, omp, join(base, "nohome"), 4242, cwd, OMP), { ok: true, session: null });
 }
 
-// The real ps on a process that has ended: no record, not a failure.
+// omp names its breadcrumb by its standard input's terminal, not the one ps tells: with a file or a
+// pipe there, the breadcrumb of that terminal is an earlier session's. lsof tells the input (its real
+// answer for /dev/null, a pipe and a terminal); one that tells nothing leaves the breadcrumb trusted.
 {
+  const cwd = join(base, "repo");
+  const crumb = join(home, ".omp", "agent", "terminal-sessions", "ttys012");
+  const file = join(home, "s.jsonl");
+  writeFileSync(crumb, cwd + "\n" + file + "\n");
+  fake("tty", "ttys012\n");
+  const with0 = async (text) => { fake("stdin", text); return findPiSession(port, omp, home, 4242, cwd, [...OMP, "-p", "hi"]); };
+  const piped = { ok: true, session: null, unrecorded: { why: "stdin" } };
+  assert.deepEqual(await with0("p4242\nf0\nn/dev/null\n"), piped);
+  assert.deepEqual(await with0("p4242\nf0\nn->0x8d1f0c5e2a7b9c31\n"), piped);
+  assert.deepEqual(await with0("p4242\nf0\nn/dev/ttys012\n"), { ok: true, session: { path: file } });
+  assert.deepEqual(await with0(""), { ok: true, session: { path: file } });
+}
+
+// The real ps on a process that has ended: no record, not a failure. Where ps can't run at all (a
+// sandbox), that is a failure, so there is nothing to try.
+if (spawnSync("ps", ["-o", "pid=", "-p", String(process.pid)]).status !== 0) console.log("skip: ps can't run here, so the real one can't be tried");
+else {
   const child = spawn("/bin/sleep", ["30"], { stdio: "ignore" });
   child.kill();
   await new Promise((done) => (child.exitCode !== null || child.signalCode !== null ? done() : child.once("exit", done)));
@@ -320,6 +353,32 @@ assert.equal(contextOf({ role: "assistant" }), null);
   path = write("reset.jsonl", [a1, entry("rb", "a1", T0 + 1500, { type: "reset_boundary" }), a2x]);
   looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
   assert.deepEqual(fields(looked.record), ["claude-test-2", "low", null, null]);
+  // Each is told by its own last line, however many of the others' came after it: a level set before
+  // six responses, a context before six failed ones, a model before six level changes.
+  const levelK = (id, level) => entry(id, "a1", T0 + 1500, { type: "thinking_level_change", thinkingLevel: level });
+  const six = (line) => Array.from({ length: 6 }, () => line);
+  path = write("many-responses.jsonl", [a1, levelK("k1", "high"), ...six(a2), a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", "high", 3110, "claude-test-2"]);
+  path = write("many-failed.jsonl", [a1, ...six(a2x), a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", "low", 3100, "claude-test-1"]);
+  path = write("many-levels.jsonl", [a1, ...six(levelK("k1", "high")), levelK("k2", "max")]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [levelK("k2", "max")]));
+  assert.deepEqual(fields(looked.record), ["claude-test-1", "max", 3100, "claude-test-1"]);
+  // A failed response before the level changes is still the last model; the context is the one's before it.
+  path = write("many-after-failed.jsonl", [a1, a2x, ...six(levelK("k1", "high")), levelK("k2", "max")]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [levelK("k2", "max")]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", "max", 3100, "claude-test-1"]);
+  // A reset among them still leaves the context unknown.
+  path = write("many-reset.jsonl", [a1, entry("rb", "a1", T0 + 1500, { type: "reset_boundary" }), ...six(a2x), a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", "low", null, null]);
+  // A line too long to take that sets the level: unknown, not the level before it.
+  const wide = assistant("a2", "a1", T0 + 2000, usage(10, 20, 3000, 100), { model: "claude-test-2", thinkingLevel: "high", content: [{ type: "text", text: "w".repeat(LOOK_LINE) }] });
+  path = write("many-wide.jsonl", [a1, wide, ...six(a2), a2x]);
+  looked = await lookBackPi(realPort, path, await tailOf(path, [a2x]));
+  assert.deepEqual(fields(looked.record), ["claude-test-2", null, 3110, "claude-test-2"]);
   // A level unset in the tail stays unset.
   const unset = entry("k1", "a1", T0 + 1500, { type: "thinking_level_change", thinkingLevel: null });
   path = write("unset.jsonl", [a1, unset, a2x]);

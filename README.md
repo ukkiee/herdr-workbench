@@ -1239,23 +1239,26 @@ it (what the last request sent; none after a compaction or a `/clear` until the 
 out of the window Workbench knows for the model of that response, the cache and the tokens, with
 no amount (the tooltip says Workbench doesn't count amounts for the agent), limits or version.
 omp writes no record before the first message, none at all when run with `--no-session`, and
-under a profile other than the default (`--profile`) one this bar doesn't find; then the bar
+under a profile other than the default (`--profile`) one this bar doesn't find, nor does it find
+the one of an omp whose input is a file or a pipe (`omp -p < file`); then the bar
 shows its name and icon alone, and a press opens This session on why. So it does, with no token
 item, while the record holds no response and no counted call yet. On Windows it isn't read:
 its name and icon alone, as an agent Workbench doesn't read.
 
-A Pi agent on this computer shows the same items as an omp agent, but the context is Pi's own
-count (the last response's whole usage on the branch Pi is on, so a branch `/tree` left doesn't
-count; none after a compaction or a context edit until the next response). Pi's records name no terminal, so the record is a guess: of the session folder Pi keeps
+A Pi agent on this computer shows the same items as an omp agent, but the context is the last
+response's whole usage on the branch Pi is on (so a branch `/tree` left doesn't count; none after a
+compaction or a context edit until the next response). Pi's footer adds its estimate of the messages
+after that response, so it can show more. Pi's records name no terminal, so the record is a guess: of the session folder Pi keeps
 for the folder the Pi process runs in, the newest record changed since the process started whose
 header names that folder. `--session` names the first one, by path (`~/` and `file://` read as
 Pi reads them; the records Pi writes next go beside it, and are followed there unless another Pi
 runs in the folder that record's header names) or by the id in the
-records' headers (that id exactly first, else the newest that starts with it), `--session-id` the one
+records' headers (that id exactly first, else the one that starts with it; with several, none until
+Pi writes to one), `--session-id` the one
 with that whole id, and `--continue` takes what Pi continues: the newest record of the session
 folder, one older than the process too, whichever folder its header names. A
 record of that folder written later than the one picked, and after it was picked, takes its place,
-so `/new`, `/fork` and `/resume` show once Pi writes to the record; a print run (`-p`) stays on its
+so `/new`, `/fork` and `/resume` show once Pi writes to the record; a print run (`-p`, `--mode json`) stays on its
 first pick, and reads a record `--session` names by path alone, whatever lies beside it. Once another Pi has been seen in that folder, before the first message too, both
 terminals keep what they picked until the process ends, so a record the other one wrote is never
 taken. While another Pi runs in the same folder (unless `--session` or `--session-id` names a record
@@ -1272,7 +1275,7 @@ sessions, with no amount, limits or version. OpenCode's records name no terminal
 is a guess: the newest session of the folder the OpenCode process runs in that changed since the
 process started. `--session` names the first one; `--continue` takes the folder's newest session,
 one older than the process too; `run --session <id> --fork` takes the fork made from `<id>`,
-wherever it is. A session of that folder written later than the one picked takes its place, so a
+wherever it is (none when several were made since the process started). A session of that folder written later than the one picked takes its place, so a
 new session in the TUI, or one it switches to, shows once it is written to; `opencode run` doesn't
 switch, so the bar stays on its first pick. Once another OpenCode has been seen in that folder, before the first message too, the bar
 keeps the session picked until the process ends, in both terminals whichever you were looking at,
@@ -1343,8 +1346,8 @@ Claude Code agent after it, the tokens count on from where they were.
     its sub-agents' sessions, which count in the totals and as sub-agent requests; a fork's messages
     copied from its parent count for its context, not as its requests; the totals are what OpenCode
     counted for each session, and whether the cache is kept is `unknown`. Beside another OpenCode in the
-    folder, with `--server`, `run --worktree` or a new `run --archived` session, or without
-    `sqlite3`, the tab says why.
+    folder, with `--server`, `run --worktree` or a new `run --archived` session, with several forks
+    of the session it was forked from, or without `sqlite3`, the tab says why.
   - **Today**: in tokens, today's beside the average of the 7 days before today, and a bar a day
     for the last 30 days with today's lit and a blank for a day without use (the pointer on a bar
     reads its day, tokens and list-price amount). Today's tooltip names the agents counted and
@@ -1972,7 +1975,8 @@ no file is open.
   doesn't read. When the codex process
   holds two session rollouts open at once, the Agent Section shows nothing for it.
 - **omp is read on this computer only, from its default folder.** It is found by the note omp
-  keeps per terminal, and not on Windows. A profile chosen with `OMP_PROFILE` instead of
+  keeps per terminal, and not on Windows. When its input is a file or a pipe, no session shows; if
+  `lsof` can't tell the input, the terminal's earlier session can. A profile chosen with `OMP_PROFILE` instead of
   `--profile` isn't seen, so that session's note is looked for in the default folder, and a
   folder moved elsewhere by omp's settings isn't followed (`~/.omp/agent` only). omp's tokens count from where the bar started reading (the last 512 KiB at first;
   the model, thinking level and context those don't tell come each from the last line that tells
@@ -1988,7 +1992,8 @@ no file is open.
   TUI switches to shows only once it is written to. After another OpenCode has run in the folder,
   the bar stays on the session it picked until the process ends, so a new session in the TUI isn't
   followed then. A `--session` the TUI has switched away from is a guess like any other then. With
-  `--server` or `run --worktree` nothing is read, nor a new session of `run --archived`. The database is read
+  `--server` or `run --worktree` nothing is read, nor a new session of `run --archived`, nor any of several
+  forks of one session made since the process started. The database is read
   at its default place only: `OPENCODE_DB`, `XDG_DATA_HOME` or another release channel aren't
   followed. Its tokens show no amount, limits or version, and Today and Accounts don't count them.
   Not on Windows.

@@ -4,7 +4,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { readAgent, agentValues, activeAgent, machineOf, noteFocus, limitsFailure, readsNow, ACCOUNTS_MS, AGENT_READS } from "./status-agent.js";
@@ -314,6 +314,18 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   assert.equal(readsNow(read, activeAgent(noteFocus({}, port), port), port), false, "Gemini in place of Amp");
 }
 
+// Two agents that report no app under one of Herdr's shared keys differ by the name alone.
+for (const key of ["program", "agent"]) {
+  const named = (name) => ({ key, name, icon: "icons/terminal.svg", tint: true, agent: true });
+  const shown = (name) => {
+    ws = { focused: { space: "s1", pane: "p8", terminal: "t8" }, agents: [agent("t8", "p8", "s1", { app: null, program: named(name) })], spaces, terminals: [{ address: "t8" }] };
+    return activeAgent(noteFocus({}, port), port);
+  };
+  const read = await readAgent(port, null, shown("first"));
+  assert.deepEqual([read.name, readsNow(read, shown("first"), port)], ["first", true]);
+  assert.equal(readsNow(read, shown("second"), port), false, key + ": another agent");
+}
+
 // omp of this computer: the process's tty leads to the record (pi-session.js), whose last response
 // gives the model, its thinking level and the context, with the window the mod's table has for the
 // model; the tokens are every call's, with no money; the cache item says how long ago the last
@@ -324,6 +336,8 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   writeFileSync(join(bin, "ps"), '#!/bin/sh\ncat "$(dirname "$0")/tty"\n');
   chmodSync(join(bin, "ps"), 0o755);
   writeFileSync(join(bin, "tty"), "ttys007\n");
+  writeFileSync(join(bin, "lsof"), '#!/bin/sh\ncat "$(dirname "$0")/stdin" 2>/dev/null\n');
+  chmodSync(join(bin, "lsof"), 0o755);
   const faked = async (command, args, options) => {
     execs++;
     const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
@@ -387,6 +401,22 @@ assert.equal(activeAgent(noteFocus(kept, port), port)?.address, "t4");
   ws = { ...ws, terminals: [{ address: "t11", foreground: { pid: 9292, name: "bun", cwd, argv: [...argv, "explain --no-session"] } }, ws.terminals[1]] };
   read = await readAgent(piPort, read, omp);
   assert.deepEqual([read.session?.path, read.unrecorded], [ompRecord, null]);
+  // Herdr tells no folder: the reason is the argv's all the same; without one, nothing is found.
+  for (const [words, unrecorded] of [[["--no-session"], { why: "off" }], [["--profile", "work"], { why: "profile", profile: "work" }], [[], null]]) {
+    ws = { ...ws, terminals: [{ address: "t11", foreground: { pid: 9292, name: "bun", argv: [...argv, ...words] } }, ws.terminals[1]] };
+    read = await readAgent(piPort, read, omp);
+    assert.deepEqual([read.session, read.unrecorded, read.fail], [null, unrecorded, null], words.join(" "));
+  }
+  // Another omp in the terminal, with a file as its input: the breadcrumb is the one before's.
+  ws = { ...ws, terminals: [{ address: "t11", foreground: { pid: 9292, name: "bun", cwd, argv } }, ws.terminals[1]] };
+  read = await readAgent(piPort, read, omp);
+  assert.equal(read.session?.path, ompRecord);
+  writeFileSync(join(bin, "stdin"), "p9494\nf0\nn/dev/null\n");
+  ws = { ...ws, terminals: [{ address: "t11", foreground: { pid: 9494, name: "bun", cwd, argv: [...argv, "-p", "hi"] } }, ws.terminals[1]] };
+  read = await readAgent(piPort, read, omp);
+  assert.deepEqual([read.session, read.record, read.unrecorded], [null, null, { why: "stdin" }]);
+  assert.deepEqual(summaryTarget(read), { none: { key: "status.agent.otherInput", args: { name: "omp" } } });
+  rmSync(join(bin, "stdin"));
   // Not written yet.
   writeFileSync(join(home, ".omp", "agent", "terminal-sessions", "ttys007"), `${cwd}\n${ompRecord}.new\nfresh\n`);
   read = await readAgent(piPort, read, omp);
@@ -767,4 +797,148 @@ console.log("ok");
   clock += 10000;
   read = await readAgent(ocPort, read, a);
   assert.deepEqual([read.session?.id, Object.keys(read.picks.opencode.t6)], ["ses_fa", ["9191"]], "OpenCode: A's own session");
+}
+
+// What a read saw beside its process stays known for the other's next read, wherever that one is
+// and however the read ends. Each case runs the real finds on real records; ps and lsof are stood in.
+{
+  const piProgram = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: true, agent: true };
+  const a = agent("t5", "p5", "s1", { app: "pi", program: piProgram });
+  const b = agent("t4", "p4", "s1", { app: "pi", program: piProgram });
+  // room(name) → a folder of its own: its records, its terminals' foregrounds and its processes.
+  const room = (name) => {
+    const w = join(home, name);
+    const folder = join(home, ".pi/agent/sessions", piFolder(w));
+    mkdirSync(folder, { recursive: true });
+    const one = { folder, procs: "" };
+    one.rec = (id, at) => {
+      const path = join(folder, id + ".jsonl");
+      writeFileSync(path, JSON.stringify({ type: "session", version: 3, id, timestamp: iso(at), cwd: w }) + "\n"
+        + JSON.stringify({ type: "message", id: "a1", parentId: null, timestamp: iso(at), message: { role: "assistant", content: [], provider: "anthropic",
+          model: "claude-opus-5-5", usage: { input: 40, output: 12, cacheRead: 900, cacheWrite: 30, totalTokens: 982 }, stopReason: "stop", timestamp: at } }) + "\n");
+      utimesSync(path, at / 1000, at / 1000);
+      return path;
+    };
+    one.front = (address, pid, argv = ["pi"]) => ({ address, foreground: { pid, name: argv[0], argv, cwd: w } });
+    one.running = (...pids) => { one.procs = "@@procs\n" + pids.map((pid) => pid + "\t100\t" + w + "\tpi\n").join(""); };
+    one.port = { ...port, exec: async (command, args, options) => {
+      if (args[1] === OC_FIND) return one.procs === null ? { code: 4, stdout: "", stderr: "ps: boom" } : { code: 0, stdout: one.procs, stderr: "" };
+      const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout });
+      return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+    } };
+    return one;
+  };
+
+  // A Pi suspended before the bar ever read it has no pick: B's read alone sees it, in B's terminal
+  // or behind the shell of another. B writes and ends; A back in front doesn't take B's record,
+  // and takes its own once written.
+  for (const where of ["t4", "t5"]) {
+    const here = room("pi unread " + where);
+    const mine = { ...a, address: where };
+    const behind = where === "t5" ? [here.front("t5", 7070, ["-zsh"])] : [];
+    ws = { focused: { space: "s1", pane: "p4", terminal: "t4" }, agents: [a, b], spaces, terminals: [here.front("t4", 8080), ...behind] };
+    here.running(9090, 8080);
+    let read = await readAgent(here.port, null, b);
+    assert.deepEqual(read.unrecorded, { why: "crowded", count: 2 });
+    here.rec("theirs", clock + 5000);
+    here.running(9090);
+    clock += 10000;
+    ws = { ...ws, terminals: [here.front(where, 9090)] };
+    read = await readAgent(here.port, read, mine);
+    assert.equal(read.session, null, "suspended unread in " + where + ": not the neighbour's record");
+    const own = here.rec("own", clock + 5000);
+    clock += 10000;
+    read = await readAgent(here.port, read, mine);
+    assert.equal(read.session?.path, own, "suspended unread in " + where + ": its own once written");
+  }
+
+  // The processes are listed and then the records can't be read: that the two ran side by side is
+  // still remembered, so the record named stays once the neighbour, which wrote another, has ended.
+  {
+    const here = room("pi failed look");
+    const named = here.rec("named", clock - 60000);
+    const argv = ["pi", "--session", named];
+    ws = { focused: { space: "s1", pane: "p5", terminal: "t5" }, agents: [a, b], spaces, terminals: [here.front("t5", 9090, argv), here.front("t4", 8080)] };
+    here.running(9090);
+    let read = await readAgent(here.port, null, a);
+    assert.equal(read.session?.path, named);
+    here.running(9090, 8080);
+    clock += 5000;
+    chmodSync(here.folder, 0o000);
+    read = await readAgent(here.port, read, a);
+    chmodSync(here.folder, 0o755);
+    assert.equal(read.fail?.key, "status.recordFailed");
+    here.rec("theirs", clock + 1000);
+    here.running(9090);
+    clock += 5000;
+    read = await readAgent(here.port, read, a);
+    assert.equal(read.session?.path, named, "a failed look keeps the neighbour seen");
+  }
+
+  // Another Pi in the terminal whose first find fails: the values before are the other process's,
+  // so none stand beside the new pid. The same process's own do.
+  {
+    const here = room("pi second");
+    here.rec("first", clock - 5000);
+    ws = { focused: { space: "s1", pane: "p5", terminal: "t5" }, agents: [a], spaces, terminals: [here.front("t5", 9090)] };
+    here.running(9090);
+    let read = await readAgent(here.port, null, a);
+    assert.equal(agentValues(read, a, clock).context.used, 982);
+    here.procs = null;
+    read = await readAgent(here.port, read, a);
+    assert.deepEqual([read.fail?.key, agentValues(read, a, clock).context.used], ["status.recordFailed", 982], "the same process: its last values");
+    ws = { ...ws, terminals: [here.front("t5", 8080)] };
+    read = await readAgent(here.port, read, a);
+    assert.deepEqual([read.pid, read.fail?.key, agentValues(read, a, clock)], [8080, "status.recordFailed", null], "another process: none of the first one's");
+  }
+}
+// The same for OpenCode, whose query fails after the processes are listed.
+{
+  const ocProgram = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  const a = agent("t3", "p3", "s1", { app: "opencode", program: ocProgram });
+  ws = { focused: { space: "s1", pane: "p3", terminal: "t3" }, agents: [a], spaces,
+    terminals: [{ address: "t3", foreground: { pid: 9292, name: "opencode", argv: ["/opt/bin/opencode", "-s", "ses_n0"], cwd: "/w6" } }] };
+  const dbFile = join(home, ".local/share/opencode/opencode.db");
+  ocSession(dbFile, { id: "ses_n0", directory: "/w6", updated: clock - 30000 });
+  const alone = "@@procs\n9292\t100\t/w6\t/opt/bin/opencode -s ses_n0\n";
+  let procs = alone, broken = false;
+  const ocPort = { ...port, exec: async (command, args, options) => {
+    if (args[1] === OC_FIND) return { code: 0, stdout: procs, stderr: "" };
+    if (broken) return { code: 5, stdout: "", stderr: "database is locked" };
+    const r = spawnSync(command, args, { encoding: "utf8", timeout: options?.timeout });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  } };
+  let read = await readAgent(ocPort, null, a);
+  assert.equal(read.session?.id, "ses_n0");
+  procs = alone + "8282\t5\t/w6\t/opt/bin/opencode\n";
+  broken = true;
+  clock += 5000;
+  read = await readAgent(ocPort, read, a);
+  assert.equal(read.fail?.key, "status.recordFailed");
+  ocSession(dbFile, { id: "ses_n1", directory: "/w6", updated: clock + 1000 });
+  procs = alone;
+  broken = false;
+  clock += 5000;
+  read = await readAgent(ocPort, read, a);
+  assert.equal(read.session?.id, "ses_n0", "OpenCode: a failed query keeps the neighbour seen");
+}
+// A neighbour's words are Herdr's when it runs in a terminal's foreground: one word "models
+// experiment" is the TUI in that folder, not the command models, which ps's text can't tell.
+{
+  const ocProgram = { key: "opencode", name: "OpenCode", icon: "icons/opencode.svg", tint: true, agent: true };
+  const a = agent("t3", "p3", "s1", { app: "opencode", program: ocProgram });
+  const beside = async (words, more = []) => {
+    ws = { focused: { space: "s1", pane: "p3", terminal: "t3" }, agents: [a], spaces,
+      terminals: [{ address: "t3", foreground: { pid: 9292, name: "opencode", argv: ["/opt/bin/opencode"], cwd: "/w7" } },
+        { address: "t2", foreground: { pid: 8282, name: "opencode", argv: ["/opt/bin/opencode", ...words], cwd: "/w7" } }, ...more] };
+    const ocPort = { ...port, exec: async (_command, args) => (args[1] === OC_FIND
+      ? { code: 0, stdout: "@@procs\n9292\t100\t/w7\t/opt/bin/opencode\n8282\t5\t/w7\t/opt/bin/opencode models experiment\n", stderr: "" }
+      : { code: 0, stdout: "@@rows\n", stderr: "" }) };
+    return (await readAgent(ocPort, null, a)).unrecorded;
+  };
+  assert.deepEqual(await beside(["models experiment"]), { why: "crowded", count: 2 });
+  assert.equal(await beside(["models", "experiment"]), null);
+  // Another machine's process may have the same pid: its words are not this one's.
+  const far = { address: "m/t2", foreground: { pid: 8282, name: "opencode", argv: ["/opt/bin/opencode", "models"], cwd: "/w7" } };
+  assert.deepEqual(await beside(["models experiment"], [far]), { why: "crowded", count: 2 });
 }

@@ -5,7 +5,7 @@
 import "../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, lutimesSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
@@ -37,14 +37,16 @@ writeFileSync(join(bin, "lsof"), "#!/bin/sh\ncat \"$(dirname \"$0\")/cwds\"\n");
 // stat in GNU form (-c, %Y %n and %.9Y for the time to the nanosecond; -f reads file systems, so it
 // fails here), in BSD form (-f, %m %N and %.9Fm; no -c), and an old GNU one that prints whole
 // seconds for %.9Y too; each failing like a too long argument list when given more files than "max"
-// names. Perl reads the times, so none depends on the host's stat.
+// names. Each reads a link itself unless given -L first, as the real ones do. Perl reads the times,
+// so none depends on the host's stat.
 const fakeStat = (way, fine, time, name, refusal, whole = false) => [
   "#!/bin/sh",
   "d=$(dirname \"$0\")",
+  "of=lstat; [ \"$1\" = -L ] && { of=stat; shift; }",
   "[ \"$1\" = \"" + way + "\" ] || { echo \"" + refusal + "\" >&2; exit 1; }",
   "fmt=$2; shift 2",
   "if [ -f \"$d/max\" ] && [ $# -gt \"$(cat \"$d/max\")\" ]; then echo 'stat: Argument list too long' >&2; exit 126; fi",
-  "exec perl -MTime::HiRes -e 'my $f = shift; my $bad = 0; for my $p (@ARGV) { my @s = Time::HiRes::stat($p); if (!@s) { print STDERR \"stat: $p: No such file or directory\\n\"; $bad = 1; next } "
+  "exec perl -MTime::HiRes -e 'my $f = shift; my $bad = 0; for my $p (@ARGV) { my @s = Time::HiRes::'$of'($p); if (!@s) { print STDERR \"stat: $p: No such file or directory\\n\"; $bad = 1; next } "
     + "my $o = $f; my $t = " + (whole ? "int($s[9])" : "sprintf(\"%.9f\", $s[9])") + "; $o =~ s/" + fine.replace(".", "\\.") + "/$t/g; my $w = int($s[9]); $o =~ s/" + time + "/$w/g; $o =~ s/" + name + "/$p/g; print \"$o\\n\" } exit $bad' \"$fmt\" \"$@\"",
 ].join("\n") + "\n";
 writeFileSync(join(gnu, "stat"), fakeStat("-c", "%.9Y", "%Y", "%n", "stat: cannot read file system information for '%m %N': No such file or directory"));
@@ -437,5 +439,81 @@ assert.deepEqual([r.ok, r.msg?.key], [false, "status.recordFailed"], "an explici
   r = await find(null, S + 2300000, ["pi", "--session", "id219"]);
   assert.deepEqual([r.ok, r.session?.path], [true, join(crowdFolder, "r219.jsonl")], "the exact id before newer ones it starts");
   statDir = null;
+}
+// The start of an id that several records have names none for sure: Pi takes the one with the last
+// message, which a record's time doesn't tell. It is the guess then: nothing until Pi writes, and
+// its record once it does; beside another Pi, crowded. One session under two names is one.
+{
+  const dir = join(base, "starts");
+  const starts = join(home, ".pi", "agent", "sessions", piFolder(dir));
+  const one = write(join(starts, "one.jsonl"), S + 1000, headOf("abc-1", dir));
+  write(join(starts, "two.jsonl"), S + 2000, headOf("abc-2", dir));
+  processes([[ME, dir]], "00:10");
+  const argv = ["pi", "--session", "abc"];
+  r = await find(null, S + 60000, argv);
+  assert.deepEqual([r.ok, r.session], [true, null], "two records start with it: neither");
+  const other = write(join(starts, "other.jsonl"), S + 60500, headOf("zzz-1", dir));
+  assert.equal((await find(null, S + 60800, argv)).session, null, "nor another record written since");
+  rmSync(other);
+  write(one, S + 61000, headOf("abc-1", dir));
+  assert.equal((await find(r.pick, S + 62000, argv)).session?.path, one, "the one Pi wrote to");
+  processes([[ME, dir], [5151, dir]], "00:10");
+  assert.deepEqual((await find(null, S + 62000, argv)).unrecorded, { why: "crowded", count: 2 });
+  processes([[ME, dir]], "00:10");
+  write(join(starts, "copy.jsonl"), S + 3000, headOf("xyz-1", dir));
+  write(join(starts, "copy 2.jsonl"), S + 4000, headOf("xyz-1", dir));
+  assert.equal((await find(null, S + 62000, ["pi", "--session", "xyz"])).session?.path, join(starts, "copy 2.jsonl"), "one id twice");
+}
+
+// A record that is a symlink to a file is one of the folder's, by the time the file was written, as
+// Pi lists it; a link to nothing or to a folder isn't.
+for (const way of [gnu, bsd, null]) {
+  const dir = join(base, "links " + (way ? way.slice(-3) : "host"));
+  const links = join(home, ".pi", "agent", "sessions", piFolder(dir));
+  const plain = write(join(links, "plain.jsonl"), S + 1000, headOf("pl", dir));
+  symlinkSync(write(join(base, "kept elsewhere", piFolder(dir), "target.jsonl"), S + 2000, headOf("tg", dir)), join(links, "linked.jsonl"));
+  // The link itself is older than the process.
+  lutimesSync(join(links, "linked.jsonl"), new Date(S - 3600000), new Date(S - 3600000));
+  symlinkSync(join(base, "nowhere.jsonl"), join(links, "gone.jsonl"));
+  symlinkSync(base, join(links, "folder.jsonl"));
+  processes([[ME, dir]]);
+  statDir = way;
+  r = await find(null, S + 10000);
+  assert.deepEqual([r.ok, r.session?.path], [true, join(links, "linked.jsonl")], "a linked record, " + dir);
+  // The file behind the link was written before plain's next message: that one is followed.
+  write(plain, S + 11000, headOf("pl", dir));
+  assert.equal((await find(r.pick, S + 12000)).session?.path, plain, "by the file's time, " + dir);
+  statDir = null;
+}
+
+// --mode json prints without -p and doesn't switch records; --mode rpc does with -p too
+// (resolveAppMode in Pi's main.js).
+{
+  const dir = join(base, "modes");
+  const modes = join(home, ".pi", "agent", "sessions", piFolder(dir));
+  const began = write(join(modes, "began.jsonl"), S + 1000, headOf("m1", dir));
+  processes([[ME, dir]]);
+  const picks = {};
+  const lines = { json: ["pi", "--mode", "json", "hi"], text: ["pi", "--mode", "text"], rpc: ["pi", "-p", "--mode", "rpc"], textp: ["pi", "--mode", "text", "-p", "hi"] };
+  for (const [name, argv] of Object.entries(lines)) picks[name] = (await find(null, S + 10000, argv)).pick;
+  const later = write(join(modes, "later.jsonl"), S + 20000, headOf("m2", dir));
+  const now = {};
+  for (const [name, argv] of Object.entries(lines)) now[name] = (await find(picks[name], S + 30000, argv)).session?.path;
+  assert.deepEqual(now, { json: began, text: later, rpc: later, textp: began });
+}
+
+// An id inside another part of a newer header doesn't end the look: the record whose own id it is
+// lies in an older batch, and is found; an id no record has is none, not a failure.
+{
+  const dir = join(base, "nested");
+  const nested = join(home, ".pi", "agent", "sessions", piFolder(dir));
+  const own = write(join(nested, "own.jsonl"), S + 1000, headOf("deep", dir));
+  write(join(nested, "newer.jsonl"), S + 2000, { ...headOf("other", dir), parent: { id: "deep" } });
+  write(join(nested, "newest.jsonl"), S + 3000, { ...headOf("third", dir), parent: { id: "nobody" } });
+  processes([[ME, dir]]);
+  r = await find(null, S + 10000, ["pi", "--session-id", "deep"], { batch: 1 });
+  assert.deepEqual([r.ok, r.session?.path], [true, own], "the record whose own id it is");
+  r = await find(null, S + 10000, ["pi", "--session-id", "nobody"], { batch: 1 });
+  assert.deepEqual([r.ok, r.session], [true, null], "no record's own id");
 }
 console.log("ok");

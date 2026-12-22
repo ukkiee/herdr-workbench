@@ -60,7 +60,7 @@ const T0 = 1797400000000;
 const cwd = join(base, "repo");
 const ME = 4242;
 const TUI = ["/opt/opencode/bin/opencode"];
-const find = (kept, now, argv = TUI, at = home) => findOpenCodeSession(port, reader, at, ME, argv, kept, now);
+const find = (kept, now, argv = TUI, at = home, argvs = undefined) => findOpenCodeSession(port, reader, at, ME, argv, kept, now, argvs);
 const assistant = (model, at, t) => ({ agent: "build", model, content: [], ...(t ? { tokens: t } : {}), time: { created: at, ...(t ? { completed: at + 2000 } : {}) } });
 const OPUS = { id: "claude-opus-5-5", providerID: "anthropic", variant: "high" };
 
@@ -90,11 +90,19 @@ assert.deepEqual(argvOf(["run", "--archived", "hi"]), { ...ROOT0, command: "run"
 // A neighbour seen by ps: its args are one text, so only a command that writes no session, right
 // after the program word, clears it: the server, session list and export, models. api (a request
 // to the server, a prompt too) and session import (new records) may write, as anything else.
-assert.deepEqual([writesSessions("/opt/opencode/bin/opencode serve --port 1"), writesSessions("opencode session list"),
-  writesSessions("opencode session export ses_1"), writesSessions("opencode models"),
+assert.deepEqual([writesSessions("/opt/opencode/bin/opencode serve --port 1"), writesSessions("opencode session list", { cwd }),
+  writesSessions("opencode session export ses_1", { cwd }), writesSessions("opencode models"),
   writesSessions("opencode --prompt please serve lunch"), writesSessions("opencode"), writesSessions("opencode run hi"),
   writesSessions("opencode api session.prompt -d x"), writesSessions("opencode session import f.json"), writesSessions("opencode session")],
   [false, false, false, false, true, true, true, true, true, true]);
+// ps shows opencode "models experiment", the TUI in a folder of that name, as the command models
+// with a word. The TUI moves into that folder, so there it may write; elsewhere it is the command.
+// With no folder told either way it may write, and Herdr's argv, one word an argument, tells.
+const twoWords = join(base, "models experiment");
+assert.deepEqual([writesSessions("opencode models experiment", { cwd: twoWords }), writesSessions("opencode models experiment", { cwd }),
+  writesSessions("opencode models experiment"), writesSessions("opencode serve --service", { cwd: null })], [true, false, true, false]);
+assert.deepEqual([writesSessions("opencode models experiment", { cwd, argv: ["opencode", "models experiment"] }),
+  writesSessions("opencode models experiment", { cwd: twoWords, argv: ["opencode", "models", "experiment"] })], [true, false]);
 
 // No database yet: no session and no reason, so "first message" stands.
 processes([[ME, cwd, "opencode"]]);
@@ -219,7 +227,7 @@ assert.deepEqual([r.session?.id, r.pick.since], ["ses_b", T0 + 200000 - 1000]);
   assert.equal(f.session?.id, "ses_l1");
 }
 // The session --session names, or --continue takes, is the first pick; a session of the folder
-// written later than it, and since the start, is followed as well. One older than the start isn't.
+// written later than it, and since the process started, is followed as well. One older isn't.
 {
   const dir = join(base, "follow-named");
   const named = ["/opt/opencode/bin/opencode", "-s", "ses_m0"];
@@ -227,7 +235,7 @@ assert.deepEqual([r.session?.id, r.pick.since], ["ses_b", T0 + 200000 - 1000]);
   session(db, { id: "ses_m0", directory: dir, updated: T0 + 100000 });
   session(db, { id: "ses_m1", directory: dir, updated: T0 + 300000 });
   let f = await find(null, T0 + 500000, named);
-  assert.deepEqual([f.session?.id, f.pick], ["ses_m0", { pid: ME, since: T0 + 489000, session: "ses_m0", neighbour: false }]);
+  assert.deepEqual([f.session?.id, f.pick.session, f.pick.neighbour], ["ses_m0", "ses_m0", false]);
   f = await find({ pick: f.pick, id: "ses_m0", stamp: "x" }, T0 + 505000, named);
   assert.equal(f.session?.id, "ses_m0");
   session(db, { id: "ses_m2", directory: dir, updated: T0 + 510000 });
@@ -269,6 +277,13 @@ assert.deepEqual([r.session?.id, r.unrecorded], ["ses_other", undefined]);
 processes([[ME, cwd, "opencode"], [5004, cwd, "/opt/opencode/bin/opencode --prompt please serve lunch"]]);
 r = await find(null, T0 + 300000);
 assert.deepEqual(r.unrecorded, { why: "crowded", count: 2 });
+// A TUI opened on a folder whose name starts with a command's word is a neighbour in that folder;
+// Herdr's argv for its pid tells it apart where the folder doesn't.
+processes([[ME, twoWords, "opencode"], [5010, twoWords, "opencode models experiment"]]);
+assert.deepEqual((await find(null, T0 + 300000)).unrecorded, { why: "crowded", count: 2 }, "a folder named like a command");
+processes([[ME, cwd, "opencode"], [5010, cwd, "opencode models experiment"]]);
+assert.equal((await find(null, T0 + 300000)).unrecorded, undefined, "the command in another folder");
+assert.deepEqual((await find(null, T0 + 300000, TUI, home, new Map([[5010, ["opencode", "models experiment"]]]))).unrecorded, { why: "crowded", count: 2 }, "by Herdr's argv");
 // A neighbour whose folder lsof doesn't name may be in this one: it crowds the folder too. The
 // pids seen crowding it are told, for the other terminals' picks.
 processes([[ME, cwd, "opencode"], [5009, null, "/opt/opencode/bin/opencode"]]);
@@ -297,6 +312,38 @@ assert.deepEqual([r.unrecorded, r.seen], [{ why: "crowded", count: 2 }, [5009]])
   // Forking the continued one makes a new session: none of the folder changed since the start.
   r = await find(null, T0 + 1000, ["/opt/opencode/bin/opencode", "run", "-c", "--fork", "hi"]);
   assert.equal(r.session, null);
+}
+
+// The session -s names is the first pick though another OpenCode wrote a newer one half a second
+// before this one started, which ps's whole seconds can't place, and ended: neither read takes that
+// one, while one written after the first pick is followed.
+{
+  const dir = join(base, "named-slack");
+  const named = ["/opt/opencode/bin/opencode", "-s", "ses_h0"];
+  processes([[ME, dir, "opencode -s ses_h0"]], "00:10");
+  session(db, { id: "ses_h0", directory: dir, updated: T0 + 100000 });
+  session(db, { id: "ses_h1", directory: dir, updated: T0 + 489500 });
+  let f = await find(null, T0 + 500000, named);
+  assert.equal(f.session?.id, "ses_h0", "the named session first");
+  f = await find({ pick: f.pick, id: "ses_h0", stamp: "x" }, T0 + 505000, named);
+  assert.equal(f.session?.id, "ses_h0", "the named session on the next read too");
+  session(db, { id: "ses_h2", directory: dir, updated: T0 + 510000 });
+  f = await find({ pick: f.pick, id: "ses_h0", stamp: "x" }, T0 + 515000, named);
+  assert.equal(f.session?.id, "ses_h2", "one written since is followed");
+}
+
+// A TUI that went from the session -s names to another before the first read: the read after it
+// follows, with nothing more written.
+{
+  const dir = join(base, "named-switched");
+  const named = ["/opt/opencode/bin/opencode", "-s", "ses_w0"];
+  processes([[ME, dir, "opencode -s ses_w0"]], "10:00");
+  session(db, { id: "ses_w0", directory: dir, updated: T0 + 100000 });
+  session(db, { id: "ses_w1", directory: dir, updated: T0 + 200000 });
+  let f = await find(null, T0 + 500000, named);
+  assert.equal(f.session?.id, "ses_w0");
+  f = await find({ pick: f.pick, id: "ses_w0", stamp: "x" }, T0 + 505000, named);
+  assert.equal(f.session?.id, "ses_w1");
 }
 
 // run resolves its session once and sends its prompt there, without switching: the session -s
@@ -341,6 +388,23 @@ assert.deepEqual([r.unrecorded, r.seen], [{ why: "crowded", count: 2 }, [5009]])
   f = await find({ pick: f.pick, id: "ses_fk", stamp: "x" }, T0 + 820000, forking);
   assert.equal(f.session?.id, "ses_fk");
 }
+// Two runs from different folders fork the same session: both forks are kept in its folder, and
+// neither names its run. A run that has picked none takes neither and says why; one that picked its
+// fork before the other was made keeps it.
+{
+  const there = join(base, "forks-parent");
+  processes([[ME, join(base, "forks-a"), "opencode run -s ses_xp --fork hi"], [5011, join(base, "forks-b"), "opencode run -s ses_xp --fork hi"]], "00:10");
+  const forking = ["/opt/opencode/bin/opencode", "run", "-s", "ses_xp", "--fork", "hi"];
+  const fork = (id, at) => session(db, { id, directory: there, created: at, updated: at, fork: { from: "ses_xp", boundary: { type: "before", messageID: "ses_xp-1" } } });
+  session(db, { id: "ses_xp", directory: there, updated: T0 + 100000 });
+  fork("ses_x1", T0 + 492000);
+  const early = await find(null, T0 + 500000, forking);
+  assert.equal(early.session?.id, "ses_x1");
+  fork("ses_x2", T0 + 501000);
+  const late = await find(null, T0 + 502000, forking);
+  assert.deepEqual([late.ok, late.session, late.unrecorded, late.pick.session], [true, null, { why: "forks", count: 2 }, null], "two forks: neither");
+  assert.equal((await find({ pick: early.pick, id: "ses_x1", stamp: "x" }, T0 + 503000, forking)).session?.id, "ses_x1", "its fork picked before");
+}
 // run --archived archives a new session before its first prompt (run.rs): with no session it is
 // made from to find it by, none is guessed and the reason is kept. A fork of a named session is
 // found by its source, archived too.
@@ -353,6 +417,16 @@ assert.deepEqual([r.unrecorded, r.seen], [{ why: "crowded", count: 2 }, [5009]])
   session(db, { id: "ses_ak", directory: dir, created: T0 + 906000, updated: T0 + 907000, archived: T0 + 906000, fork: { from: "ses_av", boundary: { type: "before", messageID: "ses_av-1" } } });
   f = await find(null, T0 + 910000, ["/opt/opencode/bin/opencode", "run", "-s", "ses_av", "--fork", "--archived", "hi"]);
   assert.equal(f.session?.id, "ses_ak");
+  // --continue with no session of the folder to go on from makes a new one, archived too; with one,
+  // that one is read.
+  const goesOn = ["/opt/opencode/bin/opencode", "run", "--continue", "--archived", "hi"];
+  const bare = join(base, "archived-continue");
+  processes([[ME, bare, "opencode run --continue --archived hi"]], "00:10");
+  f = await find(null, T0 + 910000, goesOn);
+  assert.deepEqual([f.ok, f.session, f.unrecorded], [true, null, { why: "archived" }], "none to go on from");
+  session(db, { id: "ses_ac", directory: bare, updated: T0 + 100000 });
+  f = await find(null, T0 + 911000, goesOn);
+  assert.deepEqual([f.session?.id, f.unrecorded], ["ses_ac", undefined]);
 }
 
 // Another server, or run's new worktree: the session isn't in this database or folder, so none

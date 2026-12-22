@@ -75,7 +75,7 @@ const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 // to the crowd); isNamed(session) whether a kept session is the named one, which is told by its
 // name, not guessed, so a neighbour doesn't stop it. continued: the
 // folder's newest session is taken, older than the process too, until a neighbour comes. writes:
-// whether a neighbour whose args ps printed may write sessions. also: another folder the sessions
+// whether a neighbour (procsOf's entry) may write sessions. also: another folder the sessions
 // followed name (a record opened from another folder's), whose processes may write them too. alive:
 // the pids of the agent's processes, so the caller can drop the picks of those that ended. ps gives
 // whole seconds: a second more, so a session written in the second the process started counts.
@@ -85,7 +85,7 @@ export function planGuess(procs, pid, before, { named = false, isNamed = () => f
   if (!me.cwd) return { fail: "lsof names no folder for " + pid };
   // A folder lsof doesn't name may be this one.
   const near = (one) => one.cwd === me.cwd || one.cwd === null || (also !== null && one.cwd === also);
-  const crowd = procs.filter((one) => one.pid !== pid && near(one) && writes(one.args));
+  const crowd = procs.filter((one) => one.pid !== pid && near(one) && writes(one));
   const seen = crowd.map((one) => one.pid);
   const alive = procs.map((one) => one.pid);
   const neighbour = Boolean(before?.neighbour) || crowd.length > 0;
@@ -96,4 +96,15 @@ export function planGuess(procs, pid, before, { named = false, isNamed = () => f
   }
   const since = before ? before.since ?? now : continued ? 0 : now - (num(me.seconds) + 1) * 1000;
   return { me, seen, alive, neighbour, since };
+}
+
+// failedGuess(failed, procs, pid, before, options) → the answer of a find that failed after its
+// processes were listed: failed with the pids seen (seen, alive) and, when another process of the
+// agent runs in the folder, the pick that remembers it, as a crowded read's does. options:
+// planGuess's now, writes and also.
+export function failedGuess(failed, procs, pid, before, options) {
+  const plan = planGuess(procs, pid, before, options);
+  if (!plan.crowded) return plan.me ? { ...failed, seen: plan.seen, alive: plan.alive } : failed;
+  const { seen, alive, pick } = plan.crowded;
+  return { ...failed, seen, alive, pick: { ...before, ...pick } };
 }
