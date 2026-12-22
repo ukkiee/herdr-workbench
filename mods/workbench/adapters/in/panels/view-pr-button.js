@@ -1,0 +1,206 @@
+// PR button: how many pull requests are the person's turn, over every repository and every account
+// gh is signed in with. A press opens the PR popup (view-pr-popup.js) right under it. pr-rows.js
+// prFace decides what it shows; shared/pr-state.js holds what was read.
+//
+// Two places draw it. On macOS the Workbench layout has a block of its own between the VCS widget
+// and the Git button (layout.mjs, props.view "pr-button"): the default export below. Elsewhere the
+// Log panel draws it right of the VCS widget in the Commit list's toolbar (view-log.js). Each makes
+// a PrButton part with a host:
+//   bus, lang, t         as main.js sets them on a screen
+//   popupRight(origin)?  the rightmost window px the popup may reach (origin: the button's top left)
+//
+// The host's copy makes the reads and the saves, also the popup's: a popup's copy stops at its
+// next await once it closed (shared/pr-state.js). It reads only while the window shows.
+
+import { div, svg } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { exec, theme, window, settings, openOverlay, run } from "herdr";
+import { oneTimer, each, spawnOrUndo } from "../logic/later.js";
+import { popupPress } from "../logic/popup-press.js";
+import { pressSpot, widgetBlockWidth, zoomOf, TAB_BAND, GIT_BUTTON } from "../logic/ui-size.js";
+import { PR_POPUP, prFace, faceWidth, isNarrow } from "../logic/pr-rows.js";
+import { STATUS_ICONS } from "../logic/status-face.js";
+import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prModelNow, prReadDue, prUnread, readPrList, readingAll, loadPrChoices, choicesKnown, savePrChoices, prUnsaved } from "../shared/pr-state.js";
+import { MOD, tip, notify, sentence } from "../shared/ui.js";
+
+// How often the copy looks whether a read is due and whether what it shows changed, ms.
+const TICK_MS = 5000;
+// ms after the copy starts: choices still unread at the first, and pull requests at the second (gh
+// takes seconds), are read again once.
+const FIRST_LOOK = 6000, LATE_READ = 15000;
+// The layout block install.mjs gives the button, sized to it, and its padding each side.
+const BLOCK_ID = "git-pr-button";
+const PAD = 2;
+const DIM = 0.5; // what may be out of date
+
+const popupKey = () => `pr-popup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+export class PrButton {
+  init(host) {
+    this.host = host;
+    this.drawn = null; // the face last drawn, as JSON: a tick draws again only when it differs
+    this.presses = popupPress();
+    this.open = false; // its popup is open
+    this.begun = false; // begin() ran
+    this.starting = oneTimer();
+  }
+
+  // The copy's first reads. From a timer, never straight from init: a call started there when the
+  // Workbench layout is switched back to has been seen to get no answer at all
+  // (docs/herdr-mod-platform.md).
+  begin(cx) {
+    if (this.begun) return;
+    this.begun = true;
+    // The settings file first and apart from GitHub's answer, so what was hidden is known when the
+    // number comes.
+    each(() => this.look(cx), () => this.tick(cx),
+      () => cx.timer.after(FIRST_LOOK, (cx) => { if (!choicesKnown()) this.look(cx); }),
+      () => cx.timer.after(LATE_READ, (cx) => { if (prUnread() && window()?.visible) this.read(cx, false); }));
+  }
+
+  look(cx) {
+    cx.spawn(async (cx) => {
+      await loadPrChoices();
+      this.redraw(cx);
+    });
+  }
+
+  tick(cx) {
+    if (!this.begun) { this.begin(cx); return; }
+    if (!window()?.visible) return;
+    if (prReadDue(Date.now())) this.read(cx, false);
+    // Left by a read that found hidden pull requests gone, or by a save its copy didn't finish.
+    if (prUnsaved()) each(() => this.save(cx));
+    this.redraw(cx);
+  }
+
+  read(cx, full) {
+    if (full && readingAll(Date.now())) return;
+    each(() => cx.spawn(async (cx) => {
+      await readPrList({ full });
+      if (prUnsaved()) this.save(cx);
+      this.redraw(cx);
+    }));
+  }
+
+  save(cx) {
+    cx.spawn(async (cx) => {
+      const failed = await savePrChoices();
+      if (failed) notify({ title: this.host.t("prs.saveFailed"), body: sentence(this.host.t, failed.msg, failed.err), level: "error" }, this.host.t);
+      this.redraw(cx);
+    });
+  }
+
+  redraw(cx) { if (JSON.stringify(this.face()) !== this.drawn) cx.notify(); }
+
+  event(e, cx) {
+    if (e?.owner !== this.host.bus?.id) return;
+    if (e.type === PR_READ_EVENT) this.read(cx, true);
+    else if (e.type === PR_SAVE_EVENT) {
+      this.save(cx);
+      this.redraw(cx);
+    }
+  }
+
+  // tight: the toolbar it sits in has no room for its word.
+  face(tight = this.tight) {
+    const narrow = Boolean(tight) || isNarrow(globalThis.window?.viewport_size?.()?.width, zoomOf(settings()));
+    return prFace(prModelNow(Date.now()), { t: this.host.t, counted: choicesKnown(), narrow });
+  }
+
+  width(tight) { return faceWidth(this.face(tight)); }
+
+  // A press on the button: opens the popup and reads everything again, or is the press that closes it.
+  press(e, cx) {
+    if (!this.presses.opens()) return;
+    const { host } = this, key = popupKey(), answer = host.bus.wait(key), shown = this.presses.opened();
+    const at = pressSpot(e, { width: PR_POPUP.width * zoomOf(settings()), right: (origin) => host.popupRight?.(origin) });
+    openOverlay({ mod: MOD, kind: "popup", ...PR_POPUP, ...(at ? { at } : {}), props: { view: "pr-popup", key, lang: host.lang, owner: host.bus.id } });
+    this.open = true;
+    this.read(cx, true);
+    const closed = () => { this.open = false; this.presses.closed(shown); };
+    spawnOrUndo(cx, closed, async (cx) => {
+      let pick = null;
+      try { pick = await answer; } finally { closed(); }
+      // The popup is gone by now: what the pick starts is this copy's.
+      if (pick?.argv) this.launch(pick);
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  launch(way) {
+    runOpening(way, { exec }).then((result) => {
+      if (!result.ok) notify(openFailedNotice("address", result, this.host.t), this.host.t);
+    });
+  }
+
+  // tight: see face. The button, or an empty element when there is nothing to read with.
+  render(cx, { tight = false } = {}) {
+    this.tight = tight;
+    if (!this.begun) this.starting.after(cx, 0, (cx) => this.begin(cx));
+    const t = theme(), face = this.face(tight), b = GIT_BUTTON;
+    this.drawn = JSON.stringify(face);
+    if (!face) return div().id("pr-button-none");
+    return h_flex().id("git-pr-button").h(b.height).px(b.pad).gap(b.gap).flex_none().items_center().rounded(b.rounded).text_size(b.text)
+      .text_color(this.open ? t.foreground : t.muted).when(this.open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      // With no number to dim, the button itself says that the read failed.
+      .when(face.dim && !face.count, (el) => el.opacity(DIM))
+      .map((el) => tip(el, face.tip, "git-pr-button"))
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(e, cx); })
+      .child(svg(STATUS_ICONS.pr).size(b.icon).flex_none())
+      .when(Boolean(face.label), (el) => el.child(face.label))
+      .when(Boolean(face.count), (el) => el.child(div().id("pr-count").flex_none().font_semibold().text_color(t.accent).when(face.dim, (one) => one.opacity(DIM)).child(face.count)));
+  }
+}
+
+// The block between the VCS widget and the Git button (the Workbench layout on macOS).
+export default class PrButtonBlock {
+  init(_p, cx) {
+    this.button = new PrButton();
+    this.button.init(this);
+    this.unset = [];
+    this.resetting = oneTimer();
+    this.startTimers(cx, [
+      (cx) => cx.timer.after(0, (cx) => this.button.begin(cx)),
+      (cx) => cx.timer.every(TICK_MS, (cx) => this.button.tick(cx)),
+    ]);
+  }
+
+  // A timer the host refuses is kept, and asked for again from the next draw's timer: the button
+  // would never read without it.
+  startTimers(cx, sets) {
+    each(...sets.map((set) => () => {
+      try { set(cx); }
+      catch (error) { this.unset.push(set); throw error; }
+    }));
+  }
+
+  event(e, cx) { this.button.event(e, cx); }
+
+  // The popup keeps inside the block's right edge. origin: the button's top left, PAD in from the
+  // block's left edge. The width is the one fit() gave the block, as a size watch on the strip
+  // would stop the window drag there.
+  popupRight(origin) { return this.fitted ? origin.x - PAD + this.fitted : undefined; }
+
+  render(cx) {
+    if (this.unset.length) this.resetting.after(cx, 0, (cx) => this.startTimers(cx, this.unset.splice(0)));
+    // The strip continues the tab bar's row as the VCS widget's does: a press on it or on the band,
+    // which have no id and no handler, moves the window. With nothing to show the block shrinks to
+    // its padding.
+    return h_flex().size_full().min_w(0).px(PAD).items_end().overflow_hidden().bg(theme().chrome)
+      .child(h_flex().h(TAB_BAND).flex_1().min_w(0).items_center()
+        .child(h_flex().id("pr-button-fit").flex_none().items_center()
+          .on_size_change((size) => this.fit(size.width))
+          .child(this.button.render(cx))));
+  }
+
+  // The layout block to the button's width plus the padding; asked only when that changes.
+  fit(content) {
+    const px = widgetBlockWidth(content, this.fitted ?? null, PAD);
+    if (px === null) return;
+    this.fitted = px;
+    run("layout.resize", { id: BLOCK_ID, px });
+  }
+}

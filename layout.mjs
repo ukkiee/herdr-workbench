@@ -2,7 +2,7 @@
 // the Files button the Files panel, a Git panel (the Log panel and the Git console as tabs)
 // is a card of its own under `main`'s card (the `sheet`, which holds the work area and the
 // side panel), and a Git button beside the Changes button shows and hides it, with the VCS
-// widget left of it, and the Status bar runs along the window's bottom edge. It needs the
+// widget and the PR button left of it, and the Status bar runs along the window's bottom edge. It needs the
 // `main` of Herdr 0.1.19 or later, the first with the `sheet`. See
 // docs/adr/0001-clone-main-layout.md.
 //
@@ -50,6 +50,10 @@ export const BUTTON_WIDTH = 68;
 // widget gets one that holds a usual branch name and cuts longer ones short.
 export const WIDGET_ID = "git-vcs-widget";
 export const WIDGET_WIDTH = 240;
+// The PR button sits between the two, in a block that sizes itself to the button as the
+// widget's does; this width holds its icon, its word and a one-digit number until then.
+export const PR_ID = "git-pr-button";
+export const PR_WIDTH = 76;
 // The Status bar is a block along the window's bottom edge, under the sidebar too: the
 // layout's root becomes a column (STATUS_ROOT_ID) of `main`'s root and the bar. Its height is
 // the bar's own (mods/workbench/adapters/in/panels/view-status-bar.js BAR_HEIGHT).
@@ -104,7 +108,7 @@ const fail = (error) => ({ ok: false, error });
 // It fails rather than guesses when `main` isn't shaped as expected: a Herdr update that
 // moves these nodes must be noticed, not papered over. Given its own output, it gives the
 // same layout back.
-// button: whether the Git button goes beside the tab bar. Without it the tab bar is left
+// button: whether the Git button and the blocks left of it go beside the tab bar. Without it the tab bar is left
 // (or put back) as Herdr has it. mod: the name the mod is installed under.
 export function toMainGit(main, { button = true, mod = MOD } = {}) {
   const root = unwrap(main);
@@ -178,17 +182,19 @@ export function toMainGit(main, { button = true, mod = MOD } = {}) {
   // the button it moves the window when the tab bar does.
   const drag = tabs.window_drag === undefined ? {} : { window_drag: tabs.window_drag };
   const widget = { id: WIDGET_ID, type: "block", size: { px: WIDGET_WIDTH }, ...drag, content: { mod, props: { view: "vcs-widget" } } };
+  const prButton = { id: PR_ID, type: "block", size: { px: PR_WIDTH }, ...drag, content: { mod, props: { view: "pr-button" } } };
   const gitButton = { id: BUTTON_ID, type: "block", size: { px: BUTTON_WIDTH }, ...drag, content: { mod, props: { view: "log-button" } } };
-  const row = { id: TABS_ROW_ID, type: "row", ...(height ? { size: height } : {}), resizable: false, children: [bar, widget, gitButton] };
+  const row = { id: TABS_ROW_ID, type: "row", ...(height ? { size: height } : {}), resizable: false, children: [bar, widget, prButton, gitButton] };
   work.children[work.children.indexOf(oldRow ?? tabs)] = button ? row : { ...bar, ...(height ? { size: height } : {}) };
   return { ok: true, layout: withStatusBar(layout, mod) };
 }
 
 // toPortable(main, version) → { ok: true, layout } or { ok: false, error }: the layout the
 // repository ships as layouts/workbench.json, which Herdr's gallery copies as it is to
-// every OS. So it has no Git button and no VCS widget block (`button: false`): the tab bar
-// ends with the window's own buttons on every OS but macOS, and a block right of it would
-// sit outside them. The Log panel's Commit list toolbar draws the widget instead. The Status
+// every OS. So it has no Git button, no VCS widget block and no PR button block (`button:
+// false`): the tab bar ends with the window's own buttons on every OS but macOS, and a block
+// right of it would sit outside them. The Log panel's Commit list toolbar draws the widget and
+// the PR button instead. The Status
 // bar, along the bottom edge, is clear of those buttons and ships. It has no
 // `link_handlers`, which Herdr fills in for each person from the mods they have.
 // `cloned_from` is the note Herdr's own clone writes: the Herdr version whose `main` it
@@ -251,7 +257,7 @@ const nodes = (node, out = []) => {
 // What `toMainGit` leaves out itself: the picture of `main`, and the Git button's row and
 // blocks when it builds without them (`button: false`).
 const OWN_KEYS = ["preview"];
-const OWN_IDS = [TABS_ROW_ID, WIDGET_ID, BUTTON_ID];
+const OWN_IDS = [TABS_ROW_ID, WIDGET_ID, PR_ID, BUTTON_ID];
 
 // dropped(layout, old) → { nodes: [{ id, mod? }], keys }: what the layout file `old`
 // held that `layout`, the file written over it, doesn't. nodes: every node, anywhere in

@@ -31,6 +31,7 @@ import { serveAction } from "../shared/serve-actions.js";
 import { openReset } from "../dialogs/view-reset.js";
 import { servePush } from "../dialogs/view-push.js";
 import { VcsWidget } from "./view-vcs-widget.js";
+import { PrButton } from "./view-pr-button.js";
 import LogBranches, { TOOLS_WIDTH } from "./log-branches.js";
 import LogFilters, { SEARCH_MIN } from "./log-filters.js";
 import LogList from "./log-list.js";
@@ -279,6 +280,9 @@ export default class LogView {
     // Reads only while drawn: it follows the folder from render (view-vcs-widget.js).
     this.widget = new VcsWidget();
     this.widget.init(this, { who: "ui.logPanel" });
+    // Reads only while drawn, as the widget does.
+    this.prs = new PrButton();
+    this.prs.init(this);
     this.loadOptions(cx);
     // The first read starts from a timer: a git call made from a task init starts, after
     // its first await and before the first draw, has been seen to get no answer at all in a
@@ -913,7 +917,7 @@ export default class LogView {
   poll(cx) {
     if ((this.pollReads() || this.peek.pending()) && this.peek.hold(cx, "poll")) return;
     // The widget's read is its own: one the host refuses costs this poll nothing.
-    if (this.drawsWidget() && this.shown()) each(() => this.widget.refresh(cx));
+    if (this.drawsWidget() && this.shown()) each(() => this.widget.refresh(cx), () => this.prs.tick(cx));
     // A folder moved to is read once it has stayed DWELL ms (refresh): nothing of it before
     // then, and a read that lost its timer to the host's limit is made now.
     if (this.stay.late()) { this.refresh(cx); return; }
@@ -1004,13 +1008,13 @@ export default class LogView {
     });
   }
 
-  // The VCS widget at the left end of the Commit list's toolbar: in the panel that
-  // follows the focused pane, where the layout has no widget block of its own beside the
-  // Git button (every OS but macOS; layout.mjs).
+  // The VCS widget at the left end of the Commit list's toolbar and the PR button after it: in
+  // the panel that follows the focused pane, where the layout has no blocks of their own for them
+  // beside the Git button (every OS but macOS; layout.mjs).
   drawsWidget() { return !this.fixed && !gitButtonPlaced(); }
 
   event(e, cx) {
-    if (this.drawsWidget()) this.widget.event(e, cx);
+    if (this.drawsWidget()) { this.widget.event(e, cx); this.prs.event(e, cx); }
     if (e.type === OPTIONS_EVENT) { this.loadOptions(cx); return; }
     if (e.type === DETAILS_EVENT) { this.details.loadOptions(cx); return; }
     if (e.type === LOG_PATH) {
@@ -1103,7 +1107,12 @@ export default class LogView {
     // (log-filters.js render) by what the widget leaves, its width estimated from its words
     // (faceWidth) rather than measured. The row's least width counts the widget's widest: an
     // estimate a little short then costs the search box some of its kept width, not the row's end.
-    const left = c.list - TOOLBAR_PAD * 2 - tools.length * (ICON_BUTTON + TOOLBAR_GAP);
+    const all = c.list - TOOLBAR_PAD * 2 - tools.length * (ICON_BUTTON + TOOLBAR_GAP);
+    // The PR button gives up its word where the widget and the filter row would lose room to it,
+    // and is left out where the search box would.
+    const tight = widget && all < WIDGET_MAX + FILTERS_MIN + this.prs.width(false);
+    const pr = widget ? this.prs.width(tight) : 0, prs = pr > 0 && all - pr - TOOLBAR_GAP >= SEARCH_MIN;
+    const left = all - (prs ? pr + TOOLBAR_GAP : 0);
     const widest = widget ? Math.max(0, Math.min(WIDGET_MAX, left - TOOLBAR_GAP - SEARCH_MIN)) : 0;
     const least = left - (widget ? widest + TOOLBAR_GAP : 0);
     const room = left - (widget ? Math.min(widest, this.widget.faceWidth()) + TOOLBAR_GAP : 0);
@@ -1123,6 +1132,7 @@ export default class LogView {
       .child(v_flex().id("log-center").flex_1().min_w(0).h_full().min_h(0)
         .child(toolbar(t)
           .when(widget, (el) => el.child(div().id("log-vcs-widget").flex_none().max_w(widest).min_w(0).child(this.widget.render(cx))))
+          .when(widget && (prs || pr === 0), (el) => el.child(this.prs.render(cx, { tight })))
           // A running write is named by the progress strip under the panel.
           .child(div().id("log-filter-box").flex_1().min_w(Math.min(FILTERS_MIN, Math.max(0, least))).h_full().child(this.filters.render(cx, Math.max(0, room))))
           .children(tools.map((it) => this.toolButton(it, t, it.id === "log.refresh" && loading))))
