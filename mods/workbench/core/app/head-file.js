@@ -41,7 +41,8 @@ export function headMoved(known, read) {
 //                                   .gitattributes or from HEAD's, which the file may have been
 //                                   checked out by, so the blob's lines aren't the working
 //                                   file's to measure against or roll back to
-//   { state: "unfetched", head }    a partial clone that hasn't fetched the blob
+//   { state: "unfetched", head }    a partial clone that hasn't fetched the blob, or a .gitattributes
+//                                   of that commit that may have a rule for the path
 //   { state: "binary", head }       a NUL byte in it
 //   { state: "notUtf8", head }      U+FFFD in it: bytes that aren't UTF-8 come back as that mark,
 //                                   which a blob holding the mark itself can't be told from, so
@@ -63,13 +64,17 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   if (head === null) return { state: "nocommit" };
   // The entry first, from the commit just read: a blob's id and size, and whether it is one.
   // Asking `head:path` alone would tell a missing path only by git's words.
-  const listed = await git.read(root, [LITERAL, "ls-tree", "-z", "-l", head, "--", path], NO_FETCH);
+  // The rules' files are asked for with it.
+  const listed = await git.read(root, [LITERAL, "ls-tree", "-z", "-l", head, "--", ...rulesFor(path), path], NO_FETCH);
   if (!listed.ok) return { state: "failed", err: listed.err };
-  const entry = entryOf(listed.out);
+  const entries = entriesOf(listed.out);
+  // The name is not compared whole: git on macOS writes one asked for in separate parts (NFD) put
+  // together.
+  const entry = entries.find((one) => isRules(one.name) === isRules(path) && depthOf(one.name) === depthOf(path));
   if (!entry || entry.type !== "blob" || entry.mode === "120000") return { state: "none", head };
   // Before the attributes: git fetches the rules it lacks for a commit, or with NO_FETCH reads them
-  // as none. A blob that is here has its rules beside it, as checkout read them.
-  if (entry.size === null) return { state: "unfetched", head };
+  // as none.
+  if (entries.some((one) => one.type === "blob" && one.size === null)) return { state: "unfetched", head };
   const both = await Promise.all([checkoutConverts(git, root, path), checkoutConverts(git, root, path, { commit: head })]);
   const broken = both.find((attrs) => !attrs.ok);
   if (broken) return { state: "failed", err: broken.err };
@@ -81,6 +86,16 @@ export async function readHeadFile(git, root, path, { limit = Infinity } = {}) {
   if (r.out.includes("\uFFFD")) return { state: "notUtf8", head };
   if (r.out.length > limit) return { state: "large", head };
   return { state: "text", text: r.out, head };
+}
+
+const depthOf = (path) => path.split("/").length;
+const isRules = (path) => path.split("/").at(-1) === ".gitattributes";
+
+// The .gitattributes files whose rules may be for `path`: the root's and each of its folders',
+// without `path` itself.
+function rulesFor(path) {
+  const parts = path.split("/");
+  return parts.map((_name, i) => [...parts.slice(0, i), ".gitattributes"].join("/")).filter((one) => one !== path);
 }
 
 // The attributes that make checkout write other than the blob beyond line ends (text and eol,
@@ -118,13 +133,12 @@ function valuesOf(out) {
   return values;
 }
 
-// The entry of `ls-tree -z -l` output for one literal path, null for none:
-// "<mode> <type> <object> <size>\t<path>\0", the size padded with spaces, "-" for what is no blob
-// and "BAD" for a blob the repository lacks (size null). The name is not compared: git on macOS
-// writes one asked for in separate parts (NFD) put together.
-function entryOf(out) {
-  const tab = out.indexOf("\t");
-  if (tab < 0) return null;
-  const [mode, type, object, size] = out.slice(0, tab).split(/ +/);
-  return { mode, type, object, size: /^\d+$/.test(size) ? Number(size) : null };
+// The entries of `ls-tree -z -l` output, "<mode> <type> <object> <size>\t<path>\0" each, the size
+// padded with spaces, "-" for what is no blob and "BAD" for a blob the repository lacks (size null).
+function entriesOf(out) {
+  return out.split("\0").filter(Boolean).map((line) => {
+    const tab = line.indexOf("\t");
+    const [mode, type, object, size] = line.slice(0, tab).split(/ +/);
+    return { mode, type, object, size: /^\d+$/.test(size) ? Number(size) : null, name: line.slice(tab + 1) };
+  });
 }

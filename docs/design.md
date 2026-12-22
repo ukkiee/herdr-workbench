@@ -3501,16 +3501,16 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   네트워크나 다른 프로그램을 부를 수 있어 쓰지 않고, 이 컴퓨터에 드라이버가 없어도 속성이 있으면 `converted`다.
   `text`·`eol`은 줄 끝만 바꾸므로 `text`다), `binary`, `notUtf8`(U+FFFD가 있다: UTF-8이 아닌
   바이트가 그 표시로 바뀌어 HEAD의 바이트와 다를 수 있고, 표시 자체를 가진 파일과 가를 수 없다. 디스크 파일의
-  `notUtf8`과 같은 규칙), `large`, `unfetched`(부분 클론이 아직 받지 않은 blob), `nocommit`, `outside`,
+  `notUtf8`과 같은 규칙), `large`, `unfetched`(부분 클론이 아직 받지 않은 blob이나 그 위 폴더의 `.gitattributes`), `nocommit`, `outside`,
   `failed`는 호출자의 다음 동작이 다르므로 서로 다른 값이다. 먼저 `rev-parse HEAD`로 커밋을 읽고, 그 커밋의
-  `ls-tree -z -l`로 항목의 종류와 크기를 보고(`unfetched`는 여기서 끝난다: 커밋의 규칙을 물으면 git이 없는 규칙 파일을
+  `ls-tree -z -l`로 항목과 그 위 폴더마다의 `.gitattributes`의 종류와 크기를 보고(`unfetched`는 여기서 끝난다: 커밋의 규칙을 물으면 git이 없는 규칙 파일을
   내려받고, 막으면 규칙이 없는 것처럼 답한다) `check-attr`로 세 속성을 본 뒤 blob만 `cat-file`로 읽는다: `HEAD:path`만 물으면 없는 경로를
   git의 말로만 가를 수 있고, 그 말은 사람의 언어로 번역돼 나온다. 저장소 밖도 같은 까닭으로 `ASK_IN_C`로 가른다.
   상한보다 훨씬 큰 blob은 읽지 않고 크기로 `large`다. `--source`를 모르는 git(2.40 앞)은 사용법 오류(129)로 끝나므로
   작업 폴더의 규칙만으로 가른다. 이름이 `unset`인 필터는 `check-attr`이 끈 필터와 같게 적어, 그 값일 때만 pathspec
   `attr:filter=unset`으로 한 번 더 묻는다. `ls-tree`와 `cat-file`은 `GIT_NO_LAZY_FETCH`로 부른다: 배경 읽기가
-  네트워크를 쓰거나 저장소에 쓰지 않게. `ls-tree`가 준 이름은 견주지 않는다: 경로 하나를 글자 그대로 물었으므로 나온
-  항목이 그 파일이고, macOS의 git은 낱자로 나눠 적은 이름(NFD)을 합쳐서 돌려준다.
+  네트워크를 쓰거나 저장소에 쓰지 않게. `ls-tree`가 준 이름은 깊이와 `.gitattributes`인지만 견준다: 글자 그대로 물었으므로 그것으로
+  파일이 가려지고, macOS의 git은 낱자로 나눠 적은 이름(NFD)을 합쳐서 돌려준다.
 - **HEAD 감시는 저장소마다 하나이고 폴더 감시를 더하지 않는다**(`adapters/out/head-watch.js`). 편집기 pane에는
   HEAD가 바뀌었다는 신호가 없다: bus "changed"는 Workbench 자신의 쓰기 뒤에만 오고, 파일이 있는 폴더의 감시는
   `.git`을 보지 않는다. 모든 mod를 합쳐 기다릴 수 있는 폴더는 64개라 감시를 하나 더 걸지 않고, `rev-parse HEAD`를

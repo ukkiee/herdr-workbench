@@ -2217,8 +2217,8 @@ no file is open.
   renamed file), a symbolic link (in the last commit or on disk), a submodule, a binary file (in
   the last commit or as it is now), a file Git changes on checkout (one with the `ident`, `filter` or
   `working-tree-encoding` attribute, Git LFS files among them), a file past the editor's 400,000 characters (in the last
-  commit or as it is now), a file whose last commit's text a partial clone hasn't downloaded (Git
-  before 2.45 downloads it instead), a repository with no commit yet and a file outside any repository.
+  commit or as it is now), a file whose last commit's text, or a `.gitattributes` of that commit
+  that may apply to it, a partial clone hasn't downloaded (Git before 2.45 downloads them instead), a repository with no commit yet and a file outside any repository.
   So does a file git can't vouch for on disk, whatever is there: one deleted from disk, one taken
   out of the index (`git rm --cached`), and one marked `skip-worktree` or `assume-unchanged`.
 - **Too many changed lines show no marks.** When comparing would take too long, nothing is drawn;

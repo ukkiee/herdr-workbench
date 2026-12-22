@@ -246,6 +246,30 @@ if (gitAt(2, 45)) {
   assert.equal(missing(), "2", "nothing fetched");
   sh(`${base}/partial`, "git checkout -q");
   assert.deepEqual(await readHeadFile(git, `${base}/partial`, "f.txt"), { state: "text", text: "a\n", head });
+  // The file's blob is here and the rules of the commit HEAD is on now aren't: the root's, then a
+  // folder's.
+  put(repo, "sub/deep/g.txt", "g\n");
+  commit(repo);
+  for (const [rules, path] of [[".gitattributes", "f.txt"], ["sub/.gitattributes", "sub/deep/g.txt"]]) {
+    sh(`${base}/partial`, "git fetch -q && git reset -q --hard FETCH_HEAD");
+    put(repo, rules, `# ${rules}\n*.txt ident\n`);
+    const moved = commit(repo);
+    sh(`${base}/partial`, "git fetch -q && git reset -q --soft FETCH_HEAD");
+    assert.equal(missing(), "1", rules);
+    assert.deepEqual(await readHeadFile(git, `${base}/partial`, path), { state: "unfetched", head: moved }, rules);
+    assert.equal(missing(), "1", `${rules}: not fetched`);
+  }
+}
+
+// A rules file is a file like any other, told from those above it.
+{
+  const repo = init("rules-files");
+  put(repo, ".gitattributes", "*.bin -text\n");
+  put(repo, "sub/.gitattributes", "*.png -text\n");
+  const head = commit(repo);
+  assert.deepEqual(await readHeadFile(git, repo, ".gitattributes"), { state: "text", text: "*.bin -text\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "sub/.gitattributes"), { state: "text", text: "*.png -text\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "sub/deep/.gitattributes"), { state: "none", head });
 }
 
 // A path that isn't one under the root is the caller's mistake, refused before git runs.
