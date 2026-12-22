@@ -15,10 +15,8 @@ const SEARCHES = {
   requested: (who) => `is:pr is:open review-requested:${who} archived:false`,
   reviewed: (who) => `is:pr is:open reviewed-by:${who} -author:${who} archived:false`,
 };
-// The searches of a full read, and (PR_PAGE) how many pull requests each one hands over.
+// The searches a read makes, and how many pull requests each one hands over.
 export const PR_LISTS = Object.keys(SEARCHES);
-// Those every read makes; the others only a full one.
-export const PR_ALWAYS = ["mine", "direct", "assigned"];
 export const PR_PAGE = 50;
 // prSearch(name, who) → the words of one, newest update first. who: "@me" in a read, which asks as
 // that account, and the login on GitHub's own page, where the browser may be signed in as another.
@@ -84,14 +82,6 @@ function collect(accounts) {
   return found;
 }
 
-// Whether an account's own pull request has closed since a full read found it: only searches that the
-// next full read asks again still list it, and its author's search, read whole and within its page,
-// doesn't.
-function closedSince({ pr, seen }, accounts) {
-  const author = accounts.find((one) => one.login === pr.author.login), mine = author?.lists?.mine;
-  return Boolean(mine) && author.failed === null && mine.total <= PR_PAGE && !seen.some((one) => PR_ALWAYS.includes(one.name));
-}
-
 // → { group, row }, or null when the pull request isn't listed. logins: every account's.
 function place({ pr, seen }, logins) {
   const names = new Set(seen.map((one) => one.name));
@@ -152,7 +142,6 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
   const only = logins.includes(account) ? account : null;
   const listed = [], put = [];
   for (const entry of collect(kept.accounts).values()) {
-    if (closedSince(entry, kept.accounts)) continue;
     const got = place(entry, logins);
     if (!got) continue;
     (stillHidden(hidden, got.row) ? put : listed).push(got);

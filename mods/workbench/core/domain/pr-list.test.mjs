@@ -222,19 +222,6 @@ for (const name of PR_LISTS) assert.ok(!prSearch(name, "octo-work").includes("@m
   assert.deepEqual(before.accounts.map((a) => a.count), [0, 1], "what was read before it failed is counted");
 }
 
-// An own pull request that closed stays in what an earlier full read got for another account's searches:
-// the author's own search, read whole without it, says it is no longer open. One that search may have
-// missed stays: past its page, answered in part, or of an account that couldn't be read.
-{
-  const left = { reviewed: list([pr(1, { mergeable: "CONFLICTING" })]) };
-  const turn = (mine, failed = null) => model(keptOf(account("octo-home", { mine }, failed), account("octo-work", left))).turn;
-  assert.equal(turn(list()), 0, "closed");
-  assert.equal(turn(list([pr(1, { mergeable: "CONFLICTING" })])), 1);
-  assert.equal(turn(list([], 51)), 1, "may be past the page");
-  assert.equal(turn({ ...list(), partial: "timeout" }, "timeout"), 1);
-  assert.equal(turn(list(), "offline"), 1);
-}
-
 // ---- what a read ends of the hidden list: only the pull requests read with a newer update
 {
   const gone = "https://github.com/octo-org/demo/pull/99";

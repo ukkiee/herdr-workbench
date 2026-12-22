@@ -18,7 +18,7 @@
 //       threads: { open, whole } | null, reviews: [{ login, state }] (both the user's own only),
 //       opinions: [{ login, state }] (other people's only) }
 
-import { PR_LISTS, PR_ALWAYS, PR_PAGE, prSearch } from "../domain/pr-list.js";
+import { PR_LISTS, PR_PAGE, prSearch } from "../domain/pr-list.js";
 import { HOST, NO_GH, NO_TOKEN, firstLine, gh, accountsOf } from "./github.js";
 
 // A read every PR_LIST_MS; one still going after PR_LIST_STUCK_MS is given up.
@@ -29,6 +29,8 @@ const EARLY_MS = 1000;
 // GitHub works a merge out only once asked, so a first answer may be UNKNOWN: one read comes sooner.
 const SOON_MS = 10000;
 
+// The searches every read makes; a full one makes them all.
+const ALWAYS = ["mine", "direct", "assigned"];
 const FIELDS = "number title url isDraft updatedAt headRefName headRefOid baseRefName isCrossRepository " +
   "repository { nameWithOwner } author { login __typename } reviewDecision mergeable mergeStateStatus " +
   "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
@@ -136,7 +138,7 @@ export async function readPrs({ exec, now }, { full = false } = {}) {
   if (known.gone) return came({ kind: known.gone });
   if (known.failed !== undefined) return came({ kind: "failed", detail: known.failed });
   if (!known.logins.length) return came({ kind: "signedOut" });
-  const names = full ? PR_LISTS : PR_ALWAYS;
+  const names = full ? PR_LISTS : ALWAYS;
   const accounts = await Promise.all(known.logins.map((login) => readAccount(exec, login, known.fromEnv && login === known.active ? null : login, names)));
   if (accounts.some((one) => one.gone)) return came({ kind: "noGh" });
   return came({ kind: "read", full, accounts });
@@ -174,6 +176,24 @@ function keepAccount(before, read, at) {
   return { login: read.login, failed: Object.values(lists).find((list) => list.partial)?.partial ?? null, lists };
 }
 
+// The addresses of an account's own pull requests that have closed: its own search listed them before, and
+// read whole and within its page lists them no more. One it never listed tells nothing: its token may
+// not see that repository.
+function closedOf(before, read) {
+  const mine = read.ok ? read.lists.mine : null;
+  if (!mine || mine.partial || mine.total > PR_PAGE) return [];
+  const open = new Set(mine.prs.map((pr) => pr.url));
+  return (before?.lists?.mine?.prs ?? []).map((pr) => pr.url).filter((url) => !open.has(url));
+}
+
+// kept without the closed ones in the lists this read didn't bring: those of a full read, which another
+// account's reviews and requests stay in, and those of an account that failed.
+function withoutClosed(kept, read, closed) {
+  if (!kept.lists || !closed.size) return kept;
+  const lists = Object.entries(kept.lists).map(([name, list]) => [name, read.ok && read.lists[name] ? list : { ...list, prs: list.prs.filter((pr) => !closed.has(pr.url)) }]);
+  return { ...kept, lists: Object.fromEntries(lists) };
+}
+
 // keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue, changedHidden and
 // capHidden: { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists, signIn? }] }.
 // failed: why the read, or that account's part of it, isn't whole, else null; a search answered in
@@ -184,7 +204,9 @@ export function keepPrs(kept, read) {
   if (read.kind === "noGh" || read.kind === "signedOut") return { kind: read.kind, at: read.at, failed: null, accounts: [] };
   const next = (failed, accounts) => ({ kind: "read", at: read.at, failed, accounts });
   if (read.kind === "failed") return next(read.detail, before.map(({ login, lists }) => ({ login, failed: read.detail, lists })));
-  return next(null, read.accounts.map((one) => keepAccount(before.find((was) => was.login === one.login), one, read.at)));
+  const pairs = read.accounts.map((one) => [before.find((was) => was.login === one.login), one]);
+  const closed = new Set(pairs.flatMap(([was, one]) => closedOf(was, one)));
+  return next(null, pairs.map(([was, one]) => withoutClosed(keepAccount(was, one, read.at), one, closed)));
 }
 
 // prsDue(kept, now, busySince) → whether to read now: never while a read younger than

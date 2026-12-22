@@ -327,6 +327,26 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   assert.deepEqual(keepPrs(first, await read()), { kind: "signedOut", at: now, failed: null, accounts: [] });
 }
 
+// ---- an own pull request that closed leaves the lists a short read doesn't ask for again
+{
+  const own = node(1, { mergeable: "CONFLICTING" }), turn = (kept) => prModel(kept, { hidden: {}, account: null, now }).turn;
+  const after = async (before, home, work, full = false) => {
+    scenario({ "octo-home": home, "octo-work": work });
+    return keepPrs(before, await read({ full }));
+  };
+  const both = await after(null, ok({ mine: found([own]) }), ok({ reviewed: found([own]) }), true);
+  assert.equal(turn(both), 1);
+  const closed = await after(both, ok(), ok());
+  assert.equal(turn(closed), 0, "its author's search lists it no more");
+  assert.equal(turn(await after(closed, BAD, ok())), 0, "nor does it come back when that search fails");
+  assert.equal(turn(await after(both, ok(), BAD)), 0, "also in the lists of an account that failed");
+  // Not known to have closed: the search failed, may have it past its page, or never listed it.
+  assert.equal(turn(await after(both, BAD, ok())), 1);
+  assert.equal(turn(await after(both, ok({ mine: found([], 51) }), ok())), 1);
+  const unseen = await after(null, ok(), ok({ reviewed: found([own]) }), true);
+  assert.equal(turn(await after(unseen, ok(), ok())), 1, "its author's token may not see that repository");
+}
+
 // ---- a request for changes of the user's still stands after their comment
 {
   const commented = { author: { login: "someone", __typename: "User" }, latestReviews: { nodes: [{ state: "COMMENTED", author: { login: "octo-home" } }] },
