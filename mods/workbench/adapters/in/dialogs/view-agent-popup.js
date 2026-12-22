@@ -54,8 +54,6 @@ const PEAK_H = 34, METER_BAR_H = 6, METER_MARK_H = 12;
 // This session's lists: a row, and the time's column, wide enough for "12 days ago 20:58" in the
 // small size (agent-popup-scene.test.mjs measures both languages), px.
 const LIST_ROW_H = 18, TIME_W = 118;
-// The cache reads' column beside the new tokens, px.
-const READ_W = 170;
 // Every tab's spacing, px: BLOCK_GAP between its blocks, TITLE_GAP under a block's title (and
 // between This session's numbers and their small line), the rows of a list closer still. A line a
 // tab doesn't have takes no place, so the room left over gathers at the bottom. The gaps are as
@@ -101,6 +99,10 @@ const ACCOUNTS_ID = "agent-accounts-rows";
 const USAGE_COLUMNS = USAGE_SPANS.length, SKELETON_WINDOWS = 2, SKELETON_MODELS = 3;
 const BODY_H = AGENT_POPUP.height - HEAD_H - TABS_H;
 const PAD = 14;
+// This session's two columns, px, PAD between them: the numbers' halves have a border and padding
+// on one side only, which flex_1 would add to that half, so the columns stand at a width of their
+// own, the same as the lists' under them.
+const HALF_W = (AGENT_POPUP.width - 3 * PAD) / 2;
 // The colors of the kinds (agent-popup-model.js FRESH_KINDS, the chart's rows), of a bar after a
 // compaction, and of the cache kept.
 const KIND_COLORS = { write: "accent", output: "ansi2", input: "ansi3" };
@@ -446,7 +448,7 @@ function bodyElement(t, body, font, point, marks, walk) {
   // and the two lists side by side.
   return v_flex().id("agent-popup-body").h(BODY_H).flex_none().px(PAD).py(10).gap(BLOCK_GAP).overflow_hidden()
     .when(Boolean(body.note), (el) => el.child(tip(warnElement(t, "agent-note", body.note.text), body.note.tip, "agent-note")))
-    .child(h_flex().id("agent-session-top").flex_none().items_start().min_w(0)
+    .child(h_flex().id("agent-session-top").flex_none().gap(PAD).items_start().min_w(0)
       .child(contextElement(t, body.context, font))
       .child(cacheElement(t, body.cache)))
     .child(mixRow(t, body.fresh, body.read, font))
@@ -481,7 +483,7 @@ function meterElement(t, id, share, mark) {
 // The context: its title with how far it is to the compaction point; under it the tokens sent
 // large, the window muted, and the bar.
 function contextElement(t, c, font) {
-  return v_flex().id("agent-context").flex_1().min_w(0).gap(TITLE_GAP).pr(PAD)
+  return v_flex().id("agent-context").w(HALF_W).flex_none().gap(TITLE_GAP)
     .child(titleLine(t, "agent-context", c.title, c.tip, c.right))
     .child(h_flex().h(STAT_H).flex_none().gap(8).items_center().min_w(0)
       .child(div().id("agent-context-used").flex_none().text_size(17).font_semibold().font_family(font ?? "JetBrains Mono").child(c.used))
@@ -493,7 +495,7 @@ function contextElement(t, c, font) {
 // the warning color once it expired, muted when not known, with the minutes left.
 function cacheElement(t, c) {
   const color = c.state === "kept" ? t[KEPT_COLOR] ?? t.foreground : c.state === "cold" ? t[OUT_COLOR] ?? t.foreground : t.muted;
-  return v_flex().id("agent-cache").flex_1().min_w(0).gap(TITLE_GAP).pl(PAD).border_l(1).border_color(t.border)
+  return v_flex().id("agent-cache").w(HALF_W).flex_none().gap(TITLE_GAP).pl(PAD).border_l(1).border_color(t.border)
     .child(titleLine(t, "agent-cache", c.title, c.tip, c.hits))
     .child(h_flex().h(STAT_H).flex_none().gap(6).items_center().min_w(0)
       .child(div().id("agent-cache-state").flex_none().font_semibold().text_color(color).child(c.text))
@@ -502,12 +504,13 @@ function cacheElement(t, c) {
 }
 
 // The new tokens large in the accent, the band of their kinds, and a dot of each kind's color with
-// its name and tokens (the words carry what the color shows); beside them the cache's reads with
-// their share of every token.
+// its name and tokens (the words carry what the color shows), as far apart as the row lets them;
+// beside them, in the prompt cache's column, the cache's reads with their share of every token,
+// the number at the title's gap as there.
 function mixRow(t, fresh, read, font) {
   const color = (kind) => t[KIND_COLORS[kind]] ?? t.accent;
-  return h_flex().id("agent-mix").flex_none().items_start().min_w(0)
-    .child(v_flex().id("agent-fresh").flex_1().min_w(0).gap(TITLE_GAP).pr(PAD)
+  return h_flex().id("agent-mix").flex_none().gap(PAD).items_start().min_w(0)
+    .child(v_flex().id("agent-fresh").w(HALF_W).flex_none().gap(TITLE_GAP)
       .child(tip(h_flex().h(STAT_H).flex_none().gap(8).items_center().min_w(0), fresh.tip, "agent-fresh~title")
         .child(div().flex_none().font_semibold().child(fresh.title))
         .child(div().id("agent-fresh-total").flex_none().text_size(17).font_semibold().font_family(font ?? "JetBrains Mono").text_color(t.accent).child(fresh.total))
@@ -515,15 +518,14 @@ function mixRow(t, fresh, read, font) {
       .child(h_flex().id("agent-fresh-band").h(MIX_H).w_full().flex_none().rounded(3).overflow_hidden().bg(t.border)
         .children(fresh.parts.filter((part) => part.share > 0).map((part) => div().id("agent-fresh-band-" + part.kind).h(MIX_H)
           .w(Math.max(0.5, Math.round(part.share * 1000) / 10) + "%").bg(color(part.kind)))))
-      .child(h_flex().id("agent-fresh-legend").h(ROW_H).flex_none().gap(12).items_center().min_w(0)
-        .children(fresh.parts.map((part, i) => h_flex().id("agent-fresh-part-" + part.kind).flex_1().min_w(0).gap(6).items_center().text_size(SMALL)
-          .when(i === fresh.parts.length - 1, (el) => el.justify_end())
+      .child(h_flex().id("agent-fresh-legend").h(ROW_H).flex_none().gap(8).justify_between().items_center().min_w(0)
+        .children(fresh.parts.map((part) => h_flex().id("agent-fresh-part-" + part.kind).flex_initial().min_w(0).gap(5).items_center().text_size(SMALL)
           .child(div().size(8).flex_none().rounded(4).when(part.known, (el) => el.bg(color(part.kind))).when(!part.known, (el) => el.border(1).border_color(t.muted)))
           .child(div().flex_initial().min_w(0).truncate().child(part.name))
           .child(div().flex_none().font_family(font ?? "JetBrains Mono").when(!part.known, (el) => el.text_color(t.muted)).child(part.value))))))
-    .child(v_flex().id("agent-read").w(READ_W).flex_none().gap(TITLE_GAP).pl(PAD).border_l(1).border_color(t.border)
+    .child(v_flex().id("agent-read").w(HALF_W).h(STAT_H + MIX_H + ROW_H + 2 * TITLE_GAP).flex_none().gap(TITLE_GAP).pl(PAD).border_l(1).border_color(t.border)
       .child(tip(h_flex().h(STAT_H).flex_none().items_center(), read.tip, "agent-read~title").child(div().flex_none().font_semibold().child(read.title)))
-      .child(h_flex().h(MIX_H + TITLE_GAP + ROW_H).flex_none().gap(8).items_center().min_w(0)
+      .child(h_flex().h(STAT_H).flex_none().gap(8).items_center().min_w(0)
         .child(div().id("agent-read-value").flex_none().text_size(17).font_semibold().font_family(font ?? "JetBrains Mono").when(!read.share, (el) => el.text_color(t.muted)).child(read.value))
         .when(Boolean(read.share), (el) => el.child(div().id("agent-read-share").flex_initial().min_w(0).truncate().text_size(SMALL).text_color(t.muted).child(read.share)))));
 }
@@ -661,10 +663,10 @@ function skeletonElement(t, body) {
       .child(div().h(8).w(36).flex_none().rounded(4).bg(t.border)))));
   return frame.px(PAD).gap(BLOCK_GAP)
     .child(h_flex().id("agent-skeleton-top").flex_none().gap(PAD).items_start()
-      .children([180, 140].map((width) => v_flex().flex_1().min_w(0).gap(TITLE_GAP).child(faintRow(t, 96)).child(large(width)))))
+      .children([[180, 0], [140, PAD]].map(([width, left]) => v_flex().w(HALF_W).flex_none().pl(left).gap(TITLE_GAP).child(faintRow(t, 96)).child(large(width)))))
     .child(h_flex().id("agent-skeleton-mix").flex_none().gap(PAD).items_start()
-      .child(v_flex().flex_1().min_w(0).gap(TITLE_GAP).child(large(120)).child(div().h(MIX_H).flex_none().rounded(3).bg(t.border)).child(faintRow(t, 300)))
-      .child(v_flex().w(READ_W).flex_none().gap(TITLE_GAP).child(large(72)).child(h_flex().h(MIX_H + TITLE_GAP + ROW_H).flex_none().items_center().child(div().h(12).w(96).flex_none().rounded(4).bg(t.border)))))
+      .child(v_flex().w(HALF_W).flex_none().gap(TITLE_GAP).child(large(120)).child(div().h(MIX_H).flex_none().rounded(3).bg(t.border)).child(faintRow(t, 240)))
+      .child(v_flex().w(HALF_W).flex_none().pl(PAD).gap(TITLE_GAP).child(large(72)).child(large(96))))
     .child(v_flex().flex_none().gap(TITLE_GAP)
       .child(faintRow(t, 160))
       .child(v_flex().flex_none().gap(2)

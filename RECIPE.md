@@ -1607,7 +1607,8 @@ the tab does.
   - After a failed rerun over a kept summary, first, at 11.5px in `ansi3` with a 6px dot:
     `Reading again failed · showing the last summary` (`다시 읽기 실패 · 마지막 요약 표시`), the
     reason in its tooltip.
-  - Two halves side by side, a 1px `border` line between them. `Context`, with at its right in
+  - Two halves side by side, 14px between them and as wide as the two lists' at the bottom
+    (`HALF_W`), the right one with a 1px `border` line at its left. `Context`, with at its right in
     `muted` `about {tokens} to compaction` (`압축까지 약 {tokens}`), or for a Claude Code model
     that may be compacted while idle (`windowOf`'s `idleFrom`), from that context on, with an
     hour's cache and until 55 minutes after the last request, `compacts in {tokens} or 55m idle`
@@ -1635,7 +1636,8 @@ the tab does.
   - `New tokens` and their sum at 17px semibold in `accent`: cache writes, output and input,
     without the cache's reads; an 8px band of the three (cache write `accent`, output `ansi2`,
     input `ansi3`) and under it, at the small size, a dot, a short name (`Write`, `Output`,
-    `Input`; `쓰기`, `출력`, `입력`) and tokens for each, which fit a third of the row together. Beside it, after a `border` line,
+    `Input`; `쓰기`, `출력`, `입력`) and tokens for each, spread over the half with equal room between
+    them. In the other half, right under `Prompt cache` and with the same line and gaps,
     `Cache read` with its tokens at 17px and `{percent}% of all` (`전체의 {percent}%`). The
     tooltips hold the amounts by kind. A kind the record doesn't name (cache writes in a Codex
     rollout that writes no `cache_write_input_tokens`) reads `–` in `muted` with a hollow dot
