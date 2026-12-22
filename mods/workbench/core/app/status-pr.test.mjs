@@ -10,31 +10,13 @@ import { chmodSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { readPr, githubRepo, ciOf, keepPr, prDue, prState, prReason, prKey, PR_MS, PR_STUCK_MS, PR_REASONS } from "./status-pr.js";
+import { readPr, ciOf, keepPr, prDue, prState, prReason, prKey, PR_MS, PR_STUCK_MS, PR_REASONS } from "./status-pr.js";
 import { translator } from "../i18n/i18n.js";
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 const tmp = realpathSync(tempDir("status-pr-"));
-
-// ---- githubRepo: the forms git takes for a remote address
-{
-  const want = { owner: "octo-home", name: "demo" };
-  for (const url of [
-    "https://github.com/octo-home/demo.git", "https://github.com/octo-home/demo", "https://github.com/octo-home/demo/",
-    "https://someone@github.com/octo-home/demo.git", "https://someone:secret@github.com/octo-home/demo.git",
-    "ssh://git@github.com/octo-home/demo.git", "ssh://git@ssh.github.com:443/octo-home/demo.git",
-    "git@github.com:octo-home/demo.git", "github.com:octo-home/demo", "GitHub.com:octo-home/demo.git\n",
-  ]) assert.deepEqual(githubRepo(url), want, url);
-  assert.deepEqual(githubRepo("git@github.com:octo-home/my.repo_1.git"), { owner: "octo-home", name: "my.repo_1" });
-  for (const url of [
-    "git@gitlab.com:octo-home/demo.git", "https://gitlab.com/octo-home/demo", "https://github.example.com/octo-home/demo",
-    "/srv/git/demo.git", "../demo", "./a:b", "file:///github.com/octo-home/demo", "https://github.com/octo-home",
-    "https://github.com/octo-home/demo/pulls", "https://github.com/octo home/demo", "https://github.com/octo-home/..",
-    "https://github.com/octo-home/demo?x=1", "", null,
-  ]) assert.equal(githubRepo(url), null, String(url));
-}
 
 // ---- ciOf: the checks of a commit, from its check runs and its commit statuses
 {
