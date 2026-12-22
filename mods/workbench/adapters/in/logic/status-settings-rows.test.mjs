@@ -1,8 +1,8 @@
 // bun status-settings-rows.test.mjs: the Settings popup's model: every item of the Sections the
 // Status bar draws once, under its Section; on or off as chosen; an item's reason line; the
-// account folders' rows; and the notes of both.
+// account folders' rows; and the note over each.
 import assert from "node:assert/strict";
-import { settingsModel, foldersModel, settingsNotes, folderNotes, addedAt, SETTINGS_POPUP } from "./status-settings-rows.js";
+import { settingsModel, foldersModel, settingsNote, folderNote, addedAt, SETTINGS_POPUP } from "./status-settings-rows.js";
 import { SECTIONS, STATUS_ITEMS } from "../../../core/domain/status-items.js";
 import { DRAWN_SECTIONS } from "../../../core/app/status-read.js";
 import { PR_REASONS } from "../../../core/app/status-pr.js";
@@ -62,9 +62,9 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   for (const [why, english, korean] of reasons) assert.deepEqual([whyOf(why, en), whyOf(why, ko)], [english, korean]);
 }
 
-// The account folders: a row per folder with its path from the home as ~, its agent, and what the
-// box doesn't say: added by the person, or without records. One the person added can be taken off
-// the list, ticked or not. While they are looked for, and when that failed, a line instead of rows.
+// The account folders: a row per folder with its path from the home as ~, its agent, and for one
+// the person added that they did, or that it holds no records. One the person added can be taken
+// off the list, ticked or not. One left out that wasn't found says nothing: nobody looked into it. While they are looked for, and when that failed, a line instead of rows.
 {
   const HOME = "/Users/me";
   const list = { ok: true, rows: [
@@ -85,7 +85,7 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
     ["~/.codex", "Codex", "", false, null],
     ["/Volumes/work/agent", "Claude Code", "추가됨", false, "목록에서만 지우기 · /Volumes/work/agent"],
     ["~/old", "", "기록 없음", true, "목록에서만 지우기 · ~/old"],
-    ["~/.claude-gone", "", "기록 없음", false, null],
+    ["~/.claude-gone", "", "", false, null],
   ]);
   assert.deepEqual(model.rows.map((r) => r.row), list.rows, "each row carries the folder it stands for");
   assert.equal(new Set(model.rows.map((r) => r.id)).size, 5);
@@ -94,51 +94,55 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   assert.equal(foldersModel({ ok: false, msg: { key: "status.accountsFailed", args: { detail: "sh: bad" } } }, HOME, en).empty, "Couldn't list the agent account folders: sh: bad");
   assert.equal(foldersModel({ ok: true, rows: [{ path: HOME, real: HOME, kind: "claude", how: "added", on: true }] }, HOME, en).rows[0].shown, "~");
 
-  // The folder added since the list before, by its place in the new one; none for a first list, a
-  // failed one, or a folder that turned up by itself.
-  const without = (path) => ({ ok: true, rows: list.rows.filter((row) => row.path !== path) });
-  assert.equal(addedAt(without("/Users/me/old"), list), 3);
-  assert.equal(addedAt(without("/Users/me/.codex"), list), -1);
-  assert.equal(addedAt(list, list), -1);
-  assert.equal(addedAt(null, list), -1);
-  assert.equal(addedAt({ ok: false, msg: null }, list), -1);
-  assert.equal(addedAt(list, { ok: false, msg: null }), -1);
+  // The folder added since, by its place in the list: one new to it, or one left out before, a row
+  // already. None when nothing was added, and none in a list that failed.
+  const by = (...add) => ({ add, remove: [] });
+  assert.equal(addedAt(by("/Volumes/work/agent"), by("/Volumes/work/agent", "/Users/me/old"), list), 3);
+  assert.equal(addedAt(null, by("/Volumes/work/agent"), list), 2);
+  assert.equal(addedAt({ add: [], remove: ["/Volumes/work/agent"] }, by("/Volumes/work/agent"), list), 2);
+  assert.equal(addedAt(by("/Users/me/old"), by("/Users/me/old"), list), -1);
+  assert.equal(addedAt(by("/Users/me/old"), null, list), -1);
+  assert.equal(addedAt(null, by("/Users/me/elsewhere"), list), -1);
+  assert.equal(addedAt(null, by("/Users/me/old"), { ok: false, msg: null }), -1);
 }
 
-// The notes: a line and its tooltip, the home as ~ in the line and in full in the tooltip.
+// The notes: one line of text and its tooltip, the home as ~ in the line and in full in the tooltip.
 {
   const HOME = "/Users/me", FILE = "/Users/me/.config/settings.json", SHOWN = "~/.config/settings.json";
-  assert.deepEqual(settingsNotes(en, HOME, { nothing: false, reason: null, failed: null }), []);
+  assert.equal(settingsNote(en, HOME, { nothing: false, reason: null, failed: null }), null);
   const broken = { key: "status.settings.broken", args: { file: FILE } };
-  const [read] = settingsNotes(en, HOME, { reason: broken });
+  const keyBroken = { key: "status.settings.keyBroken", args: { file: FILE, key: "statusItems" } };
+  const unreadable = { key: "ui.settingsUnreadable", args: { file: FILE } };
+  const read = settingsNote(en, HOME, { reason: broken });
   assert.ok(read.text.startsWith(`${SHOWN} isn't one JSON object`) && read.tip.startsWith(`${FILE} isn't one JSON object`), JSON.stringify(read));
-  // A save that failed for what the read's reason says: one note, the save's.
-  for (const [reason, msg] of [
-    [broken, { key: "ui.settingsUnreadable", args: { file: FILE } }],
-    [{ key: "status.settings.keyBroken", args: { file: FILE, key: "statusItems" } }, { key: "status.settings.keyLeft", args: { file: FILE, key: "statusItems" } }],
-  ]) {
-    const notes = settingsNotes(en, HOME, { reason, failed: { msg, err: "in English" } });
-    assert.equal(notes.length, 1, reason.key);
-    assert.equal(notes[0].text, `Couldn't save the choice: ${en(msg.key, { ...msg.args, file: SHOWN })}`);
-    assert.equal(notes[0].tip, `Couldn't save the choice: ${en(msg.key, msg.args)}`);
+  // A save that failed for what the read's reason says: only the save's.
+  for (const [reason, msg] of [[broken, unreadable], [keyBroken, { key: "status.settings.keyLeft", args: { file: FILE, key: "statusItems" } }]]) {
+    assert.deepEqual(settingsNote(en, HOME, { reason, failed: { msg, err: "in English" } }), {
+      text: `Couldn't save the choice: ${en(msg.key, { ...msg.args, file: SHOWN })}`,
+      tip: `Couldn't save the choice: ${en(msg.key, msg.args)}`,
+    });
   }
-  // A save that failed for another reason: both.
-  const other = settingsNotes(ko, HOME, { reason: broken, failed: { msg: null, err: "EACCES" } });
-  assert.equal(other.length, 2);
-  assert.equal(other[1].text, "고른 것을 저장하지 못했습니다: EACCES");
-  assert.deepEqual(settingsNotes(en, HOME, { nothing: true }).map((note) => note.text), ["Nothing the Status bar shows can be read on this computer."]);
+  // A save that failed for another reason, the file's own trouble among them (mended since, but for
+  // the key): both, the save's first, in the one note.
+  for (const [reason, failed, first] of [[broken, { msg: null, err: "EACCES" }, "EACCES"], [keyBroken, { msg: unreadable, err: "" }, en(unreadable.key, unreadable.args)]]) {
+    const { text, tip } = settingsNote(en, HOME, { reason, failed });
+    assert.equal(tip, `Couldn't save the choice: ${first}\n${en(reason.key, reason.args)}`);
+    assert.ok(text.startsWith("Couldn't save the choice: ") && text.endsWith(` · ${en(reason.key, { ...reason.args, file: SHOWN })}`), text);
+  }
+  assert.equal(settingsNote(ko, HOME, { failed: { msg: null, err: "EACCES" } }).text, "고른 것을 저장하지 못했습니다: EACCES");
+  assert.equal(settingsNote(en, HOME, { nothing: true }).text, "Nothing the Status bar shows can be read on this computer.");
 
   // A folder refused: the outcome and why, then the path; the tooltip says it in a sentence.
-  assert.deepEqual(folderNotes(ko, HOME, { reason: null, note: { key: "status.folders.refusedNoRecords", args: { path: "/Users/me/plain" } } }),
-    [{ text: "추가하지 않음 · 세션 기록 없음 · ~/plain", tip: "/Users/me/plain 폴더에 세션 기록(sessions/·projects/)이 없어 추가하지 않았습니다." }]);
-  assert.deepEqual(folderNotes(en, HOME, { reason: null, note: { key: "status.folders.refusedSame", args: { path: "/Users/me/link", other: "/Users/me/.claude" } } }),
-    [{ text: "Not added · already in the list · ~/.claude", tip: "/Users/me/link is the same folder as /Users/me/.claude, which is in the list already." }]);
+  assert.deepEqual(folderNote(ko, HOME, { reason: null, note: { key: "status.folders.refusedNoRecords", args: { path: "/Users/me/plain" } } }),
+    { text: "추가하지 않음 · 세션 기록 없음 · ~/plain", tip: "/Users/me/plain 폴더에 세션 기록(sessions/·projects/)이 없어 추가하지 않았습니다." });
+  assert.deepEqual(folderNote(en, HOME, { reason: null, note: { key: "status.folders.refusedSame", args: { path: "/Users/me/link", other: "/Users/me/.claude" } } }),
+    { text: "Not added · already in the list · ~/.claude", tip: "/Users/me/link is the same folder as /Users/me/.claude, which is in the list already." });
   const notObject = { key: "status.folders.notObject", args: { file: FILE } };
   const left = { key: "status.folders.keyLeft", args: { file: FILE, key: "accountFolders" } };
-  assert.deepEqual(folderNotes(en, HOME, { reason: notObject, note: left }).map((note) => note.tip), [en(left.key, left.args)]);
-  assert.equal(folderNotes(en, HOME, { reason: notObject, note: { key: "status.folders.pickFailed", args: { detail: "x" } } }).length, 2);
-  assert.deepEqual(folderNotes(en, HOME, { reason: null, note: { failed: { msg: null, err: "EACCES" } } }).map((note) => note.text), ["Couldn't save the choice: EACCES"]);
-  assert.deepEqual(folderNotes(en, HOME, { reason: null, note: null }), []);
+  assert.equal(folderNote(en, HOME, { reason: notObject, note: left }).tip, en(left.key, left.args));
+  assert.equal(folderNote(en, HOME, { reason: notObject, note: { key: "status.folders.pickFailed", args: { detail: "x" } } }).tip, `Couldn't open the folder picker: x\n${en(notObject.key, notObject.args)}`);
+  assert.equal(folderNote(en, HOME, { reason: null, note: { failed: { msg: null, err: "EACCES" } } }).text, "Couldn't save the choice: EACCES");
+  assert.equal(folderNote(en, HOME, { reason: null, note: null }), null);
 }
 
 // Only the Sections the bar draws are listed, and the count is theirs: a choice saved for an item

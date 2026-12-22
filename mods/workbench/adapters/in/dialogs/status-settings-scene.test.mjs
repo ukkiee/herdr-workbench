@@ -192,7 +192,7 @@ const press = (node, button, h) => {
 const shownItems = (bar, h) => find(bar.render(h.cx), "status-item-").map(idOf);
 const settingsButton = (bar, h) => find(bar.render(h.cx), "status-settings").filter((n) => idOf(n) === "status-settings")[0];
 const rows = (popup, h) => find(popup.render(h.cx), "status-settings-row-");
-const notes = (popup, h) => find(popup.render(h.cx), "status-settings-note-").map(textOf);
+const notes = (popup, h) => find(popup.render(h.cx), "status-settings-note").map(textOf);
 const ALL = ["status-item-cpu", "status-item-memory", "status-item-pressure", "status-item-disk"];
 // What a broadcast put on the bus: the types of the events the shared value holds.
 const posted = () => [...shared.values()].flatMap((v) => (Array.isArray(v?.events) ? v.events.map((e) => e.type) : []));
@@ -389,7 +389,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   const folderRows = () => find(popup.render(ph.cx), "status-folder-").filter((n) => /^status-folder-\d+$/.test(idOf(n)));
   // Each row's words, and whether its box is ticked (it holds the mark).
   const listed = () => folderRows().map((n) => [textOf(n), find(n, `${idOf(n)}-check`)[0].children.length > 0]);
-  const folderNotes = () => find(popup.render(ph.cx), "status-folder-note-").map(textOf);
+  const folderNotes = () => find(popup.render(ph.cx), "status-folder-note").map(textOf);
   const accounts = () => bar.port.settings()?.accounts ?? null;
   const saved = () => JSON.parse(files.get(SETTINGS) ?? "{}");
   // The bar saves and adds (SAVE_EVENT, FOLDER_EVENT); both copies are handed what is posted.
@@ -440,7 +440,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   add();
   await settle();
   assert.deepEqual(folderNotes(), ["Not added · no session records · ~/elsewhere/plain"]);
-  assert.deepEqual(find(popup.render(ph.cx), "status-folder-said-")[0].calls.tooltip, [`${join(USER, "elsewhere", "plain")} holds no session records (sessions/ or projects/), so it wasn't added.`]);
+  assert.deepEqual(find(popup.render(ph.cx), "status-folder-said")[0].calls.tooltip, [`${join(USER, "elsewhere", "plain")} holds no session records (sessions/ or projects/), so it wasn't added.`]);
   picks = [join(USER, ".claude-link")];
   add();
   await settle();
@@ -455,6 +455,13 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   add();
   await settle();
   assert.deepEqual(scrolledTo, [2], "the folder added is brought into sight, once");
+  // Listed again, or by a popup opened later, the folder is no longer one just added.
+  popup.event({ type: "status-choices" }, ph.cx);
+  await settle();
+  const later = await openPopup(StatusSettings, overlays[0]);
+  await later.h.settle();
+  assert.equal(find(later.popup.render(later.h.cx), "status-folder-2-path").length, 1);
+  assert.deepEqual(scrolledTo, [2]);
   assert.deepEqual(accounts(), { add: [join(USER, "elsewhere", "agent-two")], remove: [] });
   assert.deepEqual(saved().accountFolders, { add: [join(USER, "elsewhere", "agent-two")], remove: [] });
   assert.deepEqual(listed(), [["~/.claudeClaude Code", true], ["~/.codexCodex", true], ["~/elsewhere/agent-twoClaude Codeadded", true]]);
@@ -478,7 +485,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(settingsButton(bar, h), "left", h);
   const { popup, h: ph } = await openPopup(StatusSettings, overlays[0], "ko");
-  assert.deepEqual(find(popup.render(ph.cx), "status-folder-note-").map(textOf), [`${SETTINGS} 파일의 accountFolders에서 폴더 경로가 아닌 값 1개를 뺐습니다.`]);
+  assert.deepEqual(find(popup.render(ph.cx), "status-folder-note").map(textOf), [`${SETTINGS} 파일의 accountFolders에서 폴더 경로가 아닌 값 1개를 뺐습니다.`]);
   readFails = true;
   bar.event({ type: "status-choices" }, h.cx);
   await h.settle();
@@ -502,8 +509,8 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   const rows = Array.from({ length: 6 }, (_, i) => ({ path: `/home/someone/.agent-${i}`, how: "found", kind: "claude", on: true }));
   const long = { text: "a long note ".repeat(40), tip: "whole" };
   const scroll = {};
-  const drawn = view(statusSettingsElement(COLORS, settingsModel([], null, t), [long], () => {}, {
-    model: foldersModel({ ok: true, rows }, "/home/someone", t), notes: [long], scroll, flip: () => {}, forget: () => {}, add: () => {},
+  const drawn = view(statusSettingsElement(COLORS, settingsModel([], null, t), long, () => {}, {
+    model: foldersModel({ ok: true, rows }, "/home/someone", t), note: long, scroll, flip: () => {}, forget: () => {}, add: () => {},
   }));
   assert.deepEqual(drawn.calls.h, [SETTINGS_POPUP.height]);
   // The path from the popup down to a node, or null.
@@ -525,7 +532,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   assert.deepEqual(area.calls.track_scroll, [scroll]);
   assert.equal(find(drawn, "status-settings-row-").length, 14);
   assert.ok(find(drawn, "status-folder-add").length === 1);
-  const said = [...find(drawn, "status-settings-said-"), ...find(drawn, "status-folder-said-")];
+  const said = [...find(drawn, "status-settings-said"), ...find(drawn, "status-folder-said")];
   assert.deepEqual(said.map((n) => [n.calls.line_height, n.calls.max_h, "overflow_hidden" in n.calls, n.calls.tooltip]), Array(2).fill([["16px"], [32], true, ["whole"]]));
   // Its height is the popup's below the header: each element from the popup down to it fills
   // what its parent leaves (flex_1 with min_h 0, or full height).
@@ -733,7 +740,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   find(popup.render(ph.cx), "status-folder-").filter((n) => /^status-folder-\d+$/.test(idOf(n)))[0].calls.on_mouse_down[1](PRESS, ph.cx);
   await settleAll(bar, h, [ph], seen);
   assert.equal(files.get(SETTINGS), text, "left as it is");
-  const said = find(popup.render(ph.cx), "status-folder-note-").map(textOf);
+  const said = find(popup.render(ph.cx), "status-folder-note").map(textOf);
   assert.ok(said.some((note) => note.includes("accountFolders") && note.includes("left as it is")), said.join(" | "));
   assert.equal(bar.port.settings()?.accounts ?? null, null, "the bar goes by the file");
   popup.close();
@@ -1015,7 +1022,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
     await opened.h.settle();
     return opened;
   };
-  const folderNotes = (popup, ph) => find(popup.render(ph.cx), "status-folder-note-").map(textOf);
+  const folderNotes = (popup, ph) => find(popup.render(ph.cx), "status-folder-note").map(textOf);
   const { popup, h: ph } = await reopen();
   const seen = lastSeq();
   readFails = true;

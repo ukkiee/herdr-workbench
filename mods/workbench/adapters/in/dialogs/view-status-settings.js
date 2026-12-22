@@ -34,7 +34,7 @@ import { statusHere, latestKept, latestGitStates, statusChoices, statusFolders, 
 import { statusItems, keepReading, sectionsOn } from "../../../core/app/status-read.js";
 import { withFolder, withoutFolder, forgotFolder } from "../../../core/app/status-settings.js";
 import { listFolders } from "../../../core/app/agent-accounts.js";
-import { settingsModel, foldersModel, settingsNotes, folderNotes, addedAt, SETTINGS_POPUP } from "../logic/status-settings-rows.js";
+import { settingsModel, foldersModel, settingsNote, folderNote, addedAt, SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { HEAD_H } from "../logic/system-rows.js";
 import { SETTINGS_ICON } from "../logic/status-face.js";
 import { answerMenu, broadcast, checkbox, iconButton, button, tip } from "../shared/ui.js";
@@ -65,6 +65,8 @@ export default class StatusSettings {
     this.home = home();
     // The account folders as listed last (listFolders' answer), null until then.
     this.folders = null;
+    // The folders gone by (statusFolders') when a list was last read, undefined until then.
+    this.listedBy = undefined;
     this.folderAsks = 0;
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
@@ -85,10 +87,12 @@ export default class StatusSettings {
   readFolders(cx) {
     const ask = ++this.folderAsks;
     cx.spawn(async (cx) => {
-      const list = await listFolders(this.port, this.home, statusFolders().folders);
+      const by = statusFolders().folders;
+      const list = await listFolders(this.port, this.home, by);
       if (ask !== this.folderAsks) return;
       // A folder just added comes after those found, so it may be below the list's edge.
-      const at = addedAt(this.folders, list);
+      const at = this.listedBy === undefined ? -1 : addedAt(this.listedBy, by, list);
+      if (list.ok || this.listedBy === undefined) this.listedBy = by;
       this.folders = list;
       if (at >= 0) this.scroll.scroll_to_item(at);
       cx.notify();
@@ -143,16 +147,16 @@ export default class StatusSettings {
     this.shown = { failure: failed, note };
     const drawn = sectionsOn(this.port.snapshot());
     const model = settingsModel(statusItems(latestKept() ?? keepReading(null, null), this.port, latestGitStates()), chosen.choices, this.t, drawn);
-    const notes = settingsNotes(this.t, this.home, { nothing: !drawn.length, reason: chosen.reason, failed });
+    const said = settingsNote(this.t, this.home, { nothing: !drawn.length, reason: chosen.reason, failed });
     const folders = {
       model: foldersModel(this.folders, this.home, this.t),
-      notes: folderNotes(this.t, this.home, { reason: statusFolders().reason, note }),
+      note: folderNote(this.t, this.home, { reason: statusFolders().reason, note }),
       scroll: this.scroll,
       flip: (item, cx) => this.flipFolder(item, cx),
       forget: (item, cx) => this.forgetFolder(item, cx),
       add: (cx) => this.addFolder(cx),
     };
-    return statusSettingsElement(theme(), model, notes, (id, on, cx) => this.pick(id, on, cx), folders)
+    return statusSettingsElement(theme(), model, said, (id, on, cx) => this.pick(id, on, cx), folders)
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
@@ -162,14 +166,14 @@ export default class StatusSettings {
   }
 }
 
-// The popup for a model (status-settings-rows.js settingsModel): the header, the notes, the
+// The popup for a model (status-settings-rows.js settingsModel): the header, its note, the
 // Sections side by side, then the account folders, whose list takes the rest of the height and
 // scrolls alone, with a scrollbar over it: the overlay keeps the height it opened with, so a long
 // list ends cut at the popup's bottom edge, and the bar shows there is more. The list is a plain
-// overflow_y_scroll() with the bar laid over it, as ui.js scrollText's is. notes: settingsNotes'.
-// pick(id, on, cx): what a press on a row does. folders: { model (foldersModel's), notes
-// (folderNotes'), scroll (the list's ScrollHandle), flip(item, cx), forget(item, cx), add(cx) }.
-export function statusSettingsElement(t, model, notes, pick, folders) {
+// overflow_y_scroll() with the bar laid over it, as ui.js scrollText's is. note: settingsNote's.
+// pick(id, on, cx): what a press on a row does. folders: { model (foldersModel's), note
+// (folderNote's), scroll (the list's ScrollHandle), flip(item, cx), forget(item, cx), add(cx) }.
+export function statusSettingsElement(t, model, note, pick, folders) {
   const { sections } = model;
   return v_flex().id("status-settings-popup").w_full().h(SETTINGS_POPUP.height).min_h(0).overflow_hidden()
     .bg(t.popover).text_color(t.foreground).text_size(12.8)
@@ -178,8 +182,8 @@ export function statusSettingsElement(t, model, notes, pick, folders) {
       .child(div().flex_none().font_semibold().child(model.head.title))
       .child(div().flex_1())
       .child(div().id("status-settings-count").flex_none().text_color(t.muted).child(model.head.detail)))
-    .children(notes.map((note, i) => div().id(`status-settings-note-${i}`).flex_none().px(PAD).py(6).border_b(1).border_color(t.border)
-      .child(twoLines(note, `status-settings-said-${i}`).text_size(12).text_color(t.ansi3 ?? t.muted))))
+    .when(Boolean(note), (el) => el.child(div().id("status-settings-note").flex_none().px(PAD).py(6).border_b(1).border_color(t.border)
+      .child(twoLines(note, "status-settings-said").text_size(12).text_color(t.ansi3 ?? t.muted))))
     .child(h_flex().id("status-settings-sections").flex_none().items_stretch().px(PAD - ROW_PAD).py(12)
       .children(sections.flatMap((section, i) => {
         const column = sectionElement(t, section, pick);
@@ -193,15 +197,15 @@ export function statusSettingsElement(t, model, notes, pick, folders) {
 const twoLines = (note, id) => tip(div().max_h(TWO_LINES).overflow_hidden().line_height(LINE), note.tip, id).child(note.text);
 
 function foldersElement(t, folders) {
-  const { model } = folders;
+  const { model, note } = folders;
   return v_flex().id("status-folders").flex_1().min_h(0).border_t(1).border_color(t.border)
     .child(h_flex().h(FOLDERS_H).flex_none().px(PAD).gap(8).items_center()
       .child(div().flex_none().font_semibold().child(model.title))
       .child(tip(div().flex_initial().min_w(0).truncate().text_size(11.5).text_color(t.muted), model.local, "status-folders-about").child(model.about))
       .child(div().flex_1())
       .child(button("status-folder-add", model.add, t, { onClick: (_e, cx) => folders.add(cx) })))
-    .children(folders.notes.map((note, i) => div().id(`status-folder-note-${i}`).flex_none().px(PAD).pb(6)
-      .child(twoLines(note, `status-folder-said-${i}`).text_size(11.5).text_color(t.ansi3 ?? t.muted))))
+    .when(Boolean(note), (el) => el.child(div().id("status-folder-note").flex_none().px(PAD).pb(6)
+      .child(twoLines(note, "status-folder-said").text_size(11.5).text_color(t.ansi3 ?? t.muted))))
     .child(model.empty
       ? div().id("status-folder-empty").flex_none().px(PAD).text_color(t.muted).child(model.empty)
       : div().relative().flex_1().min_h(0).w_full()

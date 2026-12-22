@@ -2,7 +2,7 @@
 // draws (status-read.js DRAWN_SECTIONS), a column per Section, each row the item's name, whether
 // it is on, and the reason it is hidden though on, when its reader gives one (an item's `why`
 // from status-read.js statusItems); under them the account folders (agent-accounts.js
-// listFolders); and the notes of both. Pure: no `herdr`, tested by status-settings-rows.test.mjs.
+// listFolders); and a note over each. Pure: no `herdr`, tested by status-settings-rows.test.mjs.
 
 import { STATUS_ITEMS, SECTIONS, itemShown } from "../../../core/domain/status-items.js";
 import { readerByKey } from "../../../core/domain/agent-readers.js";
@@ -38,15 +38,16 @@ export function settingsModel(items, choices, t, drawn = DRAWN_SECTIONS) {
 // folders are for; local: that a space of another machine doesn't go by them. empty: a line in
 // place of rows (looking, none, or why the folders couldn't be listed), else null. rows: { id,
 // row, shown, kind, tag, on, forget } per folder, row the listed one, shown its path with the
-// home as ~, kind its agent's name ("" without records), tag what an unticked box doesn't say (no
-// records, added by the person) or "", forget the tooltip of its × when it can be taken off the
-// list (the person added it), else null.
+// home as ~, kind its agent's name ("" without one), tag "" but for a folder the person added (that
+// they did, or that it holds no records), forget the tooltip of its × when it can be taken off the
+// list (the person added it), else null. A folder left out that isn't one found has neither kind
+// nor tag: the list doesn't look into it.
 export function foldersModel(list, home, t) {
   const rows = list?.ok ? list.rows.map((row, i) => {
     const shown = fromHome(row.path, home), added = row.how === "added";
     return {
       id: `folder-${i}`, row, shown, kind: readerByKey(row.kind)?.name ?? "",
-      tag: !row.kind ? t("status.folders.noRecords") : added ? t("status.folders.added") : "",
+      tag: !added ? "" : row.kind ? t("status.folders.added") : t("status.folders.noRecords"),
       on: row.on, forget: added ? t("status.folders.forget", { path: shown }) : null,
     };
   }) : [];
@@ -54,47 +55,60 @@ export function foldersModel(list, home, t) {
   return { title: t("status.folders.title"), about: t("status.folders.about"), local: t("status.folders.local"), add: t("status.folders.add"), empty, rows };
 }
 
-// addedAt(before, list) → the index in list's rows of the first folder the person added since
-// before (both listFolders' answers, before null at first), or -1.
-export function addedAt(before, list) {
-  if (!before?.ok || !list.ok) return -1;
-  const known = new Set(before.rows.map((row) => row.path));
-  return list.rows.findIndex((row) => row.how === "added" && !known.has(row.path));
+// addedAt(before, now, list) → the index in list's rows (listFolders' answer, made from now) of
+// the first folder the person added since before, or -1. before, now: the account folders gone by
+// ({ add, remove } or null, view-status-bar.js statusFolders). The rows alone don't tell: a folder
+// left out before is a row already when it is added.
+export function addedAt(before, now, list) {
+  if (!list.ok) return -1;
+  const path = (now?.add ?? []).find((one) => !(before?.add ?? []).includes(one));
+  return path === undefined ? -1 : list.rows.findIndex((row) => row.path === path);
 }
 
-// A note is { text, tip }: the popup draws two lines of text at most, so the tooltip has it whole,
-// with the paths in full. The sentences below say more in their tooltip than in their line.
+// A note is { text, tip }, one over the items and one over the folders at most, as each takes from
+// the folders' height. The popup draws two lines of text, so the tooltip has it whole, with the
+// paths in full. The sentences below say more in their tooltip than in their line.
 const TIPS = {
   "status.folders.refusedNoRecords": "status.folders.refusedNoRecordsTip",
   "status.folders.refusedSame": "status.folders.refusedSameTip",
 };
-// The failures of a save that found the file, or its key, unusable. The read's reason has the
-// same cause, so it isn't told beside one: two notes would leave the folders no room.
-const UNUSABLE = ["ui.settingsUnreadable", "status.settings.keyLeft", "status.folders.keyLeft"];
+// What a read of the file says, and what a save that failed for the same cause says: beside the
+// second the first isn't told.
+const SAME_CAUSE = {
+  "status.settings.broken": "ui.settingsUnreadable",
+  "status.settings.keyBroken": "status.settings.keyLeft",
+  "status.folders.notObject": "status.folders.keyLeft",
+};
 
-// settingsNotes(t, home, { reason, failed, nothing }) → the notes under the header: nothing, that
-// no Section is drawn on this computer; reason, why the choices couldn't be read (a message);
-// failed, why the last save failed ({ msg, err }). Each may be left out.
-export function settingsNotes(t, home, { reason, failed, nothing }) {
-  return [
-    nothing ? noteOf(t, home, { key: "status.settings.nothing" }) : null,
-    reason && !UNUSABLE.includes(failed?.msg?.key) ? noteOf(t, home, reason) : null,
+// settingsNote(t, home, { reason, failed, nothing }) → the note under the header, or null: failed,
+// why the last save failed ({ msg, err }); reason, why the choices couldn't be read (a message);
+// nothing, that no Section is drawn on this computer. Each may be left out.
+export function settingsNote(t, home, { reason, failed, nothing }) {
+  return oneNote([
     failed ? failedNote(t, home, failed) : null,
-  ].filter(Boolean);
+    toldBy(failed?.msg, reason) ? null : noteOf(t, home, reason),
+    nothing ? noteOf(t, home, { key: "status.settings.nothing" }) : null,
+  ]);
 }
 
-// folderNotes(t, home, { reason, note }) → the notes over the folders: reason, why some of the
-// file's folders are left out (a message); note, the last one (view-status-bar.js folderNotice):
-// a message, or { failed: { msg, err } } for a save.
-export function folderNotes(t, home, { reason, note }) {
-  const cause = note?.failed ? note.failed.msg?.key : note?.key;
-  return [
-    reason && !UNUSABLE.includes(cause) ? noteOf(t, home, reason) : null,
-    !note ? null : note.failed ? failedNote(t, home, note.failed) : noteOf(t, home, note),
-  ].filter(Boolean);
+// folderNote(t, home, { reason, note }) → the note over the folders, or null: note, the last one
+// (view-status-bar.js folderNotice): a message, or { failed: { msg, err } } for a save; reason,
+// why some of the file's folders are left out (a message).
+export function folderNote(t, home, { reason, note }) {
+  const failed = note?.failed ?? null;
+  return oneNote([
+    failed ? failedNote(t, home, failed) : noteOf(t, home, note),
+    toldBy(failed ? failed.msg : note, reason) ? null : noteOf(t, home, reason),
+  ]);
 }
 
-const noteOf = (t, home, { key, args = {} }) => ({ text: t(key, shownArgs(args, home)), tip: t(TIPS[key] ?? key, args) });
+const toldBy = (msg, reason) => Boolean(reason && msg && SAME_CAUSE[reason.key] === msg.key);
+const noteOf = (t, home, msg) => (msg ? { text: t(msg.key, shownArgs(msg.args ?? {}, home)), tip: t(TIPS[msg.key] ?? msg.key, msg.args ?? {}) } : null);
+
+function oneNote(notes) {
+  const told = notes.filter(Boolean);
+  return told.length ? { text: told.map((note) => note.text).join(" · "), tip: told.map((note) => note.tip).join("\n") } : null;
+}
 
 function failedNote(t, home, { msg, err }) {
   const said = (args) => t("status.settings.saveFailed", { err: sentence(t, msg ? { ...msg, args } : msg, err) });

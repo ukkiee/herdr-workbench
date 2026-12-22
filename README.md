@@ -1466,14 +1466,14 @@ and any other `~/.claude*` or `~/.codex*` folder that holds them (one you point
 record in these, and the usage index counts them. Two folders that are one through a link
 count once.
 
-The Status bar settings list them under the items, each with its agent, and say which ones you
-added and which hold no records. Untick one to leave it out, tick it to put it back; what the usage index
+The Status bar settings list them under the items, each with its agent; one you added says so, or
+that it holds no records. Untick one to leave it out, tick it to put it back; what the usage index
 counted for a Claude Code folder you left out still counts in the Accounts tab's models.
-**Add Folder…** opens
-the system's folder picker, and a folder you pick is added even if the settings close meanwhile; a folder that holds no session records (`sessions/` or
-`projects/`), or is already in the list through a link, isn't added, and the line over the list
-says why. An added folder has an × that takes it off the list and leaves the folder itself alone. These choices are this computer's
-only: in a space on another machine, the bar looks in that machine's `~/.claude*` folders.
+**Add Folder…** opens the system's folder picker, and a folder you pick is added even if the
+settings close meanwhile; a folder that holds no session records (`sessions/` or `projects/`), or
+is already in the list through a link, isn't added, and the line over the list says why. An added
+folder has an × that takes it off the list and leaves the folder itself alone. These choices are
+this computer's only: in a space on another machine, the bar looks in that machine's `~/.claude*` folders.
 
 When and what it reads is under [What it runs and writes](#what-it-runs-and-writes).
 
