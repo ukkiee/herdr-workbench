@@ -79,7 +79,7 @@ import { checkFolder } from "../../../core/app/agent-accounts.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { faceOf, CELLS, TONE_COLORS, SETTINGS_ICON } from "../logic/status-face.js";
 import { keepFaces, heldFaces, heldMatch, heldOf, forgetHeld } from "../logic/status-held.js";
-import { SYSTEM_POPUP } from "../logic/system-cells.js";
+import { systemPopupSize } from "../logic/system-rows.js";
 import { SETTINGS_POPUP } from "../logic/status-settings-rows.js";
 import { AGENT_POPUP, agentHead } from "../logic/agent-popup-model.js";
 import { popupPress } from "../logic/popup-press.js";
@@ -627,7 +627,7 @@ export default class StatusBar extends WidgetHost {
     else super.event(e, cx);
   }
 
-  // e: the press that opens the popup. size: SYSTEM_POPUP, AGENT_POPUP or SETTINGS_POPUP. edge:
+  // e: the press that opens the popup. size: systemPopupSize's, AGENT_POPUP or SETTINGS_POPUP. edge:
   // pressAbove's. The popup answers its key when it closes (view-system-popup.js,
   // view-agent-popup.js, view-status-settings.js).
   openPopup(e, size, props, edge) {
@@ -719,9 +719,9 @@ export default class StatusBar extends WidgetHost {
     // come between the frame and the press.
     const session = agentLive ? this.session : null, repo = gitLive ? this.widget.writeRepo() : null;
     const url = prLive ? prUrl(prState(this.pr, prKey(this.widget))) : null;
-    const head = agentHead(items);
+    const head = agentHead(items), size = systemPopupSize(faces.map((one) => one.face.id));
     return statusBarElement(t, faces, settings()?.font_family, {
-      system: (e) => this.openPopup(e, SYSTEM_POPUP, { view: "system-popup", kept: systemKept(this.kept) }),
+      system: (e) => this.openPopup(e, size, { view: "system-popup", kept: systemKept(this.kept), height: size.height }),
       agent: session ? this.agentPress(session, head, "session") : null,
       // The usage limits open on the Accounts tab, where each account's limits are laid out.
       limits: session ? this.agentPress(session, head, "accounts") : null,

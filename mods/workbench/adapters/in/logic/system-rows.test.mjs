@@ -1,0 +1,89 @@
+// bun system-rows.test.mjs: what each row of the System popup shows for its item's state: its
+// title, its value in large type, the bar of what it measures, its line, its chart, whether it is
+// dim and why; and the popup's height by its rows (no app).
+import assert from "node:assert/strict";
+import { systemRows, systemPopupSize } from "./system-rows.js";
+import { translator } from "../../../core/i18n/i18n.js";
+
+const en = translator("en"), ko = translator("ko");
+const GiB = 2 ** 30;
+const item = (id, state, rest) => ({ id, section: "system", state, ...rest });
+const SHOWN = [
+  item("model", "none"),
+  item("cpu", "shown", { value: { used: 0.91 } }),
+  item("memory", "shown", { value: { used: 41.4 * GiB, total: 48 * GiB } }),
+  item("pressure", "shown", { value: { level: "warning", swapUsed: 14.8 * GiB, swapTotal: 16 * GiB } }),
+  item("disk", "shown", { value: { used: 0.7603, free: 222 * GiB, total: 926 * GiB } }),
+];
+const SERIES = { cpu: [0.2, 0.5, 1.4, -1], memory: [0.8] };
+const byId = (popup) => Object.fromEntries(popup.rows.map((row) => [row.id, row]));
+
+// Every System item read: one row each, in the table's order, none for another Section's item.
+// The header names the Mac with its memory. Shares are kept within 0 and 1.
+{
+  const popup = systemRows(SHOWN, SERIES, en, 48 * GiB);
+  assert.deepEqual(popup.head, { title: "This Mac", detail: "48 GB" });
+  assert.deepEqual(popup.rows.map((row) => row.id), ["cpu", "memory", "pressure", "disk"]);
+  const { cpu, memory, pressure, disk } = byId(popup);
+  assert.deepEqual(cpu, { id: "cpu", title: "CPU", height: 82, big: "91%", rest: null, share: 0.91, line: null, chart: [0.2, 0.5, 1, 0], tone: "warn", dim: false, note: null, failed: false });
+  assert.deepEqual([memory.title, memory.big, memory.rest, memory.share, memory.chart, memory.line], ["Memory", "41.4 GB", "/ 48 GB", 41.4 / 48, [0.8], null]);
+  assert.deepEqual([pressure.title, pressure.big, pressure.tone, pressure.chart], ["Memory pressure", "warning", "warn", null]);
+  assert.deepEqual([disk.title, disk.big, disk.tone, disk.chart], ["Disk", "76%", null, null]);
+  assert.deepEqual(disk.line, { label: "222 GB free", value: null, rest: "926 GB total", share: 0.7603, tone: null });
+}
+
+// The pressure level has no bar of its own: the row's bar is the swap's, under the swap's line, and
+// doesn't take the level's color. The disk's bar measures the value beside it and does.
+{
+  const { pressure, disk } = byId(systemRows([
+    item("pressure", "shown", { value: { level: "critical", swapUsed: 14.8 * GiB, swapTotal: 16 * GiB } }),
+    item("disk", "shown", { value: { used: 0.95, free: 46 * GiB, total: 926 * GiB } }),
+  ], SERIES, en));
+  assert.deepEqual([pressure.tone, pressure.share, pressure.line], ["bad", null, { label: "Swap used", value: "14.8 GB", rest: "/ 16 GB", share: 14.8 / 16, tone: null }]);
+  assert.deepEqual([disk.tone, disk.share, disk.line.share, disk.line.tone], ["warn", null, 0.95, "warn"]);
+}
+
+// In Korean.
+{
+  const { memory, pressure, disk } = byId(systemRows(SHOWN, SERIES, ko));
+  assert.deepEqual([memory.title, memory.rest], ["메모리", "/ 48 GB"]);
+  assert.deepEqual([pressure.title, pressure.big, pressure.line.label], ["메모리 압력", "경고", "스왑 사용량"]);
+  assert.deepEqual([disk.title, disk.line.label, disk.line.rest], ["디스크", "222 GB 남음", "전체 926 GB"]);
+  assert.equal(systemRows(SHOWN, SERIES, ko).head.title, "이 Mac");
+}
+
+// A hidden item has no row. A failed read with nothing before: a dash, no bar, line or chart, dim,
+// the reason as its note. A failed read after a good one keeps that value, dim, with the reason.
+// A stale value is dim with its age, told apart from a failure. No swap: an empty bar. The header
+// leaves out the memory it hasn't read.
+{
+  const msg = { key: "status.failed", args: { command: "df", code: 1, detail: "df: broke" } };
+  const popup = systemRows([
+    item("cpu", "none"),
+    item("memory", "failed", { msg: { key: "status.noAnswer", args: { command: "vm_stat" } }, last: null }),
+    item("pressure", "stale", { value: { level: "normal", swapUsed: 0, swapTotal: 0 }, age: 70000 }),
+    item("disk", "failed", { msg, last: { used: 0.5, free: 400 * GiB, total: 800 * GiB } }),
+  ], SERIES, en);
+  assert.deepEqual(popup.head, { title: "This Mac", detail: null });
+  const { cpu, memory, pressure, disk } = byId(popup);
+  assert.equal(cpu, undefined);
+  assert.deepEqual(memory, { id: "memory", title: "Memory", height: 82, big: "—", rest: null, share: null, line: null, chart: null, tone: null, dim: true, note: "vm_stat gave no answer", failed: true });
+  assert.deepEqual([pressure.big, pressure.line.share, pressure.dim, pressure.note, pressure.failed], ["normal", 0, true, "Read 1 minute ago", false]);
+  assert.deepEqual([disk.big, disk.line.share, disk.dim, disk.note, disk.failed], ["50%", 0.5, true, "df failed (exit 1): df: broke", true]);
+}
+
+// The Memory item hidden: no memory row, the header still names the memory read.
+{
+  const popup = systemRows(SHOWN.map((one) => (one.id === "memory" ? item("memory", "none") : one)), SERIES, en, 48 * GiB);
+  assert.deepEqual(popup.head, { title: "This Mac", detail: "48 GB" });
+  assert.equal(byId(popup).memory, undefined);
+}
+
+// Nothing read: no rows.
+assert.deepEqual(systemRows([item("cpu", "none")], { cpu: [], memory: [] }, en).rows, []);
+
+// The popup is as tall as its header and the rows it opens with; another Section's items add none.
+assert.deepEqual(systemPopupSize(["model", "cpu", "memory", "pressure", "disk"]), { width: 620, height: 330 });
+assert.deepEqual(systemPopupSize(["branch", "disk"]), { width: 620, height: 36 + 65 });
+
+console.log("ok");

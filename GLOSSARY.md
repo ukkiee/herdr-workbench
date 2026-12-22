@@ -236,7 +236,7 @@ Status item의 묶음. Agent(에이전트), Git, System(시스템) 셋이고, �
 _Avoid_: 그룹, 영역
 
 **System popup**(이 Mac):
-Status bar의 System 항목을 누르면 그 항목 바로 위에 뜨는 620×330 팝업. 머리줄에 이 Mac의 메모리 크기, 그 아래 System item마다 칸 하나를 두 칸씩 놓고, CPU·메모리 칸에는 최근 읽기의 막대그래프가 붙는다. 스스로 읽지 않고 Status bar가 읽은 값을 그린다. Esc, 바깥 누름, 같은 항목을 다시 누르면 닫힌다.
+Status bar의 System 항목을 누르면 그 항목 바로 위에 뜨는 폭 620 팝업. 머리줄에 이 Mac의 메모리 크기, 그 아래 System item마다 한 줄을 놓는다. 줄 왼쪽은 지금 값이고, 오른쪽은 CPU·메모리면 최근 읽기의 막대그래프, 메모리 압력이면 스왑 사용량, 디스크면 남은 용량이다. 스스로 읽지 않고 Status bar가 읽은 값을 그린다. Esc, 바깥 누름, 같은 항목을 다시 누르면 닫힌다.
 _Avoid_: 시스템 창, 상세 팝업
 
 **Settings popup**(Status bar 설정):

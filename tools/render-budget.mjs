@@ -359,12 +359,12 @@ export default class Budget extends View {
 }
 `;
 
-// The System popup with every cell it can show, the CPU and memory cells charting a full history,
+// The System popup with every row it can show, the CPU and memory rows charting a full history,
 // one in its warning color and one stale.
 const systemPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { systemPopupElement } from "./adapters/in/dialogs/view-system-popup.js";
-import { systemCells } from "./adapters/in/logic/system-cells.js";
+import { systemRows, systemPopupSize } from "./adapters/in/logic/system-rows.js";
 import { SERIES } from "./core/app/status-read.js";
 import { translator } from "./core/i18n/i18n.js";
 
@@ -382,9 +382,9 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("en");
     const start = Date.now();
-    const model = systemCells(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr, 48 * GiB);
-    systemPopupElement(t, model, "JetBrains Mono", tr);
-    throw new Error(\`[budget] \${Date.now() - start} ms, \${model.cells.length} items\`);
+    const model = systemRows(ITEMS, { cpu: HISTORY, memory: HISTORY }, tr, 48 * GiB);
+    systemPopupElement(t, model, "JetBrains Mono", tr, systemPopupSize(ITEMS.map((one) => one.id)).height);
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${model.rows.length} items\`);
   }
 }
 `;

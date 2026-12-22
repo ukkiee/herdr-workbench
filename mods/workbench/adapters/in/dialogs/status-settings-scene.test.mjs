@@ -136,6 +136,7 @@ Bun.plugin({
 const { default: StatusBar, forgetStatusMemory } = await import("../panels/view-status-bar.js");
 const { default: StatusSettings } = await import("./view-status-settings.js");
 const { default: SystemPopup } = await import("./view-system-popup.js");
+const { systemPopupSize } = await import("../logic/system-rows.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 // The bus between copies, as bus.js gives each: wait(key) settles once answer(key) comes.
@@ -297,7 +298,10 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(find(other.bar.render(other.h.cx), "status-item-")[0], "left", other.h);
   const { popup: sys, h: sh } = await openPopup(SystemPopup, overlays[0]);
-  assert.deepEqual(find(sys.render(sh.cx), "system-cell-").map(idOf), ["system-cell-memory", "system-cell-pressure", "system-cell-disk"]);
+  assert.deepEqual(find(sys.render(sh.cx), "system-row-").map(idOf), ["system-row-memory", "system-row-pressure", "system-row-disk"]);
+  // The popup is as tall as the rows left, and what it draws as tall as the popup.
+  const { height } = systemPopupSize(["memory", "pressure", "disk"]);
+  assert.deepEqual([overlays[0].height, view(sys.render(sh.cx)).calls.h[0]], [height, height]);
   sys.close();
   await other.h.settle();
   files.set(SETTINGS, JSON.stringify({ statusItems: { disk: false } }));
@@ -751,7 +755,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
 }
 
 
-// The Memory item off: the System popup has no memory cell, and its header still names the
+// The Memory item off: the System popup has no memory row, and its header still names the
 // Mac's memory, which the System read still gives.
 {
   files.set(SETTINGS, JSON.stringify({ statusItems: { memory: false } }));
@@ -760,7 +764,7 @@ const rowOf = (popup, h, id) => rows(popup, h).find((n) => idOf(n) === `status-s
   overlays = [];
   press(find(bar.render(h.cx), "status-item-")[0], "left", h);
   const { popup: sys, h: sh } = await openPopup(SystemPopup, overlays[0]);
-  assert.deepEqual(find(sys.render(sh.cx), "system-cell-").map(idOf), ["system-cell-cpu", "system-cell-pressure", "system-cell-disk"]);
+  assert.deepEqual(find(sys.render(sh.cx), "system-row-").map(idOf), ["system-row-cpu", "system-row-pressure", "system-row-disk"]);
   assert.equal(textOf(find(sys.render(sh.cx), "system-popup-head")[0]), "This Mac48 GB");
   sys.close();
   await h.settle();
