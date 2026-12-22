@@ -5,8 +5,8 @@
 // stopped for SETTLE_MS, and when the editor gives up the keyboard: a letter still being
 // composed (an input method) reaches the editor's value with no change event. The pane's HEAD
 // watch (head-watch.js) tells when HEAD names another commit, and the file is read from HEAD
-// again, and so it is when the file is read from disk changed, as its path may have turned into a
-// link or back. A file git doesn't know to be a regular file on disk (file-git.js workTreeFile:
+// again, and so it is when the file is read from disk changed, gone, or turned into a link or
+// back. A file git doesn't know to be a regular file on disk (file-git.js workTreeFile:
 // a symbolic link, whose target the editor shows, a path out of the index or one git skips
 // looking at) gets no marks, nor does a text with a NUL in it. Drawing reads `marks` and counts
 // nothing.
@@ -49,6 +49,10 @@ export class ChangeTrack {
     this.lost = false;
     this.lookup = null;
     this.listener = null;
+    // Whether the host refused to start a read of the base since the last one began (readAgain),
+    // and how many it has refused in all: a rollback under way looks for one more.
+    this.owed = false;
+    this.refusals = 0;
     this.ranges = null;
     this.marks = null;
     // Counts the reads, so one that answers after the file was let go of, or read again, does nothing.
@@ -103,9 +107,11 @@ export class ChangeTrack {
   // The file read from HEAD, and whether it is a regular file on disk. Every state but "outside"
   // is listened for, as a commit may bring the file in, and the listener learns the commit each
   // read was at (null for none yet): a read made outside the watch (current, reread) moves it
-  // too, so HEAD going back tells. A read that failed asks the HEAD watch to tell again at the
-  // next read of HEAD that works, so it is made again even when HEAD stays on that commit.
+  // too, so HEAD going back tells. A read that failed, one the host refused meanwhile, or one of a
+  // text a partial clone lacks, asks the HEAD watch to tell again at the next read of HEAD that
+  // works, so it is made again even when HEAD stays on that commit.
   async readBase(turn, cx) {
+    this.owed = false;
     const git = this.host.gitOf(this.on);
     const read = await readHeadFile(git, this.repo.root, this.path, { limit: EDIT_CHARS });
     if (turn !== this.reads) return;
@@ -125,50 +131,71 @@ export class ChangeTrack {
         shown: this.shown,
       }, cx);
     }
-    if (failed) this.listener?.retry();
+    if (failed || this.owed || read.state === "unfetched") this.listener?.retry();
     else this.listener?.know(read.head ?? null);
     this.recount(cx);
   }
 
   // Whether the base is still what to roll back to: the file a regular one on disk, checkout not
-  // converting it (its attributes may have changed since the base was read), and HEAD still on
-  // the commit the base was read at. HEAD is read last, after every other read, so a commit made
-  // while those answer tells. Anything else reads the base again (the marks follow) and answers
-  // false, as does a read that fails or a base read again meanwhile.
+  // converting it (its attributes may have changed since the base was read), HEAD still on the
+  // commit the base was read at, and the file still in that repository (its folder may have become
+  // one of its own). HEAD is read last, after every other read, so a commit made while those
+  // answer tells. Anything else reads the base again, in the repository the file
+  // is in now (the marks follow), and answers false, as does a read that fails or a base read
+  // again meanwhile.
   async current(cx) {
     if (!this.repo || this.base === null) return false;
     const turn = this.reads, git = this.host.gitOf(this.on), root = this.repo.root;
+    // A read of the base the host refuses while these answer: what it was for (the disk or HEAD
+    // changed) may have come after the answers here.
+    const refusals = this.refusals;
     const kind = await workTreeFile(git, root, this.path, this.head);
     if (turn !== this.reads || !kind.ok) return false;
-    const attrs = await checkoutConverts(git, root, this.path);
-    if (turn !== this.reads || !attrs.ok) return false;
+    const [attrs, where] = await Promise.all([checkoutConverts(git, root, this.path), fileRepo(git, this.file)]);
+    if (turn !== this.reads || !attrs.ok || !where.ok) return false;
+    // Plain or not: the repository around may have dropped the file from its index. In no
+    // repository, as when it is gone with its folder, there is nothing to roll back to now, and it
+    // stays followed where it was, for when it comes back.
+    if (where.root !== null && (where.root !== root || where.path !== this.path)) {
+      this.leaveRepo();
+      this.recount(cx);
+      this.find(++this.reads, cx);
+      return false;
+    }
     const at = await readHead(git, root);
-    if (turn !== this.reads || !at.ok) return false;
-    const still = at.hash === this.head && kind.plain && !attrs.converts;
+    if (turn !== this.reads || refusals !== this.refusals || !at.ok) return false;
+    const still = where.root !== null && at.hash === this.head && kind.plain && !attrs.converts;
     if (!still) await this.readBase(++this.reads, cx);
     return still;
   }
 
-  // The followed file was read from disk and found changed: what is at its path may have turned
-  // into a link, or back into a file, with HEAD on the same commit, so the base is read again. A
-  // task the host refuses leaves the marks as they were; the rollback key reads again anyway.
+  // The followed file was read from disk and found changed: what is at its path may be gone, or
+  // have turned into a link or back into a file, with HEAD on the same commit, so the base is read
+  // again.
   reread(file, cx) {
-    if (file !== this.file || !this.repo) return;
-    const turn = ++this.reads;
-    try {
-      cx.spawn((cx) => this.readBase(turn, cx));
-    } catch { /* refused: see above */ }
+    if (file === this.file) this.readAgain(cx);
   }
 
-  // HEAD names another commit: told in the HEAD watch's read, whose cx starts the read of the
-  // file. A task Herdr refuses leaves the marks against the commit read before, until HEAD moves
-  // again, the file is opened again or the rollback key reads HEAD (current).
+  // HEAD names another commit: told in the HEAD watch's read, whose cx starts the read of the file.
   headMoved(cx) {
+    this.readAgain(cx);
+  }
+
+  // The base read again in a task of its own. One the host refuses leaves a read under way to
+  // answer, and the marks as they are until the next read of HEAD that works, which tells whatever
+  // commit it names.
+  readAgain(cx) {
     if (!this.repo) return;
-    const turn = ++this.reads;
+    const turn = this.reads + 1;
     try {
       cx.spawn((cx) => this.readBase(turn, cx));
-    } catch { /* refused: see above */ }
+    } catch {
+      this.owed = true;
+      this.refusals++;
+      this.listener?.retry();
+      return;
+    }
+    this.reads = turn;
   }
 
   // The marks of `text`, the text shown now (null: no editor or rows show the followed file).
@@ -209,11 +236,21 @@ export class ChangeTrack {
     else this.lookup?.cancel();
   }
 
+  // The repository is let go of, with the listener and the text read from it.
+  leaveRepo() {
+    this.listener?.stop();
+    this.listener = null;
+    this.owed = false;
+    this.repo = null;
+    this.path = null;
+    this.base = null;
+    this.head = null;
+  }
+
   // The file is let go of: the listener stops, and its texts go.
   drop() {
     this.reads++;
-    this.listener?.stop();
-    this.listener = null;
+    this.leaveRepo();
     this.settle?.cancel();
     this.settle = null;
     // Let go of, not only cancelled: its callback holds this tracker, and Herdr's runtime never
@@ -223,10 +260,6 @@ export class ChangeTrack {
     this.lost = false;
     this.file = null;
     this.on = null;
-    this.repo = null;
-    this.path = null;
-    this.base = null;
-    this.head = null;
     this.ranges = null;
     this.marks = null;
   }

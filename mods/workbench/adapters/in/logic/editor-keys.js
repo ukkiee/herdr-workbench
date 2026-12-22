@@ -4,7 +4,8 @@
 // The code editor and the find bar's inputs bind keys under their own key context, "Input",
 // and keep them from the view's on_key_down; a binding under the same context made later
 // wins over theirs, so each key is bound under the view's context and under "<view> > Input".
-// The actions climb to the view root's on_action, which acts on them as keyStep says and never
+// The actions climb to the view root's on_action, but for the rollback key's from the find bar's
+// inputs, which the bar keeps (file-view.js render); it acts on them as keyStep says and never
 // passes them on: Herdr runs an action no element took as the app command of that name, and
 // shows "unknown command".
 //

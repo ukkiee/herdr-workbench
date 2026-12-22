@@ -20,6 +20,8 @@ const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => 
 const sh = (cwd, cmd) => execFileSync("sh", ["-c", cmd], { cwd, env, encoding: "utf8" });
 const git = makeGit(exec, null, { record: () => {} });
 const base = realpathSync(tempDir("workbench-head-file-"));
+const version = /(\d+)\.(\d+)/.exec(sh(base, "git version")).slice(1).map(Number);
+const gitAt = (major, minor) => version[0] > major || (version[0] === major && version[1] >= minor);
 
 const init = (name) => {
   const repo = `${base}/${name}`;
@@ -179,6 +181,95 @@ const commit = (repo) => { sh(repo, "git add -A && git commit -q -m c"); return 
   assert.deepEqual(await readHeadFile(git, repo, "eol.txt"), { state: "text", text: "a\nb\n", head });
   assert.deepEqual(await readHeadFile(git, repo, "off.txt"), { state: "text", text: "$Id$\n", head });
   assert.deepEqual(await readHeadFile(git, repo, "plain.txt"), { state: "text", text: "$Id$\n", head });
+}
+
+// An attribute only HEAD's .gitattributes gives still converts: the file on disk was checked out by
+// it. One only the working folder's gives does too.
+{
+  const repo = init("committed-attributes");
+  put(repo, ".gitattributes", "id.txt ident\nsub/*.bin filter=lfs\n");
+  put(repo, "id.txt", "$Id$\n");
+  put(repo, "sub/a.bin", "pointer\n");
+  put(repo, "new.txt", "n\n");
+  const head = commit(repo);
+  put(repo, ".gitattributes", "new.txt ident\n");
+  if (gitAt(2, 40)) for (const path of ["id.txt", "sub/a.bin", "new.txt"]) {
+    assert.deepEqual(await readHeadFile(git, repo, path), { state: "converted", head }, path);
+  }
+  // git before 2.40 refuses --source as an option it doesn't know (exit 129): the working folder's
+  // attributes alone decide then, and the file still reads.
+  const old = { read: async (cwd, args, options) => (args.includes("--source") ? { ok: false, code: 129, out: "", err: "error: unknown option `source'" } : git.read(cwd, args, options)) };
+  assert.deepEqual(await readHeadFile(old, repo, "sub/a.bin"), { state: "text", text: "pointer\n", head });
+  assert.deepEqual(await readHeadFile(old, repo, "new.txt"), { state: "converted", head });
+  // Any other failure of it is a failure.
+  const broken = { read: async (cwd, args, options) => (args.includes("--source") ? { ok: false, code: 128, out: "", err: "fatal: x" } : git.read(cwd, args, options)) };
+  assert.equal((await readHeadFile(broken, repo, "sub/a.bin")).state, "failed");
+}
+
+// A filter driver named "unset" converts, though check-attr writes it as it writes an attribute
+// turned off.
+{
+  const repo = init("filter-unset");
+  put(repo, ".gitattributes", "[ab].txt filter=unset\noff.txt -filter\n");
+  for (const path of ["[ab].txt", "a.txt", "off.txt"]) put(repo, path, "x\n");
+  const head = commit(repo);
+  assert.deepEqual(await readHeadFile(git, repo, "a.txt"), { state: "converted", head });
+  assert.deepEqual(await readHeadFile(git, repo, "[ab].txt"), { state: "text", text: "x\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "off.txt"), { state: "text", text: "x\n", head });
+}
+
+// A name written in separate parts (NFD), as some programs write it: git on macOS answers with it
+// put together, and the file reads all the same. A path under a file or a link is none of theirs.
+{
+  const repo = init("spelling");
+  const apart = "cafe\u0301 \u1112\u1161\u11ab.txt";
+  put(repo, apart, "n\n");
+  sh(repo, "ln -s nowhere link");
+  const head = commit(repo);
+  assert.deepEqual(await readHeadFile(git, repo, apart), { state: "text", text: "n\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, `${apart}/x`), { state: "none", head });
+  assert.deepEqual(await readHeadFile(git, repo, "link/x"), { state: "none", head });
+}
+
+// unfetched: a partial clone without the blob. Reading the file fetches nothing, the rules the clone
+// lacks too among them. git before 2.45 can't be kept from fetching.
+if (gitAt(2, 45)) {
+  const repo = init("partial-source");
+  put(repo, ".gitattributes", "*.bin ident\n");
+  put(repo, "f.txt", "a\n");
+  const head = commit(repo);
+  sh(repo, "git config uploadpack.allowFilter true");
+  sh(base, 'git clone -q --no-checkout --filter=blob:none "file://$PWD/partial-source" partial');
+  const missing = () => sh(`${base}/partial`, "git rev-list --objects --missing=print --all | grep -c '^?' || true").trim();
+  assert.equal(missing(), "2", "the clone lacks both blobs");
+  assert.deepEqual(await readHeadFile(git, `${base}/partial`, "f.txt"), { state: "unfetched", head });
+  assert.equal(missing(), "2", "nothing fetched");
+  sh(`${base}/partial`, "git checkout -q");
+  assert.deepEqual(await readHeadFile(git, `${base}/partial`, "f.txt"), { state: "text", text: "a\n", head });
+  // The file's blob is here and the rules of the commit HEAD is on now aren't: the root's, then a
+  // folder's.
+  put(repo, "sub/deep/g.txt", "g\n");
+  commit(repo);
+  for (const [rules, path] of [[".gitattributes", "f.txt"], ["sub/.gitattributes", "sub/deep/g.txt"]]) {
+    sh(`${base}/partial`, "git fetch -q && git reset -q --hard FETCH_HEAD");
+    put(repo, rules, `# ${rules}\n*.txt ident\n`);
+    const moved = commit(repo);
+    sh(`${base}/partial`, "git fetch -q && git reset -q --soft FETCH_HEAD");
+    assert.equal(missing(), "1", rules);
+    assert.deepEqual(await readHeadFile(git, `${base}/partial`, path), { state: "unfetched", head: moved }, rules);
+    assert.equal(missing(), "1", `${rules}: not fetched`);
+  }
+}
+
+// A rules file is a file like any other, told from those above it.
+{
+  const repo = init("rules-files");
+  put(repo, ".gitattributes", "*.bin -text\n");
+  put(repo, "sub/.gitattributes", "*.png -text\n");
+  const head = commit(repo);
+  assert.deepEqual(await readHeadFile(git, repo, ".gitattributes"), { state: "text", text: "*.bin -text\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "sub/.gitattributes"), { state: "text", text: "*.png -text\n", head });
+  assert.deepEqual(await readHeadFile(git, repo, "sub/deep/.gitattributes"), { state: "none", head });
 }
 
 // A path that isn't one under the root is the caller's mistake, refused before git runs.

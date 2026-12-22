@@ -15,8 +15,11 @@
 // kind again; a lookup the host refused is made again; a rendering reads HEAD for nobody.
 // Herdr's modules are stood in by ones that keep the tree, git by a runner that answers from a
 // made-up repository, and the host's timers by a queue the test runs.
+import "../../../../../tools/test-env.mjs";
+import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,6 +56,7 @@ const FAKES = {
     v_flex: () => element("v_flex"), h_flex: () => element("h_flex"),
     Editor: { new: (state) => { const editor = element("editor"); editor.node.state = state; return editor; } },
     InputState: { new: () => ({ on() {}, value: () => "", focus() {}, release() {} }) },
+    Input: { new: (state) => { const input = element("input"); input.node.state = state; return input; } },
   },
   herdr: {
     theme: () => new Proxy({}, { get: () => "#808080" }), settings: () => ({}), shared: () => null, setShared: () => {},
@@ -130,15 +134,16 @@ async function ring(ms) {
 }
 
 // A repository at /repo as git answers about it on machine `on` (null: this computer): HEAD's
-// commit, each commit's files, the paths that are symbolic links on disk (links), the mode
+// commit, each commit's files (null: a blob a partial clone lacks), the paths that are symbolic
+// links on disk (links), the mode
 // `diff-index` gives other paths on disk when it lists them (modes; "000000" for a path out of
 // the index or gone), each path's `ls-files -v` tag (flags, "H" by default; "S" skip-worktree,
 // "h" assume-unchanged), the paths with the ident attribute (idents), and how many of the next
 // reads of a kind fail as a machine out of
-// reach does (fail). While `gate` is a promise, reads wait for it. Every read is kept in
-// `calls` as git's words.
+// reach does (fail). While `gate` is a promise, reads wait for it. A folder made a repository of
+// its own (nested) is the root of the files under it. Every read is kept in `calls` as git's words.
 function fakeRepo(on = null) {
-  const repo = { on, head: "c1", commits: { c1: {} }, calls: [], links: new Set(), idents: new Set(), modes: {}, flags: {}, fail: {}, gate: null };
+  const repo = { on, head: "c1", commits: { c1: {} }, calls: [], links: new Set(), idents: new Set(), modes: {}, flags: {}, fail: {}, gate: null, nested: null };
   const answer = (cwd, args, word) => {
     const ok = (out) => ({ ok: true, code: 0, out, err: "" });
     if (repo.fail[word] > 0) {
@@ -156,6 +161,7 @@ function fakeRepo(on = null) {
     }
     if (args.includes("--show-toplevel")) {
       const folder = args[args.indexOf("-C") + 1];
+      if (repo.nested && (folder === repo.nested || folder.startsWith(`${repo.nested}/`))) return ok(`${repo.nested}\n`);
       return folder === "/repo" || folder.startsWith("/repo/") ? ok("/repo\n") : { ok: false, code: 128, out: "", err: "fatal: not a git repository (or any of the parent directories): .git" };
     }
     if (args.includes("HEAD^{commit}")) return repo.head ? ok(`${repo.head}\n`) : { ok: false, code: 1, out: "", err: "" };
@@ -164,7 +170,7 @@ function fakeRepo(on = null) {
       const commit = args[lsTree + 3], path = args[args.length - 1];
       const text = repo.commits[commit]?.[path];
       if (text === undefined) return ok("");
-      const size = typeof text === "number" ? text : Buffer.byteLength(text);
+      const size = text === null ? "BAD" : typeof text === "number" ? text : Buffer.byteLength(text);
       return ok(`100644 blob ${commit}-${path} ${size}\t${path}\0`);
     }
     if (args.includes("check-attr")) {
@@ -259,7 +265,7 @@ async function readDisk(view, text) {
   repo.commits.c1["a.js"] = "a\nb\nc\n";
   const host = paneHost(repo);
   const view = await open(host, "/repo/a.js", "a\nB\nc\n");
-  assert.deepEqual(repo.calls, ["toplevel", "head", "ls-tree", "check-attr", "cat-file", "ls-files", "diff-index"], "one read of each");
+  for (const word of ["toplevel", "head", "ls-tree", "cat-file", "ls-files", "diff-index"]) assert.equal(reads(repo, word), 1, `one read of ${word}`);
   assert.deepEqual(marksOf(view), [{ top: 0.25, height: 0.25, kind: "modified" }]);
 
   // The editor's body draws them beside the editor, and drawing reads no text.
@@ -763,7 +769,7 @@ for (const [what, put] of [["out of the index", (r) => { r.modes["a.js"] = "0000
   there.commits.c1["a.js"] = "a\nY\n";
   const host = paneHost(here, (on) => (on === "m" ? there : here).gitOf(on));
   const view = await open(host, "/repo/a.js", "a\nX\n");
-  const editor = view.content.editor;
+  let editor = view.content.editor;
   let place = { machine: "m", remote: true };
   view.place = () => place;
   putCaret(view, 2);
@@ -771,6 +777,8 @@ for (const [what, put] of [["out of the index", (r) => { r.modes["a.js"] = "0000
   await ring(0);
   assert.equal(editor.replaced, 0, "another machine: nothing put in");
   assert.equal(editor.text, "a\nX\n");
+  await readDisk(view, "a\nX\n");
+  editor = view.content.editor;
   putCaret(view, 2);
   await rollback(view);
   await ring(0);
@@ -940,8 +948,8 @@ for (const word of ["ls-files", "diff-index", "check-attr"]) {
   view.dispose(cx, false);
 }
 
-// A markdown tab showing its rendering draws no marks, so HEAD is not read every 10 s for it;
-// switched to its source, it is, and back to the rendering, not.
+// A markdown tab showing its rendering draws no marks, so git is asked nothing for it; switched to
+// its source, the file is read from HEAD, and HEAD every 10 s; back to the rendering, not.
 {
   reset();
   const repo = fakeRepo();
@@ -950,10 +958,518 @@ for (const word of ["ls-files", "diff-index", "check-attr"]) {
   assert.ok(view.content.editor, "the source's editor is kept");
   view.showChanges(true, cx);
   assert.equal(queued(POLL), 0, "the rendering: no HEAD reads");
+  assert.deepEqual(repo.calls, [], "the rendering: git is asked nothing");
   view.toggleRaw(cx);
+  await settle();
+  assert.equal(marksOf(view)?.length, 1, "the source: counted");
   assert.equal(queued(POLL), 1, "the source: HEAD read every 10 s");
   view.toggleRaw(cx);
   assert.equal(queued(POLL), 0, "the rendering again: none");
+  view.dispose(cx, false);
+}
+
+// The space moves to another machine: until the file has been read there, the editor holds the
+// text of the machine before, so no marks are drawn and the rollback key puts nothing in, however
+// often it is pressed. The read there brings them back, also when it finds the same text.
+for (const [what, disk] of [["another text", "a\nZ\n"], ["the same text", "a\nX\n"]]) {
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = "a\nb\n";
+  there.commits.c1["a.js"] = "a\nY\n";
+  const view = await open(paneHost(here, (on) => (on === "m" ? there : here).gitOf(on)), "/repo/a.js", "a\nX\n");
+  await readDisk(view, "a\nX\n");
+  assert.equal(marksOf(view)?.length, 1);
+  view.place = () => ({ machine: "m", remote: true });
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  view.read = async () => {
+    await gate;
+    return { content: { state: "code", text: disk, language: "js", bytes: disk.length }, probe: null, text: disk };
+  };
+  view.checkPlace(cx);
+  await settle();
+  await ring(0);
+  for (let i = 0; i < 2; i++) {
+    putCaret(view, 2);
+    await rollback(view);
+    await ring(0);
+  }
+  assert.equal(view.content.editor.text, "a\nX\n", `${what}: nothing put in before the read there`);
+  assert.equal(marksOf(view), null, `${what}: no marks of one machine's text against another's commit`);
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(view.content.editor.text, disk);
+  assert.equal(marksOf(view)?.length, 1, `${what}: read there, counted`);
+  putCaret(view, 2);
+  await rollback(view);
+  assert.equal(view.content.editor.text, "a\nY\n", `${what}: rolled back to that machine's commit`);
+  view.dispose(cx, false);
+}
+
+// A read still under way on the machine before when the space moves: its text is that machine's,
+// so the key still puts nothing in, and the read that follows on the new one starts from no
+// remembered size and time, as the other machine's file may have the same.
+{
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = "a\nb\n";
+  there.commits.c1["a.js"] = "a\nY\n";
+  const view = await open(paneHost(here, (on) => (on === "m" ? there : here).gitOf(on)), "/repo/a.js", "a\nX\n");
+  await readDisk(view, "a\nX\n");
+  const gates = [], knowns = [];
+  view.read = async (_file, known) => {
+    knowns.push(known);
+    await new Promise((resolve) => { gates.push(resolve); });
+    return { content: { state: "code", text: "a\nX\n", language: "js", bytes: 4 }, probe: { file: "/repo/a.js", bytes: 4, modified: 1 }, text: "a\nX\n" };
+  };
+  view.load(cx);
+  await settle();
+  view.place = () => ({ machine: "m", remote: true });
+  view.checkPlace(cx);
+  await settle();
+  gates.shift()();
+  await settle();
+  await ring(0);
+  assert.equal(knowns.length, 2, "read again on the new machine");
+  assert.equal(knowns[1], null, "nothing remembered of the other machine's file");
+  for (let i = 0; i < 2; i++) {
+    putCaret(view, 2);
+    await rollback(view);
+  }
+  assert.equal(view.content.editor.text, "a\nX\n", "the text is still the machine's before");
+  gates.shift()();
+  await settle();
+  await ring(0);
+  putCaret(view, 2);
+  await rollback(view);
+  assert.equal(view.content.editor.text, "a\nY\n", "read there: rolled back to its commit");
+  view.dispose(cx, false);
+}
+
+// The space moves to another machine while the file has unsaved edits, which stay in the editor. Of a
+// text that machine's disk differs from, they are not measured against its commit, and the rollback
+// key puts nothing in, until the disk's text is taken; of the same text, they are.
+for (const [what, disk, follows] of [["another text", "a\nZ\n", false], ["the same text", "a\nb\n", true]]) {
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = "a\nb\n";
+  there.commits.c1["a.js"] = "a\nY\n";
+  const view = await open(paneHost(here, (on) => (on === "m" ? there : here).gitOf(on)), "/repo/a.js", "a\nb\n");
+  await readDisk(view, "a\nb\n");
+  view.content.editor.text = "a\nX\n";
+  view.edited(view.content.editor, cx);
+  await ring(300);
+  assert.equal(marksOf(view)?.length, 1);
+  view.place = () => ({ machine: "m", remote: true });
+  view.read = async () => ({ content: { state: "code", text: disk, language: "js", bytes: disk.length }, probe: null, text: disk });
+  view.checkPlace(cx);
+  await settle();
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nX\n", `${what}: the edits stay`);
+  assert.equal(marksOf(view)?.length ?? 0, follows ? 1 : 0, `${what}: marks`);
+  putCaret(view, 2);
+  await rollback(view);
+  assert.equal(view.content.editor.text, follows ? "a\nY\n" : "a\nX\n", `${what}: the rollback key`);
+  if (!follows) {
+    view.discard(cx);
+    await settle();
+    await ring(0);
+    assert.equal(view.content.editor.text, disk);
+    putCaret(view, 2);
+    await rollback(view);
+    assert.equal(view.content.editor.text, "a\nY\n", "the disk's text taken: rolled back to that machine's commit");
+  }
+  view.dispose(cx, false);
+}
+
+// The space moves to another machine and back while the file is read there, and the text there is the
+// one typed here: that answer is not this disk's, and the unsaved edits stay.
+{
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = there.commits.c1["a.js"] = "a\nb\n";
+  const view = await open(paneHost(here, (on) => (on === "m" ? there : here).gitOf(on)), "/repo/a.js", "a\nb\n");
+  await readDisk(view, "a\nb\n");
+  view.content.editor.text = "a\nX\n";
+  view.edited(view.content.editor, cx);
+  const place = view.place, answers = ["a\nX\n", "a\nb\n"];
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  view.read = async () => {
+    const text = answers.shift();
+    await gate;
+    return { content: { state: "code", text, language: "js", bytes: text.length }, probe: null, text };
+  };
+  view.place = () => ({ machine: "m", remote: true });
+  view.load(cx);
+  view.place = place;
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(answers.length, 0, "read again here");
+  assert.equal(view.content.editor.text, "a\nX\n");
+  assert.equal(view.edits["/repo/a.js"]?.text, "a\nX\n");
+  view.dispose(cx, false);
+}
+
+// While the rollback key waits for its last answer, the file changes on disk and the host refuses
+// the read that follows, or the file's folder is gone: nothing is put in.
+for (const [what, path, word, change] of [
+  ["changed", "a.js", "HEAD^{commit}", (view) => { refusingTasks = true; view.changes.reread("/repo/a.js", cx); refusingTasks = false; view.changes.current(cx); }],
+  ["gone", "sub/a.js", "--show-toplevel", (_view, repo) => { repo.gone = true; }],
+]) {
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1[path] = "a\nb\n";
+  let held = null, go;
+  const gitOf = (on) => {
+    const git = repo.gitOf(on);
+    return {
+      read: async (cwd, args) => {
+        if (held && args.includes(word)) await held;
+        if (repo.gone && args.includes("--show-toplevel")) return { ok: false, code: 128, out: "", err: "fatal: not a git repository (or any of the parent directories): .git" };
+        return git.read(cwd, args);
+      },
+    };
+  };
+  const view = await open(paneHost(repo, gitOf), `/repo/${path}`, "a\nB\n");
+  held = new Promise((resolve) => { go = resolve; });
+  putCaret(view, 2);
+  await rollback(view);
+  change(view, repo);
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nB\n", what);
+  view.dispose(cx, false);
+}
+
+// Another file opened in the tab on the machine moved to, with unsaved edits of its own that the disk
+// there differs from: they are of that machine's text, and are measured against its commit.
+{
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = there.commits.c1["b.js"] = "a\nb\n";
+  const view = await open(paneHost(here, (on) => (on === "m" ? there : here).gitOf(on)), "/repo/a.js", "a\nb\n");
+  await readDisk(view, "a\nb\n");
+  view.place = () => ({ machine: "m", remote: true });
+  view.read = async () => ({ content: { state: "code", text: "a\nZ\n", language: "js", bytes: 4 }, probe: null, text: "a\nZ\n" });
+  view.file = "/repo/b.js";
+  view.receiveEdit("/repo/b.js", { disk: "a\nb\n", text: "a\nX\n" }, cx);
+  await settle();
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nX\n");
+  assert.equal(marksOf(view)?.length, 1);
+  view.dispose(cx, false);
+}
+
+// The folder watch's read comes before the move to another machine is noticed (checkPlace): it too
+// starts from nothing remembered of the machine before.
+{
+  reset();
+  const here = fakeRepo(), there = fakeRepo("m");
+  here.commits.c1["a.js"] = there.commits.c1["a.js"] = "a\nb\n";
+  const view = await open(paneHost(here, (on) => (on === "m" ? there : here).gitOf(on)), "/repo/a.js", "a\nb\n");
+  await readDisk(view, "a\nb\n");
+  const knowns = [], probe = { file: "/repo/a.js", bytes: 4, modified: 1 };
+  view.read = async (_file, known) => {
+    knowns.push(known);
+    return { content: { state: "code", text: "a\nb\n", language: "js", bytes: 4 }, probe, text: "a\nb\n" };
+  };
+  for (const machine of [null, null, "m"]) {
+    if (machine) view.place = () => ({ machine, remote: true });
+    view.load(cx);
+    await settle();
+  }
+  assert.deepEqual(knowns, [null, probe, null]);
+  view.dispose(cx, false);
+}
+
+// A commit made while the rollback key asks which repository the file is in: HEAD is read after
+// that, so the line the commit holds stays.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  let held = null, go;
+  const gitOf = (on) => {
+    const git = repo.gitOf(on);
+    return {
+      read: async (cwd, args) => {
+        const answer = await git.read(cwd, args);
+        if (held && args.includes("--show-toplevel")) await held;
+        return answer;
+      },
+    };
+  };
+  const view = await open(paneHost(repo, gitOf), "/repo/a.js", "a\nB\n");
+  held = new Promise((resolve) => { go = resolve; });
+  putCaret(view, 2);
+  await rollback(view);
+  repo.commits.c2 = { "a.js": "a\nB\n" };
+  repo.head = "c2";
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nB\n");
+  view.dispose(cx, false);
+}
+
+// A partial clone that lacks the file's blob: no marks, and they come at the next read of HEAD once
+// some other git has fetched it.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = null;
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  view.showChanges(true, cx);
+  assert.equal(marksOf(view), null);
+  repo.commits.c1["a.js"] = "a\nb\n";
+  await ring(POLL);
+  await ring(0);
+  assert.equal(marksOf(view)?.length, 1);
+  view.dispose(cx, false);
+}
+
+// The file's folder becomes a repository of its own, the file still in the index of the repository
+// around it or taken out of it: the rollback key puts nothing in from the commit of that
+// repository, and the file is followed in the new one.
+for (const indexed of [true, false]) {
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["sub/a.js"] = "a\nouter\n";
+  repo.commits.c1["a.js"] = "a\ninner\n";
+  const view = await open(paneHost(repo), "/repo/sub/a.js", "a\nB\n");
+  assert.equal(marksOf(view)?.length, 1);
+  repo.nested = "/repo/sub";
+  if (!indexed) repo.flags["sub/a.js"] = "?";
+  putCaret(view, 2);
+  await rollback(view);
+  await ring(0);
+  assert.equal(view.content.editor.text, "a\nB\n", "nothing put in from the outer repository");
+  assert.equal(marksOf(view)?.length, 1, "counted against the new repository's commit");
+  putCaret(view, 2);
+  await rollback(view);
+  assert.equal(view.content.editor.text, "a\ninner\n", "the next press: the new repository's line");
+  view.dispose(cx, false);
+}
+
+// HEAD moved, and the host refused the task that reads the file from it: the next read of HEAD
+// tells again, though it names the same commit.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  let refuse = false;
+  const gitOf = (on) => {
+    const git = repo.gitOf(on);
+    return { read: async (cwd, args) => { if (refuse && args.includes("HEAD^{commit}")) refusingTasks = true; return git.read(cwd, args); } };
+  };
+  const host = paneHost(repo, gitOf);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  repo.commits.c2 = { "a.js": "a\nB\n" };
+  repo.head = "c2";
+  refuse = true;
+  await host.heads.poke(null, cx);
+  refuse = refusingTasks = false;
+  assert.equal(marksOf(view)?.length, 1, "refused: still the marks of the commit before");
+  await host.heads.poke(null, cx);
+  await ring(0);
+  assert.deepEqual(marksOf(view), [], "the next read of HEAD: counted against the new commit");
+  view.dispose(cx, false);
+}
+
+// The file is read from disk changed while its first read from HEAD is under way, and the host
+// refuses the task that would read HEAD's again: the read under way still brings the marks, and
+// the next read of HEAD makes the refused one.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  const gitOf = (on) => {
+    const git = repo.gitOf(on);
+    return { read: async (cwd, args) => { if (args.includes("ls-tree")) await gate; return git.read(cwd, args); } };
+  };
+  const host = paneHost(repo, gitOf);
+  const view = await open(host, "/repo/a.js", "a\nB\n");
+  view.draftState = "read";
+  view.loadedFile = view.file;
+  view.read = async () => {
+    refusingTasks = true;
+    return { content: { state: "code", text: "a\nC\n", language: "js", bytes: 4 }, probe: null, text: "a\nC\n" };
+  };
+  view.load(cx);
+  await settle();
+  refusingTasks = false;
+  go();
+  await settle();
+  await ring(0);
+  assert.equal(marksOf(view)?.length, 1, "the read under way: counted");
+  const before = reads(repo, "cat-file");
+  await host.heads.poke(null, cx);
+  await ring(0);
+  assert.equal(reads(repo, "cat-file"), before + 1, "the refused read made at the next read of HEAD");
+  view.dispose(cx, false);
+}
+
+// `view` reads its file from `real`, a file on this disk, with the probe and the read it makes of
+// any; look() is one read, as the folder watch's.
+function onDisk(view, real) {
+  const access = {
+    machine: null, remote: false,
+    run: async (command, args) => {
+      const r = spawnSync(command, [...args.slice(0, -1), real], { encoding: "utf8" });
+      return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+    },
+    read: async () => (existsSync(real) ? readFileSync(real, "utf8") : null),
+  };
+  view.access = () => access;
+  view.listed = async () => null;
+  view.draftState = "read";
+  view.loadedFile = view.file;
+}
+const look = async (view) => {
+  view.load(cx);
+  await settle();
+  await ring(0);
+};
+// A file last written long enough ago for its size and time to be remembered.
+const putOld = (path, text) => { writeFileSync(path, text); utimesSync(path, 1000, 1000); };
+
+// The file on disk turns into a link to the same text, as a move and a link do, its size and time
+// the same too: its marks go. The link turned back into a file with that text: they come back.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const dir = tempDir("workbench-change-wiring-"), real = join(dir, "a.js"), target = join(dir, "target.js");
+  putOld(real, "a\nB\n");
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  onDisk(view, real);
+  await look(view);
+  assert.equal(marksOf(view)?.length, 1);
+  const calls = repo.calls.length;
+  await look(view);
+  assert.equal(repo.calls.length, calls, "a file as it was: git is asked nothing");
+  renameSync(real, target);
+  symlinkSync(target, real);
+  repo.links.add("a.js");
+  await look(view);
+  assert.equal(marksOf(view), null, "turned into a link: no marks");
+  unlinkSync(real);
+  renameSync(target, real);
+  repo.links.delete("a.js");
+  await look(view);
+  assert.equal(marksOf(view)?.length, 1, "a file again: marks");
+  view.dispose(cx, false);
+}
+
+// A file with unsaved edits deleted from disk: its marks go, git asked once however often the disk
+// is read, and they come back with the file.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const real = join(tempDir("workbench-change-wiring-"), "a.js");
+  putOld(real, "a\nb\n");
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nb\n");
+  onDisk(view, real);
+  await look(view);
+  view.content.editor.text = "a\nB\n";
+  view.edited(view.content.editor, cx);
+  await ring(300);
+  assert.equal(marksOf(view)?.length, 1);
+  unlinkSync(real);
+  repo.modes["a.js"] = "000000";
+  await look(view);
+  assert.equal(view.content.editor.text, "a\nB\n", "the edits stay");
+  assert.equal(marksOf(view), null, "deleted: no marks");
+  const calls = repo.calls.length;
+  await look(view);
+  assert.equal(repo.calls.length, calls, "still deleted: git is asked nothing");
+  putOld(real, "a\nb\n");
+  delete repo.modes["a.js"];
+  await look(view);
+  assert.equal(marksOf(view)?.length, 1, "back: marks");
+  view.dispose(cx, false);
+}
+
+// The shown file gives way to a notice (deleted, or no longer readable): nothing draws marks, so
+// HEAD is not read every 10 s for it.
+for (const [what, spoil] of [["deleted", (path) => unlinkSync(path)], ["unreadable", (path) => chmodSync(path, 0o000)]]) {
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const real = join(tempDir("workbench-change-wiring-"), "a.js");
+  putOld(real, "a\nB\n");
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  onDisk(view, real);
+  await look(view);
+  view.showChanges(true, cx);
+  assert.equal(queued(POLL), 1, "shown: HEAD read every 10 s");
+  spoil(real);
+  await look(view);
+  assert.ok(!view.content.editor, `${what}: a notice`);
+  assert.equal(queued(POLL), 0, `${what}: HEAD is read for nobody`);
+  view.dispose(cx, false);
+}
+
+// A checkbox pressed in the rendering changes the source's text with no change event: the source
+// shown again is counted with it.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.md"] = "- [ ] a\n- [ ] b\n";
+  const view = await open(paneHost(repo), "/repo/a.md", "- [ ] a\n- [ ] b\n", "markdown");
+  view.showChanges(true, cx);
+  view.toggleRaw(cx);
+  await settle();
+  assert.deepEqual(marksOf(view), []);
+  view.toggleRaw(cx);
+  view.toggleCheckbox(0, cx);
+  await settle();
+  assert.equal(view.content.editor.text, "- [x] a\n- [ ] b\n");
+  view.toggleRaw(cx);
+  await settle();
+  assert.equal(marksOf(view)?.length, 1, "the pressed line is marked");
+  view.dispose(cx, false);
+}
+
+// The rollback key with the keyboard in the find bar's field: an action goes from there out to the
+// first element that names it. It puts nothing into the file, while the find keys still work there.
+{
+  reset();
+  const repo = fakeRepo();
+  repo.commits.c1["a.js"] = "a\nb\n";
+  const view = await open(paneHost(repo), "/repo/a.js", "a\nB\n");
+  press(view, "find");
+  putCaret(view, 2);
+  const pathTo = (node, holds) => {
+    if (!node) return null;
+    if (holds(node)) return [node];
+    for (const kid of node.kids ?? []) {
+      const path = pathTo(kid?.node, holds);
+      if (path) return [...path, node];
+    }
+    return null;
+  };
+  const dispatch = async (name) => {
+    const path = pathTo(view.render(cx).node, (node) => node.kind === "input" && node.state === view.find.input);
+    assert.ok(path, "the find field is drawn");
+    path.find((node) => node.actions[EDITOR_ACTIONS[name]]).actions[EDITOR_ACTIONS[name]](null, cx);
+    await settle();
+    await ring(0);
+  };
+  await dispatch("rollbackLines");
+  assert.equal(view.content.editor.text, "a\nB\n", "from the find field: nothing put in");
+  await dispatch("closeFind");
+  assert.equal(view.find, null, "Esc from the find field closes the bar");
+  putCaret(view, 2);
+  await rollback(view);
+  assert.equal(view.content.editor.text, "a\nb\n", "from the editor: rolled back");
   view.dispose(cx, false);
 }
 

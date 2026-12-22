@@ -228,14 +228,16 @@ export function waitsForRead(reading, file) {
 export function settledProbe(file, probe, now) {
   if (!probe?.found || !probe.readable) return null;
   if (now - probe.modified < 2) return null;
-  return { file, bytes: probe.bytes, modified: probe.modified };
+  return { file, bytes: probe.bytes, modified: probe.modified, ...(probe.link ? { link: true } : {}) };
 }
 
 // Whether the file is as it was at the last read (`last` is what settledProbe gave), so its
-// text need not be read again.
+// text need not be read again. A file turned into a link to its text, moved there, has the same
+// size and time.
 export function sameProbe(last, file, probe) {
   return Boolean(last && probe?.found && probe.readable)
-    && last.file === file && last.bytes === probe.bytes && last.modified === probe.modified;
+    && last.file === file && last.bytes === probe.bytes && last.modified === probe.modified
+    && Boolean(last.link) === Boolean(probe.link);
 }
 
 // What a finished read does to the content on screen:

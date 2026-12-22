@@ -310,6 +310,11 @@ export class FileView {
     this.marked = null;
     // What the last read was on: its file access, or UNLISTED (checkPlace).
     this.readOn = null;
+    // The file access of the machine whose text is shown, or is what the unsaved edits shown are
+    // of; null before the file's first read (onTrack). And what the last read found at the path:
+    // "file", "link" (to a file) or "gone", null before the first.
+    this.textOn = null;
+    this.foundOnDisk = null;
     // Another machine's home folder once it answered, as { access, folder } (headerHome), and
     // the access being asked.
     this.homeFor = null;
@@ -475,19 +480,21 @@ export class FileView {
   }
 
   // The change marks follow the text shown now (change-track.js), the editor's or the code
-  // rows': the file it shows is followed once an editor or rows are up, on the machine the space
-  // shows, and counted at once. The rows' marks are of the lines they draw. A space not listed
-  // shows none, as the marks are of a machine.
+  // rows': the file it shows is followed once an editor or rows show, on the machine the space
+  // shows, and counted at once. A rendering, which keeps its source's editor, draws no marks and
+  // starts no read of git. The rows' marks are of the lines they draw. A space not listed shows
+  // none, as the marks are of a machine.
   countChanges(cx) {
     const track = this.changes;
     if (!track || this.gone) return;
     const content = this.content;
     const rows = content.rows && this.rows ? this.rows : null;
+    const editor = this.findEditor();
     const place = this.place();
-    if ((content.editor || rows) && content.file && !place.unlisted) track.follow(content.file, place.machine ?? null, cx);
+    if ((editor || rows) && content.file && !place.unlisted) track.follow(content.file, place.machine ?? null, cx);
     const followed = content.file === track.file && this.onTrack(track);
     this.aimChanges(cx);
-    if (content.editor && followed) track.count(content.editor.value());
+    if (editor && followed) track.count(editor.value());
     else if (rows && followed && typeof rows.text === "string") track.count(rows.text, rows.lines.length);
     else track.count(null);
     this.redraw(cx);
@@ -512,10 +519,14 @@ export class FileView {
     return track.ranges ? { editor, text, ranges: track.ranges, base: track.base } : null;
   }
 
-  // Whether the space shows, listed, the machine `track`'s marks were read on.
+  // Whether the space shows, listed, the machine `track`'s marks were read on, and the text shown
+  // was read there too: after a move to another machine the editor holds the text of the one
+  // before until the read there ends, or for as long as it has unsaved edits the disk there differs
+  // from, and that text is not to be measured against this one's commit.
   onTrack(track) {
     const place = this.place();
-    return !place.unlisted && (place.machine ?? null) === track.on;
+    if (place.unlisted || (place.machine ?? null) !== track.on) return false;
+    return this.textOn === null || this.textOn === this.access();
   }
 
   // The next or the previous change key: the caret goes before the first line of the changed
@@ -640,7 +651,11 @@ export class FileView {
     }
     // The watch reads the shown file again every few seconds: only a newly opened file
     // shows "loading", and a read that finds nothing new leaves the screen alone.
-    if (opened) this.setContent({ state: "loading" }, cx);
+    if (opened) {
+      this.textOn = null;
+      this.foundOnDisk = null;
+      this.setContent({ state: "loading" }, cx);
+    }
     // A space not listed yet may be another machine's, so nothing is read until it is listed
     // (checkPlace reads then); a read under way is left behind.
     if (this.place().unlisted) {
@@ -657,16 +672,18 @@ export class FileView {
     const turn = ++this.reads;
     this.reading = file;
     this.again = false;
-    this.readOn = this.access();
-    this.learnHome(this.readOn, cx);
+    const access = this.access();
+    // Another machine's file may have the same size and time.
+    if (access !== this.readOn) this.probed = null;
+    this.readOn = access;
+    this.learnHome(access, cx);
     cx.spawn(async (cx) => {
       let result;
       try {
-        result = await this.read(file, probeFor({ opened, state: this.draftState, probed: this.probed }));
+        result = await this.read(file, probeFor({ opened, state: this.draftState, probed: this.probed }), access);
       } catch (error) {
         // Another machine may refuse because it is out of reach or is a Windows machine,
         // which says so instead of "can't read" (remote-results.js).
-        const access = this.access();
         const content = access.remote ? failedContentOf(failureOf(error), access.machine) : { state: "unreadable" };
         result = { content, probe: null };
       }
@@ -680,6 +697,12 @@ export class FileView {
       // Another file was opened meanwhile, and its own read is under way; or the tab closed.
       if (turn !== this.reads || this.gone) return;
       this.reading = null;
+      // The space shows another machine, or is no longer listed: this answer is of neither the
+      // file shown nor its unsaved edits, which it could take for saved.
+      if (this.place().unlisted || access !== this.access()) {
+        this.load(cx);
+        return;
+      }
       this.probed = result.probe;
       const looked = draft ? this.revive(file, draft, result.text, cx) : false;
       // A file with unsaved edits is not read again over them: a changed or deleted file
@@ -692,11 +715,21 @@ export class FileView {
       const content = read.step === "keep"
         ? editedContentOf(file, result.content, editedViewOf(file, this.groups), this.edits[file]?.disk)
         : result.content;
+      // Edits of the text of the machine before stay its, unless the disk here holds the same.
+      const from = this.textOn, edit = this.edits[file];
+      if (result.text !== undefined && (from === null || !edit || edit.disk === result.text)) this.textOn = access;
+      const moved = from !== null && this.textOn !== from;
       if (result.content === null || read.step === "show" || !shown) this.apply(file, content, cx);
       else this.redraw(cx);
-      // A file whose text on disk changed may have turned into a link, or back (change-track.js
-      // reread). The same text counts the same, and the rollback key checks the file's kind anyway.
-      if (typeof result.text === "string" && result.text !== before) this.changes?.reread(file, cx);
+      // The marks wait for the first text of the machine moved to (onTrack), and one that is the
+      // same leaves the editor as it is.
+      if (moved) this.countChanges(cx);
+      // A file whose text on disk changed may have turned into a link, or back, as may one with
+      // the same text; a file gone from disk has no marks (change-track.js reread).
+      const was = this.foundOnDisk;
+      if (result.text !== undefined) this.foundOnDisk = result.text === null ? "gone" : result.link ? "link" : "file";
+      const turned = was !== null && this.foundOnDisk !== was;
+      if (turned || (typeof result.text === "string" && result.text !== before)) this.changes?.reread(file, cx);
       // The disk may have caught up with the edits (another pane saved the same text).
       this.draftFollows(cx);
       if (this.again) this.load(cx);
@@ -1117,6 +1150,7 @@ export class FileView {
     this.fill(next, body);
     if (later && next.editor) return;
     if (next.editor || next.rows) this.countChanges(cx);
+    else this.aimChanges(cx);
     this.aimNow(cx);
   }
 
@@ -1220,14 +1254,14 @@ export class FileView {
     this.ensurePreview(cx);
   }
 
-  // What to show for a file, as { content, probe, text }: the view's content or the state of a
-  // notice, what to remember of the file's size and time for the next read, and the text found
-  // on disk (null: the file is gone; undefined: not read). The size is asked first, so a file
-  // too large to draw is never read. `known` is what the last read remembered: text that still
-  // has that size and time is not read again (content: null).
-  async read(file, known) {
+  // What to show for a file, as { content, probe, text, link }: the view's content or the state of
+  // a notice, what to remember of the file's size and time for the next read, the text found
+  // on disk (null: the file is gone; undefined: not read), and whether that text was read through
+  // a symbolic link. The size is asked first, so a file too large to draw is never read. `known`
+  // is what the last read remembered: text that still has that size and time is not read again
+  // (content: null). `access`: the machine's to read it on.
+  async read(file, known, access) {
     const listed = viewOf(file, await this.listed());
-    const access = this.access();
     if (access.remote && unavailable(machines(), access.machine)) {
       return { content: failedContentOf("unreachable", access.machine), probe: null };
     }
@@ -1244,10 +1278,10 @@ export class FileView {
       // An svg with nothing in it yet has no picture to copy, only its source to write in.
       if (blankSvg(file, probe)) {
         const text = await access.read(file);
-        return { content: text === null ? { state: "missing" } : sourceOnlySvg(text), probe: null, text };
+        return { content: text === null ? { state: "missing" } : sourceOnlySvg(text), probe: null, text, link: probe.link };
       }
       const content = await this.readImage(access, file, probe);
-      return { content, probe: null, text: content.text };
+      return { content, probe: null, text: content.text, link: probe.link };
     }
     if (sameProbe(known, file, probe)) return { content: null, probe: known };
     const remembered = settledProbe(file, probe, Math.floor(Date.now() / 1000));
@@ -1259,7 +1293,7 @@ export class FileView {
     const content = contentOf(file, text, found);
     // Its size on disk picks the tab's body (views.js bodyOf).
     if (editorOf(content.state)) content.bytes = probe.bytes;
-    return { content, probe: remembered, text };
+    return { content, probe: remembered, text, link: probe.link };
   }
 
   // This viewer's machine (machine.js), asked again at each use: a viewer that starts before
@@ -2308,7 +2342,8 @@ export class FileView {
     if (!this.raw && !this.find) this.focus.focus();
     // An svg edited in the source is drawn from its edited text.
     this.ensurePreview(cx);
-    this.aimChanges(cx);
+    // Counted now: a checkbox pressed in the rendering changed the source with no change event.
+    this.countChanges(cx);
     this.redraw(cx);
   }
 
@@ -2644,11 +2679,12 @@ export class FileView {
     const root = v_flex().id("side-viewer").size_full().min_h(0).bg(t.background).text_color(t.foreground)
       .key_context(EDITOR_CONTEXT).track_focus(this.focus).on_key_down((event, cx) => this.keyDown(event, cx));
     // No handler passes its action on (editor-keys.js keyStep). Enter and shift-Enter in the
-    // find bar are the input's submit (openFind).
+    // find bar are the input's submit (openFind). The find bar keeps the rollback key pressed in
+    // its fields: it would change the file's lines while the person types elsewhere.
     return Object.values(EDITOR_ACTIONS).reduce((el, action) => el.on_action(action, (_event, cx) => this.keyAction(action, cx)), root)
       .child(renderHeader(t, this.header(tr)))
       .when(this.orphanShown(), (el) => el.child(this.renderOrphan(t, tr)))
-      .when(Boolean(this.find), (el) => el.child(renderFindBar(t, this.findBar(tr), tr)))
+      .when(Boolean(this.find), (el) => el.child(renderFindBar(t, this.findBar(tr), tr).on_action(EDITOR_ACTIONS.rollbackLines, () => {})))
       .child(this.renderBody(t, tr, cx));
   }
 }
