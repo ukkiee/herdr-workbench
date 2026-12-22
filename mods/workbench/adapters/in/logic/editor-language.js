@@ -8,6 +8,8 @@
 // where the two languages share them. Formats with no close syntax (Vim script, Nix, Pug,
 // Stylus, yarn.lock) stay plain: a borrowed one would paint most of the text wrong.
 
+import { colorBytesOf } from "../../../core/domain/views.js";
+
 // editorLanguage(name) → a file extension the editor knows when this file has (or borrows)
 // a syntax, else the file's own extension ("txt" without one), which shows as plain text.
 // `name` may be a path; only its last part counts.
@@ -18,6 +20,14 @@ export function editorLanguage(name) {
   for (const [pattern, language] of PATTERNS) if (pattern.test(lower)) return language;
   const ext = base.includes(".") ? lower.slice(lower.lastIndexOf(".") + 1) : "txt";
   return EXT[ext] ?? ext;
+}
+
+// colorsFor(name, text, limit) → editorLanguage(name), or "txt" (no colors) for a text of at most
+// `limit` characters whose long words would take longer to color than `limit` bytes of ordinary
+// code (views.js colorBytesOf).
+export function colorsFor(name, text, limit) {
+  const language = editorLanguage(name);
+  return text.length <= limit && colorBytesOf(text, text.length, language, limit) > limit ? "txt" : language;
 }
 
 // Whole names, lower-cased.

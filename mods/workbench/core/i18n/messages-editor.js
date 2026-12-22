@@ -5,8 +5,10 @@
 
 export const en = {
   "editor.rows.note": "Large file preview: shown without the editor",
+  "editor.rows.words": "Very long words: previewed without the editor",
   "editor.rows.edit": "Edit",
   "editor.plain.note": "Large file: shown without colors",
+  "editor.plain.words": "Very long words: shown without colors",
   "editor.plain.colors": "Turn on colors",
   "editor.popup.diff": "Show Diff",
   "editor.menu.close": "Close Tab",
@@ -38,8 +40,10 @@ export const en = {
 
 export const ko = {
   "editor.rows.note": "큰 파일 미리보기: 편집기 없이 보입니다",
+  "editor.rows.words": "아주 긴 낱말이 있어 편집기 없이 미리 봅니다",
   "editor.rows.edit": "편집",
   "editor.plain.note": "큰 파일: 색 없이 보입니다",
+  "editor.plain.words": "아주 긴 낱말이 많아 색 없이 보입니다",
   "editor.plain.colors": "색 켜기",
   "editor.popup.diff": "Diff 표시",
   "editor.menu.close": "탭 닫기",

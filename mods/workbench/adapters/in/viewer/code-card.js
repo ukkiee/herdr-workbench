@@ -17,6 +17,7 @@
 import { div, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, Editor } from "gpui-base";
 import { parseMarkdown } from "../../../core/domain/markdown-blocks.js";
+import { colorBytesOf, COLOR_BYTES } from "../../../core/domain/views.js";
 import { codeLanguageOf, wrappedRows, editorRows, cardFill } from "../logic/code-blocks.js";
 import { editorsFor, cardPlan } from "../logic/card-pool.js";
 import { ASSETS } from "../../../core/ports/mod-name.js";
@@ -70,7 +71,7 @@ export class CodeCards {
   // released. `syntax` is the code view's colors, `font` the code font or null. Returns
   // whether any card changed, so the caller can redraw.
   prepare(text, { syntax, font, spare = false }) {
-    const blocks = text ? codeBlocksOf(this.parse(text).blocks).map((block) => ({ block, lang: block.lang, text: block.text, language: codeLanguageOf(block.lang).language })) : [];
+    const blocks = text ? codeBlocksOf(this.parse(text).blocks).map((block) => ({ block, lang: block.lang, text: block.text, language: colorsIn(block) })) : [];
     const look = JSON.stringify([syntax, font ?? null]);
     let changed = false;
     if (look !== this.look) {
@@ -128,6 +129,13 @@ export class CodeCards {
       return this.cards[at];
     };
   }
+}
+
+// The language a card's editor colors `block` in, or null: none for plain text, nor for code whose
+// long words would hold every mod for as long as a large file's colors (views.js colorBytesOf).
+function colorsIn(block) {
+  const { language } = codeLanguageOf(block.lang);
+  return colorBytesOf(block.text, block.text.length, language) > COLOR_BYTES && block.text.length <= COLOR_BYTES ? null : language;
 }
 
 // EditorState.new's options for a card's editor of `block`, in `language` (codeLanguageOf's).

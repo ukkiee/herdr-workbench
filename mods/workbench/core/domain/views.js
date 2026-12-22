@@ -269,7 +269,34 @@ export function refreshOf(shown, next) {
 export const PREVIEW_BYTES = 15 * 1024;
 export const COLOR_BYTES = 100 * 1024;
 
-// The body a tab draws for content of `state` that is `bytes` long on disk:
+// A long unbroken word costs JavaScript's coloring by the square of its length, up to
+// WORD_CAP characters: 0.16 ms for 32 of them, as any code of that size, and about 160 ms for
+// 1,000 (docs/herdr-mod-platform.md). A hundred lines of such words are less than COLOR_BYTES
+// and hold the thread for some 15 seconds.
+const LONG_WORD = /(?<![\w$\u0080-\uffff])[\w$\u0080-\uffff]{100,}/g;
+const WORD_CAP = 1000, SAME_COST = 32;
+const SCRIPT = /<script\b[^>]*>([\s\S]*?)(?:<\/script|$)/gi;
+
+// The JavaScript in `text`: all of it, an HTML page's scripts, or null in another language.
+function scriptOf(text, language) {
+  if (language === "javascript" || language === "js") return text;
+  return language === "html" ? Array.from(text.matchAll(SCRIPT), (one) => one[1]).join("\n") : null;
+}
+
+// The size of ordinary code that takes as long to color as `text`, `bytes` long on disk, in the
+// editor's `language`: what a screen holds to its color limit. More than `bytes` only with long
+// words in JavaScript, an HTML page's included: no other grammar is that slow in them. Text past
+// `limit` isn't looked into.
+export function colorBytesOf(text, bytes, language, limit = COLOR_BYTES) {
+  const script = bytes > limit ? null : scriptOf(text ?? "", language);
+  if (!script) return bytes;
+  let more = 0;
+  for (const [word] of script.matchAll(LONG_WORD)) more += Math.min(word.length, WORD_CAP) ** 2 / SAME_COST;
+  return bytes + Math.round(more);
+}
+
+// The body a tab draws for content of `state` that is `bytes` long, by what it costs to color
+// (colorBytesOf):
 //   "editor"        the editor with the file's language (also the markdown and svg sources)
 //   "rows"          code rows, no editor: the preview tab's code past PREVIEW_BYTES
 //   "plain-editor"  the editor without a language: a pinned tab's code past COLOR_BYTES

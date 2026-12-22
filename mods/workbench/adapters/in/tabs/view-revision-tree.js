@@ -16,7 +16,7 @@ import { buildRows } from "../../../core/domain/tree.js";
 import { openSpaceTab } from "../shared/space-tabs.js";
 import { readRevisionFile } from "../../../core/app/git-compare.js";
 import { revisionTree } from "../../../core/app/git-revision.js";
-import { editorLanguage } from "../logic/editor-language.js";
+import { colorsFor } from "../logic/editor-language.js";
 import { en, ko } from "../../../core/i18n/messages-revision.js";
 
 const SHORT = 7;
@@ -113,9 +113,9 @@ export default class RevisionTree {
       if (text !== null) {
         const t = theme();
         this.cut = text.length > PREVIEW_CHARS;
+        const value = this.cut ? text.slice(0, PREVIEW_CHARS) : text;
         this.code = EditorState.new({
-          language: editorLanguage(this.file.path), readonly: true,
-          value: this.cut ? text.slice(0, PREVIEW_CHARS) : text,
+          language: colorsFor(this.file.path, value, PREVIEW_CHARS), readonly: true, value,
           font_family: settings().font_family, font_size: 12,
           syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 },
         });
