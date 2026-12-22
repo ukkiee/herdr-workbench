@@ -29,10 +29,14 @@ export const homeOn = (on) => accessOf(on).home().catch(() => null);
 // answer, on this computer: { ran, notices }, each notice also given to report as it comes. The
 // checkout's branch and the repository's name are read here first (git-worktree.js setupFacts),
 // with the serving copy's clock (clock: its wait) so a git that never answers is given up on.
+// The same clock ends a step while a long output is read; without one it is read in one step.
 export async function worktreeSetup(made, report, clock) {
+  const pause = () => new Promise((resolve) => {
+    try { if (clock) clock(0, resolve); else resolve(); } catch { resolve(); }
+  });
   const { worktree, label } = await setupFacts(makeGit(exec, null, { wait: clock }), made);
   return runWorktreeSetup({
-    exec, read: readTextFile, hide: hideCredentials, worktree, label, report,
+    exec, read: readTextFile, hide: hideCredentials, worktree, label, report, pause,
     windows: hostWindow()?.platform === "windows", home: home(),
   });
 }

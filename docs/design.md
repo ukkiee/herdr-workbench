@@ -1084,19 +1084,25 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   곧바로 HEAD 역사의 뿌리 커밋으로 되돌려 세운다. 지운 커밋은 그 reflog에만 남아서
   `git log --all`, 브랜치 목록, 태그 목록에 나오지 않는다. 기록하지 못하면 지우지 않는다. 기록은
   저장소 안에 있으므로 다른 worktree와 그 저장소를 연 다른 Herdr에서도 같은 목록이 보인다.
+- **지우기의 실패 답은 결과가 아니다**(`deleteBranch`). git은 지웠는데 답만 사라질 수 있어, 실패면 그
+  브랜치 ref를 다시 읽는다. 없으면 여느 삭제처럼 `deleted`를 돌려줘 Restore 알림이 이 브랜치를 가리킨다.
+  있으면 git의 실패 그대로다. 다시 읽기도 실패하면 git의 실패에 `changed`와 기록한 것(`deleted`)을 붙여
+  화면들이 저장소를 다시 읽는다.
 - **다른 worktree가 체크아웃한 브랜치는 기록하기 전에 거부한다**(`for-each-ref`의
   `%(worktreepath)`, git 2.23 이상). git이 `branch -D`를 거부할 브랜치를 기록해 두면, 그 브랜치가
   움직였을 때 지운 적 없는 브랜치가 목록에 나오기 때문이다. 화면은 이 거부를 띠 대신 Delete Branch
   대화상자의 worktree 질문으로 바꾼다.
 - **그 worktree는 지우지 않고 분리된 HEAD로 바꾼 뒤 브랜치만 지운다**(`git-worktree-detach.js`).
-  그 worktree의 HEAD만 지금 커밋으로 떼어(`update-ref`), 바뀐 파일·staged 변경·추적 안 한 파일과
+  그 worktree의 HEAD만 지금 커밋으로 떼어(`git -C <path> update-ref`), 바뀐 파일·staged 변경·추적 안 한 파일과
   준비된 커밋 메시지(`merge --squash` 뒤의 `SQUASH_MSG`)가 그대로 남는다. worktree 폴더를 치우는 일은 Herdr의 worktree 제거가 맡는다. 폴더를 지우면
   status에 안 보이는 것(색인 표시, 무시 폴더 안의 다른 저장소, 진행 중 작업의 autostash)까지 되돌릴 수
   없게 사라지는데, 그것을 다 찾아 거부하는 검사는 끝이 없기 때문이다.
 - **묻기 전에 쓰기 없이 다 읽고, 질문은 하나다.** `worktree list --porcelain -z`로
   `refs/heads/<name>`을 가진 worktree(줄바꿈 든 경로도 그대로), 그 폴더에서 `git -C <path> rev-parse
-  --path-format=absolute --git-common-dir --symbolic-full-name HEAD`(공통 git 폴더가 요청한 저장소와
+  --path-format=absolute --git-common-dir --absolute-git-dir --symbolic-full-name HEAD`(공통 git 폴더가 요청한 저장소와
   같고 HEAD가 그 브랜치인지: 링크 연결이 끊긴 폴더에서 바깥 저장소를 분리하지 않게), 병합 안 된 커밋 수.
+  쓰기도 그 폴더에서 한다(`inFolder`): git 폴더를 `--git-dir`로 주면 git은 자기를 시작한 폴더를 worktree로 보고,
+  상대 경로인 `core.hooksPath`의 훅을 건너뛴다.
   질문은 본문과, 병합 안 된 커밋이 있으면 그 한 줄(복원 기록이 남는다), 버튼은 Detach and Delete 하나다.
 - **거부는 띠로만, 이유와 함께**: 같은 브랜치를 둔 worktree가 둘 이상(하나를 떼어도 브랜치를 못
   지운다), 폴더가 없음(`branches.worktreeMissing`)과 들어갈 수 없음(`branches.worktreeUnreachable`,
@@ -1129,6 +1135,14 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   `symref-update`는 git 2.46부터라 더 낮은 git은 그 줄에서 멈추고 아무것도 바꾸지 않는다
   (`branches.detachNeedsGit`). 답이 어떻든 HEAD를 다시 읽는다: 분리돼 있으면 그대로 가고, mod의 ref에
   있으면 브랜치로 되돌리고, 다른 브랜치면 `branches.worktreeMoved`다.
+- **git의 확실한 거절과 사라진 답을 가른다**(`detachHead`의 `done`). `update-ref --stdin`은 끝낸 트랜잭션마다
+  `commit: ok`를 적고, 거절하면 128로 끝난다. 떼는 트랜잭션 전에 거절됐는데 HEAD가 분리돼 있으면 다른
+  클라이언트가 뗀 것이라 브랜치를 지우지 않고 `branches.worktreeMoved`로 멈춘다. 128이 아닌 실패는 git이 무엇을
+  했는지 말해 주지 않으므로 다시 읽은 HEAD를 믿는다.
+- **분리가 어디서 끝났는지 모르거나 되돌리지 못하면 그렇게 알린다.** 되돌린 뒤에도 HEAD가 mod의 ref에 있으면
+  되돌리는 법과 함께 `branches.detachStuck`, 쓴 뒤 HEAD를 읽지 못하면 `branches.detachUnread`이고, 둘 다
+  "changed"를 붙이고 브랜치는 지우지 않는다. git이 첫 트랜잭션부터 거절했으면 HEAD를 읽지 못해도 바뀐 것이
+  없으므로 `branches.detachFailed`다.
 - **진행 중인 merge·cherry-pick·revert는 분리 전에 거부한다**(`branches.worktreeOperation`,
   `readOperation`). ref만 쓰는 분리는 git이 거부하지 않아 `MERGE_HEAD` 등이 남고, 그 Continue가 브랜치가
   아니라 분리된 HEAD에 커밋하기 때문이다. rebase는 이미 HEAD가 분리돼 있어 여기 닿지 않는다.
@@ -1538,19 +1552,23 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   아닌 파일(빈 파일 포함), 규칙 밖 값(빈 값, 문자열 아님, 상대 경로, `~user/…`)이면 칸을 비우고 이유를
   칸 아래에 보인다. 기본값으로 덮으면 사람이 고른 자리가 아닌 곳에 몰래 만들기 때문이다. 직접 입력은
   그때도 받는다. 홈 폴더나 git common dir 읽기가 실패해도 같다.
-- **설정의 드라이브 경로(`C:/…`)는 space 기계가 Windows일 때만 기본 위치로 제안한다.** 아니면 git이
-  `C:/Dev/wt`를 상대 경로로 읽어 저장소 안에 worktree를 만든다. 기계 종류는 홈 폴더의 형태로 정한다
+- **설정의 드라이브 경로(`C:/…`)와 공유 경로(`\\server\share`)는 space 기계가 Windows일 때만 기본 위치로
+  제안한다.** 아니면 git이 `C:/Dev/wt`를 상대 경로로 읽어 저장소 안에 worktree를 만들고, 공유 경로는 `\`가
+  `/`로 바뀌어 디스크 맨 위의 폴더가 된다. 공유 경로인지는 바꾸기 전 글로 가린다: `//srv/wt`로 적은 것은
+  Unix의 전체 경로이기도 하다. 기계 종류는 홈 폴더의 형태로 정한다
   (`git-worktree.js` `machineOf`: 드라이브나 `//`로 시작하면 Windows, `/` 하나로 시작하면 Unix, 홈을 모르면
   드라이브 경로를 제안하지 않는다). 저장소 경로로는 가를 수 없다: git은 Windows 공유의 저장소를
   `//server/share/repo`로 적는다.
 - **손으로 친 위치는 기계에 묻지 않고 받는다**(`createWorktree` `fullPath`): `/`, 드라이브(`C:/`, `C:\`),
   공유(`\\`)로 시작하면 git에 그대로 넘긴다. 홈은 기본 위치 제안과 `~` 풀이에만 쓴다: `sh`가 없어 홈을 읽지
-  못하는 Windows 원격에서도 `C:/…`를 쳐서 만들 수 있어야 하기 때문이다.
+  못하는 Windows 원격에서도 `C:/…`를 쳐서 만들 수 있어야 하기 때문이다. Windows가 아닌 기계의 git은 드라이브나
+  공유로 친 위치를 저장소 안의 폴더로 읽는다. 그래서 저장소 경로가 `/` 하나로 시작하면 만든 뒤 그 자리의
+  `rev-parse --show-toplevel`을 `path`로 돌려줘, space와 setup이 실제 폴더를 받는다.
 - **원격 브랜치에서 New branch를 켜고 만들면 `--no-track`이다.** git의 `branch.autoSetupMerge` 기본값은
   원격 추적 브랜치를 새 브랜치의 upstream으로 잡아, 새 브랜치의 push가 `origin/main` 같은 원래 브랜치로
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
-- **New branch를 끄고 원격 브랜치를 고르면 그 커밋의 분리된 HEAD다**(`worktree add <위치> refs/remotes/<이름>`).
-  git이 로컬 브랜치가 아닌 ref에 하듯 한다. 같은 이름의 로컬 브랜치를 만들거나 체크아웃하지 않는다: 그 이름을
+- **New branch를 끄고 원격 브랜치를 고르면 그 커밋의 분리된 HEAD다**(`worktree add --detach <위치> refs/remotes/<이름>`).
+  `--detach`가 없으면 git은 이름이 글자 그대로 `refs/remotes/<이름>`인 로컬 브랜치를 대신 체크아웃한다. 같은 이름의 로컬 브랜치를 만들거나 체크아웃하지 않는다: 그 이름을
   고르려면 대소문자만 다른 로컬 브랜치(대소문자를 가리지 않는 디스크에서 git이 같은 브랜치로 여긴다),
   심볼릭 ref인 로컬 브랜치, 다른 worktree가 쥔 브랜치를 모두 git과 똑같이 가려야 하고, 어긋나면 두 worktree가
   한 브랜치를 옮긴다. 그래서 원격 항목에는 다른 worktree에 체크아웃돼 있다는 경고가 없다(`worktreeSources`의
@@ -1563,14 +1581,17 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
   upstream을 적지 않는 것은 git이 브랜치를 만들고도 설정 파일을 못 써 upstream 없이 남길 수 있어서다
   (`.git/config.lock`이 잡혀 있을 때). 지우지는
   않는다: source 커밋에 있는 브랜치라 잃는 것이 없고, 다른 위치로 다시 만들 때 그대로 쓸 수 있다.
-  `checkBranchName`이 이미 있는 이름을 먼저 거절하므로, 실패 뒤 있는 브랜치는 이번에 만든 것이다.
+  글은 그 브랜치가 지금 저장소에 있다고만 하고 누가 만들었는지는 말하지 않는다: `checkBranchName`이 이미 있는
+  이름을 먼저 거절하지만, 그 뒤 add 전에 다른 git 클라이언트가 만들었을 수 있다.
 - **worktree add가 실패해도 worktree가 생겼을 수 있다.** git은 worktree를 만든 뒤 `post-checkout` 훅을
   돌리고, 훅이 0이 아닌 값으로 끝나면 git도 실패로 끝나지만 worktree는 등록된 채 남는다. 그래서 add 전과
-  뒤의 `worktree list`를 견줘, 그 브랜치의 worktree가 전에 없던 자리에 생겼으면 성공으로 돌려주고 git의
-  말을 `worktree.madeWithError`로 붙인다. owner 사본은 space를 열고 그 말을 알림으로 보인다(창은 성공이라
-  닫힌다). 실패로 알리면 사람이 같은 위치로 다시 만들려다 "이미 있다"는 거절만 받는다. 위치 문자열 대신
-  등록 목록을 견주는 것은 git이 경로를 실제 경로(심볼릭 링크를 푼 것)로 적기 때문이다. 분리된 HEAD(New
-  branch를 끈 원격 브랜치)는 견줄 브랜치가 없어 git의 실패를 그대로 돌려준다.
+  뒤의 `worktree list`를 견줘, 요청한 위치에 전에 없던 worktree가 청한 HEAD(그 브랜치, 또는 원격 브랜치면
+  분리된 HEAD)로 생겼으면 성공으로 돌려주고 git의 말을 `worktree.madeWithError`로 붙인다. 브랜치만 보면 같은
+  순간 다른 클라이언트가 다른 위치에 연 것을 이번 것으로 본다. owner 사본은 space를 열고 그 말을 알림으로 보인다(창은 성공이라
+  닫힌다). 실패로 알리면 사람이 같은 위치로 다시 만들려다 "이미 있다"는 거절만 받는다. 위치
+  문자열 대신 그 자리의 `rev-parse --show-toplevel`을 등록 목록과 견주는 것은 git이 경로를 실제 경로(심볼릭
+  링크를 푼 것)로 적기 때문이다. 등록 목록은 친 대소문자를, `--show-toplevel`은 디스크의 대소문자를 따르므로
+  대소문자와 유니코드 꼴은 가리지 않고 견준다.
 - **새 space에는 이름을 주지 않는다**(`space.new`에 `name` 없음). Herdr가 worktree로 여는 space와 같이
   checkout 폴더를 따라 이름이 붙고 사이드바에서 저장소 아래에 묶인다.
 - **순서는 worktree add → `space.new` → 창의 답 → setup 단계다.** Herdr 터미널판이 워크트리를 만들고
@@ -1598,8 +1619,8 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 (`runWorktreeSetup`), 실행은 `adapters/out/worktree-host.js` `worktreeSetup`.
 
 - **먼저 거르는 것**: Windows(`window().platform`)면 `Worktree setup didn't run` 경고 하나로 끝난다.
-  `XDG_CONFIG_HOME`·`XDG_STATE_HOME`·`HOME`과 `uname -s`는 `exec`의 `/bin/sh`로 읽고, 그 `exec`가
-  거절되거나 0이 아닌 코드로 끝나면 `~/.config`로 넘어가지 않고 같은 제목의 경고 하나로 끝난다(없음과
+  `XDG_CONFIG_HOME`·`XDG_STATE_HOME`·`HOME`과 `uname -s`는 `exec`의 `/bin/sh`로 읽는다. 폴더 이름에 줄바꿈이 들 수 있어 값은
+  NUL로 나눈다. 그 `exec`가 거절되거나 0이 아닌 코드로 끝나거나 값이 넷이 아니면 `~/.config`로 넘어가지 않고 같은 제목의 경고 하나로 끝난다(없음과
   못 읽음을 가른다. space는 이미 열려 있다). `HOME`이 비면 Herdr `home()`을 쓴다.
 - **목록**: `$XDG_CONFIG_HOME/herdr/plugins.json`, 없으면 `~/.config/herdr/plugins.json`. 파일이 없으면 조용히 아무 일도 없다. 읽기
   실패, JSON이 아닌 파일, 배열이 아닌 JSON은 경고 알림 하나(`Worktree setup didn't run`)이고 setup만
@@ -1644,12 +1665,15 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   한계"에 있다.
 - **시간과 실패**: 명령 하나에 5분. 0이 아닌 종료 코드(`env`가 명령을 찾지 못한 127 포함)는
   `Worktree setup failed: <plugin>` 경고 알림(종료 코드와 마지막 출력 세 줄)이고, 시간 초과와 시작 실패는
-  같은 제목에 그 이유다. `exec`는 시한과 시작 실패 둘 다 거절로 답하므로, 거절까지 걸린 시간이 시한에
+  같은 제목에 그 이유다. 시한은 그 명령만 끝내므로 시간 초과 경고는 명령이 띄운 프로그램이 아직 돌 수 있다고
+  적는다. `exec`는 시한과 시작 실패 둘 다 거절로 답하므로, 거절까지 걸린 시간이 시한에
   닿았으면 시간 초과로 본다. 보이는 출력은 stderr, 비었으면 stdout이다. 가리기는 글 길이를 따라 비싸므로
   그 끝 4,096자만 떼어 내고, 떼어 낸 자리가 줄 가운데면 그 줄을 버린 뒤(잘린 자리가 URL의 사용자 부분
   안일 수 있다) URL 자격 증명을 `git-console.js` `hideCredentials`로 가리고, 그다음 마지막 세 줄을
   400자로 자른다. 그 줄기가 Herdr `exec`의 출력 한도(8 MiB, UTF-8 바이트로 셈)에 닿았으면 글은 보이지
-  않고 출력이 너무 길어 잘렸다고만 적는다: 진짜 끝은 사라졌고, 잘린 자리가 URL 자격 증명 안일 수 있다. 어느 경우에도
+  않고 출력이 너무 길어 잘렸다고만 적는다: 진짜 끝은 사라졌고, 잘린 자리가 URL 자격 증명 안일 수 있다. 마지막
+  줄이 4,096자보다 길어 버릴 때도 같은 글이다. 한도 가까운 출력은 끝의 공백과 바이트를 세는 데만 작업 단계
+  한도를 넘을 수 있어, 1,048,576자(`SCAN`)마다 화면의 시계로 단계를 나눈다(`pause`). 어느 경우에도
   worktree와 space는 남는다. `<plugin>`은 플러그인의 `name`, 없으면 id다.
 
 ### 비교와 보기 탭
@@ -4351,17 +4375,14 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 쓰기 잠금은 이 mod 안에서만 막는다. 다른 git 클라이언트·훅이 같은 worktree를 같은 순간에 바꾸는 경우는
   막지 않는다. 분리 직전에 그 브랜치에 들어온 커밋은 분리를 멈추지만(`branches.worktreeNewCommits`), 다음은
   막지 않는다:
-  - 다른 클라이언트가 같은 커밋에서 먼저 HEAD를 떼면, mod의 트랜잭션은 거절되지만 다시 읽은 HEAD가 그
-    커밋이라 분리된 것으로 보고 브랜치를 지운다.
-  - 마지막 확인 뒤 그 폴더가 같은 브랜치·같은 커밋의 다른 clone으로 바뀌면 그 clone의 HEAD를 뗀다.
-  - 첫 트랜잭션 뒤에 멈춘 분리를 되돌리는 쓰기가 실패해도 확인하지 않아, HEAD가
-    `refs/git-tools/detaching/<name>`에 남은 채 보통의 분리 실패로 알린다("changed" 없이).
-  - 분리 뒤 HEAD를 읽지 못하면 분리됐어도 "HEAD가 아직 브랜치에 있다"는 분리 실패로 알린다("changed" 없이).
-  - 브랜치를 지운 답이 사라지면 성공으로 되살리지만 지운 브랜치 정보가 없어 Restore 알림이 이번 삭제를
-    가리키지 않는다.
+  - 확인한 뒤 쓰기 전에 그 worktree의 폴더가 같은 브랜치의 다른 clone으로 바뀌면 그 clone의 HEAD를 뗀다.
+  - 다른 클라이언트가 같은 커밋에서 먼저 HEAD를 떼고 mod의 분리도 답이 사라지면, 누가 뗐는지 알 수 없어
+    분리된 것으로 보고 브랜치를 지운다.
+  - 분리 뒤 지우기 전에 다른 클라이언트가 그 브랜치를 지우면 성공으로 알리지만 이 mod가 기록한 것이 없어
+    Restore 알림은 바뀌지 않는다.
   - 첫 트랜잭션 뒤 다른 worktree가 원래 브랜치 이름을 바꾸면, 되돌리기가 HEAD를 없는 브랜치 이름에 다시
     걸어 그 worktree의 `HEAD`가 커밋을 가리키지 않는데도 아무것도 바뀌지 않았다고 알린다.
-  - 되돌리기가 HEAD를 브랜치로 되돌린 뒤 `refs/git-tools/detaching/<name>` 지우기만 실패하면 그 실패를
+  - 되돌리기가 HEAD를 브랜치로 되돌린 뒤 `refs/git-tools/detaching/<name>` 지우기가 두 번 다 실패하면 그 실패를
     알리지 않고(`branches.worktreeNewCommits` 또는 분리 실패), 남은 ref 때문에 다음 분리가
     "reference already exists"로 거절된다.
   - 브랜치를 기록한 뒤 지우기 전에 그 브랜치에 커밋이 들어오면 브랜치는 남지만(`branches.detachedNotDeleted`)
@@ -4452,7 +4473,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 - 새 워크트리의 위치는 전체 경로만 받는다(`~`와 상대 경로는 거절). 새 space가 열리지 않아도 따로
   알리지 않고, space를 열지 못해도 setup은 돈다: `run("space.new")`는 열렸다는 답을 주지 않아 확인할 수 없다. 홈 폴더를 `/c/Users/me`처럼 `/`로 답하는 Windows 기계(다른 기계의 홈은 `sh`의 `$HOME`으로
   읽는다)는 Unix로 보여 설정의 드라이브 경로를 기본 위치로 제안하지 않는다(쳐 넣은 드라이브 경로는 받는다).
-  Unix 기계에서 친 `C:/…`는 git이 상대 경로로 읽어 저장소 안에 worktree를 만든다.
+  Unix 기계에서 친 `C:/…`는 git이 상대 경로로 읽어 저장소 안에 worktree를 만들고, space는 그 폴더로 열린다.
 - 새 워크트리의 setup은 `plugins.json`만 읽고 플러그인 매니페스트(`herdr-plugin.toml`)는 읽지 않는다.
   Herdr 터미널판은 이벤트마다 등록 목록을 읽은 뒤 각 항목의 `manifest_path`를 다시 파싱해 훅을 정하지만
   (Herdr `src/app/api/plugins/runtime.rs` `run_plugin_event_hooks` → `mod.rs` `refresh_installed_plugins`

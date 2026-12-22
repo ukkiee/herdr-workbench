@@ -322,6 +322,10 @@ export async function readMyBranches(git, root) {
 //   commit's, and the branch is deleted only while it is still there: one that moved on is
 //   refused before it is recorded, or kept by git if it moves after. Its branch.<name>
 //   config goes with it, as with `git branch -D`.
+//   git failing to delete is not the outcome: it may have deleted the branch and its answer
+//   been lost. The branch is read again, and gone it is a delete like any other. When that
+//   can't be read either, the failure comes back with changed: true and with `deleted`, what
+//   was recorded.
 export async function deleteBranch(git, root, name, { confirmed = false, at = null } = {}) {
   const no = (err, unmerged = 0, msg = undefined) => ({ ...refused(err, msg ? { msg } : {}), unmerged });
   const own = await hasRef(git, root, HEADS + name);
@@ -344,18 +348,23 @@ export async function deleteBranch(git, root, name, { confirmed = false, at = nu
   const kept = await recordDeleted(git, root, { name, hash: was.hash, upstream: was.upstream });
   if (!kept.ok) return no(`Branch '${name}' was not deleted: it couldn't be recorded to restore later. ${kept.err}`.trim(), unmerged, { key: "branches.notRecorded", args: { name, err: kept.err } });
   // -D: `-d` would refuse a branch that isn't merged into HEAD even when another branch
-  // or the remote has all of it. The count above is the check.
-  const r = at === null ? await git(root, ["branch", "-D", "--", name]) : await deleteAt(git, root, name, at);
-  return r.ok ? { ...r, unmerged, deleted: { name, hash: was.hash, upstream: was.upstream } } : { ...r, unmerged };
+  // or the remote has all of it. The count above is the check. With `at`, one transaction
+  // deletes the ref only while it is there, so a commit after the check keeps the branch.
+  const run = await git(root, at === null ? ["branch", "-D", "--", name] : ["update-ref", "--no-deref", "-m", `branch: deleted ${name}`, "-d", HEADS + name, at]);
+  const deleted = { name, hash: was.hash, upstream: was.upstream };
+  if (!run.ok) {
+    const left = await hasRef(git, root, HEADS + name);
+    if (!left.ok) return { ...run, unmerged, changed: true, deleted };
+    if (left.found) return { ...run, unmerged };
+  }
+  const r = run.ok ? run : { ok: true, code: 0, out: "", err: "" };
+  return { ...(at === null ? r : await dropConfig(git, root, name, r)), unmerged, deleted };
 }
 
-// deleteAt(git, root, name, at) → git's answer: refs/heads/<name> deleted only while it is at
-//   `at` (one transaction, so a commit after the check keeps it), then its branch.<name>
-//   config section removed. As `git branch -D` does, a section that stays is a warning in
-//   err, not a failure: the branch is gone.
-async function deleteAt(git, root, name, at) {
-  const r = await git(root, ["update-ref", "--no-deref", "-m", `branch: deleted ${name}`, "-d", HEADS + name, at]);
-  if (!r.ok) return r;
+// dropConfig(git, root, name, r) → r, the answer of the update-ref that deleted the branch, once
+//   its branch.<name> config section is removed too. As `git branch -D` does, a section that
+//   stays is a warning in err, not a failure: the branch is gone.
+async function dropConfig(git, root, name, r) {
   const section = `branch.${name}`;
   const cfg = await git(root, ["config", "--remove-section", section]);
   if (cfg.ok) return { ...r, out: "", err: "" };

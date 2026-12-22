@@ -5,7 +5,7 @@
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { createWorktree, setupFacts, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
@@ -134,6 +134,18 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal(aheadHeads(), aheadBefore);
 }
 
+// A local branch may be named as a remote branch's full ref is ("refs/remotes/origin/feature"):
+// the remote branch chosen is still the one checked out, as a detached HEAD.
+{
+  const { repo } = setup("remote-namesake");
+  sh(repo, "git update-ref refs/heads/refs/remotes/origin/feature main");
+  const path = `${base}/remote-namesake-wt`;
+  const r = await createWorktree(git, repo, { source: { name: "origin/feature", scope: "remote" }, path });
+  assert.equal(r.ok, true, r.err);
+  assert.equal(branchAt(path), "", "a detached HEAD");
+  assert.equal(rev(path, "HEAD"), sh(repo, "git for-each-ref --format='%(objectname)' refs/remotes/origin/feature").trim());
+}
+
 // The location: what is asked for must be a full path; an existing folder with files is
 // refused by git.
 {
@@ -230,6 +242,95 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.notEqual(again.msg?.key, "worktree.madeWithError");
 }
 
+// The worktree a failed add left is known by the location asked for, whatever is checked out
+// there: a remote branch's detached HEAD, a location through a link, and one whose folder is
+// written in another case where the disk takes both for one.
+{
+  const { repo } = setup("hook-place");
+  const hook = `${repo}/.git/hooks/post-checkout`;
+  writeFileSync(hook, "#!/bin/sh\necho hook-said-no >&2\nexit 1\n");
+  chmodSync(hook, 0o755);
+  mkdirSync(`${base}/hook-real`);
+  symlinkSync(`${base}/hook-real`, `${base}/hook-link`);
+  mkdirSync(`${base}/Hook-Case`);
+  for (const [path, request, branch] of [
+    [`${base}/hook-remote`, { source: { name: "origin/feature", scope: "remote" } }, null],
+    [`${base}/hook-link/feature`, { source: { name: "feature", scope: "local" } }, "feature"],
+    [`${base}/hook-case`, { source: { name: "main", scope: "local" }, newBranch: "cased" }, "cased"],
+  ]) {
+    const r = await createWorktree(git, repo, { ...request, path });
+    assert.equal(r.ok, true, r.err);
+    assert.equal(r.msg?.key, "worktree.madeWithError");
+    assert.deepEqual([r.path, r.branch, branchAt(path)], [path, branch, branch ?? ""]);
+  }
+}
+
+// Another git client checking the branch out at another location just before the add: git
+// refuses the add, and the other client's worktree isn't taken for the one asked for.
+{
+  const { repo } = setup("raced-add");
+  const path = `${base}/raced-add-mine`, theirs = `${base}/raced-add-theirs`;
+  const racing = Object.assign(async (cwd, args, o) => {
+    if (args[0] === "worktree") sh(repo, `git worktree add -q ${theirs} feature`);
+    return git(cwd, args, o);
+  }, { read: git.read });
+  const r = await createWorktree(racing, repo, { source: { name: "feature", scope: "local" }, path });
+  assert.equal(r.ok, false);
+  assert.match(r.err, /raced-add-theirs/);
+  assert.equal(existsSync(path), false);
+}
+
+// A fetch that moves the remote branch while its worktree is checked out: the one made is still known.
+{
+  const { repo } = setup("moved-remote");
+  const hook = `${repo}/.git/hooks/post-checkout`;
+  writeFileSync(hook, "#!/bin/sh\ngit update-ref refs/remotes/origin/feature v1^{commit}\nexit 1\n");
+  chmodSync(hook, 0o755);
+  const r = await createWorktree(git, repo, { source: { name: "origin/feature", scope: "remote" }, path: `${base}/moved-remote-wt` });
+  assert.equal(r.msg?.key, "worktree.madeWithError", r.err);
+}
+
+// Another git client making its own detached worktree, at another commit, at the location asked for
+// just before the add: git refuses the add, and theirs isn't taken for the one asked for.
+{
+  const { repo } = setup("raced-detached");
+  const path = `${base}/raced-detached-wt`;
+  const racing = Object.assign(async (cwd, args, o) => {
+    if (args[0] === "worktree") sh(repo, `git worktree add -q --detach ${path} v1`);
+    return git(cwd, args, o);
+  }, { read: git.read });
+  assert.notEqual(rev(repo, "refs/remotes/origin/feature"), rev(repo, "v1^{commit}"));
+  const r = await createWorktree(racing, repo, { source: { name: "origin/feature", scope: "remote" }, path });
+  assert.equal(r.ok, false);
+}
+
+// Another git client making a branch of the new branch's name just before the add: git refuses
+// the add. The branch is said to be there, not to be this request's.
+{
+  const { repo } = setup("raced-branch");
+  const racing = Object.assign(async (cwd, args, o) => {
+    if (args[0] === "worktree") sh(repo, "git branch topic v1");
+    return git(cwd, args, o);
+  }, { read: git.read });
+  const r = await createWorktree(racing, repo, { source: { name: "main", scope: "local" }, newBranch: "topic", path: `${base}/raced-branch-wt` });
+  worded(r, "worktree.leftBranch");
+  assert.equal(r.changed, true);
+  assert.equal(rev(repo, "refs/heads/topic"), rev(repo, "v1^{commit}"), "the other client's branch");
+  assert.doesNotMatch(r.err, /git made/);
+  assert.doesNotMatch(ko(r.msg.key, r.msg.args), /만든/);
+}
+
+// Outside Windows git takes a drive path as a folder inside the repository: the worktree is
+// reported where it is, so the space opens there and the setup is told that folder.
+if (process.platform !== "win32") {
+  const { repo } = setup("drive");
+  const r = await createWorktree(git, repo, { source: { name: "feature", scope: "local" }, path: "C:/Dev/topic" });
+  assert.equal(r.ok, true, r.err);
+  assert.equal(r.path, `${repo}/C:/Dev/topic`);
+  assert.equal(branchAt(r.path), "feature");
+  assert.deepEqual((await setupFacts(git, { root: repo, path: r.path, branch: r.branch })).worktree, { path: r.path, branch: "feature" });
+}
+
 // The setup's event tells what the new checkout has, read once the worktree is made: a
 // post-checkout hook that detaches HEAD leaves no branch. The label is the repository's name.
 {
@@ -313,6 +414,13 @@ assert.equal(pathSlug("a.b"), "a.b");
   assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), "C:\\Users\\me"), { ok: true, root: "C:/Users/me/wt" });
   // A home on a share (\\server\home\me, "//server/…" in git's form) is a Windows machine's.
   assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "C:/wt" } }), "\\\\server\\home\\me"), { ok: true, root: "C:/wt" });
+  // A share path ("\\server\share") is a Windows one too: with its "\" as "/" another machine
+  // would take it for a folder at its root.
+  const share = text({ worktrees: { directory: "\\\\server\\share\\wt" } });
+  worded(worktreesRoot(share, home), "worktree.settingsNotWindows");
+  worded(worktreesRoot(share, null), "worktree.noHome");
+  for (const windows of ["C:/Users/me", "\\\\server\\home\\me"]) assert.deepEqual(worktreesRoot(share, windows), { ok: true, root: "//server/share/wt" });
+  assert.deepEqual(worktreesRoot(text({ worktrees: { directory: "//srv/wt" } }), home), { ok: true, root: "//srv/wt" });
   // The home folder isn't known (the machine didn't say): a "~" folder needs it, and a
   // drive path needs to know the machine is Windows.
   worded(worktreesRoot(text({ worktrees: { directory: "~/wt" } }), null), "worktree.noHome");

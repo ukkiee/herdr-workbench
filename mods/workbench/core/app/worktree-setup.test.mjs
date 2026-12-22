@@ -341,6 +341,70 @@ for (const lookup of [() => Promise.reject(new Error("exec refused")), async () 
   assert.match(by["long-ascii"].body.args.said, /the real end/);
 }
 
+// A failed command's output near exec's cap is read over several steps, the app's engine
+// stopping one that takes too long: `pause` ends a step. Spaces after the last words don't hide
+// them. A short output is read in one.
+{
+  const s = setup(undefined);
+  const root = pluginAt(s.at, "spaces", "exit 0"), small = pluginAt(s.at, "small", "exit 0");
+  const said = { [root]: "the real end".padEnd(8 * 1024 * 1024 - 100), [small]: "the real end" };
+  for (const [id, at] of [["spaces", root], ["small", small]]) {
+    list(s, [entry(id, at)]);
+    let pauses = 0;
+    const exec = async (cmd, args, opts = {}) => (said[opts.cwd] ? { code: 9, stdout: "", stderr: said[opts.cwd] } : s.exec(cmd, args, opts));
+    const r = await runWorktreeSetup({ exec, read, hide, worktree, pause: async () => { pauses++; } });
+    worded(r.notices[0], "worktree.setupFailed", "worktree.setupExit");
+    assert.equal(r.notices[0].body.args.said, "the real end");
+    assert.equal(id === "small" ? pauses === 0 : pauses >= 4, true, `${id}: ${pauses} pauses`);
+  }
+}
+
+// A command past its time is stopped alone: what it started may go on, and the notice says so.
+{
+  const s = setup(undefined);
+  list(s, [entry("slow", pluginAt(s.at, "slow", `(sleep 1; echo child >> "${s.log}") > /dev/null 2>&1 &\nexec sleep 30`))]);
+  const r = await runWorktreeSetup({ exec: s.exec, read, hide, worktree, timeout: 500 });
+  assert.equal(r.notices[0].body.key, "worktree.setupTimeout");
+  for (let i = 0; i < 100 && !logged(s.log); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(logged(s.log), "child\n", "the child outlives the command");
+  assert.match(en(r.notices[0].body.key, r.notices[0].body.args), /may still be running/);
+  assert.match(ko(r.notices[0].body.key, r.notices[0].body.args), /아직 실행 중일 수 있습니다/);
+}
+
+// A line break in a folder's path stays in it: the plugins are found and get that folder. An
+// answer that isn't the four values asked for is an environment that can't be read, not empty
+// variables.
+{
+  const at = `${base}/line\nbreak`, log = `${base}/line-log`;
+  mkdirSync(`${at}/config/herdr`, { recursive: true });
+  const root = pluginAt(base, "line", `printf '%s' "$HERDR_PLUGIN_STATE_DIR" > "${log}"`);
+  writeFileSync(`${at}/config/herdr/plugins.json`, JSON.stringify([entry("line", root)]));
+  const r = await runWorktreeSetup({ exec: execIn(at), read, hide, worktree });
+  assert.deepEqual(r, { ran: ["line"], notices: [] });
+  assert.equal(logged(log), `${at}/state/herdr/plugins/line`);
+
+  let reads = 0;
+  const short = await runWorktreeSetup({ exec: async () => ({ code: 0, stdout: "Darwin\n", stderr: "" }), read: async () => { reads++; return "[]"; }, hide, worktree, home: "/home/me" });
+  assert.equal(reads, 0);
+  worded(short.notices[0], "worktree.setupSkipped", "worktree.setupNoEnv");
+}
+
+// A last line longer than what is looked at is left out whole (the cut may fall inside a URL's
+// credentials), and the notice says it was, not nothing.
+{
+  const s = setup(undefined);
+  const long = "https://user:" + "SECRET".repeat(2000) + "@example.com/";
+  list(s, [entry("one-line", pluginAt(s.at, "one-line", `echo '${long}' >&2\nexit 6`)), entry("silent", pluginAt(s.at, "silent", "exit 7")), entry("blank", pluginAt(s.at, "blank", "printf '\\302\\240' >&2\nexit 8"))]);
+  const r = await runWorktreeSetup({ exec: s.exec, read, hide, worktree });
+  const by = Object.fromEntries(r.notices.map((n) => [n.title.args.plugin, n]));
+  worded(by["Plugin one-line"], "worktree.setupFailed", "worktree.setupExitCut");
+  assert.equal(by["Plugin one-line"].body.args.code, 6);
+  assert.doesNotMatch(JSON.stringify(by["Plugin one-line"]), /SECRET/);
+  worded(by["Plugin silent"], "worktree.setupFailed", "worktree.setupExit");
+  // A no-break space alone is short, though it shows as nothing.
+  worded(by["Plugin blank"], "worktree.setupFailed", "worktree.setupExit");
+}
+
 // A plugin without a name is named by its id.
 {
   const s = setup(undefined);

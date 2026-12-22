@@ -784,6 +784,40 @@ const setting = (cwd, key) => ask(cwd, ["config", "--get", key]);
   assert.equal(exists(dir, "refs/heads/ghost"), false);
 }
 
+// git deleted the branch and its answer was lost: read again, the branch is gone, so it is a
+// delete like any other, giving back this branch to restore (with `at`, its config gone too).
+// The branch still there is git's failure; whether it is there unreadable is a failure too,
+// told apart by `changed` and by what was recorded.
+for (const pinned of [false, true]) {
+  const dir = placed(`lost-answer-${pinned}`);
+  raw(dir, ["branch", "before"]);
+  raw(dir, ["branch", "--track", "gone", "main"]);
+  const hash = raw(dir, ["rev-parse", "gone"]);
+  const deletes = (args) => args.includes("-D") || (args.includes("-d") && args.includes("refs/heads/gone"));
+  const lost = { ok: false, code: -1, out: "", err: "git did not answer in 605 s." };
+  const options = pinned ? { at: hash } : {};
+
+  const refusing = Object.assign(async (cwd, args, o) => (deletes(args) ? lost : git(cwd, args, o)), { read: git.read });
+  const kept = await deleteBranch(refusing, dir, "gone", options);
+  assert.deepEqual([kept.ok, kept.err, kept.changed, kept.deleted], [false, lost.err, undefined, undefined]);
+  assert.equal(exists(dir, "refs/heads/gone"), true);
+
+  const losing = Object.assign(async (cwd, args, o) => { const r = await git(cwd, args, o); return deletes(args) ? lost : r; }, { read: git.read });
+  const r = await deleteBranch(losing, dir, "gone", options);
+  assert.equal(r.ok, true, r.err);
+  assert.deepEqual(r.deleted, { name: "gone", hash, upstream: { remote: ".", merge: "refs/heads/main" } });
+  assert.equal(exists(dir, "refs/heads/gone"), false);
+  assert.equal(ask(dir, ["config", "branch.gone.merge"]), null);
+  assert.equal((await restoreBranch(git, dir, r.deleted)).ok, true);
+  assert.equal(raw(dir, ["rev-parse", "gone"]), hash);
+
+  let ran = false;
+  const blind = Object.assign(async (cwd, args, o) => { if (deletes(args)) { ran = true; return lost; } return git(cwd, args, o); },
+    { read: async (cwd, args, o) => (ran ? lost : git.read(cwd, args, o)) });
+  const unknown = await deleteBranch(blind, dir, "gone", options);
+  assert.deepEqual([unknown.ok, unknown.err, unknown.changed, unknown.deleted?.name], [false, lost.err, true, "gone"]);
+}
+
 // ---- deleted branches are kept in the repository
 
 const DELETED = "refs/git-tools/deleted-branches";
