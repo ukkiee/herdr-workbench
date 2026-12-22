@@ -381,8 +381,9 @@ apps **before you delete it**: the record it gives them back from is of no use w
 - **PR button** (left of the Git button on macOS, right of the VCS widget in the Log panel's
   toolbar elsewhere)
   - How many open pull requests on github.com are your turn, over every repository and every
-    account `gh` is signed in with there. No number means none. In a narrow window its word goes and the
-    icon and the number stay. Without `gh` or a signed-in account the button isn't there.
+    account `gh` is signed in with there. Without a number none is, or the first read hasn't
+    answered yet: the tooltip says which. In a narrow window its word goes and the icon and the
+    number stay. Without `gh` or a signed-in account the button isn't there.
   - When an account can't be read, the number stays, dim, and the tooltip names the account and
     the reason.
 - **PR popup** (press the PR button): the pull requests in groups you can fold, newest update first
@@ -400,6 +401,7 @@ apps **before you delete it**: the record it gives them back from is of no use w
     Copy Branch Name and Hide Until It Changes, which takes it off the list and the number until
     the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
     Show Again.
+  - While a row's menu is open the list stays as it is; what was read meanwhile shows once it closes.
   - Keys: ↑ ↓ move, ← → fold and unfold, Space shows the whole title, Enter opens, Esc closes.
 - **VCS Operations popup** (`cmd-shift-v`)
   - The Git menu in one popup: Commit, Push, Update Project, Pull, Fetch, Merge, Rebase,
@@ -1765,7 +1767,7 @@ no file is open.
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
     again", which Status bar items show under `statusItems`, the account folders you added and
     removed under `accountFolders` as `{ "add": [...], "remove": [...] }`, and under `prList` the PR
-    popup's hidden pull requests (address and update time), folded groups and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    popup's hidden pull requests (address and update time, 200 at most), folded groups and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
     left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
@@ -1979,8 +1981,8 @@ no file is open.
   `cmd-shift-g` or the Commit panel's Git Log button; the VCS widget and the PR button are at the
   left end of its toolbar, and the PR button reads only while the Log panel shows.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
-  for an account. A line at the end of the group tells of the rest and opens GitHub's own page; the
-  button's number leaves them out. In a Windows window they can't read, as `gh` runs through `sh`.
+  for an account. Where a search finds more, a line at the end of the list says how many in all and
+  opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English

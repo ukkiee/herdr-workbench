@@ -283,10 +283,11 @@ the tab bar does.
 right of the VCS widget in the Commit list's toolbar): one button of the Git button's size on the
 same `chrome` band, the `git-pull-request` icon, `PR` and, in semibold `accent`, how many open
 pull requests are the person's turn. No number for none, and only `PR` until the first read and the
-settings file have answered. The block starts at 76px, then is as wide as the button plus 2px each
-side. In a window under 900px wide (at Herdr's zoom), and in a toolbar without room for the word,
-the icon and the number stay; a toolbar that would leave the search box under its least width has
-no PR button. The tooltip says the count in words. When an account can't be read the number stays
+settings file have answered (or the file couldn't be read three times). The block starts at 76px, then is as wide as the button plus 2px each
+side. In a window under 900px wide (at Herdr's zoom) the icon and the number stay. So they do in a
+toolbar where the word would take from the VCS widget's widest, the search box's least width or the
+filter buttons' room; one where the icon and the number still would from the first two has no PR
+button. The tooltip says the count in words. When an account can't be read the number stays
 at half strength and the tooltip names the account with gh's reason; with no number to dim, the
 button dims. Without gh, or with no account signed in on github.com, there is no button: the
 block shrinks to its 4px of padding.
@@ -301,26 +302,34 @@ button while it is open only closes it), `popover` background, 12.8px text:
   before stays in the list.
 - **Groups** (28px headers with a fold arrow, the name, the count), each pull request in the first
   that fits: `Your turn` in `accent`, `Waiting`, `Drafts`, open at first; `Team requests` and `Bots`,
-  shut at first. An empty group isn't drawn but Your turn, which says `Nothing is waiting for you`.
+  shut at first. An empty group isn't drawn but Your turn, which says `Nothing is waiting for you`
+  unless a search found more than it handed over.
   In the last two, those with no update for over 14 days fold once more, and their number stands at
-  the right of the shut header. Until a read has asked for these two, their headers have no number.
-  Past the 50 a search hands over, a line `See all <n> on GitHub` ends the group; Your turn's
-  number, the button's too, leaves those out. Hidden ones are
+  the right of the shut header. Until a read has asked every account shown for these two, their
+  headers have no number, also over a bot read already. The numbers count the pull requests read. For
+  each search that found more than the 50 it hands over, a line after the groups says so
+  (`<login>: <n> assigned to you · See all on GitHub`, `<n>` all it found) and opens that search on
+  GitHub, its words with the login. Hidden ones are
   under `Hidden PRs <n>` at the list's end. Newest update first.
 - **A row** (44px, two lines): the title over `<owner>/<repo> #<number>` and, for the person's own
   with more than one account, the login in `accent`, or `@<author>` for another's. At the right the …
   button's place, always kept, the reason in its color (`Conflicts` and `Checks failed` `ansi1`;
   `Changes requested`, `<n> open conversations` and `Update needed` `ansi3`; `Ready to merge` `done`;
   `Review requested` and `Assigned to you` `accent`; the rest `muted`), the checks' icon (faint on
-  another's) and the age (`now`, `12m`, `3h`, `5d`). The tooltip holds all of it, the branches and the
-  accounts another's reached.
+  another's) and the age (`now`, `12m`, `3h`, `5d`). The tooltip holds what the row may cut (the title, the repository
+  and number, who), the branches and the accounts another's reached.
 - **A row's menu** (right-click or …), drawn inside the popup: `Open on GitHub`, `Copy Link`,
   `Copy Branch Name`, `Hide Until It Changes` (`Show Again` on a hidden one). It turns over at the
-  popup's bottom edge and moves left at its right one.
+  popup's bottom edge and moves left at its right one. While a menu is open the list stays as it was:
+  what was read since shows once it shut, so a menu always acts on the row it stands on.
 - **Keys**: ↑ ↓ from line to line, ← shuts the group the line is in, → opens it, Space shows the
   row's whole title and one line again, Enter opens the row, Esc closes an open menu, else the popup.
-- **Nothing to list**: `Reading pull requests…` with the loading arc, `No open pull requests`, or why
-  the read failed.
+  A read that moves the keyboard's row keeps it in view; scrolled away from it, the list stays where
+  it is, and Enter first shows the row and opens it when pressed again. A row that is gone hands the
+  keyboard to the one in its place.
+- **Nothing to list**: `Reading pull requests…` with the loading arc, `No open pull requests`, or,
+  when an account shown couldn't be read, each such account with its reason. A folded group is
+  something to list.
 
 ### Git panel
 
@@ -2942,17 +2951,24 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
 ### PR button and PR popup
 
 - **When it reads.** Every 60 s while the window shows (in the Log panel, while that shows too),
-  and once about 10 s after GitHub first answers that it is still working a merge out, looked at
-  every 5 s; one read at a time, given up after 2 min. Opening the popup and Refresh read
-  everything, the team requests and the pull requests reviewed too; the reads between keep those
-  two lists as they were. The first read starts from a timer.
+  and once about 10 s after GitHub first answers that it is still working a merge out (the row keeps
+  the same head's earlier answer meanwhile), looked at every 5 s by the block and every 10 s by the
+  Log panel. Opening the popup and Refresh read everything, the team requests and the pull requests
+  reviewed too, also while a shorter read goes; while everything is being read no other read starts.
+  A read is given up after 2 min, and at once by a button's copy that started after it: the copy that
+  made it may be gone. The reads between keep the two longer lists as they were. The first read starts
+  from a timer.
+- **A search answered in part** (a repository behind SAML, say) keeps the pull requests it had that
+  the answer lacks, and its account shows the reason until that search is read whole.
 - **The popup draws what the button read** at once and reads nothing itself: it asks the button's
   copy over the bus (`pr-read`, `pr-save`, with `owner`), and both draw one module state
   (`pr-state.js`). So the button's number follows the popup's read.
 - **What is remembered** is in the app-wide `settings.json` under `prList`:
   `{ hidden: { <address>: <update time> }, folded: { <group>: true | false }, account }`. A choice shows
-  at once on both; a save that fails takes it back and notifies. A hidden pull request is back once
-  its update time differs, and its entry then leaves the file.
+  at once on both; a save that fails takes it back and notifies, and one given up after 2 min writes
+  nothing over the next. A hidden pull request is back once a newer update of it is read, and its entry
+  then leaves the file. One that isn't listed keeps its entry; past 200 entries those not listed go
+  first, the oldest update first. While the file can't be read, each tick tries again.
 - **Opening** hands the address to `open` or `xdg-open` and closes the popup. The account chosen
   narrows the popup only.
 
@@ -4840,7 +4856,7 @@ repositories):
 | `diff-popup.js` | `POPUP_SIZE` (0.8: the Diff popup's share of the window's width and height), `anchorPane({ focused, panes })` → the focused pane as `panes()` lists it, or null (the pane Keep Beside splits), `popupOverlay(view, props, { anchor, lang })` → the `openOverlay` spec (a dialog, not modal, `POPUP_SIZE` each way, the props with `view`, `anchor` and `lang`), `movedProps(props)` (the props without `overlay`, `anchor` and `lang`), `diffProps(target)` → a file's Diff screen props `{ root, on, path, commit, status, oldPath }` (what openDiff and a file popup's Diff button open), `besideSplit(props, panes)` → `{ pane, direction: "right", mod, props }` with `beside` the anchor, or null once the anchor is gone, `fileName(props)` → the file's name (`""` without a path), `newTabOf(props)` → `{ view, props, name }` (`fileName`), `strayPress(press)` (a click's second press or later: a double-click's), `popupExits(host)` → `{ keepBeside, toTab, close }`, each given the click and returning whether it did anything (Keep Beside splits, passing `fileName` for the pane's name, then closes, or posts `besideFailed` and stays; Open in New Tab opens the tab then closes; `host.props` is read at the press; once one has moved or closed the popup, or for a stray press, none does anything) |
 | `diff-syntax.js` | `diffSyntax(path)` → a language's rules (by the file's `editorLanguage`; by the extension for a language that borrows another's editor syntax but reads differently, such as Swift or TOML), or null for a language without rules, `paintJob(syntax, rows)` → a Diff tab paint, or null without rules (each side of a hunk read on its own from the hunk's start; a context row gets the new side's colors), `paintSome(job, budget)` → true once every row has its colors (whole rows until `budget` characters are read), `KINDS` (`plain`, `keyword`, `string`, `comment`, `function`, `type`, `number`, `constant`), `pieceStart(n)`, `pieceKind(n)` (a row's colors: one number per piece, where it starts and its kind), `layers(text, colors, from, to)` → the columns `from`..`to` of a colored row as one text per kind (`{ kind, text }`), each from column `from` with the other kinds' characters as spaces, for drawing over each other; null when a character outside printable ASCII has another piece after it in view, `LONG_LINE` (4,000: a longer line stays one color and leaves its side as it was), `SLICE` (8,000: `paintSome`'s budget, one timer turn) |
 | `skeleton.js` | `HEIGHT` (720: the height a list fills before its column is measured), `ROOM` (24: the empty end of a bar that takes a row's rest), `LEAD` (the fixed places `slot`, `check`, `icon`, `file`, `mark`, `dot`: their width and what stands in for them), `skeletonRows(specs, { height })` → `[{ height, left, right, gap, pieces }]` (a skeleton list's rows from a screen's description of its real rows, as many as the height shows plus one; `ui.js` `skeleton` draws them), `skeletonCount(specs, height)` (that many rows without the pieces: a new height redraws only when it changes), `skeletonFills(specs)` (whether a section fills, so the height is measured), `skeletonSize(id)` (what a screen keeps for one list: the element id and the measured height), `checkSize(size)` (the size when it came from `skeletonSize` or is left out, else an error naming what it got) |
-| `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
+| `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), showing, opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
 | `hand-over.js` | `handOver(key, value)`, `takeOver(key)` (what an opener has read, handed to the popup it opens without copying it; one slot, emptied when taken) |
 | `facts-cache.js` | `CACHE_MAX` (32: the sets of commits kept), `factsKey(repo, hashes)` (the repository, its machine and the commits in their order; null with none), `factsCache(max)` → `{ get(key, refs), put(key, refs, facts), clear(), size() }` (edit facts kept per key at the refs' state they were read at; another state or none known finds nothing; only facts that were read are kept; past `max` the one used longest ago goes), `menuFacts(kept)` → `{ now(), first(facts), done(facts), late() }` (what a commit menu's items get while the facts are read: kept facts at once, else waiting, then the first facts, then the whole; `late()` after 3 s stops the waiting and keeps what is known), `sameFacts(a, b)` (equal but for git's own words) |
 | `status-items.js` | `STATUS_ITEMS` (the Status bar's item table, in drawing order: each item's `id`, its `section` and whether it is `shown` when nothing is saved; all fourteen shown), `SECTIONS` (`agent`, `git`, `system`), `itemShown(item, saved)` (the saved true or false for the item's id, else its default) |
@@ -4853,9 +4869,9 @@ repositories):
 | `status-git.js` | `gitStates(heads, op, last)` → `{ states: { branch, sync, operation }, last }` (the Git Section's states from what the Status bar's VCS widget read, decided by `widgetFace`: the branch or a detached HEAD's short commit, the commits to push and to pull when either is not 0, an operation in progress in place of both; a failed read dim with git's first line as `status.gitFailed` and `last`, the values read before in that repository; no repository: all none) |
 | `status-pr.js` | `readPr({ exec, git, root }, accounts)` → `{ kind: "shown", pr: { number, state, ci, url }, owner, login }`, `{ kind: "none", reason, args }` or `{ kind: "failed", detail }` (the branch's pull request on GitHub under its name on the remote it tracks, else `origin`: an open one before the newest; gh on this computer through `sh -c` with the repository named, `gh api --hostname github.com --include` GETs only; the reason by the shell's 127 (`noGh`), gh's exit 4 (`signedOut`), GitHub's 401, 403 but the rate limit, and 404 for every account gh lists on github.com (`noAccess`), an address not on github.com or no such remote (`notGithub`), an empty list (`noPr`), a detached HEAD (`noBranch`); another account's token read by the shell from `gh auth token` into `GH_TOKEN`, never an argument; the account that answered first for the owner next time), `ciOf(runs, status)` (`fail`, `pending`, `pass` or `none` from the check runs and the commit statuses; null when fewer runs were read than GitHub counts and none of them failed), `prKey(widget)`, `keepPr(kept, key, result, now)`, `prDue(kept, key, now, busySince)` (at once for a new folder, repository or branch, then every `PR_MS`, never while a read younger than `PR_STUCK_MS` goes), `prState(kept, key)` (the pr item's state; none with `why` `{ key, args }`), `prReason(kept, key)` (that reason alone, for the Settings popup), `PR_REASONS`, `PR_MS` (60 s), `PR_STUCK_MS` (2 min) |
 | `github.js` | `HOST` (`github.com`), `NO_GH` (127), `NO_TOKEN` (97) and `SIGNED_OUT` (4) (the exit codes of a gh run that say why), `firstLine(text)`, `githubRepo(url)` → `{ owner, name }` or null (git's URL and scp-like forms, github.com only), `gh(exec, login, args)` → `{ code, stdout, stderr }` or `{ unstarted }` (gh as that account, null for the active one, its token from `gh auth token` in `GH_TOKEN`), `accountsOf(exec)` → `{ logins, active }`, `{ gone: "noGh" }` or `{ failed }` |
-| `pr-read.js` | `PR_LIST_MS` (60 s), `PR_LIST_STUCK_MS` (2 min), `readPrs({ exec, now }, { full })` (one GraphQL request an account, the accounts at once; `full`: also the requests to teams and the pull requests reviewed), `keepPrs(kept, read)` (an account that failed keeps its earlier lists), `prsDue(kept, now, busySince)` |
-| `pr-list.js` | `PR_GROUPS` (`turn`, `waiting`, `draft`, `team`, `bot`), `PR_LISTS` (the searches), `PR_PAGE` (50), `prModel(kept, { hidden, account, now })` → `{ state, detail, turn, stale, accounts, groups, hidden }` (each pull request once, by its address, with one reason; `turn` over every account), `pruneHidden(hidden, kept)` (without those that changed or closed) |
-| `pr-rows.js` | `PR_POPUP` (620×470), `HEAD_H`, `STRIP_H`, `GROUP_H`, `ROW_H`, `TITLE` (px), `PR_LIST_KEY` (`prList`), `NO_LIST`, `takePrList(value)` → `{ hidden, folded, account }`, `isFolded(folded, id)`, `hidePr(url, updatedAt)`, `showPr(url)`, `foldAs(id, shut)`, `pickAccount(login)`, `dropHidden(was, left)` (each a change to make to the choices, so it can be made again over what the file holds), `reasonText(reason, t)`, `REASON_COLORS`, `ageOf(updatedAt, now, t)`, `failedText(accounts, t)`, `rowTip(row, t)`, `NARROW` (900), `isNarrow(viewportWidth, zoom)`, `prFace(model, { t, counted, narrow })` → `{ label, count, dim, tip }` or null for no button, `faceWidth(face)`, `prLines(model, { folded, whole, partial, t })` (the popup's lines with their heights), `linesView(lines, scroll, room)` (those in view), `lineTop(lines, i)`, `revealLine(lines, i, scroll, room)`, `stepLine(lines, at, by)`, `menuSpot(at, size, box)` (a menu's place inside the popup) |
+| `pr-read.js` | `PR_LIST_MS` (60 s), `PR_LIST_STUCK_MS` (2 min), `readPrs({ exec, now }, { full })` (one GraphQL request an account, the accounts at once; `full`: also the requests to teams and the pull requests reviewed), `keepPrs(kept, read)` (an account that failed keeps its earlier lists, a search answered in part the pull requests its answer lacks), `prsDue(kept, now, busySince)` |
+| `pr-list.js` | `PR_GROUPS` (`turn`, `waiting`, `draft`, `team`, `bot`), `PR_LISTS` (the searches), `PR_PAGE` (50), `prSearch(name, who)` (a search's words, for `@me` or a login), `HIDDEN_MAX` (200), `prModel(kept, { hidden, account, now })` → `{ state, detail, turn, stale, accounts, groups, over, partial, hidden }` (each pull request once, by its address, with one reason; `turn` over every account; `over` the searches past their page; `partial` while an account wasn't asked for everything), `pruneHidden(hidden, kept)` (without those read with a newer update, `HIDDEN_MAX` at most) |
+| `pr-rows.js` | `PR_POPUP` (620×470), `HEAD_H`, `STRIP_H`, `GROUP_H`, `ROW_H`, `TITLE`, `COLUMNS` (px), `PR_LIST_KEY` (`prList`), `NO_LIST`, `takePrList(value)` → `{ hidden, folded, account }`, `isFolded(folded, id)`, `hidePr(url, updatedAt)`, `showPr(url)`, `foldAs(id, shut)`, `pickAccount(login)` (each a change to make to the choices, so it can be made again over what the file holds), `reasonText(reason, t)`, `REASON_COLORS`, `ageOf(updatedAt, now, t)`, `failedText(accounts, t)`, `rowTip(row, t)`, `NARROW` (900), `isNarrow(viewportWidth, zoom)`, `prFace(model, { t, counted, narrow })` → `{ label, count, dim, tip }` or null for no button, `faceWidth(face)`, `insteadOf(model, { only, reading, t })` → `{ text, busy }` (the words in the list's place) or null, `prLines(model, { folded, whole, t })` (the popup's lines with their heights), `linesView(lines, scroll, room)` (those in view), `lineTop(lines, i)`, `lineShown(lines, i, scroll, room)` (whether line i is in view), `lineNear(lines, i)` (the line that stands for one gone from there), `revealLine(lines, i, scroll, room)`, `stepLine(lines, at, by)`, `menuSpot(at, size, box)` (a menu's place inside the popup) |
 | `claude-models.js` | `modelName(model)` (`claude-opus-5-5` → `Opus 5.5`, an id it doesn't know as it is), `windowOf(model, requested)` → `{ window, compactAt, idleFrom }` or null (Claude Code's model rules: Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later 1M compacting near 365K and, idle, from 200K, Opus 4.6 and Sonnet 4.6 1M only as `[1m]`, other Claude models 200K, Mythos none), `PRICES_AS_OF` (the day of the list prices), `tokenCount(value)` (a usage field's tokens: a finite positive number, else 0), `tokensOf(usage)` → `{ input, write5m, write1h, read, output }` (a write not split by lifetime counts as 5-minute), `costOf(model, usage)` → dollars at list prices, US-only inference 1.1 times, Haiku 5.5's dearer prices over a 100K prompt, or null for a model without a price or a fast-mode request, `priceRules()` → `{ pattern, prices, long, longPrompt, usOnly }` (the prices and rules `costOf` goes by, as plain data, for the session helper that prices requests in node) |
 | `active-session.js` | `followAgent(memory, { focused, agents, spaces })` → `{ memory, agent }` (the Active session: the focused pane's agent, a layout terminal block's by its terminal, else the agent focused last in the same space, which `memory` keeps per space; none once its pane closes or it moves to another space; a space no longer listed is forgotten; the same `memory` object when nothing changed), `agentKind(agent)` → the agent reader table key the agent is read by, or null |
 | `agent-readers.js` | `AGENT_READERS` (the agent reader table, one frozen entry per agent whose records are read: `key` Herdr's `Program.key` and the readers' kind, `app` its own report, `name`, `short` (before an account row's name while the agent's icon is missing), `folder` (how its account folders' names start), `holds` (the folders under one that hold its records; the first marks an added folder), `remote` (read on another machine), `limits` `account`, `record` or null, `dir` and `finds` (`tty` by the note it writes per terminal, `cwd` by the process's folder and start, a guess) for an agent of Pi's session format, `db` (the database under the home) and `finds` (`db`) for one that keeps its sessions in SQLite, `summary` (This session sums it up), `tagged` (Today's session rows name it); Claude Code, Codex, Pi, omp and OpenCode, the last three with `folder` null), `ACCOUNT_READERS` (the entries with account folders, for `agent-accounts.js` and `usage-index.js`), `readerByKey(key)` → the entry or null, `readerOf(agent)` → the entry by the program's key, else by the agent's report, or null |
@@ -5804,7 +5820,7 @@ plain strings (`VIEWER_TABLES`).
   faces kept for the targets in front drawn in place of reads not answered yet, the memory full (no
   budget line unless it left the visit before, scheduled the widget's catch-up and the agent's read,
   and the faces drawn are the ones kept for the targets now, which differ from every other target's), `system-popup`, the System popup
-  with its four rows, `pr-popup`, the PR popup with 200 pull requests in open groups, one title whole and a row's menu open, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
+  with its four rows, `pr-popup`, the PR popup with 200 pull requests in open groups, one title whole with the keyboard on it and that row's menu open (no budget line unless that row is drawn), `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, `agent-popup-codex`, This session for a Codex session at its fullest in tokens, with the pointer on a bar of This session's chart and of Today's days, Accounts with more limits' cards than the tab is tall over `MODEL_ROWS` model rows with each agent's other and unknown ones,
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
   `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
@@ -6763,7 +6779,10 @@ plain strings (`VIEWER_TABLES`).
 - Let the PR button's copy read, save and open for the PR popup: a popup's copy runs nothing after
   its next await once it has closed, so a save it made itself could be lost.
 - Don't show the PR button's number before the settings file has answered: hidden pull requests
-  would count until then. Nor a 0 for a read that failed.
+  would count until then. Three failed tries are enough, or it would never show. Nor a 0 for a read
+  that failed.
+- Don't take a pull request's absence from the lists for its closing: an account signed out, a search
+  that failed and one past its page look the same. Only a newer update ends a hiding.
 - The PR popup's rows have several heights, so it keeps its own scroll (`linesView`), not
   `WindowedList`, which takes one height for all.
 - Check the choices before any read: until this copy has read the file every item counts as on,
