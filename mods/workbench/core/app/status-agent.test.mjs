@@ -68,7 +68,7 @@ let state = await readAgent(port, null, active);
 assert.equal(state.pid, 4242, "the foreground pid terminals() gives");
 let values = agentValues(state, active, clock);
 assert.deepEqual(values.model, { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false });
-assert.deepEqual(values.context, { used: 121002, window: 1000000, compactAt: 400000 });
+assert.deepEqual(values.context, { used: 121002, window: 1000000, compactAt: 365000 });
 // The cache from the request's start (T0) for an hour; read a minute later: 59 minutes left.
 assert.deepEqual(values.cache, { ttl: "1h", until: T0 + 3600000, left: 3600000 - 60000 });
 assert.equal(values.tokens.tokens, 121302);

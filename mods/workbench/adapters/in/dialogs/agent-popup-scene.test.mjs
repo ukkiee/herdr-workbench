@@ -308,9 +308,9 @@ let spec;
   assert.deepEqual([hovered(tabs[1]).bg, hovered(tabs[1]).text_color], [[COLORS.hover], [COLORS.foreground]]);
   assert.equal(tabs[0].calls.hover, undefined, "the tab shown doesn't light up");
   const at = new Date(T0).toTimeString().slice(0, 5), end = new Date(T0 + 20000).toTimeString().slice(0, 5);
-  // The context out of the window, 100K to the compaction point; the cache kept, from the summary's
+  // The context out of the window, 65K to the compaction point, or an idle spell; the cache kept, from the summary's
   // last request's start for its hour, as an estimate, with its minutes left; the input's hits.
-  assert.equal(textOf(one(drawn, "agent-context")), "Contextiabout 100K to compaction300K/ 1M");
+  assert.equal(textOf(one(drawn, "agent-context")), "Contexticompacts in 65K or 55m idle300K/ 1M");
   assert.equal(one(drawn, "agent-context-bar-mark").calls.w[0], 2, "the compaction point's mark across the bar");
   const left = Math.floor((T0 + 3600000 - clock) / 60000);
   assert.equal(textOf(one(drawn, "agent-cache")), "Prompt cacheiinput hits 78%Kept (est.)·about " + left + " min left");
@@ -329,7 +329,7 @@ let spec;
   assert.match(one(drawn, "agent-chart~title").calls.tooltip[0], /\$0\.07 a request on average · \$0\.50 in the last hour/);
   assert.match(one(drawn, "agent-list-write-0").calls.tooltip[0], /whole request 300,000 tokens · \$1\.20$/);
   assert.ok(one(drawn, "agent-cache~title").calls.tooltip[0].startsWith("Assumed kept for 1 hour from the last request"));
-  assert.equal(one(drawn, "agent-context~title").calls.tooltip[0], "30.0% of the window used · the line marks where it's expected to compact on its own, 400K");
+  assert.equal(one(drawn, "agent-context~title").calls.tooltip[0], "30.0% of the window used · the line marks where it's expected to compact on its own, 365K · from 200K, about 55 minutes without a request may compact it sooner (est.)");
   // The chart: the head, a row of bars a kind on its own scale, each bar in a column as tall as the
   // row that the pointer reads; the bar whose largest request came right after the compaction in
   // the mark's color, named in the legend.

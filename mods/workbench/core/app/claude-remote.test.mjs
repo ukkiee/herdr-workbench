@@ -85,7 +85,7 @@ assert.equal(REMOTE_MS, 5000);
 assert.deepEqual([state.machine, state.pid, state.fail, state.session.sessionId, state.session.account], ["far", 35780, null, "aaaa-1111", join(far, ".claude")]);
 let values = agentValues(state, agent, clock);
 assert.deepEqual(values.model, { name: "Opus 5.5", model: "claude-opus-5-5", effort: "high", agent: "Claude Code", icon: "icons/claude.svg", tint: false });
-assert.deepEqual(values.context, { used: 121002, window: 1000000, compactAt: 400000 });
+assert.deepEqual(values.context, { used: 121002, window: 1000000, compactAt: 365000 });
 assert.deepEqual(values.cache, { ttl: "1h", until: T0 + 3600000, left: 3600000 - 60000 });
 assert.deepEqual(values.version, { version: "2.1.345", agent: "Claude Code" });
 assert.deepEqual([values.tokens, values.limits], [null, null]);
