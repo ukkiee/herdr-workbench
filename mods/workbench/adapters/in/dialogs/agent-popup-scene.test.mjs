@@ -1578,14 +1578,13 @@ function heightOf(node, own = true) {
     for (const key of ["status.agent.listUnrecorded", "status.agent.noWrites", "status.agent.noOutputs"]) {
       assert.ok(textWidth(tr(key), 12.8) <= inner, lang + ": " + tr(key) + " is " + textWidth(tr(key), 12.8) + " px in " + inner);
     }
-    // Each kind of the new tokens' legend, its dot, name and widest tokens, fits a third of the row.
+    // The new tokens' legend on one line: each kind's dot, name and tokens, tens of millions of one
+    // kind among them, with the row's gap between them.
     const legend = one(drawn, "agent-fresh-legend"), part = one(drawn, "agent-fresh-part-write");
-    const third = (spec.width - 2 * drawn.calls.px[0] - one(drawn, "agent-read").calls.w[0] - one(drawn, "agent-fresh").calls.pr[0] - 2 * legend.calls.gap[0]) / 3;
-    for (const kind of ["write", "output", "input"]) {
-      const size = part.calls.text_size[0], name = tr("status.agent.legend." + kind);
-      const width = 8 + 2 * part.calls.gap[0] + textWidth(name, size) + textWidth("888K", size);
-      assert.ok(width <= third, lang + ": " + name + " 888K is " + width + " px in " + third);
-    }
+    const room = one(drawn, "agent-fresh").calls.w[0] - 2 * legend.calls.gap[0], size = part.calls.text_size[0];
+    const wide = [["write", "88.8M"], ["output", "8.8M"], ["input", "888K"]]
+      .reduce((sum, [kind, tokens]) => sum + 8 + 2 * part.calls.gap[0] + textWidth(tr("status.agent.legend." + kind), size) + textWidth(tokens, size), 0);
+    assert.ok(wide <= room, lang + ": the legend is " + wide + " px in " + room);
     const today = one(draw(todayModel({ usage: { at: clock, usage: { ...USAGE, days: rows(30, () => [1, 1, 0]), sessions: rows(6, () => USAGE.sessions[0]), moreSessions: 3, projects: rows(6, () => USAGE.projects[0]), moreProjects: 2 },
       fail: { key: "status.usage.slow", args: { seconds: 20 } }, why: "slow" } }, tr), "today", tr), "agent-today");
     assert.ok(heightOf(today, false) <= BODY, lang + ", Today at its fullest with a note: " + heightOf(today, false));
@@ -1632,6 +1631,15 @@ function boxOf(node, id, y = 0) {
   const title = after(session, "agent-chart-head", "agent-row-write");
   assert.ok(title > 0 && title < gap, "the title's gap is smaller: " + title);
   assert.equal(after(session, "agent-context~title", "agent-context-used"), title, "the context's number at the title's gap");
+  // The prompt cache over the cache's reads: one column, the one the second list stands in (two
+  // halves of the tab with the lists' gap), the words as far in, the numbers at the title's gap.
+  const calls = (id) => one(session, id).calls;
+  const halves = (session.calls.w?.[0] ?? spec.width) - 2 * session.calls.px[0] - calls("agent-session-lists").gap[0];
+  for (const [row, left, right] of [["agent-session-top", "agent-context", "agent-cache"], ["agent-mix", "agent-fresh", "agent-read"]]) {
+    assert.deepEqual([calls(row).gap[0], calls(left).w[0], calls(right).w[0]], [calls("agent-session-lists").gap[0], halves / 2, halves / 2], row + ": the lists' columns");
+  }
+  assert.deepEqual([calls("agent-read").pl, calls("agent-read").border_l], [calls("agent-cache").pl, calls("agent-cache").border_l]);
+  assert.deepEqual([after(session, "agent-cache~title", "agent-cache-state"), after(session, "agent-read~title", "agent-read-value")], [title, title]);
   assert.equal(boxOf(session, "agent-list-write~title")[0], boxOf(session, "agent-list-write")[0], "the title is the list's top");
   const today = one(draw(todayModel({ usage: { at: clock, usage: USAGE, fail: null, why: null } }, tr), "today"), "agent-today");
   assert.equal(today.calls.gap[0], gap, "Today's blocks at the same gap");
