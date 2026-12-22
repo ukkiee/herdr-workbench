@@ -271,7 +271,8 @@ export default class Budget extends View {
 // measured lets that visit go (widget.leave()) and notes the new ones from the workspace and the
 // folder, looks the faces up, and runs shownParts and drawnFaces. It fails unless it moved from the
 // visit before, drew the faces kept for the target now, which differ from every other target's,
-// and scheduled the reads of the target now (the widget's catch-up and the agent's read).
+// and scheduled the reads of the target now (the widget's catch-up and the agent's read) and the
+// redraw that shows them.
 const statusHeldHarness = () => `import { View } from "gpui-kit";
 import StatusBar from "./adapters/in/panels/view-status-bar.js";
 import { faceOf } from "./adapters/in/logic/status-face.js";
@@ -317,12 +318,13 @@ export default class Budget extends View {
       readFile: async () => null, now: Date.now, settings: () => null, workspace: () => ws, home: () => "/home/someone" });
     bar.where = () => at;
     bar.kept = { ...bar.kept, asked: now, fail: {}, last: Object.fromEntries(Object.entries(SYSTEM).map(([id, [value, age]]) => [id, { value, at: now - age }])) };
-    // The visit before, settled: drawn once, then the widget's catch-up timer that draw set has rung
-    // and the widget follows its folder (moveTo, what that timer does), and the choices are read
-    // (readChoices). Timers don't ring here: one left set would have the frame measured skip
-    // scheduling the reads of the target now.
+    // The visit before, settled: drawn once, then the timers that draw set have rung, the widget's
+    // catch-up and the swap's redraw (shownParts), and the widget follows its folder (moveTo, what
+    // the catch-up does), and the choices are read (readChoices). Timers don't ring here: one left
+    // set would have the frame measured skip setting its own.
     bar.render(cx);
     bar.widget.catching = oneTimer();
+    bar.swapSoon = oneTimer();
     bar.widget.moveTo(bar.widget.contextKey());
     bar.choicesRead = true;
     this.before = { agent: bar.agentVisit.key, git: bar.gitVisit.key };
@@ -341,14 +343,16 @@ export default class Budget extends View {
   render(cx) {
     const bar = this.bar;
     if (this.before.agent === undefined || this.before.git === undefined || bar.widget.context === null) throw new Error("no visit before the move to measure");
+    if (bar.widget.catching.busy() || bar.swapSoon.busy()) throw new Error("a timer of the visit before still waits");
     const start = Date.now();
     bar.render(cx);
     const took = Date.now() - start;
     if (bar.agentVisit.key === this.before.agent || bar.gitVisit.key === this.before.git || bar.widget.context !== null) {
       throw new Error("the draw measured didn't leave the visit before");
     }
-    // It scheduled the reads of the target now: the widget's catch-up of the folder and the agent's read.
-    if (!bar.widget.catching.busy() || !bar.soon.busy()) throw new Error("the draw measured didn't schedule the reads of the target now");
+    // It scheduled the reads of the target now, the widget's catch-up of the folder and the agent's
+    // read, and the redraw that shows them.
+    if (!bar.widget.catching.busy() || !bar.soon.busy() || !bar.swapSoon.busy()) throw new Error("the draw measured didn't schedule the reads of the target now");
     const drawn = bar.drawn;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (!same(drawn.agent, heldOf(this.agent)) || !same(drawn.git, heldOf(this.git))) {

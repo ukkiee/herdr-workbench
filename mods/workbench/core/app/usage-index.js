@@ -120,6 +120,9 @@ if (lendText !== undefined && lendText !== "" && lendText !== "${LEND_LATER}") {
 const LATER = lendText === "${LEND_LATER}";
 const R = JSON.parse(rulesText);
 const ACCOUNTS = JSON.parse(accountsText);
+// Where an account folder's own files are read: the real folder found. The path names the account
+// in the index and the answer, but can be a link that leads to another account by now.
+const dirOf = (a) => a.real || a.path;
 const BUDGET = Number(budgetText) > 0 ? Number(budgetText) : 10000;
 const NOW = Number(nowText) > 0 ? Number(nowText) : Date.now();
 const START = Date.now();
@@ -487,7 +490,7 @@ function list() {
       }
     }
     if (a.kind === "codex") {
-      for (const dir of [a.sessions, realOf(path.join(a.path, "archived_sessions"))]) {
+      for (const dir of [a.sessions, realOf(path.join(dirOf(a), "archived_sessions"))]) {
         if (!dir || seen.has(dir)) continue;
         seen.add(dir);
         walkCodex(dir, found, 0);
@@ -628,7 +631,7 @@ function run() {
   for (const id of Object.keys(index.sessions)) {
     const s = index.sessions[id];
     if (s.k !== "claude" || s.a) continue;
-    const holders = claude.filter((a) => stat(path.join(a.path, "session-env", id)) !== null);
+    const holders = claude.filter((a) => stat(path.join(dirOf(a), "session-env", id)) !== null);
     if (holders.length === 1) s.a = holders[0].path;
   }
   index.keys = textOf(keys);
@@ -695,7 +698,7 @@ function codexOwners() {
   for (const a of ACCOUNTS) {
     if (a.kind !== "codex") continue;
     let id = null;
-    try { const auth = JSON.parse(fs.readFileSync(path.join(a.path, "auth.json"), "utf8")); id = auth && auth.tokens && auth.tokens.account_id; } catch { id = null; }
+    try { const auth = JSON.parse(fs.readFileSync(path.join(dirOf(a), "auth.json"), "utf8")); id = auth && auth.tokens && auth.tokens.account_id; } catch { id = null; }
     if (typeof id === "string" && id && !owners.has("codex:" + id)) owners.set("codex:" + id, a.path);
   }
   return owners;
@@ -870,7 +873,8 @@ const said = (msg) => (SAID[msg.key] ? { key: SAID[msg.key], args: msg.args } : 
 //   lend: false when the tab has no sums to draw: the run reads the new records alone and leaves
 //   the lent reading to the runs after it (LEND_LATER)
 export async function readUsage(port, file, accounts, kept, { lend = true } = {}) {
-  const folders = accounts.map(({ kind, path, sessions, projects }) => ({ kind, path, sessions, projects }));
+  // real only where it differs: one argument carries the whole list, and Linux takes 128 KiB of it.
+  const folders = accounts.map(({ kind, path, real, sessions, projects }) => ({ kind, path, ...(real === path ? {} : { real }), sessions, projects }));
   const args = [file, JSON.stringify(INDEX_RULES), JSON.stringify(folders), INDEX_BUDGET_MS, ...(lend ? [] : ["", LEND_LATER])];
   const ran = await runHelper(port, INDEX_SCRIPT, args, { ms: INDEX_MS });
   const base = { at: port.now(), usage: kept?.usage ?? null, fail: null, why: null };

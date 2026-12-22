@@ -56,19 +56,26 @@ export const WIDGET_WIDTH = 240;
 export const STATUS_ROOT_ID = "status-root";
 export const STATUS_BAR_ID = "status-bar";
 export const STATUS_BAR_HEIGHT = 26;
-// The keys any node may have: they stay on `main`'s root when it moves under the new root.
-// Every other key of that root is one Herdr reads only on the root (the title bar, the
-// options, the look, the clone's note), so it goes up, a key a later Herdr adds too.
-const NODE_KEYS = ["id", "type", "children", "floating", "background", "border", "radius", "shadow", "focus", "corners", "padding", "gap", "divider", "resizable", "movable", "window_drag", "size", "min", "max", "hidden"];
+// The keys any node may have, and a stack's own (`active`, `header`): they stay on `main`'s root
+// when it moves under the new root. Every other key of that root is one Herdr reads only on the
+// root (the title bar, the options, the look, the clone's note), so it goes up, a key a later Herdr
+// adds too.
+const NODE_KEYS = ["id", "type", "children", "floating", "background", "border", "radius", "shadow", "focus", "corners", "padding", "gap", "divider", "active", "header", "resizable", "movable", "window_drag", "size", "min", "max", "hidden"];
 
-// unwrap(layout) → the layout as `main` has it: on our own output, `main`'s root with the
-// new root's keys back on it; any other layout as it is. Null when the new root holds no
-// other node than the bar.
+// The nodes beside the bar in a layout whose root has the new root's id.
+const besideBar = (layout) => (Array.isArray(layout.children) ? layout.children : []).filter((c) => c?.id !== STATUS_BAR_ID);
+
+// putBack(layout, inner) → inner, a child of the new root, with the new root's keys on it.
+const putBack = ({ id: _id, type: _type, resizable: _resizable, children: _children, ...rootKeys }, inner) => ({ ...inner, ...rootKeys });
+
+// unwrap(layout) → the layout as `main` has it: on our own output (a column of the bar and one
+// other node), `main`'s root with the new root's keys back on it; any other layout as it is, also
+// one whose root only has the new root's id: its other children would be lost.
 const unwrap = (layout) => {
-  if (layout?.id !== STATUS_ROOT_ID) return layout;
-  const { id: _id, type: _type, resizable: _resizable, children, ...rootKeys } = layout;
-  const inner = (Array.isArray(children) ? children : []).find((c) => c?.id !== STATUS_BAR_ID);
-  return inner ? { ...inner, ...rootKeys } : null;
+  if (layout?.id !== STATUS_ROOT_ID || layout.type !== "column" || !Array.isArray(layout.children) || layout.children.length !== 2) return layout;
+  const [inner, ...rest] = besideBar(layout);
+  const bar = layout.children.find((c) => c?.id === STATUS_BAR_ID);
+  return inner && rest.length === 0 && bar.type === "block" ? putBack(layout, inner) : layout;
 };
 
 // withStatusBar(root, mod) → the column of `root` and the Status bar, `root`'s root-only keys on it.
@@ -262,7 +269,9 @@ export function dropped(layout, old) {
     .map(({ id, content }) => (typeof content?.mod === "string" ? { id, mod: content.mod } : { id }));
   // Keys are compared on `main`'s root with the new root's keys back on it, so a key that
   // only moved between the two isn't counted.
-  const now = unwrap(layout) ?? layout, before = unwrap(old) ?? old;
+  // An old file may hold more nodes beside the bar, which count as nodes above.
+  const inner = old.id === STATUS_ROOT_ID ? besideBar(old)[0] : null;
+  const now = unwrap(layout), before = inner ? putBack(old, inner) : old;
   const keys = Object.keys(before).filter((key) => !(key in now) && !OWN_KEYS.includes(key));
   return { nodes: gone, keys };
 }

@@ -306,6 +306,40 @@ const BAR = { id: "status-bar", type: "block", size: { px: 26 }, content: { mod:
 }
 assert.equal(STATUS_BAR_ID, "status-bar");
 
+// A root of the id `status-root` that isn't the transform's own (a column of `main`'s root and the
+// bar) is refused, naming the id: taking one of its children for `main`'s root would lose the rest.
+{
+  const once = toMainGit(main()).layout, [inner, bar] = once.children;
+  const [sidebar, work] = main().children;
+  for (const [what, layout] of [
+    ["a root of that name", { ...main(), id: STATUS_ROOT_ID, children: [work, sidebar] }],
+    ["another node beside the bar and the root", { ...once, children: [inner, { id: "other", type: "block", content: { mod: "other" } }, bar] }],
+    ["the bar alone", { ...once, children: [bar] }],
+    ["a node of the bar's id that holds others", { ...once, children: [work, { id: STATUS_BAR_ID, type: "column", children: [sidebar] }] }],
+    ["a row", { ...once, type: "row" }],
+  ]) {
+    const r = toMainGit(layout);
+    assert.equal(r.ok, false, what);
+    assert.match(r.error, /`status-root`/, what);
+  }
+  // Children that are no list are refused as in any layout, not thrown on.
+  assert.equal(toMainGit({ ...once, children: "ab" }).ok, false);
+  // In an old file rebuilt from `main`, a node put beside the two is what was lost, no key is.
+  const added = { ...once, children: [inner, { id: "other", type: "block", content: { mod: "other" } }, bar] };
+  assert.deepEqual(dropped(once, added), { nodes: [{ id: "other", mod: "other" }], keys: [] });
+}
+
+// A stack shows the child it names (`active`) under its `header`: both stay on it when it is
+// `main`'s root.
+{
+  const { type: _type, children, ...look } = main();
+  const stack = { ...look, type: "stack", active: "frame", header: "tabs", children: [{ id: "frame", type: "row", children }, { id: "notes", type: "block", content: { mod: "notes" } }] };
+  const { layout } = toMainGit(stack);
+  assert.deepEqual([layout.children[0].active, layout.children[0].header], ["frame", "tabs"]);
+  assert.deepEqual(["active", "header"].filter((key) => key in layout), []);
+  assert.deepEqual(toMainGit(layout).layout, layout);
+}
+
 // The paint any node may have (Herdr's guide: border, radius, shadow, focus) stays on `main`'s
 // root: a border around it doesn't take in the bar, and an option that patches the node still
 // finds it there.

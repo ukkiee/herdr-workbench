@@ -131,8 +131,14 @@ const { default: StatusSettings } = await import("../dialogs/view-status-setting
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 // The host's context: tasks run when settle() waits for them; timers are kept, to ring by hand.
-function host() {
-  const h = { tasks: [], timers: [], notified: 0 };
+// room: how many more timers the host takes before it refuses them, past its limit.
+function host(room = Infinity) {
+  const h = { tasks: [], timers: [], notified: 0, room };
+  const take = (timer) => {
+    if (h.room <= 0) throw new Error("cx.timer.after(ms, fn) exceeded the per-runtime outstanding host task limit of 1024");
+    h.room--;
+    h.timers.push(timer);
+  };
   h.cx = new Proxy({}, {
     get: (_t, k) => {
       if (k === "spawn") return (fn) => {
@@ -143,7 +149,7 @@ function host() {
       };
       if (k === "stop_propagation") return () => {};
       if (k === "notify") return () => { h.notified++; };
-      if (k === "timer") return { every: (ms, fn) => { h.timers.push({ every: ms, fn }); return ANY; }, after: (ms, fn) => { h.timers.push({ after: ms, fn }); return { cancel() {} }; } };
+      if (k === "timer") return { every: (ms, fn) => { take({ every: ms, fn }); return ANY; }, after: (ms, fn) => { take({ after: ms, fn }); return { cancel() {} }; } };
       return k === "then" ? undefined : ANY;
     },
   });
@@ -151,9 +157,9 @@ function host() {
   return h;
 }
 // keep: the copy starts with what the copies before kept (module state); else as the first one does.
-function open(lang = "en", { keep = false } = {}) {
+function open(lang = "en", { keep = false, room } = {}) {
   if (!keep) forgetStatusMemory();
-  const h = host();
+  const h = host(room);
   const bar = new StatusBar();
   bar.t = translator(lang);
   bar.lang = lang;
@@ -508,9 +514,12 @@ const gapAbove = (at, height, zoom) => barTop(zoom) - (at.y + height * zoom);
       assert.equal(overlays.length, before, "no popup on the session read before");
       assert.ok(h.timers.slice(mark).some((one) => one.after === 0), "a read asked at once");
       if (restore) ws = first;
+      execs = [];
       await readAsked(mark);
     };
+    const recordRead = () => execs.some((one) => one[1][1].startsWith("set -f"));
     await pressAfter({ agents: [{ ...first.agents[0], app: "codex", program: { ...program, key: "codex", name: "Codex" } }] }, true);
+    assert.ok(recordRead(), "the session's record is read again");
     assert.equal(textOf(modelItem()), "Opus 5.5 · high", "read again on the first one");
     await pressAfter({ terminals: [{ address: "t1", foreground: { pid: 5151 } }] }, false);
     assert.equal(modelItem(), undefined, "read at once: no session for that pid");
@@ -565,6 +574,38 @@ const ringGit = async (h, which) => {
 const readGitAndPr = async (bar, h) => { await ringGit(h, (one) => one.after === 0); bar.render(h.cx); await ringGit(h, (one) => one.after === 0); };
 const gitExecs = () => execs.filter(isGit);
 const idOf = (n) => n.calls.id[0].split("~")[0];
+
+// The host refuses the timers the copy starts with, all or past the first ones: a later draw, once
+// it takes them again, sets the ones refused, each once, and the copy reads as any other. So does
+// the VCS widget's block.
+for (const room of [0, 2, 5]) {
+  execs = [];
+  const { bar, h } = open("en", { room });
+  bar.where = () => ({ folder: repo, on: "m2", space: "s1" });
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  h.room = Infinity;
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  bar.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  const set = (kind, ms) => h.timers.filter((one) => one[kind] === ms).length;
+  assert.deepEqual([set("after", FIRST_LOOK), set("after", 2 * FIRST_LOOK), set("every", FAST_MS), set("every", 10000)], [2, 1, 1, 1], `room for ${room}`);
+  assert.ok(gitExecs().length > 0, "the Git Section is read");
+  assert.ok(execs.some((one) => !isGit(one)), "the System Section is read");
+}
+{
+  execs = [];
+  const { default: VcsWidgetBlock } = await import("./view-vcs-widget.js");
+  const h = host(0), block = new VcsWidgetBlock();
+  Object.assign(block, { t: translator("en"), lang: "en", where: () => ({ folder: repo, on: "m2", space: "s1" }) });
+  block.init({}, h.cx);
+  h.room = Infinity;
+  block.render(h.cx);
+  await ringGit(h, (one) => one.after === 0);
+  assert.deepEqual(h.timers.filter((one) => one.after === FIRST_LOOK || one.every).map((one) => one.after ?? one.every), [FIRST_LOOK, 10000]);
+  assert.ok(gitExecs().length > 0);
+}
 
 // Nothing is read from init: the first read comes from a timer. Then the branch, its icon in
 // the accent, and the commit to push; no operation. Every git call runs on the space's machine.

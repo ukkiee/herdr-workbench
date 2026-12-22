@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import { agentHead, agentTabs, openingTab, popupHead, headSummary, sessionModel, todayModel, accountsModel, OTHER_CARD_MS, nextRun, money, bytesWords, AGENT_TABS, pastTime, dayWord, resetTime, WEEKDAY_DAYS, nextMarksAsk, rememberMarks, agentMarks, USAGE_SPANS,
-  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane, walkedBar,
+  rememberSession, recallSession, forgetPopupMemory, KEPT_SESSIONS, usageShown, rememberUsage, recallUsage, forgetLimits, keptLimits, sameBar, stepTab, chartLanes, startBar, stepBar, walkedLane, walkedBar,
   NO_WALK, walkOn, litBar, pointAt, pointOff, walkKey, chartKeysTip } from "./agent-popup-model.js";
 import { USAGE_MS, BEHIND_MS } from "../../../core/app/usage-index.js";
 import { translator, formatMonthDay } from "../../../core/i18n/i18n.js";
@@ -162,6 +162,17 @@ assert.deepEqual([money(0.004), money(0.005), money(0), money(12.345)], ["<$0.01
   assert.deepEqual(recallUsage().limits, share(0.4, now));
   rememberUsage({ folders: chosen, accounts: [{ kind: "claude", path: "/a", real: "/accounts/two" }], usage: answer(tomorrow, 8), limits: null });
   assert.equal(recallUsage().limits, null, "not the limits of the account the link led to before");
+  forgetPopupMemory();
+
+  // Folders found without an account whose limits are kept: its limits don't come back with a folder
+  // at the same real path later. The others' stay, and other folders chosen drop none.
+  const pair = ["/a", "/b"].map((path) => ({ kind: "claude", path, real: path }));
+  const both = { "/a": share(0.4, now)["/a"], "/b": share(0.6, now)["/a"] };
+  rememberUsage({ folders: chosen, accounts: pair, usage: null, limits: both });
+  forgetLimits({ add: [], remove: [] }, []);
+  assert.deepEqual(Object.keys(keptLimits(chosen, pair)), ["/a", "/b"]);
+  forgetLimits(chosen, pair.slice(1));
+  assert.deepEqual(Object.keys(keptLimits(chosen, pair)), ["/b"]);
   forgetPopupMemory();
 }
 
@@ -417,6 +428,17 @@ function bodyWords(node, out = []) {
   const kept = await readSummary({ exec, now: () => here }, { path: record, on: "far", address: "t1", kind: "claude" }, null);
   assert.equal(kept.fail, null);
   assert.match(sessionModel({ kept }, t, here + 60000).chart.tip, / · \$1\.00 in the last hour\n↓: read the bars by keyboard/);
+
+  // On this computer the hour is by the one clock both run on: the time the run took doesn't make a
+  // minute younger. The request is 59 and a half minutes before the run, whose answer came 15 s after.
+  const ran = there - 600000 + 59.5 * 60000;
+  const local = async (command, args) => {
+    const r = spawnSync(command, [...args, String(ran)], { encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const own = await readSummary({ exec: local, now: () => ran + 15000 }, { path: record, on: null, address: "t1", kind: "claude" }, null);
+  assert.match(sessionModel({ kept: own }, t, ran + 15000).chart.tip, / · \$1\.00 in the last hour/);
+  assert.match(sessionModel({ kept: own }, t, ran + 60000).chart.tip, / · \$0(\.00)? in the last hour/, "an hour and half a minute old");
 }
 
 // The usage tabs. Sums are [tokens, dollars, tokens without a list price].
