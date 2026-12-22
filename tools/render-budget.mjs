@@ -4,8 +4,8 @@
 // (RECIPE.md, Watch out). It draws the viewer's column, the largest chunk, the tab row, the
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
 // times, the Status bar with its items for a Claude Code session, a Codex session and a Claude
-// Code session on another machine and with the faces it keeps drawn after a move of the focus, the System popup with its cells and the Settings popup with
-// its rows, and passes while every draw stays under LIMIT_MS.
+// Code session on another machine and with the faces it keeps drawn after a move of the focus, the System popup with its cells, the PR popup
+// with 200 pull requests and the Settings popup with its rows, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -393,6 +393,43 @@ export default class Budget extends View {
 }
 `;
 
+// The PR popup with 200 pull requests of two accounts in open groups, long Korean titles, the longest
+// one shown whole, the keyboard on a row and that row's menu open, scrolled to the middle of the list.
+const prPopupHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { prPopupElement } from "./adapters/in/dialogs/view-pr-popup.js";
+import { prLines, linesView, failedText, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const NOW = 1.8e12, ROWS = 200;
+const IDS = ["turn", "waiting", "draft", "team", "bot"];
+const row = (i) => ({
+  url: "https://github.com/octo-org/paper/pull/" + i, number: i, repo: "octo-org/paper", title: "목록에서 저장한 값이 다시 열어도 남도록 고친다 ".repeat(1 + (i % 4)),
+  branch: "fix/" + i, base: "main", fork: false, draft: false, mine: i % 2 === 0, login: "octo-home", logins: ["octo-home", "octo-work"], author: { login: "mona", bot: false },
+  reason: { id: "threads", n: 3 }, tone: "warn", ci: ["pass", "fail", "pending"][i % 3], updatedAt: new Date(NOW - i * 3600000).toISOString(),
+});
+const ACCOUNTS = [{ login: "octo-home", count: 100, failed: "HTTP 502" }, { login: "octo-work", count: 100, failed: null }];
+
+export default class Budget extends View {
+  render() {
+    const t = theme();
+    const tr = translator("ko");
+    const start = Date.now();
+    const groups = IDS.map((id, g) => ({ id, rows: Array.from({ length: ROWS / IDS.length }, (_, i) => row(g * 40 + i)), quiet: [], more: 0, count: 40 }));
+    const model = { state: "shown", detail: null, turn: 40, stale: true, accounts: ACCOUNTS, groups, hidden: [] };
+    const room = PR_POPUP.height - HEAD_H - STRIP_H;
+    const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, partial: false, t: tr });
+    const all = lines.reduce((sum, line) => sum + line.height, 0);
+    const menu = { kind: "row", at: 1, width: 220, spot: { x: 200, y: 200 }, items: ["prs.open", "prs.copyLink", "prs.copyBranch", "prs.hide"].map((key) => ({ label: tr(key) })) };
+    prPopupElement(t, {
+      now: NOW, at: NOW, model, many: true, only: null, folded: {}, lines, failed: failedText(ACCOUNTS, tr), reading: true, room,
+      view: linesView(lines, all / 2, room), on: lines[80].key, over: null, menu,
+    }, tr, { scroll: 0 });
+    throw new Error(\`[budget] \${Date.now() - start} ms, \${lines.filter((line) => line.kind === "pr").length} items\`);
+  }
+}
+`;
+
 // The Settings popup with every Section listed, the most it can hold: every item of the table,
 // two of them off, the pull request with its longest reason line, and a note of two causes; under them
 // twelve account folders of every kind, and their note of two causes.
@@ -579,6 +616,7 @@ const HARNESSES = {
   "status-bar-remote": () => statusHarness("remote"),
   "status-bar-held": statusHeldHarness,
   "system-popup": systemPopupHarness,
+  "pr-popup": prPopupHarness,
   "agent-popup": () => agentPopupHarness("claude"),
   "agent-popup-codex": () => agentPopupHarness("codex"),
   "agent-popup-opencode": () => agentPopupHarness("opencode"),
@@ -626,7 +664,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "pr-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

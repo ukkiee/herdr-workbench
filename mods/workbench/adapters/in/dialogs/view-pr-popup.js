@@ -338,7 +338,7 @@ function prElement(t, { key, row, whole, height }, i, shown, words, does) {
         .child(div().flex_none().child(`${row.repo} #${row.number}`))
         .when(Boolean(who), (one) => one.child(div().id("pr-who").min_w(0).truncate().text_color(row.mine ? t.accent : t.muted).child(who)))))
     .child(div().id("pr-more").size(MORE_W).flex_none().flex().items_center().justify_center().rounded(5)
-      .when(near, (one) => one.hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.rowMenu(line, null, cx); })
+      .when(near, (one) => tip(one, words("prs.menu"), `pr-more-${i}`).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.rowMenu(line, null, cx); })
         .child(uiGlyph("more", { dark: darkLook(t.popover) }))))
     .when(Boolean(reason), (one) => one.child(div().id("pr-reason").flex_none().max_w(REASON_MAX).truncate().text_color(t[REASON_COLORS[row.tone]] ?? t.muted).child(reason)))
     .child(div().size(CI_ICON).flex_none().when(row.ci !== null, (one) => one.child(tip(div().id(`pr-ci-${i}`).size(CI_ICON), menu ? null : words(CI_WORDS[row.ci]))
