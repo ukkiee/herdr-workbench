@@ -25,8 +25,6 @@
 import { HOST, NO_GH, NO_TOKEN, SIGNED_OUT, firstLine, githubRepo, gh, accountsOf } from "./github.js";
 import { readTracking } from "./git-remote.js";
 
-export { githubRepo };
-
 // Each reason the item is hidden, and its words (messages-status.js). The Settings popup shows
 // them on the item's row (prReason).
 export const PR_REASONS = {
