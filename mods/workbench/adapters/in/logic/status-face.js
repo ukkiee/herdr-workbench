@@ -35,7 +35,7 @@ export const CI_ICONS = {
   pending: `${PHOSPHOR}circle-notch.svg`,
   none: `${PHOSPHOR}circle-dashed.svg`,
 };
-export const CI_COLORS = { pass: "done", fail: "ansi1", pending: "blocked", none: "dim" };
+export const CI_COLORS = { pass: "done", fail: "ansi1", pending: "working", none: "dim" };
 export const CI_WORDS = { pass: "status.ciPass", fail: "status.ciFail", pending: "status.ciPending", none: "status.ciNone" };
 // A pull request's icon color by its state: draft and closed share the open one's icon.
 const PR_COLORS = { open: "done", draft: "dim", merged: "ansi5", closed: "ansi1" };

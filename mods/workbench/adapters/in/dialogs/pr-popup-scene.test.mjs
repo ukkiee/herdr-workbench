@@ -696,6 +696,26 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
 
 // ---- the popup's list
 
+// The checks of a pull request end under the resting pointer: the icon is another element then, so
+// Herdr builds its tooltip again. Another person's checks are fainter than the person's own, and none
+// is drawn in a color that shows on the popup.
+{
+  const checks = (state) => ({ commits: { nodes: [{ commit: { statusCheckRollup: state && { state } } }] } });
+  const lists = (state) => ({ "octo-home": { ...WORK, mine: found(pr("octo-org/shop", 1, "octo-home", 1, checks(state))), direct: found(pr("octo-org/shop", 2, "mona", 2, checks(null))) } });
+  const { popup, ph, reread } = await opened(lists("PENDING"));
+  const icons = () => find(popup.render(ph.cx), "pr-ci-");
+  const looks = () => icons().map((node) => { const { text_color, opacity } = view(node.children[0]).calls; return [text_color[0], opacity?.[0] ?? 1]; });
+  const [before] = icons();
+  assert.deepEqual([before.calls.tooltip[0], looks()], ["checks running", [["working", 1], ["muted", 0.85]]]);
+  await reread(lists("FAILURE"));
+  const [after] = icons();
+  assert.deepEqual([after.calls.tooltip[0], looks()[0]], ["checks failed", ["ansi1", 1]]);
+  assert.notEqual(after.calls.id[0], before.calls.id[0]);
+  popup.close();
+  await soon();
+  reset();
+}
+
 // The person's turn is all there is, and folded: its header stays, to open it again.
 {
   const { popup, ph, numbers } = await opened(only(...turnPrs(1, 2)));

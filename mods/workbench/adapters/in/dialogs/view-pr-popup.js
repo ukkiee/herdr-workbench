@@ -31,7 +31,9 @@ const TICK_MS = 500, MINUTE = 60000;
 const PAD = COLUMNS.pad, INDENT = COLUMNS.indent, ICON = COLUMNS.ci; // px
 const TEXT = 12.8, SMALL = 11.5;
 const MENU_X = 54; // where the account menu starts
-const FAINT = 0.55; // the checks of another person's pull request
+const FAINT = 0.85; // the checks of another person's pull request
+// The badge's colors but for none, whose thin dashes don't show in dim on the popup.
+const CHECK_COLORS = { ...CI_COLORS, none: "muted" };
 const stop = (_e, cx) => cx.stop_propagation();
 
 export default class PrPopup {
@@ -373,8 +375,8 @@ function prElement(t, { key, row, whole, height }, i, shown, words, does) {
       .when(near, (one) => tip(one, words("prs.menu"), `pr-more-${i}`).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.rowMenu(key, null, cx); })
         .child(uiGlyph("more", { dark: darkLook(t.popover) }))))
     .when(Boolean(reason), (one) => one.child(div().id("pr-reason").flex_none().max_w(COLUMNS.reason).truncate().text_color(t[REASON_COLORS[row.tone]] ?? t.muted).child(reason)))
-    .child(div().size(ICON).flex_none().when(row.ci !== null, (one) => one.child(tip(div().id(`pr-ci-${i}`).size(ICON), menu ? null : words(CI_WORDS[row.ci]))
-      .child(svg(CI_ICONS[row.ci]).size(ICON).text_color(t[CI_COLORS[row.ci]]).when(!row.mine, (icon) => icon.opacity(FAINT))))))
+    .child(div().size(ICON).flex_none().when(row.ci !== null, (one) => one.child(tip(div().id(`pr-ci-${i}`).size(ICON), menu ? null : words(CI_WORDS[row.ci]), `pr-ci-${i}`)
+      .child(svg(CI_ICONS[row.ci]).size(ICON).text_color(t[CHECK_COLORS[row.ci]]).when(!row.mine, (icon) => icon.opacity(FAINT))))))
     .child(h_flex().w(COLUMNS.age).flex_none().justify_end().text_color(t.muted).child(ageOf(row.updatedAt, now, words)));
 }
 
