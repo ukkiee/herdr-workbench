@@ -85,8 +85,9 @@ export default class PrPopup {
     const model = prModelNow(now, account);
     // One account shows no login, so no choice of one either.
     const many = model.accounts.length > 1, only = many && model.accounts.some((one) => one.login === account) ? account : null;
-    const lines = prLines(model, { only, folded, whole: this.whole, t: this.t }), reading = readingAll(now);
-    const instead = insteadOf(model, { only, reading, t: this.t });
+    const reading = readingAll(now), instead = insteadOf(model, { only, reading, t: this.t });
+    // Words in the list's place leave no line for the keyboard.
+    const lines = instead ? [] : prLines(model, { only, folded, whole: this.whole, t: this.t });
     // The accounts that failed, unless the words in the list's place are the same.
     const said = failedText(model.accounts, this.t), failed = instead?.text === said ? "" : said;
     return { stamp: this.stamp(), now, model, many, only, folded, lines, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };

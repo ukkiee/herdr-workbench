@@ -401,6 +401,18 @@ function pressTab(popup, h) {
   reset();
 }
 
+// Words in the list's place leave no line behind them for the keyboard to fold unseen.
+{
+  const { popup, key, h, block } = await opened({ "octo-home": { ...WORK, mine: found() } });
+  key("down"); key("enter"); key("left");
+  await deliver(block, h);
+  const { prChoices } = await import("../shared/pr-state.js");
+  assert.deepEqual(prChoices().folded, {});
+  popup.close();
+  await soon();
+  reset();
+}
+
 // The account shown has no pull request and the other couldn't be read: both are said. The words in
 // the list's place that name the failure say it alone.
 {
