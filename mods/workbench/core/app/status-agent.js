@@ -50,8 +50,10 @@ const spaceOf = (ws, agent) => (ws?.spaces ?? []).find((one) => one.id === agent
 // programOf(agent) → which program Herdr says the agent's terminal runs: its program's key with what
 // the agent reported, or null with no agent. Agents the table doesn't read all have kind null; this
 // tells them apart. The key alone doesn't: Herdr gives every program its table doesn't list the one
-// key "program" (Program.key in herdr.d.ts), so two such agents differ only by what they report.
-export const programOf = (agent) => (agent ? JSON.stringify([agent.program?.key ?? null, agent.app ?? null]) : null);
+// key "program", or "agent" for one that is an agent (Program.key in herdr.d.ts), so two such agents
+// differ only by what they report, or, when they report nothing, by the name Herdr shows.
+export const programOf = (agent) => (agent ? JSON.stringify([agent.program?.key ?? null, agent.app ?? (SHARED_KEYS.has(agent.program?.key) ? { name: agent.program.name ?? null } : null)]) : null);
+const SHARED_KEYS = new Set(["program", "agent"]);
 
 // sameAgent(state, agent) → whether a read state is of the agent's terminal and of the program it
 // runs now, as Herdr tells it: what is drawn and what a read is due for go by it.
@@ -77,7 +79,8 @@ export const machineOf = (port, agent) => spaceOf(port.workspace?.(), agent)?.ma
 //     program: programOf(agent) when it was read
 //     limits: { account, at, limits, fail } for the account folder read last: limits
 //             claude-limits.js's, kept from the read before when this one failed (fail its msg)
-//     fail: the msg of a read that failed this time, or null; what was read before stays
+//     fail: the msg of a read that failed this time, or null; what was read before of the same
+//           process stays
 //     picks: { [kind]: { [address]: { [pid]: pick } } } the sessions a guessed find picked per
 //            terminal and process (readGuessed), carried from agent to agent so a pick outlasts
 //            focus moving to another terminal, or another agent of the terminal in the foreground
@@ -108,7 +111,11 @@ async function readOnce(port, state, agent) {
     next.accounts = { key, at: now, list: read.accounts };
   }
   next.pid = pidOf(port.workspace?.()?.terminals, agent.address);
-  return AGENT_READS[kind].read(port, next, now);
+  const read = await AGENT_READS[kind].read(port, next, now, before?.pid ?? null);
+  // A read that failed before it found this process's session still holds the last one: another
+  // process's values don't stand beside this pid.
+  const others = Boolean(read.fail) && read.pid !== before?.pid && read.session === before?.session;
+  return others ? { ...read, session: null, record: null } : read;
 }
 
 // An agent found from its terminal (the table's finds) is found by sh and ps, which Windows
@@ -171,19 +178,22 @@ async function readCodex(port, next) {
   return { ...next, record: read.chunk ? takeRollout(record, read.chunk) : null };
 }
 
-// readPi(port, next) → an omp agent's state after the account folders and the pid: one exec that
+// readPi(port, next, now, pidBefore) → an omp agent's state after the account folders and the pid
+// (pidBefore: the read before's, whose session next still holds): one exec that
 // finds the record from the terminal (pi-session.js findPiSession), one of its new bytes and, when
 // a first read past the record's start finds no response, one that looks before them (lookBackPi).
 // waiting: a process runs but no record is told, so the model item shows the name alone and a
-// press opens This session on the reason. unrecorded: findPiSession's, when the process's argv
-// tells that no record of its own will be found (--no-session, another profile), else null.
-async function readPi(port, next) {
+// press opens This session on the reason. unrecorded: findPiSession's, when the process's argv or
+// input tells that no record of its own will be found (--no-session, another profile, an input that
+// isn't the terminal), else null.
+async function readPi(port, next, now, pidBefore) {
   const reader = readerByKey(next.kind);
   const terminal = (port.workspace?.()?.terminals ?? []).find((one) => one?.address === next.address);
   const cwd = folderOf(terminal);
   const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
-  if (next.pid === null || !cwd) return none;
-  const found = await findPiSession(port, reader, port.home(), next.pid, cwd, terminal?.foreground?.argv);
+  if (next.pid === null) return none;
+  const known = next.session !== null && pidBefore === next.pid;
+  const found = await findPiSession(port, reader, port.home(), next.pid, cwd, terminal?.foreground?.argv, { known });
   if (!found.ok) return { ...next, fail: found.msg };
   if (!found.session) return { ...none, unrecorded: found.unrecorded ?? null };
   return readPiFrom(port, next, found.session);
@@ -204,6 +214,9 @@ async function readPiFrom(port, next, session) {
   return { ...next, record: looked.record, fail: looked.ok ? null : looked.msg };
 }
 
+// The address readGuessed keeps the picks of processes under that no terminal is known to run.
+const UNPLACED = "";
+
 // readGuessed(port, next, find) → { state } when the read ends here, else { found, picks } of a
 // guessed find (the table's finds "db" or "cwd"): find(reader, terminal, pick) runs it with the pick
 // before of the terminal's foreground process. picks[kind][address][pid]: what each process of a
@@ -214,6 +227,9 @@ async function readPiFrom(port, next, session) {
 // foreground process, or the process of one of its picks, this read saw beside it (seen) remembers
 // the neighbour in that process's pick, from now on, with or without a session picked, so neither
 // follows the other's session whichever was read: the reading terminal's own suspended agent too.
+// A process seen that is no terminal's foreground one and has no pick (suspended before it was ever
+// read) is remembered under UNPLACED until it is read or ends. A find that failed after it listed the
+// processes tells what it saw as well.
 async function readGuessed(port, next, find) {
   const reader = readerByKey(next.kind);
   const terminals = port.workspace?.()?.terminals ?? [];
@@ -222,7 +238,7 @@ async function readGuessed(port, next, find) {
   const picks = {};
   for (const kind of Object.keys(next.picks ?? {})) {
     picks[kind] = {};
-    for (const address of Object.keys(next.picks[kind] ?? {})) if (listed.has(address)) picks[kind][address] = { ...next.picks[kind][address] };
+    for (const address of Object.keys(next.picks[kind] ?? {})) if (address === UNPLACED || listed.has(address)) picks[kind][address] = { ...next.picks[kind][address] };
   }
   const ours = picks[next.kind] ?? (picks[next.kind] = {});
   const withPick = (pick) => {
@@ -235,12 +251,12 @@ async function readGuessed(port, next, find) {
   };
   const none = { ...next, session: null, record: null, unrecorded: null, waiting: next.pid !== null };
   if (next.pid === null) return { state: { ...none, picks } };
-  const found = await find(reader, terminal, ours[next.address]?.[next.pid] ?? null);
-  if (!found.ok) return { state: { ...next, picks, fail: found.msg } };
+  const kept = ours[next.address]?.[next.pid] ?? ours[UNPLACED]?.[next.pid] ?? null;
+  const found = await find(reader, terminal, kept);
   const seen = new Set(found.seen ?? []);
   const alive = Array.isArray(found.alive) ? new Set(found.alive) : null;
   for (const one of terminals) {
-    if (!one?.address) continue;
+    if (!isHere(one)) continue;
     const front = pidOf(terminals, one.address);
     const here = { ...ours[one.address] };
     for (const key of Object.keys(here)) {
@@ -253,6 +269,15 @@ async function readGuessed(port, next, find) {
     if (Object.keys(here).length) ours[one.address] = here;
     else delete ours[one.address];
   }
+  const placed = new Set([next.pid]);
+  for (const address of Object.keys(ours)) if (address !== UNPLACED) for (const key of Object.keys(ours[address])) placed.add(Number(key));
+  const unplaced = {};
+  for (const pid of [...Object.keys(ours[UNPLACED] ?? {}).map(Number), ...seen]) {
+    if (!placed.has(pid) && (!alive || alive.has(pid))) unplaced[pid] = { pid, session: null, since: null, neighbour: true };
+  }
+  if (Object.keys(unplaced).length) ours[UNPLACED] = unplaced;
+  else delete ours[UNPLACED];
+  if (!found.ok) return { state: { ...next, picks: withPick(found.pick ?? kept), fail: found.msg } };
   if (!found.session) return { state: { ...none, picks: withPick(found.pick), unrecorded: found.unrecorded ?? null } };
   return { found, picks: withPick(found.pick) };
 }
@@ -275,12 +300,19 @@ async function readPiGuess(port, next) {
 // session kept elsewhere, or archived by run --archived).
 async function readOpenCode(port, next) {
   const got = await readGuessed(port, next, (reader, terminal, pick) => findOpenCodeSession(port, reader, port.home(), next.pid, terminal?.foreground?.argv,
-    { pick, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null }, port.now()));
+    { pick, id: next.session?.id ?? null, stamp: next.record?.stamp ?? null }, port.now(), argvsOf(port.workspace?.()?.terminals)));
   if (got.state) return got.state;
   const { found, picks } = got;
   const record = found.record ?? (found.session.id === next.session?.id ? next.record : null);
   return { ...next, session: found.session, record, picks, unrecorded: null, waiting: false };
 }
+
+// Whether a terminal is this computer's: another machine's address starts with "<machine>/".
+const isHere = (terminal) => typeof terminal?.address === "string" && !terminal.address.includes("/");
+
+// pid → argv of the foreground process of each of this computer's terminals, as Herdr gives it: one
+// word an argument.
+const argvsOf = (terminals) => new Map((terminals ?? []).filter((one) => isHere(one) && Array.isArray(one.foreground?.argv)).map((one) => [one.foreground.pid, one.foreground.argv]));
 
 // The folder of the terminal's foreground process, else the terminal's own, as Herdr gives them.
 function folderOf(terminal) {

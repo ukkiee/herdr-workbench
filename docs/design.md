@@ -2312,11 +2312,11 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   누름은 그린 때의 대상(세션 경로나 rollout과 그것을 읽은 pid, 저장소 루트, 풀 리퀘스트
   주소)과 누른 때의 대상을 견주고, 다르면 아무것도 열지 않는다. pid가 대상에 드는 까닭: 같은 세션을 새 pid로 이어 가면(재개) 세션
   경로는 같고, 그 사이 끝난 읽기는 새 pid를 보아 아래 `readsNow`도 맞으므로, 옛 프로세스 위에 그린 항목의 누름이 열린다. 실패한 Agent 읽기는 앞 세션을 지닐 수 있어 누를 수 없다.
-  Agent 항목은 그 읽기가 본 Herdr 프로그램(`programOf`: `program.key`와 `app`을 함께), 에이전트 종류, 포그라운드 pid가 누른 때의
+  Agent 항목은 그 읽기가 본 Herdr 프로그램(`programOf`: `program.key`와 `app`을 함께, 공용 키인데 `app`이 없으면 `program.name`도), 에이전트 종류, 포그라운드 pid가 누른 때의
   터미널 것과 같은지도 본다(`readsNow`). 프로그램은 그리기(`activeState`)와 읽을 때(`agentDue`)도 대조한다(`sameAgent`): 표에
   없는 두 에이전트는 종류가 둘 다 null이고 Herdr가 pid를 주지 않으면 pid도 같아, 프로그램을 보지 않으면 Gemini를 끄고 다른
   에이전트를 띄운 터미널에 Gemini 이름이 새 아이콘과 함께 남고 누르면 Gemini의 팝업이 뜬다. 키만으로는 모자라다: Herdr는 자기 표에 없는
-  프로그램에 모두 키 `program`을 주므로(`herdr.d.ts`의 `Program.key`), 그런 두 에이전트는 알린 `app`으로만 갈린다. 누름은 그린
+  프로그램에 모두 키 `program`(에이전트면 `agent`)을 주므로(`herdr.d.ts`의 `Program.key`), 그런 두 에이전트는 알린 `app`으로, 그것도 없으면 이름으로 갈린다. 누름은 그린
   세션을 지금 에이전트의 읽기(`activeState`)가 아니라 쥐고 있는 읽기와 견준다: 그 사이 프로그램이 바뀌면 `activeState`는 null이라
   그것과 견주면 `readsNow`에 닿기 전에 끝나 다시 읽기를 청하지 못한다. 다르면 열지 않고
   곧바로 다시 읽는다: 읽기는 5초마다라, 그 사이 같은 터미널에서 Claude Code를 끄고 Codex를 띄우면 앞 세션의 팝업이 새 에이전트
@@ -2415,16 +2415,20 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `<에이전트 폴더>/sessions/--<cwd>--/` 아래 JSONL 하나로 쓰고(표의 `dir`), 첫 메시지 전에는 쓰지 않는다. 터미널(TTY)마다
   `terminal-sessions/<터미널 id>`에 cwd·세션 파일·(아직 안 썼으면) `fresh`를 적어 두어, foreground 프로세스의 `ps -o tty=`로 그
   파일을 읽고 cwd가 그 터미널의 것과 같을 때만 믿는다. 같은지는 적힌 그대로, 또는 둘을 `cd -P`·`pwd -P`로 푼 폴더로 본다: omp는
-  macOS의 `/private/tmp`를 `/tmp`로 적고 프로세스의 cwd는 `/private/tmp`일 수 있다. 메모가 있는데 `head`가 읽지 못하면
-  "없음"이 아니라 읽기 실패다. 터미널 id는 tty 장치 경로에서 `/dev/`를 떼고 `/`를 `-`로 바꾼 것이라
-  (omp `ttyid.ts` `getTerminalId`) Linux의 `pts/3`은 `pts-3`이다. `--no-session`으로 띄운 omp는 메모를 바꾸지 않고, 기본이
+  macOS의 `/private/tmp`를 `/tmp`로 적고 프로세스의 cwd는 `/private/tmp`일 수 있다. 메모가 있는데 `head`가 읽지 못하거나,
+  메모가 없다는 답이 검색할 수 없는 위 폴더 때문일 수 있으면 "없음"이 아니라 읽기 실패다. 터미널 id는 tty 장치 경로에서 `/dev/`를 떼고 `/`를 `-`로 바꾼 것이라
+  (omp `ttyid.ts` `getTerminalId`) Linux의 `pts/3`은 `pts-3`이다. omp는 표준 입력의 터미널로 id를 정하므로, 입력이
+  파일이나 파이프인 omp(`omp -p < 파일`)에게 `ps`의 tty로 찾은 메모는 앞 세션의 것이다. 그래서 그 프로세스의 세션을 처음 찾을 때
+  한 번 `lsof -a -d 0`으로 표준 입력을 보고, 그 tty가 아니면 고르지 않고 이유(`{ why: "stdin" }`)를 나른다. `lsof`가 없거나 아무것도
+  말하지 않으면 메모를 믿는다. `--no-session`으로 띄운 omp는 메모를 바꾸지 않고, 기본이
   아닌 프로필(`--profile`)은 메모를 그 프로필 폴더에 써서, 기본 폴더에 남은 메모는 앞 세션의 것이다. 그래서 Herdr가 주는
   foreground의 `argv`(인자 하나가 한 원소)를 omp 파서의 규칙대로 읽어(`unrecordedBy`: `--` 뒤는 모두 프롬프트, `--이름=값`은
   그 플래그라 `--no-session=<값>`도 `--no-session`, `--profile`은 다음 원소나 `=` 뒤 값, `default`는 기본, 값을 받는
   플래그(`TAKES_ANY_WORD`, omp `flag-tables.ts`의 `STRING_SETTERS`에서 `--plan`을 뺀 것)는 다음 원소를 무엇이든 값으로 가져가
-  그 원소는 옵션도 `--`도 아니다) 그런 실행이면 메모를 읽지 않고 이유(`unrecorded`)를 This session까지 나른다. `ps -o
+  그 원소는 옵션도 `--`도 아니다. `--plan`이 다음 원소를 가져가는지는 확장에 달려 `argv`로 알 수 없어 두 가지로 다 읽고, 어느 쪽이든
+  그런 실행이면 그렇게 본다) 그런 실행이면 메모를 읽지 않고 이유(`unrecorded`)를 This session까지 나른다. `ps -o
   args=`는 인자 경계를 잃어 프롬프트 안의 낱말을 옵션으로 읽기 때문에 쓰지 않는다. `OMP_PROFILE`로 고른 프로필은 `argv`에
-  없어 기본으로 본다. `ps`가 출력 없이 1로 끝나면 프로세스가 끝난 것이고, 그 밖의 실패(실행 거부 등)는 읽기 실패다: 둘을 섞으면
+  없어 기본으로 본다. Herdr가 폴더를 알리지 않아도 `argv`의 이유는 나른다. `ps`가 출력 없이 1로 끝나면 프로세스가 끝난 것이고, 그 밖의 실패(실행 거부 등)는 읽기 실패다: 둘을 섞으면
   앞 값을 지우고 기다림으로 보인다. 프로세스는 있는데 기록이 없는 동안(`waiting`)과 읽은 바이트에 응답이 아직 없는 동안에는
   model 항목이 이름만 보이고, 누르면 This session이 이유를 말한다: 이유를 열 항목이 없으면 이유도 보이지 않는다. Windows에는
   `sh`·`ps`가 없어 omp는 읽지 않는 에이전트로 둔다. 컨텍스트는 omp가 자기 화면에 쓰는 정의를 그대로 따른다: 그 요청이 보낸
@@ -2440,7 +2444,7 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `null`로 적으면(모델에 정한 수준이 없음) 보이던 수준을 지운다. 처음 읽은 꼬리 512 KiB는 앞 바이트가 줄바꿈이면 첫 줄부터
   온전한 줄이라 버리지 않는다(`readPiRecord`가 한 바이트 더 읽어 `lineStart`로 알린다). 그 꼬리에 응답이 없으면(큰 도구 결과
   하나), 또는 꼬리가 생각 수준이나 컨텍스트를 정하지 않았으면(`toldEffort`·`toldContext`: 수준을 적지 않은 응답, 실패한 응답만
-  있는 꼬리) `lookBackPi`가 그 앞 `LOOK_BACK`(16 MiB)에서 `awk`로 응답·수준 변경·압축·reset 후보 `LOOK_LINES`개만 받아,
+  있는 꼬리) `lookBackPi`가 그 앞 `LOOK_BACK`(16 MiB)에서 `awk`로 응답·수준 변경·압축·reset 가운데 마지막 `LOOK_LINES`개와, 그보다 앞에 있으면 마지막 응답·수준을 정한 마지막 줄·컨텍스트를 정하거나 지운 마지막 줄을 받아(한 칸의 줄이 이어져도 다른 칸의 줄이 밀려나지 않는다),
   꼬리가 정하지 않은 칸만 칸마다 따로 새 줄부터 찾는다: 모델·시각은 마지막 응답, 수준은 마지막 수준 변경이나 수준을 적은 응답,
   컨텍스트는 컨텍스트를 알리는 마지막 응답(그보다 새 압축·reset이 있으면 모름). 모델 하나가 나머지 칸까지 정하지 않는다: 그
   응답 앞의 수준 변경이 꼬리 밖에 남을 수 있고, 실패한 응답에는 컨텍스트가 없다. 꼬리의 사건(명시적 수준 지움, 압축·reset)은 더
@@ -2459,10 +2463,10 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `{ why: "elsewhere", flag }`로 이유를 나른다. 이름 붙은 세션은 TUI면 `--continue`가 없을 때의 `--session`/`-s`(OpenCode
   `startup.rs` `run`이 이어 받기를 뒤에 적용), `run`·`mini`면 `--fork`가 없을 때의 `--session`(`target.rs` `select_session`이
   이름을 먼저 봄). `--fork`는 OpenCode가 새 세션을 만들므로 이름으로 쓰지 않고, `--session`과 함께면 그 id를
-  `fork_session_id`로 가진, 기준 시각 뒤에 만든(`time_created`) 가장 새 행을 고른다. 폴더는 보지 않는다: `projectFork`가 fork에 부모의
+  `fork_session_id`로 가진, 기준 시각 뒤에 만든(`time_created`) 하나뿐인 행을 고른다. 여럿이면(같은 세션을 fork한 실행이 또 있음) 어느 것인지 알 수 없어 고르지 않고 `{ why: "forks", count }`를 나른다. 폴더는 보지 않는다: `projectFork`가 fork에 부모의
   폴더를 주므로 다른 폴더에서 띄운 fork도 찾는다. 부모 자체는 결과로 쓰지 않는다. `run --archived`는 첫 프롬프트 전에 새 세션을
   보관하므로(`run.rs`), 그 세션을 찾을 근거(이름 붙은 세션이나 fork 원본)가 없으면 추정하지 않고 `{ why: "archived" }`를 나른다
-  (`--continue`만이면 이어 받은 세션으로 읽는다). 이름 붙은 세션은 첫 pick이다. 같은 pid가 이미 고른 세션이
+  (`--continue`만이면 이어 받은 세션으로 읽고, 이어 받을 세션이 없으면 새 세션이라 같은 이유를 나른다). 이름 붙은 세션은 첫 pick이다(시작 직전에 쓰인 세션이 `etime`의 초 단위 오차로 시작 뒤에 쓰인 것처럼 보일 수 있어, 그 1초를 뺀 시작 뒤에 쓰인 것만 다음 읽기부터 따라간다). 같은 pid가 이미 고른 세션이
   있으면(이름 붙은 것이거나 그 폴더의 보관되지 않은 최상위 세션으로 남아 있을 때) 그것을 쓰고, 없으면 이름 붙은 세션, 이름도
   없으면 그 폴더(`directory`)의 최상위(`parent_id` 없음)·보관되지 않은 세션 가운데 기준 시각 뒤에 바뀐(`time_updated`) 가장 새 것을
   고른다. 다만 시작 뒤 그 폴더에서 다른 OpenCode를 본 적이 없으면(고르기 전에 본 것도 셈, `pick.neighbour` false) 같은 후보 가운데 고른 세션보다
@@ -2478,16 +2482,16 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   같은 사용자의 OpenCode 프로세스가 같은 폴더에 둘 이상이면(`lsof`가 폴더를 말하지 않은 것도 같은 폴더일 수 있어 셈) 고르지 않고
   `unrecorded` `{ why: "crowded", count }`로 This session까지 이유를 나르며, 기준 시각을 그 순간으로 옮기고 `neighbour`를 켠다
   (아직 고른 세션이 없어도). 그 읽기에서 본 이웃 pid(`seen`)가 foreground이거나 pick의 pid인 터미널(읽는 터미널 자신의 멈춘 에이전트도)의 그 pid pick에도 `neighbour`를 켜고 기준 시각을
-  비워(pick이 없던 터미널에는 새로 만들어), 어느 터미널을 읽었든 양쪽이 기억한다. 이름 붙은 세션은 그것이 아직 고른 세션일 때만 붐벼도 고른다: TUI가 다른 세션으로
+  비워(pick이 없던 터미널에는 새로 만들어), 어느 터미널을 읽었든 양쪽이 기억한다. 어느 터미널의 것인지 모르는 이웃(한 번도 읽기 전에 멈춘 에이전트)은 pid만 따로(`UNPLACED`) 기억해, 그 pid를 처음 읽을 때 이웃을 본 것으로 시작한다. 이름 붙은 세션은 그것이 아직 고른 세션일 때만 붐벼도 고른다: TUI가 다른 세션으로
   옮겼으면 그 세션은 추정이다. 그러면 이웃이 끝난
   뒤에도 이웃의 세션을 가져가지 않고, 고른 세션이 있었으면 그 pid 동안 거기에 머물며, 없었으면 그 뒤 이 프로세스가 쓴 세션만
-  고른다. 이웃의 `args`는 ps가 공백으로 이은 글자라 낱말 경계를 되살릴 수 없어, 프로그램 다음 낱말이 세션을 쓰지 않는다고
+  고른다. 이웃이 터미널의 foreground면 Herdr의 `argv`로, 아니면 ps의 `args`로 명령을 읽는다. `args`는 공백으로 이은 글자라 낱말 경계를 되살릴 수 없어, 프로그램 다음 낱말이 세션을 쓰지 않는다고
   소스로 확인한 명령(`serve`, `models`, `mcp` 등과 `session list`·`session export`)일 때만 빼고 나머지는 모두 세션을 쓸 수 있는
-  OpenCode로 센다. `api`는 프롬프트도 보낼 수 있고 `session import`는 세션을 만든다. `serve`는 모든 클라이언트가 거쳐 쓰는
+  OpenCode로 센다. 그 명령 뒤에 플래그가 아닌 낱말이 이어지고 프로세스 폴더의 경로에 그 명령과 공백으로 시작하는 이름이 있으면(`opencode "models experiment"`로 연 TUI) 그것도 센다. `api`는 프롬프트도 보낼 수 있고 `session import`는 세션을 만든다. `serve`는 모든 클라이언트가 거쳐 쓰는
   서버라 빼고, 그 클라이언트를 센다. 실패는 셋으로 가른다: `sqlite3`가 없으면
   이유(`noSqlite`), 데이터베이스 파일이 없으면 기록 없음, ps 실패·lsof 없음·잠긴 데이터베이스·읽기 오류·찾아 들어갈 수 없는 폴더
   안의 데이터베이스(`test -e`가 없다고 하므로 있는 가장 가까운 위 폴더의 검색 권한으로 가름)는 `status.recordFailed`이고 앞 값과
-  pick을 그대로 둔다. 실패를 "찾음"으로 기억하지 않는다. 읽기는 `sqlite3 -init /dev/null
+  pick을 그대로 둔다. 프로세스를 훑은 뒤의 실패는 그 훑기가 본 이웃은 기억한다(`failedGuess`). 실패를 "찾음"으로 기억하지 않는다. 읽기는 `sqlite3 -init /dev/null
   -readonly -bail -batch`에 busy timeout `BUSY_MS`(300 ms)다: `-init /dev/null`은 사용자의 `~/.sqliterc`가 출력 모양을 바꾸지 않게
   하고, `-readonly`는 OpenCode 서버의 데이터베이스에 쓰지 않으며, 짧은 timeout은 서버가 쓰는 동안 읽기가 render 주기를 붙잡지
   않게 한다. 한 읽기에 sqlite3는 한 번이고, 그 질의가 만든 stamp(`familyStamp`)가 앞과 같으면 stamp만 돌려준다. stamp는 세션 id와
@@ -2505,20 +2509,20 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `pi`다, macOS에서 실측)와 그 실제 폴더를 내고, `planGuess`가 이웃·기준 시각을 정하며, 터미널마다 pick을 지키는 일은
   `status-agent.js` `readGuessed`가 두 에이전트에 똑같이 한다. 폴더 이름은 Pi `getDefaultSessionDirPath`의 규칙(앞 구분자를 빼고
   `/`·`\`·`:`를 `-`로, 양쪽에 `--`)이라 `/a-b`와 `/a/b`가 같은 폴더를 쓴다: 머리줄의 `cwd`가 프로세스 폴더와 같은 기록만 고른다.
-  `FILES_SCRIPT`는 `find -H`(심볼릭 링크인 세션 폴더는 따라가되 그 안의 링크로는 내려가지 않음) `-print0 | xargs -0 -r -n 256 stat`로 기록을 묶음씩 넘겨 인자 길이 한도를 넘지 않고, GNU `stat -c`와 BSD
+  `FILES_SCRIPT`는 `find -H`(심볼릭 링크인 세션 폴더를 따라가고, 그 안의 `.jsonl` 링크는 파일을 가리킬 때만 그 파일의 시각으로 넣음) `-print0 | xargs -0 -r -n 256 stat`로 기록을 묶음씩 넘겨 인자 길이 한도를 넘지 않고, GNU `stat -c`와 BSD
   `stat -f`는 기록이 아니라 `/`에 `-c`를 돌려 고른다(GNU에서 `-f`는 파일 시스템 정보를 찍는다). 시각은 `/`에 `%.9Y`(BSD `%.9Fm`)를
   돌려 소수점이 나오면 나노초까지, 아니면 초 단위로 받는다. 초 단위 시각은 그 초의 시작이라, 기준 시각(프로세스 시작, 이웃이 떠난
   뒤 읽기, 첫 pick)과 같은 초에 쓴 기록은 기준보다 앞선 것으로 보아 고르지 않는다(이웃이 0.3초에 쓰고 0.8초 읽기가 기준이면 같은 초라도
   가져오지 않는다). 가장 새 8개는 첫 줄(16 KiB까지)과 함께 넘기고, id를 찾을 때는 새 것부터 묶음(256개)마다 `head -n 1` 한 번으로
   첫 줄을 읽어(`/dev/null`을 앞에 두어 파일이 하나여도 head가 파일 표시를 붙임), JSON 공백을 뺀 줄에 `"id":"<id>`가 있거나
-  역슬래시(JSON 파서만 읽는 escape)가 있는 줄만 넘기고, 한 묶음에 `"id":"<id>"`가 있으면 더 오래된 묶음은 읽지 않는다. 기록마다
-  하위 프로세스를 띄우면 기록 2,200개에서 10초 시한을 넘었다. 판정은 JS가 파싱한 머리줄의 `id`로 Pi `resolveSessionPath`처럼 똑같은 것을 먼저, 없으면 그것으로 시작하는 가장 새 것을 고른다(`findById`가 파일 이름이
-  아니라 머리줄을 본다). 파이프 어디서든 stderr에 쓰면 실패다: 읽지 못한 머리줄이나 16 KiB보다 긴 첫 줄을 건너뛰고 더 오래된 기록을
+  역슬래시(JSON 파서만 읽는 escape)가 있는 줄만 넘기고, 한 묶음에 `"id":"<id>"`가 있으면 더 오래된 묶음은 읽지 않는다. 그 글자가 머리줄 안쪽 다른 값의 id였으면(파싱한 최상위 `id`가 아님) 멈추지 않고 한 번 더 읽는다. 기록마다
+  하위 프로세스를 띄우면 기록 2,200개에서 10초 시한을 넘었다. 판정은 JS가 파싱한 머리줄의 `id`로 Pi `resolveSessionPath`처럼 똑같은 것을 먼저, 없으면 그것으로 시작하는 하나를 고른다(`findById`가 파일 이름이
+  아니라 머리줄을 본다). 그것으로 시작하는 id가 여럿이면 Pi는 마지막 메시지 시각이 가장 새 것을 여는데 파일 시각으로는 그것을 알 수 없어 고르지 않고 추정으로 돌아간다. 파이프 어디서든 stderr에 쓰면 실패다: 읽지 못한 머리줄이나 16 KiB보다 긴 첫 줄을 건너뛰고 더 오래된 기록을
   고르지 않는다. 폴더가 없으면 기록 없음, 읽거나 들어갈 수 없는 폴더는 읽기 실패이고, 지킨 기록이 없을 때도 그 위에 들어갈 수 없는
   폴더가 있으면 지워짐이 아니라 읽기 실패다. 이름 붙은 기록(`--session`, `--session-id`)을 아직 찾지 못했으면 붐빔을 판단하기 전에
   기록을 읽고, 찾았을 때만 이웃 곁에서도 고른다: 못 찾은 이름으로 추정해 이웃의 기록을 보이지 않는다. 고르는 순서: 지킨 기록이 이름
   붙은 것이거나 이 실행의 폴더(연 기록 머리줄의 `cwd`, 아니면 프로세스 폴더) 것으로 남아 있으면 그것, 다만 이웃을 본 적 없고 출력
-  실행(`-p`)이 아니면 첫 pick 뒤에 쓰였고 그보다 새 그 폴더의 기록으로 옮긴다(`/new`, `/fork`, `/resume` 뒤 쓴 기록; pick의
+  실행(`--mode json`, 또는 `--mode rpc` 없는 `-p`; Pi `resolveAppMode`)이 아니면 첫 pick 뒤에 쓰였고 그보다 새 그 폴더의 기록으로 옮긴다(`/new`, `/fork`, `/resume` 뒤 쓴 기록; pick의
   `from`이 첫 pick 시각). 없으면 이름 붙은 기록, `--continue`의 첫 pick이면 Pi `continueRecent`처럼 머리줄 `cwd`와 상관없이 세션
   폴더에서 머리줄이 있는 가장 새 기록, 없으면 기준 시각 뒤에 바뀐 이 폴더의 가장 새 기록이다. 이름 붙은 기록은 pick의 `named`에 남아 다음 읽기에서도
   이름 붙은 것으로 선다. `--continue`가 고른 기록은 `continued`에 남아 다음 읽기에서도 머리줄 `cwd`와 상관없이 서지만 붐빔의
@@ -2595,9 +2599,10 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   `takeSummary`와 탭이 하나로 그린다.
 - **Codex 요약은 요청을 `token_usage_record`로 센다**(`codex-summary.js`). `token_count`의 `last_token_usage`도 요청마다의
   사용량이지만, Codex는 같은 누계의 `token_count`를 거듭 쓰고 몇몇 요청 뒤에는 쓰지 않는다. 이 컴퓨터의 rollout을 세었을 때
-  둘 다 있는 파일은 모두 `token_usage_record`가 같거나 많았고, 짝이 맞는 줄의 사용량은 모두 같았다. 첫 `token_usage_record`
-  앞(그 줄을 쓰기 전의 Codex가 쓴 rollout 전체, 또는 Codex를 올리기 전에 쓴 앞부분)에서만 누계가 늘어난 `token_count`마다 요청
-  하나로 센다. Codex는 요청의 record를 그 `token_count`보다 먼저 쓰므로, 첫 record 뒤의 `token_count`는 이미 센 요청이다.
+  둘 다 있는 파일은 모두 `token_usage_record`가 같거나 많았고, 짝이 맞는 줄의 사용량은 모두 같았다. Codex는 요청의 record를
+  그 `token_count`보다 먼저 쓰므로, 누계가 늘어난 `token_count`는 사용량이 같은 앞의 record와 짝지어 이미 센 요청으로 본다. 짝을 기다리는
+  record가 하나도 없으면(그 줄을 쓰지 않는 Codex가 쓴 rollout이나 그 부분, 새 Codex 뒤에 옛 Codex로 이어 쓴 부분도) 요청 하나로 센다.
+  기다리는 record가 있는데 사용량이 다르면 그 record의 것인지 알 수 없어 세지 않고, 기다리던 record는 모두 짝지은 것으로 친다.
   누계가 줄면(옛 Codex가 누계를 새로 시작) 새 기준점이지 요청이 아니고, 입력·출력이 모두 0인 `token_count`(Codex가 누계를 창까지
   채울 때)도 요청이 아니다. `input_tokens`는 캐시 읽기와
   캐시 쓰기를 품고 `total_tokens`는 입력과 출력의 합이라, 입력에서 두 캐시를 빼야 종류별 합이 `total_tokens`와 같다.
@@ -4123,8 +4128,9 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   기록 읽기 표에 없는 에이전트도 어느 기계에서든 이름과 아이콘만 보인다. 계정 폴더 선택은 이 컴퓨터에만 적용되고,
   Usage index는 이 컴퓨터의 기록만 센다.
 - omp는 기본 에이전트 폴더(`~/.omp/agent`)만 읽는다: `--profile`로 고른 다른 프로필은 이유를 보이고 읽지 않으며,
-  `OMP_PROFILE`로 고른 프로필과 환경 변수로 옮긴 폴더는 알아보지 못한다. 확장이 등록한 플래그와, 확장이 불리언으로 덮은
-  `--plan`은 omp도 확장을 읽기 전에는 모르므로 값을 받지 않는 것으로 읽는다(omp `flagConsumesValue`와 같다). omp의 메모에는 프로세스가 적혀 있지 않다:
+  `OMP_PROFILE`로 고른 프로필과 환경 변수로 옮긴 폴더는 알아보지 못한다. 확장이 등록한 플래그는 값을 받지 않는 것으로 읽는다(omp `flagConsumesValue`와 같다). `--plan` 뒤의
+  `--no-session`은 값일 수도 있지만 기록을 끈 것으로 읽어, 기록이 있어도 보이지 않을 수 있다. 표준 입력이 터미널이 아닌 omp의 메모는 찾지 않고,
+  `lsof`가 그 입력을 말하지 않으면 앞 세션이 보일 수 있다. omp의 메모에는 프로세스가 적혀 있지 않다:
   일시 정지(`ctrl-z`)한 omp A를 두고 같은 터미널·폴더에서 B가 돌고 끝난 뒤 `fg`로 A를 되살리면, omp는 메모를 다시 쓰지
   않아 A가 메모를 다시 쓸 때까지 Agent Section과 This session이 B의 세션을 보인다. omp가 세션마다 쥐는 소유 잠금(macOS는
   `~/.omp/run/session-owners/<세션 id>.lock`의 `flock`, Linux는 추상 소켓)으로 주인을 가릴 수는 있지만 플랫폼마다 방법이
@@ -4148,7 +4154,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   인자를 지운다. Herdr가 주는 `argv`도 그렇게 지워지는지는 실제 Pi로 확인하지 않았고, 지워지면 `--no-session`·`--session`을 보지
   못해 추정으로 돌아간다. `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, 설정의 `sessionDir`은 mod가 Pi의 환경과 설정을 보지
   않아 따라가지 않는다. 다른 폴더 기록의 id는 풀지 않는다(Pi는 그 기록을 이 폴더로 fork하고, 그 새 기록은 추정으로 찾는다). id
-  앞부분에 맞는 기록이 여럿이면 Pi는 마지막 메시지 시각 순, Workbench는 파일 시각 순으로 고른다. 이름 붙은 id를 찾을 때까지는 읽을
+  앞부분에 맞는 기록이 여럿이면 Pi가 그 기록에 쓸 때까지 고르지 않는다. 이름 붙은 id를 찾을 때까지는 읽을
   때마다 세션 폴더의 머리줄을 모두 읽는다. 요약 없는 `/tree`는 항목을 쓰지 않고 갈래를 옮겨, 다음 항목이 쓰일 때까지 앞 갈래의
   컨텍스트를 보인다. 초 단위만 주는 `stat`에서는 기준 시각과 같은 초에 쓴 기록을 다시 쓰일 때까지 고르지 않는다. GNU `stat`은 가짜
   명령으로만 시험했다.

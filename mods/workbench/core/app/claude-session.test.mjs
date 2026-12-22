@@ -402,6 +402,17 @@ let record;
   near(fresh.cost, 190040 / 1e6);
 }
 
+// A record that is a link: another file behind it, of the same size, is read afresh.
+{
+  const link = join(base, "linked.jsonl"), behind = join(base, "behind.jsonl");
+  writeFileSync(behind, "one\n");
+  symlinkSync(behind, link);
+  const { chunk } = await readRecord(port, link, null);
+  writeFileSync(join(base, "next.jsonl"), "two\n");
+  renameSync(join(base, "next.jsonl"), behind);
+  assert.equal((await readRecord(port, link, { inode: chunk.inode, offset: chunk.size })).chunk.text, "two\n");
+}
+
 // Missing: no record yet. Unreadable: a failure with the reason.
 {
   assert.deepEqual(await readRecord(port, join(base, "none.jsonl"), null), { ok: true, chunk: null });
@@ -412,6 +423,17 @@ let record;
   chmodSync(locked, 0o600);
   assert.equal(read.ok, false);
   assert.equal(read.msg.key, "status.recordFailed");
+  // Fewer bytes than the header says (tail or head failed, or the file was cut meanwhile): a failure,
+  // as those bytes would never be read again. Text of any language counts by its bytes.
+  const short = (text, size) => readRecord({ exec: async () => ({ code: 0, stdout: "@@record 7 " + size + " 0\n" + text, stderr: "tail: read error" }) }, locked, null);
+  for (const [text, size] of [["", 9], ["{}\n", 9], ["한\n", 5]]) {
+    const cut = await short(text, size);
+    assert.deepEqual([cut.ok, cut.msg?.key, cut.msg?.args.detail], [false, "status.recordFailed", "tail: read error"], text);
+  }
+  assert.equal((await short("한\n", 4)).chunk?.text, "한\n");
+  // Read from inside a character, whose rest isn't one.
+  writeFileSync(locked, "한글\n");
+  assert.equal((await readRecord(port, locked, null, { max: 5 })).ok, true);
   const cant = await readRecord({ exec: async () => { throw new Error("busy"); } }, locked, null);
   assert.deepEqual(cant, { ok: false, msg: { key: "status.recordFailed", args: { detail: "busy" } } });
 }

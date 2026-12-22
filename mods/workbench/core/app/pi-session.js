@@ -17,7 +17,8 @@
 //   isn't theirs: --no-session writes none, and a profile other than the default writes it under
 //   the profile. The breadcrumb there is an earlier session's, so neither is read, and the reason
 //   is kept (unrecorded). A profile chosen by OMP_PROFILE isn't in the argv: that run is read as
-//   the default's.
+//   the default's. A run whose input is a file or a pipe takes its terminal id from elsewhere, so
+//   the breadcrumb of its tty isn't its own either.
 // - The context is omp's own: only what the request sent (with the corrections the response's
 //   contextSnapshot carries). After a compaction or /clear (reset_boundary) it is unknown until the
 //   next response, as omp shows it. The estimate of the messages after the last response that omp
@@ -34,14 +35,17 @@ const firstLine = (text) => String(text ?? "").split("\n").map((line) => line.tr
 const failure = (detail) => ({ ok: false, msg: { key: "status.recordFailed", args: { detail: firstLine(detail) } } });
 const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
-// Run as `sh -c FIND_SCRIPT sh <pid> <agent folder> <terminal folder>`: "@@none" when the process
-// is gone, has no tty or has no breadcrumb, else "@@crumb", the folder the breadcrumb's first line
+// Run as `sh -c FIND_SCRIPT sh <pid> <agent folder> <terminal folder> <look: 1 or "">`: "@@none"
+// when the process is gone, has no tty or has no breadcrumb, else "@@crumb", the folder the breadcrumb's first line
 // resolves to, the one the terminal's resolves to (each an empty line when it doesn't resolve),
 // and the breadcrumb's lines. ps prints nothing and exits 1 for a process that is gone; anything
 // else it does but print and exit 0 is a failure (exit 4), not "no process". A breadcrumb there
-// that can't be read is a failure too (exit 3).
+// that can't be read, or may be behind a folder that can't be searched, is a failure too (exit 3).
+// With look, "@@stdin" when lsof tells that the
+// process's standard input is another file than that tty: omp names its breadcrumb by its input's
+// terminal. An lsof that isn't there or tells nothing doesn't.
 export const FIND_SCRIPT = [
-  "pid=$1; dir=$2; here=$3",
+  "pid=$1; dir=$2; here=$3; look=$4",
   "LC_ALL=C; export LC_ALL",
   "out=$(ps -o tty= -p \"$pid\" 2>&1); r=$?",
   "if [ $r -ne 0 ]; then",
@@ -53,8 +57,19 @@ export const FIND_SCRIPT = [
   "case $t in ''|'?'*) echo '@@none'; exit 0;; esac",
   "t=$(printf '%s' \"$t\" | tr / -)",
   "c=\"$dir/terminal-sessions/$t\"",
-  "[ -f \"$c\" ] || { echo '@@none'; exit 0; }",
+  // A breadcrumb that isn't there may be behind a folder that can't be searched: that is a failure.
+  "if [ ! -f \"$c\" ]; then",
+  "  up=$c",
+  "  while [ ! -e \"$up\" ]; do next=$(dirname \"$up\"); [ \"$next\" = \"$up\" ] && break; up=$next; done",
+  "  if [ -d \"$up\" ] && [ ! -x \"$up\" ]; then echo \"cannot search $up\" >&2; exit 3; fi",
+  "  echo '@@none'; exit 0",
+  "fi",
   "[ -r \"$c\" ] || { echo \"cannot read $c\" >&2; exit 3; }",
+  "if [ -n \"$look\" ]; then",
+  // f asked for by name: an lsof on Linux prints that field only then.
+  "  in=$(lsof -a -d 0 -p \"$pid\" -Ffn 2>/dev/null)",
+  "  if printf '%s\\n' \"$in\" | grep -qx f0; then printf '%s\\n' \"$in\" | grep -qxF \"n/dev/${1:-}\" || { echo '@@stdin'; exit 0; }; fi",
+  "fi",
   "crumb=$(head -c 65536 \"$c\") || { echo \"cannot read $c\" >&2; exit 3; }",
   "real() { case $1 in /*) (cd -P \"$1\" 2>/dev/null && pwd -P) || :;; esac; }",
   "at=$(printf '%s\\n' \"$crumb\" | sed -n 1p)",
@@ -64,8 +79,9 @@ export const FIND_SCRIPT = [
 
 // The flags of omp's launch parser that take the next word whatever it is, "--" and flags
 // included: STRING_SETTERS in src/cli/flag-tables.ts of @oh-my-pi/pi-coding-agent 18.11.0, less
-// --plan, which takes only a word that isn't a flag (EXTENSION_SHADOWABLE_STRING_FLAGS there, read
-// by its flagConsumesValue). Its other flags that take a value (--resume, --session, --restore, -r,
+// --plan, which does too unless an extension registers it as a flag without a value
+// (EXTENSION_SHADOWABLE_STRING_FLAGS there), which the argv doesn't tell: unrecordedBy reads
+// both ways. Its other flags that take a value (--resume, --session, --restore, -r,
 // an extension's) take only a word that isn't a flag either, which can't be one unrecordedBy reads.
 const TAKES_ANY_WORD = new Set(["--cwd", "--config", "--add-dir", "--mode", "--fork", "--provider", "--model", "--smol", "--slow",
   "--goal", "--prewalk-into", "--plan-yolo-into", "--max-time", "--service-tier", "--api-key", "--system-prompt",
@@ -78,9 +94,15 @@ const TAKES_ANY_WORD = new Set(["--cwd", "--config", "--add-dir", "--mode", "--f
 // src/cli/profile-bootstrap.ts there): "--name=value" is the flag --name with its value, so
 // --no-session=<anything> is --no-session; --profile takes the next word or its =value; a flag of
 // TAKES_ANY_WORD takes the next word, so it is neither an option nor "--"; and after "--" every
-// word is a prompt.
+// word is a prompt. A run that keeps none of its own with --plan read either way is told as such:
+// the breadcrumb may be an earlier session's.
 export function unrecordedBy(argv) {
-  if (!Array.isArray(argv)) return null;
+  return Array.isArray(argv) ? unrecordedAs(argv, false) ?? unrecordedAs(argv, true) : null;
+}
+
+// unrecordedAs(argv, plan) → unrecordedBy's, with --plan taking the next word whatever it is (plan)
+// or only one that isn't a flag, which changes nothing here.
+function unrecordedAs(argv, plan) {
   let off = false;
   let profile = null;
   for (let i = 0; i < argv.length; i++) {
@@ -92,32 +114,36 @@ export function unrecordedBy(argv) {
     else if (flag === "--profile") {
       if (eq > 0) profile = word.slice(eq + 1);
       else if (i + 1 < argv.length) profile = String(argv[++i]);
-    } else if (eq < 0 && TAKES_ANY_WORD.has(word)) i++;
+    } else if (eq < 0 && (TAKES_ANY_WORD.has(word) || (plan && word === "--plan"))) i++;
   }
   if (off) return { why: "off" };
   const named = profile?.trim();
   return named && named !== "default" ? { why: "profile", profile: named } : null;
 }
 
-// findPiSession(port, reader, home, pid, cwd, argv) → { ok: true, session, unrecorded? } or
-// { ok: false, msg } (status.recordFailed), at most one exec. reader: the agent reader table's
+// findPiSession(port, reader, home, pid, cwd, argv, { known }) → { ok: true, session, unrecorded? }
+// or { ok: false, msg } (status.recordFailed), at most one exec. reader: the agent reader table's
 // entry (dir); cwd: the terminal's folder; argv: the foreground process's, as Herdr gives it.
 // session: { path } of the record the terminal's agent writes, or null when none is written yet or
-// none can be told (a breadcrumb of another folder, the process gone). unrecorded: unrecordedBy's,
-// when the argv tells that the breadcrumb isn't this run's; nothing runs then.
-export async function findPiSession(port, reader, home, pid, cwd, argv) {
+// none can be told (a breadcrumb of another folder, the process gone, no cwd: nothing runs then). unrecorded: unrecordedBy's,
+// when the argv tells that the breadcrumb isn't this run's; nothing runs then; or { why: "stdin" }
+// when its standard input isn't the terminal. known: a session of this process was found before, so
+// its input, which stays, isn't looked at again.
+export async function findPiSession(port, reader, home, pid, cwd, argv, { known = false } = {}) {
   if (reader?.finds !== "tty") return failure(`unknown way ${reader?.finds}`);
   const unrecorded = unrecordedBy(argv);
   if (unrecorded) return { ok: true, session: null, unrecorded };
+  if (!cwd) return { ok: true, session: null };
   let answer;
   try {
-    answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid), `${home}/${reader.dir}`, String(cwd ?? "")], { timeout: TIMEOUT });
+    answer = await port.exec("/bin/sh", ["-c", FIND_SCRIPT, "sh", String(pid), `${home}/${reader.dir}`, cwd, known ? "" : "1"], { timeout: TIMEOUT });
   } catch (error) {
     return failure(error?.message ?? error);
   }
   if (answer.code !== 0) return failure(answer.stderr || answer.stdout || `exit ${answer.code}`);
   const lines = String(answer.stdout ?? "").split("\n");
   if (lines[0] === "@@none") return { ok: true, session: null };
+  if (lines[0] === "@@stdin") return { ok: true, session: null, unrecorded: { why: "stdin" } };
   if (lines[0] !== "@@crumb") return failure(answer.stdout);
   return { ok: true, session: fromCrumb(lines.slice(3), cwd, { at: lines[1], cwd: lines[2] }) };
 }
@@ -316,9 +342,9 @@ function count(record, usage, at) {
   if (record.since === null && Number.isFinite(at)) record.since = at;
 }
 
-// How many of the last candidate lines before the bytes read lookBackPi takes, and the longest one
-// (bytes): a longer one is left out, which leaves what it could tell unknown. Together under half
-// of Herdr's 8 MiB for an exec's output (docs/herdr-mod-platform.md).
+// How many of the last candidate lines before the bytes read lookBackPi takes beside the last one of
+// each kind (LOOK_SCRIPT), and the longest one (bytes): a longer one is left out, which leaves what
+// it could tell unknown. With the three others under Herdr's 8 MiB for an exec's output (docs/herdr-mod-platform.md).
 export const LOOK_LINES = 4;
 export const LOOK_LINE = 1024 * 1024;
 
@@ -327,7 +353,11 @@ const LOOK_MARKS = '"role":"assistant"|"type":"thinking_level_change"|"type":"co
 
 // Run as `sh -c LOOK_SCRIPT sh <path> <inode> <start> <back>`: "@@moved" when the file is another than
 // inode, else "@@look" and the last LOOK_LINES lines of LOOK_MARKS that start in the `back` bytes
-// before `start` ("@@long" in place of one longer than LOOK_LINE), oldest first. The line that
+// before `start` ("@@long" in place of one longer than LOOK_LINE), oldest first; before them the last
+// response, the last line that sets the level and the last that tells or forgets the context, each
+// when it is older than those. A failed or aborted response tells no context; one that names more
+// than one stopReason (a tool call's own words) is taken as telling one, which leaves it unknown
+// rather than an older one. The line that
 // `start` falls inside is read to its end, so a response the bytes read begin inside is taken whole.
 // The first line can be cut by where the bytes start. A read that fails (tail or awk) is a failure
 // (exit 4), told apart from a read that finds no line.
@@ -335,7 +365,7 @@ const LOOK_SCRIPT = [
   "f=$1; known=$2; start=$3; back=$4",
   "LC_ALL=C; export LC_ALL",
   "[ -r \"$f\" ] || { echo \"cannot read $f\" >&2; exit 3; }",
-  "set -f; set -- $(ls -i \"$f\"); set +f",
+  "set -f; set -- $(ls -iL \"$f\"); set +f",
   "[ \"$1\" = \"$known\" ] || { echo '@@moved'; exit 0; }",
   "from=$((start > back ? start - back : 0))",
   "echo '@@look'",
@@ -343,8 +373,12 @@ const LOOK_SCRIPT = [
   // awk stops at the first line that starts at or past start, which ends tail by SIGPIPE: that
   // isn't a failure, so tail's status isn't read, only what it writes to stderr.
   `err=$( { tail -c +$((from + 1)) "$f" | awk -v upto=$((start - from)) -v max=${LOOK_LINE} -v keep=${LOOK_LINES} '`
-    + `used >= upto { exit } { used += length($0) + 1 } /${LOOK_MARKS}/ { line[n % keep] = length($0) > max ? "@@long" : $0; n++ } `
-    + `END { for (i = n > keep ? n - keep : 0; i < n; i++) print line[i % keep] }' >&3; } 2>&1 ); r=$?`,
+    + `used >= upto { exit } { used += length($0) + 1 } /${LOOK_MARKS}/ { text = length($0) > max ? "@@long" : $0; line[n % keep] = text; at[n % keep] = NR; n++; `
+    + `said = /"role":"assistant"/; if (said) { own[0] = text; row[0] = NR } `
+    + `if (/"type":"thinking_level_change"/ || (said && /"thinkingLevel":"/)) { own[1] = text; row[1] = NR } `
+    + `if (!said || !/"stopReason":"(error|aborted)"/ || split($0, parts, /"stopReason":/) != 2) { if (said || !/"type":"thinking_level_change"/) { own[2] = text; row[2] = NR } } } `
+    + `END { first = n > keep ? at[n % keep] : 0; for (last = 0; ; last = row[j]) { j = -1; for (k = 0; k < 3; k++) if (row[k] > last && row[k] < first && (j < 0 || row[k] < row[j])) j = k; if (j < 0) break; print own[j] } `
+    + `for (i = n > keep ? n - keep : 0; i < n; i++) print line[i % keep] }' >&3; } 2>&1 ); r=$?`,
   "[ $r -eq 0 ] && [ -z \"$err\" ] || { echo \"$err (exit $r)\" >&2; exit 4; }",
   "exit 0",
 ].join("\n");

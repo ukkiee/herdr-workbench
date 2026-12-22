@@ -261,16 +261,18 @@ export const SUMMARY_SCRIPTS = Object.freeze({ claude: SESSION_SCRIPT, codex: CO
 // summary is summed up; the tab names an agent by Herdr's name for its program, else the table's.
 // An agent found from its terminal (the table's finds) has written no record yet when none is
 // found, unless its arguments tell that none of its own will be (status-agent.js readPi's
-// unrecorded): run with --no-session, or under another profile; an OpenCode one, beside another
+// unrecorded): run with --no-session, under another profile, or with a file or a pipe as its input; an OpenCode one, beside another
 // OpenCode in its folder, without sqlite3, with its session kept elsewhere (--server, run's
-// --worktree), or archived from the start (run --archived).
+// --worktree), archived from the start (run --archived), or one of several forks of a session.
 export function summaryTarget(state, name = null) {
   if (state?.unread) return unreadLine(state.name);
   const reader = readerByKey(state?.kind);
   const why = reader ? state?.unrecorded?.why : null;
   if (why === "off") return { none: { key: "status.agent.recordOff", args: { name: name ?? reader.name } } };
   if (why === "profile") return { none: { key: "status.agent.otherProfile", args: { name: name ?? reader.name, profile: String(state.unrecorded.profile) } } };
+  if (why === "stdin") return { none: { key: "status.agent.otherInput", args: { name: name ?? reader.name } } };
   if (why === "crowded") return { none: { key: "status.agent.crowded", args: { name: name ?? reader.name, count: Number(state.unrecorded.count) || 2 } } };
+  if (why === "forks") return { none: { key: "status.agent.forks", args: { name: name ?? reader.name, count: Number(state.unrecorded.count) || 2 } } };
   if (why === "noSqlite") return { none: { key: "status.agent.noSqlite", args: { name: name ?? reader.name } } };
   if (why === "elsewhere") return { none: { key: "status.agent.elsewhere", args: { name: name ?? reader.name, flag: String(state.unrecorded.flag) } } };
   if (why === "archived") return { none: { key: "status.agent.archived", args: { name: name ?? reader.name } } };

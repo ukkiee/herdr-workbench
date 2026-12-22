@@ -8,10 +8,11 @@
 // - A request is a token_usage_record line. token_count also carries the last request's usage,
 //   but Codex writes it again with the same totals, and leaves it out after some requests: in
 //   rollouts of this computer every file with both had at least as many records, and each
-//   token_count matched its record. Before the first token_usage_record (all of a rollout written
-//   before Codex wrote them, or its part before an update) a token_count whose running totals grew
-//   counts a request instead. Codex writes a request's record before its token_count, so the
-//   token_count after the first record is that record's request and counts no second time.
+//   token_count matched its record. Codex writes a request's record before its token_count, so a
+//   token_count whose running totals grew is the request of the record before it with the same
+//   usage, and counts no second time. With no record left without its token_count (a rollout, or
+//   the part of one, by a Codex that writes no records) it counts a request instead. One that
+//   matches none of the records left may be the last one's, so it counts none and they are let go.
 // - Running totals that drop (an old Codex starting them again) are a new starting point, not a
 //   request. A token_count whose last usage has no input and no output is no request either:
 //   Codex writes one when it fills the totals up to the window.
@@ -62,7 +63,10 @@ const place = () => main.length;
 const compactions = [], breaks = [];
 // turnWindows: turn_id → the model_context_window its task_started named.
 const turnWindows = new Map();
-let model = null, context = null, window = null, recorded = false, lastTotal = 0, compacted = 0;
+// The usages of the records no token_count was matched to yet, oldest first.
+const unpaired = [];
+const usageKey = (u) => [n(u && u.input_tokens), n(u && u.cached_input_tokens), n(u && u.output_tokens)].join(" ");
+let model = null, context = null, window = null, lastTotal = 0, compacted = 0;
 function request(at, u, from) {
   const t = tokensOf(u);
   if (Number.isFinite(u.input_tokens)) named.input = true;
@@ -79,7 +83,7 @@ function take(line) {
   if (!p || typeof p !== "object") return;
   const at = Date.parse(o.timestamp);
   if (o.type === "token_usage_record") {
-    recorded = true;
+    unpaired.push(usageKey(p.usage));
     if (p.usage && typeof p.usage === "object") {
       request(at, p.usage, typeof p.model === "string" ? p.model : null);
       if (Number.isFinite(p.usage.total_tokens)) {
@@ -109,7 +113,10 @@ function take(line) {
     const grew = total > lastTotal;
     lastTotal = total;
     const t = tokensOf(last);
-    if (grew && !recorded && t.input + t.write5m + t.read + t.output > 0) request(at, last, null);
+    if (!grew || t.input + t.write5m + t.read + t.output === 0) return;
+    const mine = unpaired.indexOf(usageKey(last));
+    if (!unpaired.length) request(at, last, null);
+    else unpaired.splice(0, mine < 0 ? unpaired.length : mine + 1);
   }
 }
 async function each(input) {

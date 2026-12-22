@@ -266,6 +266,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "off" } }), { none: { key: "status.agent.recordOff", args: { name: "omp" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "off" } }, "My omp"), { none: { key: "status.agent.recordOff", args: { name: "My omp" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "profile", profile: "work" } }), { none: { key: "status.agent.otherProfile", args: { name: "omp", profile: "work" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: null, unrecorded: { why: "stdin" } }, "My omp"), { none: { key: "status.agent.otherInput", args: { name: "My omp" } } });
   // OpenCode: the database with the session's id; beside another OpenCode in its folder, or without
   // sqlite3, the reason.
   assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: { path: "/h/.local/share/opencode/opencode.db", id: "ses_1" } }),
@@ -275,6 +276,7 @@ assert.deepEqual(summarize(join(dir, "none.jsonl")), { ok: true, missing: true }
   assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "noSqlite" } }, "My OpenCode"), { none: { key: "status.agent.noSqlite", args: { name: "My OpenCode" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "elsewhere", flag: "--server" } }), { none: { key: "status.agent.elsewhere", args: { name: "OpenCode", flag: "--server" } } });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "archived" } }), { none: { key: "status.agent.archived", args: { name: "OpenCode" } } });
+  assert.deepEqual(summaryTarget({ address: "t1", kind: "opencode", session: null, unrecorded: { why: "forks", count: 2 } }), { none: { key: "status.agent.forks", args: { name: "OpenCode", count: 2 } } });
   // omp takes a session file named without .jsonl (its --session): the breadcrumb names it.
   assert.deepEqual(summaryTarget({ address: "t1", kind: "omp", session: { path: "/w/.omp-sessions/work" } }), { path: "/w/.omp-sessions/work", on: null, address: "t1", kind: "omp" });
   assert.deepEqual(summaryTarget({ address: "t1", kind: "claude", session: { path: "/w/work" } }), { none: { key: "status.agent.noSession", args: {} } });
