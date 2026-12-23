@@ -4,11 +4,12 @@
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { translator } from "../i18n/i18n.js";
-import { readBranches, checkout, checkoutRevision, checkBranchName, createBranch, fetchAll, deleteBranch, restoreBranch, readDeletedBranches, restoreBranches, readFavorites, setFavorite, readMyBranches, readTags, isAncestor } from "./git-branch.js";
+import { readBranches, checkout, checkoutRevision, checkBranchName, createBranch, fetchAll, fetchBranch, deleteBranch, restoreBranch, readDeletedBranches, restoreBranches, readFavorites, setFavorite, readMyBranches, readTags, isAncestor } from "./git-branch.js";
 
 // Some checks match git's own words, which git gives in the locale's language: C keeps them English.
 process.env.LC_ALL = "C";
@@ -508,6 +509,68 @@ if (ask(tmp, ["init", "-q", "--object-format=sha256", `${tmp}/sha256`]) !== null
   raw(solo, ["init", "-q", "-b", "main"]);
   commit(solo, "a.txt", "s1");
   assert.equal((await fetchAll(git, solo)).ok, true);
+}
+
+// ---- fetchBranch
+
+// One branch of one remote, from a clone that follows main alone: only that branch's remote
+// branch is written, forced when the remote's was rewritten, and no local branch moves.
+{
+  const one = `${tmp}/one`;
+  raw(tmp, ["clone", "-q", "--single-branch", "--branch", "main", origin, one]);
+  const main = raw(one, ["rev-parse", "main"]);
+  const r = await fetchBranch(git, one, { remote: "origin", branch: "feature/login" });
+  assert.equal(r.ok, true, r.err);
+  assert.equal(ask(one, ["rev-parse", "refs/remotes/origin/feature/login"]), f1);
+  assert.equal(exists(one, "refs/remotes/origin/hotfix/crash"), false);
+  assert.deepEqual(names((await readBranches(git, one)).local), ["main"]);
+
+  raw(other, ["checkout", "-q", "-B", "rewritten", m1]);
+  const first = commit(other, "rewritten.txt", "first");
+  raw(other, ["push", "-q", "origin", "rewritten"]);
+  assert.equal((await fetchBranch(git, one, { remote: "origin", branch: "rewritten" })).ok, true);
+  assert.equal(ask(one, ["rev-parse", "refs/remotes/origin/rewritten"]), first);
+  raw(other, ["reset", "-q", "--hard", m1]);
+  const second = commit(other, "rewritten.txt", "second");
+  raw(other, ["push", "-q", "--force", "origin", "rewritten"]);
+  assert.equal((await fetchBranch(git, one, { remote: "origin", branch: "rewritten" })).ok, true);
+  assert.equal(ask(one, ["rev-parse", "refs/remotes/origin/rewritten"]), second);
+  assert.equal(raw(one, ["rev-parse", "main"]), main);
+
+  // The remote answers and has no such branch: told apart from a remote that can't be reached.
+  raw(other, ["push", "-q", "origin", "--delete", "rewritten"]);
+  raw(other, ["checkout", "-q", "main"]);
+  const gone = await fetchBranch(git, one, { remote: "origin", branch: "rewritten" });
+  assert.deepEqual([gone.ok, gone.absent, gone.msg?.key], [false, true, "worktree.branchGone"]);
+  assert.equal(translator("en")(gone.msg.key, gone.msg.args), gone.err);
+
+  raw(one, ["remote", "add", "dead", `${tmp}/no-such-remote.git`]);
+  const dead = await fetchBranch(git, one, { remote: "dead", branch: "main" });
+  assert.deepEqual([dead.ok, dead.absent, dead.msg], [false, undefined, undefined]);
+  assert.match(dead.err, /no-such-remote/, "git's own words");
+
+  // A remote that wants a password fails instead of asking for it.
+  const server = createServer((_q, a) => { a.writeHead(401, { "WWW-Authenticate": 'Basic realm="x"' }); a.end(); });
+  await new Promise((done) => { server.listen(0, "127.0.0.1", done); });
+  for (const name of ["GIT_ASKPASS", "SSH_ASKPASS"]) delete process.env[name];
+  raw(one, ["config", "credential.helper", ""]);
+  raw(one, ["remote", "add", "locked", `http://127.0.0.1:${server.address().port}/x.git`]);
+  const locked = await fetchBranch(git, one, { remote: "locked", branch: "main" });
+  server.close();
+  assert.deepEqual([locked.ok, locked.absent], [false, undefined]);
+  assert.match(locked.err, /terminal prompts disabled/);
+
+  // A name git could read as an option, a pattern, another ref or a URL reaches no fetch.
+  const refs = raw(one, ["for-each-ref"]);
+  for (const branch of ["*", "feature/*", "main:refs/heads/main", "main:refs/heads/new", "^main", "", "a b", null]) {
+    const no = await fetchBranch(git, one, { remote: "origin", branch });
+    assert.deepEqual([no.ok, no.code, no.msg?.key], [false, -1, "log.notRemoteBranch"], String(branch));
+  }
+  for (const remote of ["--upload-pack=touch x", origin, "nobody", "", undefined]) {
+    const no = await fetchBranch(git, one, { remote, branch: "main" });
+    assert.deepEqual([no.ok, no.code, no.msg?.key], [false, -1, "log.notRemoteBranch"], String(remote));
+  }
+  assert.equal(raw(one, ["for-each-ref"]), refs);
 }
 
 // ---- deleteBranch
