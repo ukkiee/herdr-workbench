@@ -513,9 +513,10 @@ their license.
   tracks nothing. **Open as Worktree…** on a pull request opens the same dialog on the pull
   request's branch: it fetches that branch first, and while it can't be had, Create stays off
   with the reason and no other branch is offered. Without a local branch of that name, the new
-  branch gets the name and tracks the pull request's branch, so a push from there goes to the
-  pull request; under another name it tracks nothing. With one, that branch is opened as it is,
-  and a line says how far ahead or behind the pull request's it is. When git makes a branch for
+  branch gets the name and tracks the pull request's branch; under another name it tracks
+  nothing. With one, that branch is opened as it is, and a line says how far ahead or behind the
+  pull request's it is; when it tracks another branch than the pull request's, a warning names
+  that one. When git makes a branch for
   the worktree and then can't
   make the worktree, the branch stays, and the error says so, with the upstream git saved
   for it if any. When git reports an error after it made the worktree (a `post-checkout`
@@ -1647,8 +1648,9 @@ no file is open.
     whether one can be merged, and when the PR popup opens or you press Refresh there, then also
     for requests to your teams and pull requests you reviewed.
     When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine your
-    spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`, `git remote -v`,
-    `git config --get-regexp` and `git worktree list` in the terminals' folders. Go to Work runs it once
+    spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`,
+    `git symbolic-ref`, `git remote -v`, `git config --get-regexp` and `git worktree list` in the
+    terminals' folders. Go to Work runs it once
     more on the worktree's machine.
     Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
@@ -2004,8 +2006,8 @@ no file is open.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
   for an account, and while a search answers only in part, those it found before too. Where a search
   finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
-- **The PR popup finds a pull request's worktree only in a repository a space's terminal is in**, and
-  by the branch's own name: a local branch under another name isn't found. On a Windows machine none
+- **The PR popup finds a pull request's worktree only in a repository a space's terminal is in or
+  the VCS widget follows**, and by the branch's own name: a local branch under another name isn't found. On a Windows machine none
   is, as the folders are read through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
