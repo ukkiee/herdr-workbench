@@ -174,6 +174,7 @@ Bun.plugin({
 const { default: PrButtonBlock } = await import("../panels/view-pr-button.js");
 const { default: PrPopup } = await import("./view-pr-popup.js");
 const { forgetPrState } = await import("../shared/pr-state.js");
+const { VCS_BLUE } = await import("../logic/ui-icons.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 function busStandIn() {
@@ -1207,24 +1208,25 @@ for (const zoom of [0.75, 1.5]) {
   reset();
 }
 
-// The button opens a popup and is no switch: its icon and word are in the text color with the popup shut
-// or open, which only lights its background, and the number is in the accent. Only a failed read dims.
+// The button opens a popup and is no switch: its icon is in the Git button icon's color and its word in the
+// text color with the popup shut or open, which only lights its background, and the number is in the
+// accent. Only a failed read dims.
 {
   const { block, h, start } = await openButton();
   await start();
   const looks = () => {
     const button = buttonOf(block, h), count = find(block.render(h.cx), "pr-count")[0];
-    return [button.calls.text_color[0], button.calls.bg?.[0] ?? null, button.calls.opacity?.[0] ?? 1, count?.calls.text_color[0] ?? null, count?.calls.opacity?.[0] ?? 1];
+    return [view(button.children[0]).calls.text_color?.[0] ?? null, button.calls.text_color[0], button.calls.bg?.[0] ?? null, button.calls.opacity?.[0] ?? 1, count?.calls.text_color[0] ?? null, count?.calls.opacity?.[0] ?? 1];
   };
-  assert.deepEqual(looks(), ["foreground", null, 1, "accent", 1]);
+  assert.deepEqual(looks(), [VCS_BLUE, "foreground", null, 1, "accent", 1]);
   buttonOf(block, h).calls.on_left(PRESS, h.cx);
-  assert.deepEqual(looks(), ["foreground", "selected", 1, "accent", 1]);
+  assert.deepEqual(looks(), [VCS_BLUE, "foreground", "selected", 1, "accent", 1]);
   bus.answer(overlays[0].props.key, null);
   await h.settle();
   gh.accounts["octo-work"] = "HTTP 502: Bad Gateway";
   clock += 60000;
   await h.ring();
-  assert.deepEqual(looks(), ["foreground", null, 1, "accent", 0.5], "the number that may be old");
+  assert.deepEqual(looks(), [VCS_BLUE, "foreground", null, 1, "accent", 0.5], "the number that may be old");
   reset();
   gh.accounts = { "octo-home": "HTTP 502: Bad Gateway" };
   const failed = await openButton();

@@ -25,6 +25,7 @@ import { popupPress } from "../logic/popup-press.js";
 import { pressSpot, widgetBlockWidth, zoomOf, TAB_BAND, GIT_BUTTON } from "../logic/ui-size.js";
 import { PR_POPUP, prFace, faceWidth, isNarrow } from "../logic/pr-rows.js";
 import { STATUS_ICONS } from "../logic/status-face.js";
+import { VCS_BLUE } from "../logic/ui-icons.js";
 import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { readPlaces } from "../../../core/app/worktree-places.js";
 import { spaceTerminals, judgeWork } from "../../../core/domain/pr-worktree.js";
@@ -201,7 +202,7 @@ export class PrButton {
       .when(face.dim && !face.count, (el) => el.opacity(DIM))
       .map((el) => tip(el, face.tip, "git-pr-button"))
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(e, cx); })
-      .child(svg(STATUS_ICONS.pr).size(b.icon).flex_none())
+      .child(svg(STATUS_ICONS.pr).size(b.icon).flex_none().text_color(VCS_BLUE))
       .when(Boolean(face.label), (el) => el.child(face.label))
       .when(Boolean(face.count), (el) => el.child(div().id("pr-count").flex_none().font_semibold().text_color(t.accent).when(face.dim, (one) => one.opacity(DIM)).child(face.count)));
   }

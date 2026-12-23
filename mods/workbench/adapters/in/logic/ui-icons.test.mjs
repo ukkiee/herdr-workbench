@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { UI_ICONS, iconShape, iconDraw } from "./ui-icons.js";
+import { UI_ICONS, VCS_BLUE, iconShape, iconDraw } from "./ui-icons.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const home = join(here, "../../../../.."); // the folder Herdr resolves "mods/…" against
@@ -36,6 +36,15 @@ function walk(dir, out = []) {
   assert.deepEqual(iconDraw("spinner"), { path: `${OWN}/spinner.svg`, tint: true });
   assert.equal(iconShape("search"), `${UI}/icons/expui/general/search.svg`);
   assert.equal(iconShape("favorite"), `${UI}/glyphs/expui/nodes/star.svg`);
+}
+
+// An icon tinted to match the branch-item icon beside it has that file's color, on either background.
+{
+  for (const dark of [false, true]) {
+    const { path, tint } = iconDraw("branch-item", { dark });
+    assert.equal(tint, false);
+    assert.deepEqual([...new Set(readFileSync(join(home, path), "utf8").match(/#[0-9A-Fa-f]{6}/g))], [VCS_BLUE]);
+  }
 }
 
 // A turned-off button draws the same shape in one gray: tinted, and never the dark file
