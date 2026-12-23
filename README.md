@@ -418,7 +418,14 @@ apps **before you delete it**: the record it gives them back from is of no use w
     says so when the folder is gone or has left the branch.
   - **Open as Worktree…** in the menu is there while no worktree has the branch, for a pull request
     that isn't from a fork, when a repository found that way has the branch's repository as a remote.
-  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, those two, Copy Link,
+  - **Show What's Blocking** in the menu of your own pull request with a failed check or an open conversation shows both in the
+    popup: every failed check, and every open review conversation by file and line, with its replies. Untick what you
+    don't want fixed and press **Copy What to Fix**: a text for your agent with the pull request, its branch, the checks and the
+    comments goes to the clipboard, and nothing is sent to an agent. Other people and bots wrote those comments, so read them before you
+    hand them over; the text tells the agent to check each one too. Go to Work is there as well.
+    A button on each line opens it in the browser. Keys: ↑ ↓ move and page through a long comment, Space ticks, Enter opens and
+    shuts a conversation, → opens it, ← shuts it, Esc goes back to the list.
+  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, those three, Copy Link,
     Copy Branch Name and Hide Until It Changes, which takes it off the list and the number until
     the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
     Show Again.
@@ -1665,7 +1672,9 @@ no file is open.
     `git symbolic-ref`, `git remote -v`, `git config --get-regexp` and `git worktree list` in the
     folders of those terminals and agents and the one the VCS widget follows. Go to Work runs it once
     more on the worktree's machine.
-    Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
+    Show What's Blocking, and Refresh there, sends one `gh api graphql` query as the account that opened the pull request: for its review
+    conversations with their comments and the checks of its last commit.
+    Opening a pull request, a conversation or a check runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
     (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
     for `node` on the `PATH` Herdr's `exec` gets. One run at a time per machine; a run is
@@ -1843,7 +1852,7 @@ no file is open.
     it, or when not shown for 30 days.
 - **The clipboard**: Workbench writes to it only for Copy Revision Number, Copy Path, Copy
   Relative Path, Create Patch to the clipboard, a code block's copy button in a markdown document,
-  the editor body menu's Cut and Copy, the PR popup's Copy Link and Copy Branch Name and the Files
+  the editor body menu's Cut and Copy, the PR popup's Copy Link, Copy Branch Name and Copy What to Fix and the Files
   panel's Copy (the file itself), and reads it
   only for Apply Patch from Clipboard, the body menu (whether Paste is on, and Paste) and the
   Files panel's menus (whether Paste is on, and Paste: the files on it only).
@@ -2023,6 +2032,9 @@ no file is open.
   `gh auth login` asks for). A request whose team it can't tell is under Team requests, whose tooltip has GitHub's reason; the rest of
   the popup and the button's number are the same. It reads at most 100 organizations of an account, 100 of your teams in
   each and 100 reviewers of a request.
+- **Show What's Blocking reads at most 100 conversations, 50 comments in each and 100 checks** of a pull request. Past that, a line
+  there opens the rest on GitHub. It shows comments as plain text, without pictures or formatting, and not the words of a review
+  that requested changes, nor a check's log.
 - **The PR popup finds a pull request's worktree only in a repository a space's terminal or an agent is in or
   the VCS widget follows**, and by the branch's own name: a local branch under another name isn't found. On a Windows machine none
   is, as the folders are read through `sh`.
