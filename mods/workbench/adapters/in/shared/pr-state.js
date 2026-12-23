@@ -7,10 +7,11 @@
 //
 // Work goes on only in a copy that lives: a popup's copy runs nothing after its next await once it
 // closed. So the button's copy makes every read and every save, and the popup asks it to
-// (PR_READ_EVENT, PR_SAVE_EVENT), naming it as `owner`. Nothing here draws: the copies look at
+// (PR_READ_EVENT, PR_BLOCKERS_EVENT, PR_SAVE_EVENT), naming it as `owner`. Nothing here draws: the copies look at
 // prRevision on their timers.
 
 import { exec, agents, terminals } from "herdr";
+import { readBlockers } from "../../../core/app/blockers-read.js";
 import { readPrs, keepPrs, prsDue, PR_LIST_STUCK_MS } from "../../../core/app/pr-read.js";
 import { prModel, changedHidden, capHidden } from "../../../core/domain/pr-list.js";
 import { readPlaces, PLACES_TIMEOUT } from "../../../core/app/worktree-places.js";
@@ -18,9 +19,10 @@ import { agentTerminals, foldersOf, placesOf } from "../../../core/domain/pr-wor
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { NO_LIST, PR_LIST_KEY, takePrList, showChanged } from "../logic/pr-rows.js";
 
-// The bus events a popup sends the copy whose bus id is `owner`: read everything again, and save
-// what changed.
+// The bus events a popup sends the copy whose bus id is `owner`: read everything again, read what blocks the
+// pull request it shows (askPrBlockers), and save what changed.
 export const PR_READ_EVENT = "pr-read";
+export const PR_BLOCKERS_EVENT = "pr-blockers";
 export const PR_SAVE_EVENT = "pr-save";
 
 // A settings read without an answer this long, ms, is given up, and after this many that brought
@@ -41,6 +43,7 @@ const START = {
   saving: null, // the save going: { since }
   places: { turn: 0, focus: null, terminals: [], agents: [], machines: [] }, // the folders last asked about (readPrPlaces)
   placed: null, // prPlaces' answer for `places`, until something there changes
+  blockers: null, // what blocks the one pull request the popup shows (prBlockers)
   revision: 0,
 };
 let state = { ...START };
@@ -133,6 +136,42 @@ export async function readPrPlaces({ focus, terminals, agents }, { again = false
     Object.assign(machine, { answer, taken: turn });
     placesChanged();
   }));
+}
+
+// prBlockers() → what blocks the pull request the popup shows, or null when it shows the list:
+//   { url, repo, number, login, since, read, failed }
+//   since: when the read going was asked for, ms, or null. read: the last whole or partial answer
+//   (blockers-read.js), or null before one. failed: that read's answer when a later one failed, else null.
+export const prBlockers = () => state.blockers;
+// prBlockersReading(now) → whether its read is going.
+export const prBlockersReading = (now) => state.blockers !== null && state.blockers.since !== null && alive(state.blockers.since, now);
+
+// askPrBlockers(row, now) → whether a read of what blocks that pull request is to start: the button's copy makes
+// it (PR_BLOCKERS_EVENT, readPrBlockers). Not while one of the same goes. What was read of it before stays.
+export function askPrBlockers({ url, repo, number, login }, now = Date.now()) {
+  const before = state.blockers?.url === url ? state.blockers : null;
+  if (before && prBlockersReading(now)) return false;
+  state.blockers = { url, repo, number, login, since: now, started: false, read: before?.read ?? null, failed: before?.failed ?? null };
+  changed();
+  return true;
+}
+
+// readPrBlockers() → makes the read asked for last. Its answer is dropped once another was asked for, of this
+// pull request or another, or the popup left it.
+export async function readPrBlockers() {
+  const asked = state.blockers;
+  if (!asked || asked.started) return;
+  asked.started = true;
+  const answer = await readBlockers({ exec }, asked), read = answer.kind === "read";
+  if (state.blockers !== asked) return;
+  state.blockers = { ...asked, since: null, read: read ? answer : asked.read, failed: read ? null : answer };
+  changed();
+}
+
+// leavePrBlockers(): the popup went back to its list or closed, and what was read goes.
+export function leavePrBlockers() {
+  state.blockers = null;
+  changed();
 }
 
 // loadPrChoices(now) → reads the settings file and takes its choices. With no file, or one that isn't
