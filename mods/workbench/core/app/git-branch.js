@@ -222,6 +222,34 @@ export async function fetchAll(git, root) {
   return git(root, ["fetch", "--all", "--prune"], { timeout: 300000, env: { GIT_TERMINAL_PROMPT: "0" } });
 }
 
+const FETCH_ONE = { timeout: 300000, env: { GIT_TERMINAL_PROMPT: "0" } };
+
+// fetchBranch(git, root, { remote, branch }) → git's result: that remote's branch alone, put in
+//   refs/remotes/<remote>/<branch>, whatever the remote is set to fetch. No local branch moves.
+//   Like fetchAll it never asks for a password and has five minutes.
+//   absent: true, with msg worktree.branchGone: the remote answered and has no such branch.
+//   git's fetch fails with the same code for that and for a remote it can't reach, so the remote
+//   is asked again (ls-remote --exit-code answers 2 when nothing matches); any other answer
+//   leaves the fetch's failure as it came.
+//   A remote the repository doesn't define, or a name no branch can have ("*", "a:b"), is
+//   refused before git fetches: in a refspec it would mean something else.
+export async function fetchBranch(git, root, { remote, branch } = {}) {
+  const from = typeof remote === "string" ? remote : "", name = typeof branch === "string" ? branch : "";
+  const shown = `${from}/${name}`;
+  const not = refused(`'${shown}' is not a remote branch.`, { msg: { key: "log.notRemoteBranch", args: { name: shown } } });
+  if (!from || !name) return not;
+  const remotes = await git.read(root, ["remote"]);
+  if (!remotes.ok) return remotes;
+  if (!remotes.out.split("\n").includes(from)) return not;
+  const format = await git.read(root, ["check-ref-format", HEADS + name]);
+  if (!format.ok) return format.code < 0 ? format : not;
+  const r = await git(root, ["fetch", "--end-of-options", from, `+${HEADS}${name}:${REMOTES}${shown}`], FETCH_ONE);
+  if (r.ok || r.code <= 0) return r;
+  const there = await git.read(root, ["ls-remote", "--exit-code", "--end-of-options", from, HEADS + name], FETCH_ONE);
+  if (there.code !== 2) return r;
+  return { ...r, absent: true, err: `The remote '${from}' has no branch '${name}'.`, msg: { key: "worktree.branchGone", args: { remote: from, branch: name } } };
+}
+
 // ---- favorites (branch-order.js decides what is one) and Show My Branches
 
 const FAVORITE = "gittools.favorite", UNFAVORITE = "gittools.unfavorite";

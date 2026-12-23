@@ -502,7 +502,13 @@ their license.
   kept as they are and anything else a dash. A location that is taken is refused with
   git's words, as when Herdr makes a worktree. A remote branch without New branch is
   checked out as a detached HEAD at its commit. A new branch made from a remote branch
-  tracks nothing. When git makes a branch for the worktree and then can't
+  tracks nothing. **Open as Worktree…** on a pull request opens the same dialog on the pull
+  request's branch: it fetches that branch first, and while it can't be had, Create stays off
+  with the reason and no other branch is offered. Without a local branch of that name, the new
+  branch gets the name and tracks the pull request's branch, so a push from there goes to the
+  pull request; under another name it tracks nothing. With one, that branch is opened as it is,
+  and a line says how far ahead or behind the pull request's it is. When git makes a branch for
+  the worktree and then can't
   make the worktree, the branch stays, and the error says so, with the upstream git saved
   for it if any. When git reports an error after it made the worktree (a `post-checkout`
   hook that fails), the space opens all the same and a notification shows git's words. For a
@@ -1662,7 +1668,8 @@ no file is open.
     `rm`, and opens a zsh pane there.
 - **Network**: nothing goes out but these.
   - `git fetch` when you press Fetch, Pull, Update Project, Update or Checkout and
-    Update, or save a remote with Fetch from the remote on.
+    Update, or save a remote with Fetch from the remote on, and for the branch of a pull
+    request you open as a worktree (then `git ls-remote` too when that fetch fails).
   - `git pull` for Pull and the branch menus' Pull into.
   - `git push` when you press Push, Force Push or Push Tag.
   - `gh api` GET requests to GitHub for the Status bar's Pull request item (above); it writes

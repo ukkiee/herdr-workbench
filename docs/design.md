@@ -357,7 +357,7 @@ mods/workbench/
 - **테스트는 모듈 옆에 있다.** `x.test.mjs`는 `x.js`와 같은 폴더다. 여러 파일을 보는 테스트는 그것이 보는
   쪽에 둔다: 패널 소스를 읽거나 돌리는 `commit-move.test.mjs`·`commit-press.test.mjs`·`vcs-widget-start.test.mjs`와
   Log panel을 그려 보는 `log-wait.test.mjs`는 `adapters/in/panels`, Git console을 돌려 보는 `console-view.test.mjs`는
-  `adapters/in/tabs`, Push dialog와 Git Remotes를 그려 보는 `push-shown.test.mjs`·`remotes-shown.test.mjs`는 `adapters/in/dialogs`,
+  `adapters/in/tabs`, Push dialog와 Git Remotes를 그려 보는 `push-shown.test.mjs`·`remotes-shown.test.mjs`와 New Worktree dialog를 그려 보는 `worktree-pr-scene.test.mjs`는 `adapters/in/dialogs`,
   `ui.js`의 실패 준비를 가짜 Herdr 모듈로 돌려 보는 `failure-words.test.mjs`와
   화면 전체를 훑는 `failure-fields.test.mjs`·`first-reads.test.mjs`·`screen-fields.test.mjs`·`tab-storage.test.mjs`·`ui-ids.test.mjs`는
   `adapters/in/shared`, `git-operation-*.test.mjs`·`git-rewrite-fixup.test.mjs`는 `core/app`. 설치는
@@ -1573,6 +1573,21 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **원격 브랜치에서 New branch를 켜고 만들면 `--no-track`이다.** git의 `branch.autoSetupMerge` 기본값은
   원격 추적 브랜치를 새 브랜치의 upstream으로 잡아, 새 브랜치의 push가 `origin/main` 같은 원래 브랜치로
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
+- **PR에서 연 창은 PR의 브랜치 하나만 시작점으로 받는다**(`openPrWorktree`, `sourceOnRemote`). 가져오지 못했거나
+  목록에 없을 때 현재 브랜치로 넘어가면 엉뚱한 코드를 PR의 것으로 알고 고치게 된다. 그래서 Source branch는
+  바꿀 수 없고, 이유(`blocked`)는 칸을 고쳐도 지워지지 않으며 Create는 꺼진 채다.
+  - 가져오기는 창이 아니라 owner 사본이 저장소의 쓰기 잠금 아래서 한다(`worktree-fetch`). 창이 Esc로 닫혀도
+    끝나고, `after`가 없어 아무것도 열지 않는다. 닫힌 창은 늦은 답과 늦은 읽기를 버린다.
+  - 원격에 그 브랜치가 없는 것과 원격에 닿지 못한 것은 `git fetch`에서 종료 코드가 같다. 문구는 언어마다
+    다르므로, 페치가 실패하면 `ls-remote --exit-code`를 불러 2(맞는 ref 없음)일 때만 없다고 한다. 그 밖에는
+    다른 페치처럼 git의 말을 보인다. 원격 이름은 `git remote` 목록과, 브랜치 이름은
+    `check-ref-format`과 대조한 뒤 넘긴다: refspec 안의 `*`나 `:`는 다른 뜻이 된다.
+  - 새 브랜치가 PR의 브랜치 이름 그대로일 때만 `upstream`을 넘겨 `--track`으로 만든다. 이름을 바꾼 브랜치의 push가
+    PR에 올라가면 안 되기 때문이다. git은 원격이 가져오기로 정한 브랜치만 upstream으로 받으므로, 브랜치
+    하나만 따르는 clone(`--single-branch`, `--depth`)에서도 되도록 그 명령에만 `-c remote.<원격>.fetch`를 더한다. 저장소의
+    설정은 그대로라 그런 clone에서는 `@{upstream}`이 풀리지 않지만 push와 pull은 그 브랜치로 간다.
+  - 같은 이름의 로컬 브랜치가 있으면 그것을 열고 옮기지 않는다: 거기에만 있는 커밋을 잃지 않는다. 앞뒤 개수를
+    세지 못하면 같다고 하지 않고 이유를 적는다.
 - **New branch를 끄고 원격 브랜치를 고르면 그 커밋의 분리된 HEAD다**(`worktree add --detach <위치> refs/remotes/<이름>`).
   `--detach`가 없으면 git은 이름이 글자 그대로 `refs/remotes/<이름>`인 로컬 브랜치를 대신 체크아웃한다. 같은 이름의 로컬 브랜치를 만들거나 체크아웃하지 않는다: 그 이름을
   고르려면 대소문자만 다른 로컬 브랜치(대소문자를 가리지 않는 디스크에서 git이 같은 브랜치로 여긴다),
@@ -4145,6 +4160,10 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   그린다. 그린 글 어디에도 비밀이 없고 각 URL이 콘솔처럼 가린 꼴(ssh는 로그인 이름이 남음)로 한 번씩 보이는지,
   원격마다 연 원격 정의 창의 URL 칸이 원문인지 본다. 잡는 실패: 표가 원문을 그림, URL 안의 작은따옴표를 git 인용의
   끝으로 읽어 그 뒤 토큰을 남김, 가리려고 칸의 값까지 바꿔 편집이 가린 URL을 다시 씀.
+- **가짜 Herdr 모듈로 돌려 보는 PR의 New Worktree dialog.** `worktree-pr-scene.test.mjs`는 로컬 bare 원격을 둔 임시
+  저장소에서 창과 여는 사본을 대역 버스로 잇고 가져오기와 만들기를 진짜 git으로 돌린다. 가져오는 동안과 실패한 뒤
+  Create가 아무것도 보내지 않는지, 이름을 바꾸거나 New branch를 끄면 push 안내와 upstream이 함께 사라지는지, 로컬
+  브랜치가 옮겨지지 않는지, 닫힌 창에 온 답이 아무것도 바꾸지 않는지 본다. 못 잡는 것: 모양, 진짜 원격의 인증.
 - **변경 눈금.** `line-changes.test.mjs`(node:test)는 손으로 쓴 작은 글에서 종류 넷, CRLF와 LF가 같음, 공백만
   바뀐 줄, 상한의 `null`, 끝에서 멈추는 다음·이전, CRLF 글의 롤백이 CRLF로 남음을 보고, 고정 시드의 글 2,000쌍에서 롤백 결과를
   `lineChanges`의 정의와 대조한다. `head-file.test.mjs`는
@@ -4201,7 +4220,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, New Worktree dialog의 `worktree-pr-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node

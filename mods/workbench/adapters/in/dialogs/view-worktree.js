@@ -12,14 +12,23 @@
 // this computer, it runs the setup step with nobody waiting on it. Herdr closes a dialog on Esc
 // even while it waits; the opener still finishes and opens the space.
 //
-// props: { view: "worktree", root, on, source: { name, scope } | null, owner, lang, who, overlay }.
+// Opened for a pull request (openPrWorktree, props.pr), the dialog first has the opener fetch the
+// PR's branch ("worktree-fetch") and starts from it alone: Source branch can't be changed, and
+// Create stays off, with the reason, until that branch is there. With no local branch of its name,
+// New branch is on with the name, and the branch made tracks the remote one while it keeps that
+// name. Esc closes the dialog while it fetches; the fetch goes on and opens nothing.
+//
+// props: { view: "worktree", root, on, source: { name, scope } | null, pr: { branch, remote } | null,
+// owner, lang, who, overlay }.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, theme, run, pickFolder } from "herdr";
 import { makeGit } from "../../out/git.js";
 import { readHerdrSettings, homeOn, worktreeSetup } from "../../out/worktree-host.js";
-import { worktreeSources, worktreesRoot, worktreeFolder, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
+import { fetchBranch } from "../../../core/app/git-branch.js";
+import { remoteFailure } from "../../../core/app/git-remote.js";
+import { worktreeSources, sourceOnRemote, worktreesRoot, worktreeFolder, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
 import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure, notify } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
 
@@ -33,7 +42,26 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
   openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: from, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 300 });
 }
 
-// The opener's side of "worktree-create" { source, newBranch, path, on } (serve-actions.js),
+// openPrWorktree(host, repo, pr, who): Open as Worktree… on a pull request. pr: { branch, remote },
+// the PR's head branch and the repository's remote that is the PR's head repository; the rest
+// as openNewWorktree takes it. Nothing while another write runs, or without both names.
+export function openPrWorktree(host, repo, pr, who = "ui.logPanel") {
+  if (!repo || !pr?.branch || !pr.remote || writeBlock(host, repo)) return;
+  openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: null, pr: { branch: pr.branch, remote: pr.remote }, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 340 });
+}
+
+// The opener's side of "worktree-fetch" { remote, branch } (serve-actions.js), under the lock.
+// A remote without that branch is told in our words; any other failure as every fetch's is
+// (git-remote.js remoteFailure).
+export async function runWorktreeFetch(git, root, args, panel) {
+  const r = await fetchBranch(git, root, { remote: args.remote, branch: args.branch });
+  return r.absent ? r : remoteFailure(panel.t, r, "fetch");
+}
+
+// { remote, branch } of a request's upstream, null when it asks for none.
+const upstreamOf = (value) => (typeof value?.remote === "string" && typeof value.branch === "string" ? { remote: value.remote, branch: value.branch } : null);
+
+// The opener's side of "worktree-create" { source, newBranch, upstream, path, on } (serve-actions.js),
 // under the lock: makes the worktree. A worktree git made and then failed on (a hook) counts
 // as made, and git's words come as a notification: the dialog closes on it. A made one comes
 // back with root, for the setup step: what it reads of the repository and the new checkout
@@ -42,7 +70,7 @@ export async function runWorktreeCreate(git, root, args, panel) {
   const source = args.source && typeof args.source.name === "string" ? { name: args.source.name, scope: args.source.scope === "remote" ? "remote" : "local" } : null;
   const path = typeof args.path === "string" ? args.path : "";
   const r = await createWorktree(git, root, {
-    source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", path,
+    source, newBranch: typeof args.newBranch === "string" ? args.newBranch : "", upstream: upstreamOf(args.upstream), path,
   });
   if (r.ok && r.msg) notify({ title: panel.t(r.msg.key, r.msg.args), body: "", level: "warning" }, panel.t);
   return r.ok ? { ...r, root } : r;
@@ -82,6 +110,15 @@ export default class NewWorktree {
     this.owner = p.owner ?? null;
     this.who = typeof p.who === "string" ? p.who : "ui.logPanel";
     this.wanted = p.source ?? null;
+    // The pull request's { branch, remote }, or null for a dialog that starts from any branch.
+    // fetching: its branch is on the way. blocked: why there is no branch to start from, shown
+    // until the dialog closes. apart: how far a local branch of its name is from it
+    // (git-worktree.js sourceOnRemote).
+    this.pr = p.pr ?? null;
+    this.fetching = false;
+    this.blocked = null;
+    this.apart = null;
+    this.closed = false;
     this.sources = null;
     this.source = null;
     this.makeBranch = false;
@@ -113,11 +150,14 @@ export default class NewWorktree {
       const place = base.ok ? await worktreeFolder(makeGit(exec, this.on, { wait: this.wait }), this.root, base.root) : base;
       if (place.ok) this.folder = place.folder;
       else this.placeNote = failureOf(this.t, place);
+      if (this.closed) return;
       this.follow();
       cx.notify();
     });
+    if (this.pr) { this.fetch(cx); return; }
     cx.spawn(async (cx) => {
       const r = await worktreeSources(makeGit(exec, this.on, { wait: this.wait }), this.root);
+      if (this.closed) return;
       if (!r.ok) { this.error = failure(r.err, this.t); this.sources = []; cx.notify(); return; }
       this.sources = r.branches;
       const w = this.wanted;
@@ -128,20 +168,60 @@ export default class NewWorktree {
     });
   }
 
+  // The pull request's branch: fetched by the opener, then read here. No other branch stands in
+  // for it.
+  fetch(cx) {
+    const { remote, branch } = this.pr;
+    this.fetching = true;
+    askOwner(this, "worktree-fetch", { root: this.root, on: this.on, remote, branch }, this.who, cx, (r, cx) => {
+      if (!r.ok) { this.fetching = false; this.blocked = failureOf(this.t, r, "ui.gitFailed"); return; }
+      cx.spawn(async (cx) => {
+        const at = await sourceOnRemote(makeGit(exec, this.on, { wait: this.wait }), this.root, { remote, branch });
+        if (this.closed) return;
+        this.fetching = false;
+        if (!at.ok) { this.blocked = failureOf(this.t, at, "ui.gitFailed"); cx.notify(); return; }
+        this.source = at.source;
+        this.apart = at.apart;
+        this.makeBranch = at.source.scope === "remote";
+        if (this.makeBranch) this.branchInput.set_value(branch);
+        this.follow();
+        cx.notify();
+      });
+    });
+  }
+
+  // The remote branch the new branch is to track, or null: the pull request's, while the new
+  // branch has its name.
+  upstream() {
+    const named = this.pr && this.source?.scope === "remote" && this.makeBranch && this.branchInput.value().trim() === this.pr.branch;
+    return named ? { remote: this.pr.remote, branch: this.pr.branch } : null;
+  }
+
+  // The line on a local branch that isn't at the pull request's commit, or "".
+  apartText() {
+    if (!this.apart) return "";
+    const { ahead, behind, err } = this.apart, args = { branch: this.pr.branch, name: `${this.pr.remote}/${this.pr.branch}` };
+    if (err) return this.t("worktree.apartUnread", { ...args, err });
+    if (ahead && behind) return this.t("worktree.aheadBehind", { ...args, ahead, behind });
+    return ahead ? this.t("worktree.ahead", { ...args, ahead }) : behind ? this.t("worktree.behind", { ...args, behind }) : "";
+  }
+
+  close() { this.closed = true; }
+
   // The location follows the branch while it still shows what was suggested, in the same
   // turn as the change that moved it, so Create never sends a branch with the last one's
   // path. A remote source without a new branch is named after what follows its remote's
   // name. Until the folder is read there is no suggestion, and Create waits for a path.
   follow() {
     const s = this.source;
-    const branch = (this.makeBranch && this.branchInput.value().trim()) || (s?.scope === "remote" ? s.local ?? s.name : s?.name) || "";
+    const branch = (this.makeBranch && this.branchInput.value().trim()) || (this.pr ? this.pr.branch : s?.scope === "remote" ? s.local ?? s.name : s?.name) || "";
     const next = worktreePath(this.folder, branch);
     if (this.pathInput.value() === this.suggested && next !== this.suggested) this.pathInput.set_value(next);
     this.suggested = next;
   }
 
-  // Another write on the repository, or null. This dialog's own runs under `waiting`.
-  writing() { return this.waiting || !this.root ? null : writeBlock(this, { root: this.root, on: this.on }); }
+  // Another write on the repository, or null. This dialog's own run under `waiting` and `fetching`.
+  writing() { return this.waiting || this.fetching || !this.root ? null : writeBlock(this, { root: this.root, on: this.on }); }
 
   ready() { return Boolean(this.source) && Boolean(this.pathInput.value().trim()) && (!this.makeBranch || Boolean(this.branchInput.value().trim())) && !this.waiting && !this.writing(); }
 
@@ -151,7 +231,7 @@ export default class NewWorktree {
     cx.notify();
     const args = {
       root: this.root, on: this.on, source: { name: this.source.name, scope: this.source.scope },
-      newBranch: this.makeBranch ? this.branchInput.value().trim() : "", path: this.pathInput.value().trim(),
+      newBranch: this.makeBranch ? this.branchInput.value().trim() : "", upstream: this.upstream(), path: this.pathInput.value().trim(),
     };
     askOwner(this, "worktree-create", args, this.who, cx, (r) => {
       this.waiting = false;
@@ -162,7 +242,7 @@ export default class NewWorktree {
 
   // The Source branch list, opened where it was pressed (at: window coordinates).
   pickSource(cx, at) {
-    if (this.waiting || this.listOpen || !this.sources?.length) return;
+    if (this.pr || this.waiting || this.listOpen || !this.sources?.length) return;
     this.listOpen = true;
     cx.notify();
     spawnOrUndo(cx, () => { this.listOpen = false; }, async (cx) => {
@@ -200,28 +280,33 @@ export default class NewWorktree {
   }
 
   render() {
-    const t = theme(), said = this.error ?? this.writing(), b = this.source;
-    const name = this.sources === null ? "…" : b ? b.name : this.t("worktree.noSources");
+    const t = theme(), said = this.blocked ?? this.error ?? this.writing(), failed = Boolean(this.blocked ?? this.error), b = this.source, pr = this.pr;
+    const name = b ? b.name : pr ? `${pr.remote}/${pr.branch}` : this.sources === null ? "…" : this.t("worktree.noSources");
+    // Until the pull request's branch is there, New branch has nothing to start from.
+    const off = this.waiting || Boolean(pr && !b), apart = this.apartText();
     const body = v_flex().size_full().min_h(0).px(14).py(12).gap(10).text_size(12.5)
       .child(h_flex().w_full().items_center().child(this.label(t, this.t("worktree.source")))
         .child(h_flex().id("worktree-source").flex_1().min_w(0).h(28).px(8).gap(6).items_center().rounded(6).border_1()
-          .border_color(this.listOpen ? t.accent : t.input).bg(t.background).cursor_pointer()
+          .border_color(this.listOpen ? t.accent : t.input).bg(t.background).when(!pr, (el) => el.cursor_pointer()).when(Boolean(pr), (el) => el.opacity(0.7))
           .on_mouse_down("left", (e, cx) => { this.pickSource(cx, e.position); cx.stop_propagation(); })
           .child(div().flex_1().min_w(0).truncate().child(name))
-          .child(uiGlyph("chevron-down").text_color(t.muted))))
+          .when(!pr, (el) => el.child(uiGlyph("chevron-down").text_color(t.muted)))))
+      .when(this.fetching, (el) => el.child(div().w_full().pl(LABEL_W).text_size(11.5).text_color(t.dim).child(this.t("worktree.fetching", { name }))))
+      .when(Boolean(apart), (el) => el.child(div().w_full().pl(LABEL_W).child(scrollText("worktree-apart", apart, t, { maxHeight: 48, color: t.muted }))))
       .when(sourceTaken(b, { newBranch: this.makeBranch }), (el) => el.child(h_flex().w_full().pl(LABEL_W).gap(6).items_center().text_color(t.ansi3)
         .child(div().flex_1().min_w(0).child(`⚠ ${this.t("worktree.checkedOut")}`))))
       .child(h_flex().w_full().items_center()
         .child(h_flex().w(LABEL_W).flex_none().gap(6).items_center()
-          .child(checkbox("worktree-new-branch", this.makeBranch, t, { disabled: this.waiting, onClick: (_e, cx) => { this.makeBranch = !this.makeBranch; this.error = null; this.follow(); if (this.makeBranch) this.branchInput.focus(); cx.notify(); } }))
+          .child(checkbox("worktree-new-branch", this.makeBranch, t, { disabled: off, onClick: (_e, cx) => { this.makeBranch = !this.makeBranch; this.error = null; this.follow(); if (this.makeBranch) this.branchInput.focus(); cx.notify(); } }))
           .child(div().text_color(t.muted).child(this.t("worktree.newBranch"))))
-        .child(this.field("worktree-branch", this.branchInput, t, { disabled: !this.makeBranch })))
+        .child(this.field("worktree-branch", this.branchInput, t, { disabled: !this.makeBranch || off })))
+      .when(Boolean(this.upstream()), (el) => el.child(div().w_full().pl(LABEL_W).text_size(11.5).text_color(t.dim).child(this.t("worktree.pushesToPr"))))
       .child(h_flex().w_full().gap(6).items_center().child(this.label(t, this.t("worktree.location")))
         .child(this.field("worktree-path", this.pathInput, t))
         .when(!this.on, (el) => el.child(iconButton("worktree-pick", "folder", t, { title: this.t("worktree.pickFolder"), disabled: this.waiting, onClick: (_e, cx) => this.pickPath(cx) }))))
       .when(Boolean(this.placeNote), (el) => el.child(div().w_full().pl(LABEL_W).child(scrollText("worktree-place", this.placeNote ?? "", t, { maxHeight: 48, color: t.ansi3 }))))
       .when(!this.placeNote, (el) => el.child(div().w_full().pl(LABEL_W).text_size(11.5).text_color(t.dim).child(this.t("worktree.locationHint"))))
-      .when(Boolean(said), (el) => el.child(scrollText("worktree-error", said ?? "", t, { maxHeight: 48, color: this.error ? t.ansi1 : t.muted })));
+      .when(Boolean(said), (el) => el.child(scrollText("worktree-error", said ?? "", t, { maxHeight: 48, color: failed ? t.ansi1 : t.muted })));
     return dialogFrame("worktree", this.t("worktree.title"), t, {
       body, onClose: () => this.shut(),
       footer: [
