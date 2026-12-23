@@ -393,8 +393,13 @@ apps **before you delete it**: the record it gives them back from is of no use w
     place of a number.
   - **Waiting**: the rest of your own, and other people's you asked for changes on. **Drafts**:
     your drafts.
-  - **Team requests** and **Bots**, folded at first: requests to a team of yours, and everything a
-    bot opened. Those with no update for over 14 days fold once more inside.
+  - **A group for each team of yours** that is asked, such as **Shop team**, by name and folded at
+    first. A request that asks several of your teams is under the first, and its tooltip names them all. Two
+    teams of one name go by `organization/team`. A request that asks none of your teams but only one team, such as
+    the parent of yours, is under that one.
+  - **Team requests** and **Bots**, folded at first: requests whose team isn't known, with the reason in the
+    header's tooltip when your teams couldn't be read, and everything a bot opened.
+  - In a team's group and in these two, those with no update for over 14 days fold once more inside.
   - A row shows one reason, the checks and how long ago it changed. With more than one account,
     your own pull requests show which login they are from, and the header's account menu narrows the
     popup to one login. The button's number always counts every account.
@@ -1647,7 +1652,8 @@ no file is open.
     open pull requests you opened, are asked to review or are assigned to. It reads every 60
     seconds while the window shows, once after about 10 seconds when GitHub was still working out
     whether one can be merged, and when the PR popup opens or you press Refresh there, then also
-    for requests to your teams and pull requests you reviewed.
+    for requests to your teams and pull requests you reviewed. Beside that query it then sends one more for
+    each account, which asks for the teams the account is in, its login in the query, and the teams each of those requests asks.
     When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine your
     spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`,
     `git symbolic-ref`, `git remote -v`, `git config --get-regexp` and `git worktree list` in the
@@ -1791,7 +1797,7 @@ no file is open.
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
     again", which Status bar items show under `statusItems`, the account folders you added and
     removed under `accountFolders` as `{ "add": [...], "remove": [...] }`, and under `prList` the PR
-    popup's hidden pull requests (address and update time, 200 at most), folded groups and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    popup's hidden pull requests (address and update time, 200 at most), folded groups (a team's as `team:<organization>/<slug>`, its quiet ones as `team-quiet:<organization>/<slug>`) and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
     left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
@@ -2007,6 +2013,10 @@ no file is open.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
   for an account, and while a search answers only in part, those it found before too. Where a search
   finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
+- **The PR popup divides requests by team only where gh's token may read your teams** (`read:org`, which
+  `gh auth login` asks for). A request whose team it can't tell is under Team requests, whose tooltip has GitHub's reason; the rest of
+  the popup and the button's number are the same. It reads at most 100 organizations of an account, 100 of your teams in
+  each and 100 reviewers of a request.
 - **The PR popup finds a pull request's worktree only in a repository a space's terminal is in or
   the VCS widget follows**, and by the branch's own name: a local branch under another name isn't found. On a Windows machine none
   is, as the folders are read through `sh`.

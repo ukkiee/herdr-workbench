@@ -133,6 +133,90 @@ for (const threads of [{ open: 0, whole: false }, null]) {
   assert.deepEqual([row.login, row.logins, row.mine], ["octo-work", ["octo-home", "octo-work"], false]);
 }
 
+// ---- team requests, a group for each of the user's teams
+const team = (key, name) => ({ key, name });
+const SHOP = team("octo-org/shop", "shop"), PAY = team("octo-org/pay", "Payments"), DOCS = team("octo-corp/docs", "docs"), CORE = team("octo-corp/core", "Core");
+// teams: what keepPrs keeps of an account's: its own, and those each pull request (by its number) asks.
+const inTeams = (one, mine, asked, failed = null) => ({ ...one, teams: { mine, asked: Object.fromEntries(Object.entries(asked).map(([n, teams]) => [other(Number(n)).url, teams])), failed } });
+const requests = (...ns) => ({ requested: list(ns.map((n) => other(n))) });
+// The groups of team requests with something in them: [id, numbers].
+const teamGroups = (m) => m.groups.slice(3, -1).filter((g) => g.count).map((g) => [g.id, numbers([...g.rows, ...g.quiet])]);
+const teamsOf = (m, id) => group(m, id).rows.map((row) => row.teams.map((one) => one.key));
+{
+  // By name whatever its case, between the drafts and the requests of no known team; a team nothing asks has none.
+  const kept = keptOf(inTeams(account("octo-home", requests(1, 2, 3, 4)), [SHOP, PAY, DOCS, CORE], { 1: [SHOP], 2: [DOCS], 3: [PAY], 4: [SHOP] }));
+  const m = model(kept);
+  assert.deepEqual(m.groups.map((g) => g.id), ["turn", "waiting", "draft", "team:octo-corp/docs", "team:octo-org/pay", "team:octo-org/shop", "team", "bot"]);
+  assert.deepEqual(teamGroups(m), [["team:octo-corp/docs", [2]], ["team:octo-org/pay", [3]], ["team:octo-org/shop", [1, 4]]]);
+  assert.deepEqual([group(m, "team:octo-org/pay").team, group(m, "team").count, m.turn, m.all], [PAY, 0, 0, 4]);
+}
+// One that asks two of the user's teams is in the first by name, once, and says both; a team that isn't theirs
+// is neither.
+{
+  const m = model(keptOf(inTeams(account("octo-home", requests(1, 2)), [SHOP, PAY], { 1: [SHOP, CORE, PAY], 2: [CORE, SHOP] })));
+  assert.deepEqual(teamGroups(m), [["team:octo-org/pay", [1]], ["team:octo-org/shop", [2]]]);
+  assert.deepEqual([teamsOf(m, "team:octo-org/pay"), teamsOf(m, "team:octo-org/shop")], [[["octo-org/pay", "octo-org/shop"]], [["octo-org/shop"]]]);
+}
+// Two organizations' teams of one name are two groups, by their organization.
+{
+  const theirs = team("octo-corp/shop", "Shop");
+  assert.deepEqual(teamGroups(model(keptOf(inTeams(account("octo-home", requests(1, 2)), [SHOP, theirs], { 1: [SHOP], 2: [theirs] })))),
+    [["team:octo-corp/shop", [2]], ["team:octo-org/shop", [1]]]);
+}
+// None of the user's teams among those asked, as for a parent team or teams that couldn't be read: the only one
+// asked, or of several no known one. The reason stands on the group of those, for the accounts that have any there.
+{
+  const at = (failed, asked, mine = []) => model(keptOf(inTeams(account("octo-home", requests(1)), mine, asked, failed), inTeams(account("octo-work"), [], {}, "HTTP 502")));
+  const one = at("no scope", { 1: [CORE] });
+  assert.deepEqual([teamGroups(one), teamsOf(one, "team:octo-corp/core"), group(one, "team").failed], [[["team:octo-corp/core", [1]]], [[]], []]);
+  assert.deepEqual(teamGroups(at(null, { 1: [CORE] }, [SHOP])), [["team:octo-corp/core", [1]]]);
+  const two = at("no scope", { 1: [CORE, DOCS] });
+  assert.deepEqual([teamGroups(two), group(two, "team").failed], [[["team", [1]]], [{ login: "octo-home", detail: "no scope" }]]);
+  assert.deepEqual([teamGroups(at("offline", {})), teamGroups(at(null, { 1: [] }))], [[["team", [1]]], [["team", [1]]]]);
+  assert.deepEqual(group(at(null, { 1: [CORE, DOCS] }), "team").failed, [], "read whole: no reason");
+  assert.equal(two.stale, false, "not a failure of the account");
+}
+// Teams never asked about, as before the first full read.
+assert.deepEqual(teamGroups(model(keptOf(account("octo-home", requests(1))))), [["team", [1]]]);
+// Two accounts found it: what each knows counts, whatever account the popup is narrowed to.
+{
+  const kept = keptOf(
+    inTeams(account("octo-home", requests(1, 2)), [SHOP], { 1: [SHOP], 2: [CORE, DOCS] }),
+    inTeams(account("octo-work", requests(1, 2, 3)), [PAY, DOCS], { 1: [SHOP, PAY], 3: [PAY] }),
+  );
+  const m = model(kept);
+  assert.deepEqual(teamGroups(m), [["team:octo-corp/docs", [2]], ["team:octo-org/pay", [1, 3]]]);
+  assert.deepEqual(teamsOf(m, "team:octo-org/pay"), [["octo-org/pay", "octo-org/shop"], ["octo-org/pay"]]);
+  assert.deepEqual(teamGroups(model(kept, { account: "octo-home" })), [["team:octo-corp/docs", [2]], ["team:octo-org/pay", [1]]]);
+  // A group with nothing of the account shown isn't there.
+  assert.deepEqual(model(keptOf(kept.accounts[0], inTeams(account("octo-work", requests(3)), [PAY], { 3: [PAY] })), { account: "octo-home" }).groups.map((g) => g.id).includes("team:octo-org/pay"), false);
+}
+// An account that lists the request no more says nothing of whom it asks, whatever it was kept saying; its own
+// teams still count.
+{
+  const kept = keptOf(inTeams(account("octo-home"), [SHOP, PAY], { 1: [PAY] }, "HTTP 502"), inTeams(account("octo-work", requests(1)), [], { 1: [SHOP] }));
+  assert.deepEqual([teamGroups(model(kept)), teamsOf(model(kept), "team:octo-org/shop")], [[["team:octo-org/shop", [1]]], [["octo-org/shop"]]]);
+}
+// A reviewer the token may not see (null) may be a team: the only one seen isn't the only one asked.
+{
+  const m = model(keptOf(inTeams(account("octo-home", requests(1, 2)), [SHOP], { 1: [CORE, null], 2: [null, SHOP] })));
+  assert.deepEqual(teamGroups(m), [["team:octo-org/shop", [2]], ["team", [1]]]);
+}
+// The reason is of the accounts the request came to, not of one that only reviewed it.
+{
+  const m = model(keptOf(inTeams(account("octo-home", requests(1)), [], { 1: [CORE, DOCS] }), inTeams(account("octo-work", { reviewed: list([other(1)]) }), [], {}, "HTTP 502")));
+  assert.deepEqual([teamGroups(m), group(m, "team").failed], [[["team", [1]]], []]);
+}
+// Only the team requests are divided: a bot's, the user's turn and what they wait on stay where they are, though
+// they ask a team too.
+{
+  const bot = other(1, { author: { login: "helper", bot: true } }), fixing = other(3, { opinions: [{ login: "octo-home", state: "CHANGES_REQUESTED" }] });
+  const m = model(keptOf(inTeams(account("octo-home", { requested: list([bot, other(2), fixing, pr(4)]), direct: list([other(2)]), reviewed: list([fixing]) }), [SHOP], { 1: [SHOP], 2: [SHOP], 3: [SHOP], 4: [SHOP] })));
+  assert.deepEqual([teamGroups(m), numbers(group(m, "bot").rows), numbers(group(m, "turn").rows), numbers(group(m, "waiting").rows), m.turn], [[], [1], [2, 4], [3], 2]);
+  // Each still says the user's teams it asks; their own pull request asks others.
+  assert.deepEqual([teamsOf(m, "bot"), teamsOf(m, "turn"), teamsOf(m, "waiting")], [[["octo-org/shop"]], [["octo-org/shop"], []], [["octo-org/shop"]]]);
+}
+
 // ---- 14 days without an update: team requests and bots fold, nothing else
 {
   const edge = at(NOW - 14 * DAY), past = at(NOW - 14 * DAY - 1000);
@@ -143,6 +227,9 @@ for (const threads of [{ open: 0, whole: false }, null]) {
   })));
   assert.deepEqual([numbers(group(m, "team").rows), numbers(group(m, "team").quiet), group(m, "team").count], [[1], [2], 2]);
   assert.deepEqual(numbers(group(m, "bot").quiet), [3]);
+  const divided = model(keptOf(inTeams(account("octo-home", { requested: list([other(1, { updatedAt: edge }), other(2, { updatedAt: past })]) }), [SHOP], { 1: [SHOP], 2: [SHOP] })));
+  const { rows, quiet, count } = group(divided, "team:octo-org/shop");
+  assert.deepEqual([numbers(rows), numbers(quiet), count], [[1], [2], 2]);
   assert.deepEqual(numbers(group(m, "turn").rows).sort(), [4, 5], "an old turn stays unfolded");
   assert.deepEqual(group(m, "turn").quiet, []);
 }

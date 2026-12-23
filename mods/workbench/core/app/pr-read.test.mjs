@@ -47,8 +47,8 @@ if (args[0] === "auth" && args[1] === "token") {
   answer(scenario.status);
 } else if (args[0] === "api" && args[1] === "graphql") {
   const who = Object.keys(tokens).find((login) => tokens[login] === token);
-  const got = scenario.api[who] ?? { code: 1, stderr: "stand-in: no answer\\n" };
   const query = args.find((one) => one.startsWith("query=")).slice(6);
+  const got = (query.includes("viewer") ? scenario.teams : scenario.api)[who] ?? { code: 1, stderr: "stand-in: no answer\\n" };
   if (got.body) got.stdout = JSON.stringify({ ...got.body, ...(got.body.data && { data: asked(got.body.data, inner(wordsOf(query).slice(1))) }) });
   answer(got);
 } else answer({ code: 1, stderr: "stand-in: unknown command\\n" });
@@ -72,16 +72,19 @@ const execWith = (path, token = "") => (cmd, args = [], options = {}) => new Pro
   });
 });
 const exec = execWith(`${bin}:/usr/bin:/bin`);
-// stored: the tokens gh itself keeps, all of them unless given.
-function scenario(api, status = TWO, tokens = TOKENS, stored = tokens) {
-  writeFileSync(file, JSON.stringify({ api, status, tokens, stored }));
+// stored: the tokens gh itself keeps, all of them unless given. teams: what each account's question about
+// its teams is answered, none of them unless given.
+function scenario(api, status = TWO, tokens = TOKENS, stored = tokens, teams = {}) {
+  writeFileSync(file, JSON.stringify({ api, status, tokens, stored, teams }));
   log = join(tmp, `gh-${++runs}.log`);
   writeFileSync(log, "");
   calls = [];
   most = going = 0;
 }
 const ghCalls = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
-const queries = () => ghCalls().filter((one) => one.args[0] === "api").map((one) => one.args.find((a) => a.startsWith("query=")));
+const asks = () => ghCalls().filter((one) => one.args[0] === "api").map((one) => one.args.find((a) => a.startsWith("query=")));
+const queries = () => asks().filter((one) => !one.includes("viewer"));
+const teamQueries = () => asks().filter((one) => one.includes("viewer"));
 let now = 1000000;
 const read = (options, run = exec) => readPrs({ exec: run, now: () => now }, options);
 
@@ -355,6 +358,88 @@ for (const body of [{ errors: [{ type: "RATE_LIMITED", message: "API rate limit 
   assert.equal(turn(await after(both, ok({ mine: found([], 51) }), ok())), 1);
   const unseen = await after(null, ok(), ok({ reviewed: found([own]) }), true);
   assert.equal(turn(await after(unseen, ok(), ok())), 1, "its author's token may not see that repository");
+}
+
+// ---- the teams of an account and those each request asks: one more question of a full read
+const org = (login, ...teams) => ({ login, teams: { nodes: teams.map(([slug, name]) => ({ slug, name })) } });
+const askedTeam = (login, slug, name) => ({ requestedReviewer: { __typename: "Team", slug, name, organization: { login } } });
+const PERSON = { requestedReviewer: { __typename: "User" } };
+const asking = (number, ...reviewers) => ({ url: node(number).url, reviewRequests: { nodes: reviewers } });
+const teamData = (orgs, prs) => ({ viewer: { organizations: orgs && { nodes: orgs } }, requested: prs && { nodes: prs } });
+const teamsOk = (orgs, prs) => ({ code: 0, body: { data: teamData(orgs, prs) } });
+const SHOP = { key: "octo-org/shop", name: "Shop" }, PAY = { key: "octo-org/pay", name: "Payments" }, CORP = { key: "octo-corp/shop", name: "Shop" };
+const url = (number) => node(number).url;
+const withTeams = (teams, api = { "octo-home": ok(), "octo-work": ok() }) => scenario(api, TWO, TOKENS, TOKENS, teams);
+const HOME_TEAMS = teamsOk([org("octo-org", ["shop", "Shop"], ["pay", "Payments"]), org("octo-corp", ["shop", "Shop"])], [asking(1, askedTeam("octo-org", "shop", "Shop"), PERSON), asking(2, PERSON)]);
+{
+  // Every team by its organization and slug. People are passed over; a reviewer the token may not see stays, as null.
+  withTeams({
+    "octo-home": teamsOk([org("octo-org", ["shop", "Shop"], ["pay", "Payments"]), org("octo-corp", ["shop", "Shop"])],
+      [asking(1, askedTeam("octo-org", "shop", "Shop"), PERSON, { requestedReviewer: null }, null, askedTeam("octo-corp", "shop", "Shop")), asking(2, PERSON)]),
+    "octo-work": teamsOk([], []),
+  });
+  const got = await read({ full: true });
+  assert.deepEqual(got.accounts.map((a) => a.teams), [
+    { ok: true, mine: { list: [SHOP, PAY, CORP] }, asked: { list: { [url(1)]: [SHOP, null, null, CORP], [url(2)]: [] } } },
+    { ok: true, mine: { list: [] }, asked: { list: {} } },
+  ]);
+  // One question an account, for its own teams and the requests its full read lists.
+  const both = teamQueries();
+  assert.equal(both.length, 2);
+  for (const login of ["octo-home", "octo-work"]) assert.equal(both.filter((one) => one.includes(`teams(first: 100, userLogins: ["${login}"])`)).length, 1, login);
+  for (const one of both) assert.ok(one.includes('search(query: "is:pr is:open review-requested:@me archived:false sort:updated-desc", type: ISSUE, first: 50)'), one);
+  assert.ok(ghCalls().every((one) => !one.args.join(" ").includes("gho_")), "no token is an argument");
+
+  // A shorter read doesn't ask, and leaves what was read.
+  const kept = keepPrs(null, got);
+  assert.deepEqual(kept.accounts[0].teams, { mine: [SHOP, PAY, CORP], asked: { [url(1)]: [SHOP, null, null, CORP], [url(2)]: [] }, failed: null });
+  scenario({ "octo-home": ok(), "octo-work": ok() });
+  const short = await read({ full: false });
+  assert.deepEqual([teamQueries().length, "teams" in short.accounts[0]], [0, false]);
+  assert.deepEqual(keepPrs(kept, short).accounts[0].teams, kept.accounts[0].teams);
+  // Nor does one that failed as a whole, or whose account did.
+  scenario({}, { code: 1, stderr: "no network\n" });
+  assert.deepEqual(keepPrs(kept, await read({ full: true })).accounts[0].teams, kept.accounts[0].teams);
+  scenario({ "octo-home": BAD, "octo-work": ok() });
+  assert.deepEqual(keepPrs(kept, await read()).accounts[0].teams, kept.accounts[0].teams);
+  // An account gh no longer has takes its teams with it.
+  scenario({ "octo-work": ok() }, hosts(account("octo-work", true)));
+  assert.deepEqual(keepPrs(kept, await read()).accounts.map((a) => a.login), ["octo-work"]);
+}
+// The question failing changes nothing of the account: it isn't a failure of its pull requests. What was read of
+// the teams stands, with the reason, until they are read whole.
+{
+  const SCOPE = "Your token has not been granted the required scopes to execute this query.";
+  const REFUSED = withErrors({ errors: [{ type: "INSUFFICIENT_SCOPES", message: SCOPE }] });
+  const api = { "octo-home": ok({ requested: found([node(1)]) }), "octo-work": ok() };
+  const teamsAfter = async (before, answer) => { withTeams({ "octo-home": answer, "octo-work": teamsOk([], []) }, api); return keepPrs(before, await read({ full: true })); };
+  withTeams({ "octo-home": REFUSED, "octo-work": { code: 1, stdout: "<html>", stderr: "gh: HTTP 502\n" } }, api);
+  const got = await read({ full: true });
+  assert.deepEqual(got.accounts.map((a) => a.teams), [{ ok: false, detail: SCOPE }, { ok: false, detail: "gh: HTTP 502" }]);
+  assert.deepEqual(got.accounts.map((a) => [a.ok, a.lists.requested]), [[true, { total: 1, prs: got.accounts[0].lists.requested.prs }], [true, { total: 0, prs: [] }]]);
+  const first = keepPrs(null, got);
+  assert.deepEqual(first.accounts.map((a) => [a.failed, a.teams]), [[null, { mine: [], asked: {}, failed: SCOPE }], [null, { mine: [], asked: {}, failed: "gh: HTTP 502" }]]);
+  assert.equal(prModel(first, { hidden: {}, account: null, now }).stale, false, "the button's number isn't dimmed");
+
+  const whole = await teamsAfter(first, HOME_TEAMS);
+  const { mine, asked } = whole.accounts[0].teams;
+  assert.deepEqual([mine, asked, whole.accounts[0].teams.failed], [[SHOP, PAY, CORP], { [url(1)]: [SHOP], [url(2)]: [] }, null]);
+  assert.deepEqual((await teamsAfter(whole, REFUSED)).accounts[0].teams, { mine, asked, failed: SCOPE });
+
+  // Of an answer with errors, all that came is taken: the half read whole replaces the one before, and what the
+  // other half lacks stays.
+  const SSO = "Resource protected by organization SAML enforcement.";
+  const half = await teamsAfter(whole, withErrors({ data: teamData([org("octo-org", ["pay", "Payments"]), null], [asking(3, askedTeam("octo-org", "pay", "Payments"))]), errors: [{ message: SSO, path: ["viewer", "organizations", "nodes", 1] }] }));
+  assert.deepEqual(half.accounts[0].teams, { mine: [PAY, SHOP, CORP], asked: { [url(3)]: [PAY] }, failed: SSO });
+  const other = await teamsAfter(whole, withErrors({ data: teamData([org("octo-org", ["pay", "Payments"])], [null, asking(1, askedTeam("octo-org", "pay", "Payments"))]), errors: [{ message: SSO, path: ["requested", "nodes", 0] }] }));
+  assert.deepEqual(other.accounts[0].teams, { mine: [PAY], asked: { [url(1)]: [PAY], [url(2)]: [] }, failed: SSO });
+  // The account's teams alone couldn't be read: told apart from an account in none.
+  withTeams({ "octo-home": withErrors({ data: teamData(null, [asking(1, askedTeam("octo-org", "shop", "Shop"))]), errors: [{ message: SCOPE, path: ["viewer", "organizations"] }] }), "octo-work": teamsOk([null], []) }, api);
+  const none = await read({ full: true });
+  assert.deepEqual(none.accounts.map((a) => a.teams), [
+    { ok: true, mine: { list: [], partial: SCOPE }, asked: { list: { [url(1)]: [SHOP] } } },
+    { ok: true, mine: { list: [], partial: "Some teams couldn't be read" }, asked: { list: {} } },
+  ]);
 }
 
 // ---- a request for changes of the user's still stands after their comment

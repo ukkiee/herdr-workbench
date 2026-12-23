@@ -393,7 +393,8 @@ export default class Budget extends View {
 }
 `;
 
-// The PR popup with 200 pull requests of two accounts in open groups, long Korean titles, each one's
+// The PR popup with 200 pull requests of two accounts in open groups, most of them team requests in a group
+// for each of many teams, two of one name and each of a long one, long Korean titles, each one's
 // branch checked out in a worktree with a long name, the longest title shown whole with the keyboard on
 // it and its menu open, scrolled to that row.
 const prPopupHarness = () => `import { View } from "gpui-kit";
@@ -403,11 +404,13 @@ import { prLines, rowPlaces, linesView, lineTop, failedText, PR_POPUP, HEAD_H, S
 import { translator } from "./core/i18n/i18n.js";
 
 const NOW = 1.8e12, ROWS = 200;
-const IDS = ["turn", "waiting", "draft", "team", "bot"];
+const TEAMS = Array.from({ length: 20 }, (_, i) => ({ key: "octo-org/team-" + i, name: "결제와 정산을 맡은 플랫폼 ".repeat(4) + Math.max(1, i) }));
+const IDS = ["turn", "waiting", "draft", ...TEAMS.map((team) => "team:" + team.key), "team", "bot"];
+const EACH = Math.ceil(ROWS / IDS.length);
 const row = (i) => ({
   url: "https://github.com/octo-org/paper/pull/" + i, number: i, repo: "octo-org/paper", title: "목록에서 저장한 값이 다시 열어도 남도록 고친다 ".repeat(1 + (i % 4)),
   branch: "fix/" + i, headRepo: "octo-org/paper", base: "main", fork: false, draft: false, mine: i % 2 === 0, login: "octo-home", logins: ["octo-home", "octo-work"], author: { login: "mona", bot: false },
-  reason: { id: "threads", n: 3 }, tone: "warn", ci: ["pass", "fail", "pending"][i % 3], updatedAt: new Date(NOW - i * 3600000).toISOString(),
+  reason: { id: "threads", n: 3 }, tone: "warn", ci: ["pass", "fail", "pending"][i % 3], updatedAt: new Date(NOW - i * 3600000).toISOString(), teams: TEAMS.slice(0, 3),
 });
 const ACCOUNTS = [{ login: "octo-home", count: 100, failed: "HTTP 502" }, { login: "octo-work", count: 100, failed: null }];
 const PLACES = [{ on: null, root: "/Users/me/paper", current: true, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: Array.from({ length: ROWS }, (_, i) => ({
@@ -419,11 +422,12 @@ export default class Budget extends View {
     const t = theme();
     const tr = translator("ko");
     const start = Date.now();
-    const groups = IDS.map((id, g) => ({ id, rows: Array.from({ length: ROWS / IDS.length }, (_, i) => row(g * 40 + i)), quiet: [], count: 40 }));
-    const model = { state: "shown", detail: null, turn: 40, stale: true, accounts: ACCOUNTS, groups, over: [{ login: "octo-home", list: "mine", total: 80 }], partial: false, hidden: [] };
+    const groups = IDS.map((id, g) => ({ id, rows: Array.from({ length: Math.min(EACH, ROWS - g * EACH) }, (_, i) => row(g * EACH + i)), quiet: [], count: EACH, team: TEAMS.find((team) => id === "team:" + team.key) }));
+    const model = { state: "shown", detail: null, turn: EACH, stale: true, accounts: ACCOUNTS, groups, over: [{ login: "octo-home", list: "mine", total: 80 }], partial: false, hidden: [] };
     const room = PR_POPUP.height - HEAD_H - STRIP_H;
-    const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, t: tr });
+    const lines = prLines(model, { folded: Object.fromEntries(IDS.map((id) => [id, false])), whole: groups[10].rows[3].url, t: tr });
     const at = lines.findIndex((line) => line.whole), view = linesView(lines, lineTop(lines, at) - 100, room);
+    if (lines.slice(view.from, view.to).filter((line) => line.kind === "group" && line.id.startsWith("team:")).length < 1) throw new Error("no team's header is drawn");
     if (at < view.from || at >= view.to || !(lines[at].height > lines[at - 1].height)) throw new Error("the row shown whole isn't drawn");
     const { trees } = rowPlaces(lines, PLACES);
     if (lines.slice(view.from, view.to).some((line) => line.kind === "pr" && !trees.get(line.row.url).tree)) throw new Error("a row drawn has no worktree");

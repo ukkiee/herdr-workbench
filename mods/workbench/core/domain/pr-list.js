@@ -6,7 +6,10 @@
 // the user's own when an account lists it as theirs or its author is one of the accounts, so a
 // review one of their accounts asked of another stays their own pull request.
 
+// Team requests are divided further: a group for each team, before "team", which keeps those whose team isn't known.
 export const PR_GROUPS = ["turn", "waiting", "draft", "team", "bot"];
+// teamGroup(key) → the id of a team's group. key: a team's (pr-read.js).
+export const teamGroup = (key) => `team:${key}`;
 // What each search asks GitHub for, of the account `who` names.
 const SEARCHES = {
   mine: (who) => `is:pr is:open author:${who} archived:false`,
@@ -24,7 +27,7 @@ export const prSearch = (name, who) => `${SEARCHES[name](who)} sort:updated-desc
 // How many hidden pull requests are remembered.
 export const HIDDEN_MAX = 200;
 const QUIET_MS = 14 * 24 * 60 * 60 * 1000;
-const QUIET_GROUPS = ["team", "bot"];
+const quietened = (group) => group.id === "team" || group.id === "bot" || Boolean(group.team);
 // The account a row of someone else's pull request names: the one asked most directly.
 const ROLES = ["direct", "assigned", "reviewed", "requested"];
 // The reasons that leave the user's own pull request with them to act on.
@@ -82,8 +85,33 @@ function collect(accounts) {
   return found;
 }
 
-// → { group, row }, or null when the pull request isn't listed. logins: every account's.
-function place({ pr, seen }, logins) {
+const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const byTeamName = (a, b) => order(a.name.toLowerCase(), b.name.toLowerCase()) || order(a.key, b.key);
+
+// What the accounts read of teams, together → (url, logins) → { own, home }: own, the user's teams that pull
+// request asks, in the order of the groups; home, the team it is listed under, or null when that isn't known.
+// logins: the accounts it was asked of, whose answers say whom it asks: one it left may keep an old answer. One
+// that asks none of the user's teams but only one team is that team's: it may be the parent of theirs, or theirs
+// couldn't be read. Not with a reviewer that couldn't be seen (null) beside it, which may be another team.
+function teamBook(accounts) {
+  const mine = accounts.flatMap((one) => one.teams?.mine ?? []), names = new Map();
+  // One name a team, also where two accounts read it before and after it was renamed.
+  for (const team of mine) if (!names.has(team.key)) names.set(team.key, team);
+  const owned = new Set(names.keys());
+  return (url, logins) => {
+    const said = accounts.filter((one) => logins.includes(one.login)).flatMap((one) => one.teams?.asked[url] ?? []);
+    const asked = new Map(said.filter(Boolean).map((team) => {
+      if (!names.has(team.key)) names.set(team.key, team);
+      return [team.key, names.get(team.key)];
+    }));
+    const all = [...asked.values()], own = all.filter((team) => owned.has(team.key)).sort(byTeamName);
+    return { own, home: own[0] ?? (all.length === 1 && !said.includes(null) ? all[0] : null) };
+  };
+}
+
+// → { group, team, asked, row }, or null when the pull request isn't listed. team: the one whose group it is, or
+// null. asked: the accounts whose review, or a team's of theirs, it asks. logins: every account's. teamsOf: teamBook's.
+function place({ pr, seen }, logins, teamsOf) {
   const names = new Set(seen.map((one) => one.name));
   const authored = logins.includes(pr.author.login);
   const mine = authored || names.has("mine");
@@ -98,12 +126,14 @@ function place({ pr, seen }, logins) {
     if (!got) return null;
     login = ROLES.map((role) => seen.find((one) => one.name === role)).find(Boolean).login;
   }
+  const asked = seen.filter((one) => one.name === "requested").map((one) => one.login);
+  const { own, home } = mine ? { own: [], home: null } : teamsOf(pr.url, asked), team = got.group === "team" ? home : null;
   const row = {
     url: pr.url, number: pr.number, repo: pr.repo, title: pr.title, branch: pr.branch, headRepo: pr.headRepo, base: pr.base,
     fork: pr.fork, draft: pr.draft, mine, login, logins: linked, author: pr.author, reason: got.reason,
-    tone: toneOf(got.reason?.id, mine), ci: pr.ci, updatedAt: pr.updatedAt,
+    tone: toneOf(got.reason?.id, mine), ci: pr.ci, updatedAt: pr.updatedAt, teams: own,
   };
-  return { group: got.group, row };
+  return { group: team ? teamGroup(team.key) : got.group, team, asked, row };
 }
 
 // The searches of one account that found more than their page.
@@ -116,7 +146,13 @@ const partly = ({ lists }) => Boolean(lists) && PR_LISTS.some((name) => !lists[n
 const stillHidden = (hidden, { url, updatedAt }) => Object.hasOwn(hidden, url) && !(updatedAt > hidden[url]);
 const recent = (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
 
-const emptyGroups = () => PR_GROUPS.map((id) => ({ id, count: 0, rows: [], quiet: [] }));
+const emptyGroup = (id) => ({ id, count: 0, rows: [], quiet: [], ...(id === "team" && { failed: [] }) });
+const emptyGroups = () => PR_GROUPS.map(emptyGroup);
+// The groups for those shown: one more for each team that has any, by its name.
+function groupsFor(shown) {
+  const teams = [...new Map(shown.filter((one) => one.team).map(({ team }) => [team.key, team])).values()].sort(byTeamName);
+  return PR_GROUPS.flatMap((id) => [...(id === "team" ? teams.map((team) => ({ ...emptyGroup(teamGroup(team.key)), team })) : []), emptyGroup(id)]);
+}
 const without = (state, detail = null, accounts = []) => ({ state, detail, turn: 0, all: 0, stale: accounts.length > 0 || state === "failed", accounts, groups: emptyGroups(), over: [], partial: false, hidden: [] });
 
 const shownAccount = ({ login, failed, signIn }, count) => ({ login, count, failed, ...(signIn && { signIn }) });
@@ -125,8 +161,11 @@ const shownAccount = ({ login, failed, signIn }, count) => ({ login, count, fail
 //   hidden: { [url]: updatedAt } put away until the pull request changes; account: the login the
 //   popup is narrowed to, or null (a login gh no longer has counts as null); now: milliseconds.
 //   { state: "unread" | "shown" | "noGh" | "signedOut" | "failed", detail, turn, all, stale,
-//     accounts: [{ login, count, failed, signIn? }], groups: [{ id, count, rows, quiet }], over, partial, hidden }
+//     accounts: [{ login, count, failed, signIn? }], groups: [{ id, count, rows, quiet, team?, failed? }], over, partial, hidden }
 //   The counts are of the pull requests read, turn and all (every one listed) of every account's.
+//   groups: PR_GROUPS' in their order and, before "team", one for each team ({ key, name }) with a request
+//   here. A row's teams are the user's that it asks. failed, on "team" alone: why the teams of an account
+//   with requests there couldn't be read, [{ login, detail }].
 //   An account never read has a count of null; signIn is true when its sign-in is what failed.
 //   over: the searches that found more than they hand over, [{ login, list, total }]. partial: the
 //   team requests and bots may be more than these, as an account wasn't asked for them yet. groups,
@@ -140,21 +179,24 @@ export function prModel(kept, { hidden = {}, account = null, now }) {
   }
   const logins = kept.accounts.map((one) => one.login);
   const only = logins.includes(account) ? account : null;
-  const listed = [], put = [];
+  const listed = [], put = [], teamsOf = teamBook(kept.accounts);
   for (const entry of collect(kept.accounts).values()) {
-    const got = place(entry, logins);
+    const got = place(entry, logins, teamsOf);
     if (!got) continue;
     (stillHidden(hidden, got.row) ? put : listed).push(got);
   }
   listed.sort((a, b) => recent(a.row, b.row));
   const shown = (row) => only === null || row.logins.includes(only);
   const viewed = kept.accounts.filter((one) => only === null || one.login === only);
-  const groups = emptyGroups().map((group) => {
-    for (const { row } of listed.filter((one) => one.group === group.id && shown(one.row))) {
-      const quiet = QUIET_GROUPS.includes(group.id) && now - Date.parse(row.updatedAt) > QUIET_MS;
+  const inView = listed.filter((one) => shown(one.row));
+  const groups = groupsFor(inView).map((group) => {
+    const here = inView.filter((one) => one.group === group.id);
+    for (const { row } of here) {
+      const quiet = quietened(group) && now - Date.parse(row.updatedAt) > QUIET_MS;
       (quiet ? group.quiet : group.rows).push(row);
     }
     group.count = group.rows.length + group.quiet.length;
+    if (group.failed) group.failed = viewed.filter(({ login, teams }) => (teams?.failed ?? null) !== null && here.some((one) => one.asked.includes(login))).map(({ login, teams }) => ({ login, detail: teams.failed }));
     return group;
   });
   return {

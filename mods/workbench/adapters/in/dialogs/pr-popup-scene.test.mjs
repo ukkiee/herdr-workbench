@@ -81,6 +81,11 @@ const HOME = {
   requested: found(...Array.from({ length: 30 }, (_, i) => pr("octo-org/shop", 800 + i, "mona", 100 + i))), reviewed: found(),
 };
 const WORK = { mine: found(pr("octo-corp/checkout", 831, "octo-work", 12)), direct: found(), assigned: found(), requested: found(), reviewed: found() };
+// An account in teams ([organization, slug, name]), and those each of its requests asks: [address, teams].
+const teamsIn = (own, ...asks) => ({
+  viewer: { organizations: { nodes: own.map(([login, slug, name]) => ({ login, teams: { nodes: [{ slug, name }] } })) } },
+  requested: { nodes: asks.map(([url, teams]) => ({ url, reviewRequests: { nodes: teams.map(([login, slug, name]) => ({ requestedReviewer: { __typename: "Team", slug, name, organization: { login } } })) } })) },
+});
 
 let gh;
 const ran = [];
@@ -103,6 +108,11 @@ async function exec(command, args, options = {}) {
   if (gh.missing) return { code: 127, stdout: "", stderr: "" };
   const { hold } = gh;
   if (rest[0] === "auth") return { code: 0, stdout: JSON.stringify({ hosts: { "github.com": Object.keys(gh.accounts).map((one, i) => ({ login: one, active: i === 0 })) } }), stderr: "" };
+  // The question about an account's teams, apart from its pull requests.
+  if (rest.at(-1).includes("viewer {")) {
+    const teams = gh.teams[login] ?? teamsIn([]);
+    return typeof teams === "string" ? { code: 1, stdout: "", stderr: teams } : { code: 0, stdout: JSON.stringify({ data: teams }), stderr: "" };
+  }
   const query = rest.at(-1), lists = gh.accounts[login], names = ["mine", "direct", "assigned", "requested", "reviewed"].filter((name) => query.includes(`${name}: search`));
   gh.asked.push([login, names.length]);
   // Answers later, or never, when a check holds it; what it answers is decided now.
@@ -122,7 +132,7 @@ let herdrNow = EMPTY;
 let SETTINGS = {};
 // What the settings file's next reads and writes do first: a check makes them fail or wait.
 let reading = () => {}, writing = () => {};
-const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
+const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, teams: {}, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
 reset();
 let overlays = [], closed = [], resized = [], noted = [], refused = null;
 let busyAt = null; // the root of the repository another copy's git write runs in
@@ -754,6 +764,116 @@ const saveHidden = (hidden) => files.set(SETTINGS_FILE, JSON.stringify({ prList:
   free();
   await late;
   assert.equal(prModelNow(clock).turn, 3);
+  reset();
+}
+
+// ---- a group for each team
+
+const SHOP_TEAM = ["octo-org", "shop", "Shop"], PAY_TEAM = ["octo-corp", "pay", "Payments"], OLD = 30 * 24 * 60;
+const asksTeam = (number, minutes = number) => pr("octo-org/shop", number, "mona", minutes);
+// octo-home: 1 asks Shop, 2 both teams, 3 (quiet) Shop, 4 two teams that aren't the person's. octo-work finds 2 too.
+const TEAM_PRS = [asksTeam(1), asksTeam(2), asksTeam(3, OLD), asksTeam(4)];
+const inTeams = () => {
+  gh.teams = {
+    "octo-home": teamsIn([SHOP_TEAM], [TEAM_PRS[0].url, [SHOP_TEAM]], [TEAM_PRS[1].url, [SHOP_TEAM, PAY_TEAM]], [TEAM_PRS[2].url, [SHOP_TEAM]], [TEAM_PRS[3].url, [["octo-corp", "a", "A"], ["octo-corp", "b", "B"]]]),
+    "octo-work": teamsIn([PAY_TEAM], [TEAM_PRS[1].url, [PAY_TEAM]]),
+  };
+  return { "octo-home": { ...WORK, mine: found(...turnPrs(50, 51)), requested: found(...TEAM_PRS) }, "octo-work": { ...WORK, mine: found(), requested: found(TEAM_PRS[1]) } };
+};
+
+// The header of requests not read yet gives way to a header for each team, shut; the keyboard that was on it
+// goes on from the line in its place.
+{
+  gh.accounts = inTeams();
+  gh.accounts["octo-home"].requested = found(...TEAM_PRS.slice(0, 3));
+  for (const [path] of files) if (path.endsWith("settings.json")) files.delete(path);
+  const { block, h, start } = await openButton();
+  await start();
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  const { popup, h: ph, key } = openPopup(overlays[0]);
+  assert.deepEqual(linesOf(popup, ph), ["Your turn2", "Team requests", "Bots"]);
+  key("down"); key("down"); key("down");
+  const on = () => { const [node] = [...find(popup.render(ph.cx), "pr-row-"), ...find(popup.render(ph.cx), "pr-line-")].filter((one) => find(one, "pr-on").length); return node && textOf(find(node, "pr-title")[0] ?? node); };
+  assert.equal(on(), "Team requests");
+  await h.settle();
+  const teams = ["Your turn2", "Payments team1", "Shop team2No updates for over 14 days · 1"];
+  assert.deepEqual(linesOf(popup, ph), teams);
+  assert.equal(on(), "octo-org/shop change 51", "the pull request right above");
+  key("down");
+  assert.equal(on(), "Payments team1");
+  assert.equal(numberOf(block, h), "2", "team requests aren't counted");
+  // One whose team isn't known brings the group of those back, after the teams.
+  gh.accounts = inTeams();
+  popup.refresh();
+  await deliver(block, h);
+  popup.touch(ph.cx);
+  assert.deepEqual([linesOf(popup, ph), on()], [[...teams, "Team requests1"], "Payments team1"]);
+
+  // Opened by the person, its quiet ones once more by themselves; both are saved and there for the next start.
+  const line = (text) => find(popup.render(ph.cx), "pr-line-").find((node) => textOf(node).startsWith(text));
+  line("Shop team").calls.on_click[0]({}, ph.cx);
+  line("No updates").calls.on_click[0]({}, ph.cx);
+  await deliver(block, h);
+  const { prUnsaved } = await import("../shared/pr-state.js");
+  await until(() => !prUnsaved(), "the choices are saved");
+  const all = ["octo-org/shop change 50", "octo-org/shop change 51", "octo-org/shop change 1", "octo-org/shop change 3"];
+  assert.deepEqual(titlesOf(popup, ph), all);
+  assert.deepEqual(settingsFile().prList.folded, { "team:octo-org/shop": false, "team-quiet:octo-org/shop": false });
+  // The shorter reads that follow don't ask of teams, and leave the groups.
+  gh.teams = { "octo-home": "HTTP 502", "octo-work": "HTTP 502" };
+  gh.asked.length = 0;
+  clock += 60000;
+  await h.ring();
+  assert.deepEqual([gh.asked.map(([, searches]) => searches), titlesOf(popup, ph)], [[3, 3], all]);
+  // A read of everything whose question about teams fails keeps them too: no account failed.
+  popup.refresh();
+  await deliver(block, h);
+  popup.touch(ph.cx);
+  assert.deepEqual([titlesOf(popup, ph), find(popup.render(ph.cx), "pr-failed").length, find(block.render(h.cx), "pr-count")[0].calls.opacity], [all, 0, undefined]);
+  assert.equal(line("Team requests").calls.tooltip?.[0], "Couldn't read the teams of octo-home: HTTP 502");
+  popup.close();
+  await h.settle();
+
+  gh.accounts = inTeams();
+  const next = await openButton();
+  await next.start();
+  buttonOf(next.block, next.h).calls.on_left(PRESS, next.h.cx);
+  await next.h.settle();
+  const again = openPopup(overlays[0]);
+  assert.deepEqual(titlesOf(again.popup, again.h), all);
+
+  // Each row says which teams it asks; the account menu leaves only that account's.
+  const root = () => again.popup.render(again.h.cx);
+  find(root(), "pr-line-").find((node) => textOf(node).startsWith("Payments team")).calls.on_click[0]({}, again.h.cx);
+  assert.ok(rowsOf(again.popup, again.h)[2].calls.tooltip[0].endsWith("for octo-home, octo-work · Your teams: Payments team, Shop team"));
+  find(root(), "pr-account")[0].calls.on_left({}, again.h.cx);
+  menuOf(again.popup, again.h)[2].calls.on_left({}, again.h.cx);
+  await deliver(next.block, next.h);
+  assert.deepEqual([linesOf(again.popup, again.h), titlesOf(again.popup, again.h)], [["Your turn0", "Nothing is waiting for you", "Payments team1"], ["octo-org/shop change 2"]]);
+  again.popup.close();
+  await next.h.settle();
+  reset();
+}
+
+// The teams can't be read: the requests stay in one group with the reason, and nothing else says a failure. A long
+// name is cut before the number and the words at the right are.
+{
+  const accounts = inTeams();
+  gh.teams["octo-home"] = "no scope";
+  const { popup, ph, block, h, reread } = await opened({ "octo-home": accounts["octo-home"] });
+  const header = () => find(popup.render(ph.cx), "pr-line-")[1];
+  assert.deepEqual([linesOf(popup, ph), header().calls.tooltip?.[0]], [["Your turn2", "Team requests4No updates for over 14 days · 1"], "Couldn't read the teams of octo-home: no scope"]);
+  assert.deepEqual([find(popup.render(ph.cx), "pr-failed").length, find(block.render(h.cx), "pr-count")[0].calls.opacity], [0, undefined]);
+  const name = "Payments and settlements of every region ".repeat(4).trim();
+  gh.teams["octo-home"] = teamsIn([["octo-org", "shop", name]], ...TEAM_PRS.map(({ url }) => [url, [["octo-org", "shop", name]]]));
+  await reread(gh.accounts);
+  popup.touch(ph.cx);
+  assert.deepEqual([linesOf(popup, ph)[1], header().calls.tooltip?.[0]], [`${name} team4No updates for over 14 days · 1`, `${name} team`]);
+  const [label, count, side] = header().children.map(view).filter((node) => textOf(node));
+  assert.deepEqual([label.calls.min_w, "truncate" in label.calls, "flex_none" in label.calls], [[0], true, false]);
+  assert.deepEqual([count, side].map((node) => "flex_none" in node.calls), [true, true]);
+  popup.close();
+  await soon();
   reset();
 }
 
