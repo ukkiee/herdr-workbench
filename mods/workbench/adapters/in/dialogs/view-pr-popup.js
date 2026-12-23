@@ -10,8 +10,11 @@
 // The rows are of several heights and may be hundreds, so only those in view are drawn, scrolled by
 // px (linesView). The account menu and a row's menu are drawn inside the popup: a second overlay
 // can't be placed from here (docs/herdr-mod-platform.md).
-// props: { key, lang, owner, overlay }. The popup answers key with what the button's copy is to open
-// ({ argv }), or null.
+// props: { key, lang, owner, overlay }. The popup answers key with what the button's copy is to do,
+// or null:
+//   { argv }   open an address with that command
+//   { go: { on, path, branch, headRepo } }     go to the worktree of a pull request's branch
+//   { open: { root, on, branch, remote, headRepo } }     make one, in the New Worktree dialog
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -19,17 +22,17 @@ import { theme, settings, window, closeOverlay } from "herdr";
 import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import {
   PR_POPUP, HEAD_H, STRIP_H, TITLE, COLUMNS, REASON_COLORS, reasonText, ageOf, rowTip, failedText,
-  insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
+  insteadOf, treeLabel, rowPlaces, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
 } from "../logic/pr-rows.js";
 import { STATUS_ICONS, CI_ICONS, CI_COLORS, CI_WORDS, clock } from "../logic/status-face.js";
 import { menuWidth, zoomOf } from "../logic/ui-size.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prPlaces, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
 import { answerMenu, broadcast, darkLook, iconButton, menuMetrics, notice, notify, takeEscape, tip, uiGlyph } from "../shared/ui.js";
 
 // How often the popup looks whether what it shows changed, ms, and how often an age may.
 const TICK_MS = 500, MINUTE = 60000;
 const PAD = COLUMNS.pad, INDENT = COLUMNS.indent, ICON = COLUMNS.ci; // px
-const TEXT = 12.8, SMALL = 11.5;
+const TEXT = 12.8, SMALL = 11.5, TREE_ICON = 12;
 const MENU_X = 54; // where the account menu starts
 const FAINT = 0.85; // the checks of another person's pull request
 // The badge's colors but for none, whose thin dashes don't show in dim on the popup.
@@ -60,6 +63,7 @@ export default class PrPopup {
     this.answered = false;
     this.looked = null; // what the popup shows (look)
     this.stale = false; // the person changed something since `looked` was made
+    this.placed = null; // the rows' worktrees as last worked out (pr-rows.js rowPlaces)
     bindTab(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -90,7 +94,8 @@ export default class PrPopup {
     const lines = instead ? [] : prLines(model, { only, folded, whole: this.whole, t: this.t });
     // The accounts that failed, unless the words in the list's place are the same.
     const said = failedText(model.accounts, this.t), failed = instead?.text === said ? "" : said;
-    return { stamp: this.stamp(), now, model, many, only, folded, lines, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
+    this.placed = rowPlaces(lines, prPlaces(), this.placed);
+    return { stamp: this.stamp(), now, model, many, only, folded, lines, trees: this.placed.trees, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
   }
 
   // Other lines came in place of `before`'s: one that is gone hands the keyboard to the line now
@@ -124,7 +129,7 @@ export default class PrPopup {
   // The app keeps a closed popup's objects (let-go.js): the list goes here.
   close() {
     this.answer(null);
-    this.looked = this.menu = null;
+    this.looked = this.menu = this.placed = null;
   }
 
   // Opens an address in the browser and closes the popup. A command is the button's copy's to run
@@ -132,10 +137,20 @@ export default class PrPopup {
   openUrl(url, cx) {
     const way = systemOpen("address", url, window()?.platform ?? null);
     if (!way) return;
-    if (way.argv) this.answer(way);
-    else runOpening(way, { openUrl: (address) => cx.open_url(address) }).then((r) => { if (!r.ok) notify(openFailedNotice("address", r, this.t), this.t); });
+    if (!way.argv) runOpening(way, { openUrl: (address) => cx.open_url(address) }).then((r) => { if (!r.ok) notify(openFailedNotice("address", r, this.t), this.t); });
+    this.leave(way.argv ? way : null);
+  }
+
+  // Leaves something for the button's copy to do once the popup has closed.
+  leave(what) {
+    this.answer(what);
     closeOverlay(this.overlay);
   }
+
+  // To the worktree a pull request's branch is checked out in (tree), or to the New Worktree dialog
+  // for one (home).
+  goTo(row, tree) { this.leave({ go: { on: tree.on, path: tree.path, branch: row.branch, headRepo: row.headRepo } }); }
+  openWorktree(row, home) { this.leave({ open: { ...home, branch: row.branch, headRepo: row.headRepo } }); }
 
   // ---- the lines
 
@@ -256,9 +271,9 @@ export default class PrPopup {
 
   // key: the row's line. e: the press on the row, or null for its … button, whose menu hangs under it.
   rowMenu(key, e, cx) {
-    const { lines, room, failed } = this.look(), i = lines.findIndex((one) => one.key === key);
+    const { lines, trees, room, failed } = this.look(), i = lines.findIndex((one) => one.key === key);
     if (i < 0) return;
-    const line = lines[i], { row } = line;
+    const line = lines[i], { row } = line, { tree, home } = trees.get(row.url);
     this.at = key;
     const top = HEAD_H + (failed ? STRIP_H : 0) + lineTop(lines, i) - linesView(lines, this.scroll, room).scroll;
     // A press is in window px, the popup's own px are Herdr's zoom times smaller.
@@ -267,6 +282,8 @@ export default class PrPopup {
     const hidden = line.group === "hidden";
     this.openMenu("row", [
       { label: this.t("prs.open"), run: (cx) => this.openUrl(row.url, cx) },
+      ...(tree && !tree.current ? [{ label: this.t("prs.go"), run: () => this.goTo(row, tree) }] : []),
+      ...(home ? [{ label: this.t("prs.openWorktree"), run: () => this.openWorktree(row, home) }] : []),
       { label: this.t("prs.copyLink"), run: (cx) => cx.write_to_clipboard(row.url) },
       ...(row.branch ? [{ label: this.t("prs.copyBranch"), run: (cx) => cx.write_to_clipboard(row.branch) }] : []),
       hidden ? { label: this.t("prs.show"), run: (cx) => this.choose(showPr(row.url), cx) } : { label: this.t("prs.hide"), run: (cx) => this.choose(hidePr(row.url, row.updatedAt), cx) },
@@ -388,27 +405,37 @@ function lineElement(t, line, i, shown, words, does) {
     .when(Boolean(line.side), (el) => el.child(div().flex_none().text_size(SMALL).text_color(t.muted).child(line.side)));
 }
 
-// A pull request's row: its title over the repository and who, then the reason, the checks and
-// the age in columns. The … button keeps its room while it isn't drawn, so the title stays put
-// when the pointer comes.
+// A pull request's row: its title over the repository, who and the worktree its branch is checked out
+// in, then the reason, the checks and the age in columns. The two buttons keep their room while they
+// aren't drawn, so the title stays put when the pointer comes. The worktree's name has the room the
+// others leave on its line, so it is cut before the login is.
 function prElement(t, { key, row, whole, height }, i, shown, words, does) {
   const { menu, many, now } = shown, line = shown.lines[i];
   const reason = reasonText(row.reason, words), near = !menu && (shown.over === key || shown.on === key);
   const who = row.mine ? (many ? row.login : "") : `@${row.author.login}`;
+  const { tree } = shown.trees.get(row.url), dark = darkLook(t.popover);
+  const button = (id) => div().id(id).size(COLUMNS.button).flex_none().flex().items_center().justify_center().rounded(5);
+  const live = (one, text, id, press) => tip(one, text, id).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); press(cx); });
   const el = h_flex().id(`pr-row-${i}`).h(height).w_full().flex_none().pl(INDENT).pr(PAD).gap(COLUMNS.gap).items_center().cursor_pointer()
     .when(key === shown.on, (one) => lit(one, t)).when(!menu, (one) => one.hover((s) => s.bg(t.hover)))
     .on_hover((over, cx) => does.hover(key, over, cx))
     .on_click((_e, cx) => does.act(line, cx))
     .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); does.rowMenu(key, e, cx); });
-  return tip(el, menu ? null : rowTip(row, words), `pr-row-${i}`)
+  return tip(el, menu ? null : rowTip(row, words, tree), `pr-row-${i}`)
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().id("pr-title").min_w(0).font_medium().map((one) => (whole ? one.whitespace_normal().line_height(TITLE.line) : one.truncate())).child(row.title))
       .child(h_flex().min_w(0).gap(6).text_size(SMALL).text_color(t.muted).overflow_hidden()
         .child(div().flex_none().child(`${row.repo} #${row.number}`))
-        .when(Boolean(who), (one) => one.child(div().id("pr-who").min_w(0).truncate().text_color(row.mine ? t.accent : t.muted).child(who)))))
-    .child(div().id("pr-more").size(COLUMNS.more).flex_none().flex().items_center().justify_center().rounded(5)
-      .when(near, (one) => tip(one, words("prs.menu"), `pr-more-${i}`).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); does.rowMenu(key, null, cx); })
-        .child(uiGlyph("more", { dark: darkLook(t.popover) }))))
+        .when(Boolean(who), (one) => one.child(div().id("pr-who").min_w(0).truncate().text_color(row.mine ? t.accent : t.muted).child(who)))
+        .when(Boolean(tree?.current), (one) => one.child(div().id("pr-current").flex_none().text_color(t.done).child(treeLabel(tree, words))))
+        .when(Boolean(tree && !tree.current), (one) => one.child(h_flex().id("pr-tree").flex_1().min_w(0).gap(4).items_center().overflow_hidden()
+          .child(uiGlyph("layout", { dark, size: TREE_ICON }))
+          .child(div().min_w(0).truncate().child(treeLabel(tree, words)))))))
+    .child(h_flex().flex_none().gap(COLUMNS.buttonGap)
+      .child(button("pr-go").when(Boolean(near && tree && !tree.current), (one) => live(one, words(tree.held ? "prs.goTerminal" : "prs.goSpace"), `pr-go-${i}`, () => does.goTo(row, tree))
+        .child(uiGlyph("locate", { dark }))))
+      .child(button("pr-more").when(near, (one) => live(one, words("prs.menu"), `pr-more-${i}`, (cx) => does.rowMenu(key, null, cx))
+        .child(uiGlyph("more", { dark })))))
     .when(Boolean(reason), (one) => one.child(div().id("pr-reason").flex_none().max_w(COLUMNS.reason).truncate().text_color(t[REASON_COLORS[row.tone]] ?? t.muted).child(reason)))
     .child(div().size(ICON).flex_none().when(row.ci !== null, (one) => one.child(tip(div().id(`pr-ci-${i}`).size(ICON), menu ? null : words(CI_WORDS[row.ci]), `pr-ci-${i}`)
       .child(svg(CI_ICONS[row.ci]).size(ICON).text_color(t[CHECK_COLORS[row.ci]]).when(!row.mine, (icon) => icon.opacity(FAINT))))))

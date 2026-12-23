@@ -8,7 +8,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { createWorktree, setupFacts, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
+import { createWorktree, sourceOnRemote, setupFacts, worktreeSources, worktreePath, worktreeFolder, repositoryName, worktreesRoot, pathSlug, checkoutRef, sourceTaken, DEFAULT_WORKTREES } from "./git-worktree.js";
 import { translator } from "../i18n/i18n.js";
 
 // The user's own git settings stay out of every git these tests start.
@@ -87,6 +87,122 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.match(taken.err, /feature/);
   assert.equal(existsSync(`${base}/new-branch-taken`), false);
   assert.equal(rev(repo, "refs/heads/feature"), rev(repo, "feature"));
+}
+
+// A new branch asked to track the remote branch it starts at: git records that upstream, also in
+// a repository told never to set one by itself, and in a clone that follows main alone, whose
+// remote doesn't name the branch among those it fetches.
+{
+  const tracked = (repo, branch) => [`branch.${branch}.remote`, `branch.${branch}.merge`].map((key) => sh(repo, `git config --get ${key} || true`).trim());
+  const { repo, remote } = setup("upstream");
+  sh(repo, "git branch -q -D feature && git config branch.autoSetupMerge false");
+  const single = `${base}/upstream-single`;
+  sh(base, `git clone -q --single-branch --branch main file://${remote} ${single}`);
+  sh(single, "git config user.email t@t && git config user.name t && git fetch -q origin +refs/heads/feature:refs/remotes/origin/feature");
+  for (const at of [repo, single]) {
+    const path = `${at}-wt`;
+    const r = await createWorktree(git, at, { source: { name: "origin/feature", scope: "remote" }, newBranch: "feature", upstream: { remote: "origin", branch: "feature" }, path });
+    assert.equal(r.ok, true, r.err);
+    assert.equal(branchAt(path), "feature");
+    assert.equal(rev(path, "HEAD"), rev(at, "refs/remotes/origin/feature"));
+    assert.deepEqual(tracked(at, "feature"), ["origin", "refs/heads/feature"], at);
+  }
+  assert.equal(upstreamOf(repo, "feature"), "origin/feature");
+  assert.equal(sh(single, "git config --get-all remote.origin.fetch").trim(), "+refs/heads/main:refs/remotes/origin/main", "the clone goes on following main alone");
+  // A plain push from there goes to that branch.
+  sh(`${single}-wt`, "echo pushed > a && git commit -q -am pushed && git push -q");
+  assert.equal(rev(remote, "refs/heads/feature"), rev(`${single}-wt`, "HEAD"));
+
+  // An upstream that isn't where the new branch starts, or with no new branch, makes nothing.
+  const before = worktrees(repo), heads = sh(repo, "git for-each-ref refs/heads/");
+  const path = `${base}/upstream-no`;
+  for (const args of [
+    { source: { name: "origin/feature", scope: "remote" }, newBranch: "other", upstream: { remote: "origin", branch: "main" } },
+    { source: { name: "main", scope: "local" }, newBranch: "other", upstream: { remote: "origin", branch: "main" } },
+    { source: { name: "origin/feature", scope: "remote" }, upstream: { remote: "origin", branch: "feature" } },
+  ]) worded(await createWorktree(git, repo, { ...args, path }), "worktree.badUpstream");
+  assert.deepEqual(worktrees(repo), before);
+  assert.equal(sh(repo, "git for-each-ref refs/heads/"), heads);
+}
+
+// Where a worktree for a remote's branch starts (sourceOnRemote): at the remote branch when no
+// local branch has its name; else at that local branch, left where it is, with how far the two
+// are apart. A remote branch that isn't there gives no source.
+{
+  const { repo } = setup("on-remote");
+  const at = { remote: "origin", branch: "feature" };
+  const same = await sourceOnRemote(git, repo, at);
+  assert.deepEqual([same.ok, same.source.name, same.source.scope, same.source.checkedOut, same.apart], [true, "feature", "local", null, { ahead: 0, behind: 0 }]);
+
+  // Two commits here the remote lacks, one there this lacks; checked out in another worktree.
+  const own = `${base}/on-remote-own`;
+  sh(repo, `git worktree add -q ${own} feature`);
+  sh(own, "git reset -q --hard HEAD~1 && echo x > b && git add b && git commit -q -m x && echo y > b && git commit -q -am y");
+  const tip = rev(repo, "refs/heads/feature");
+  const apart = await sourceOnRemote(git, repo, at);
+  assert.deepEqual([apart.source.checkedOut, apart.apart], [own, { ahead: 2, behind: 1 }]);
+  assert.equal(rev(repo, "refs/heads/feature"), tip, "the local branch stays where it is");
+
+  // The count can't be read: the source is still known, and the failure isn't taken for "same".
+  const cut = makeGit((cmd, args, opts) => (args.includes("rev-list") ? Promise.reject(new Error("no answer")) : exec(cmd, args, opts)), null);
+  const unread = await sourceOnRemote(cut, repo, at);
+  assert.deepEqual([unread.ok, unread.source.name, unread.apart.ahead], [true, "feature", undefined]);
+  assert.match(unread.apart.err, /no answer/);
+
+  sh(repo, `git worktree remove --force ${own} && git branch -q -D feature`);
+  const fresh = await sourceOnRemote(git, repo, at);
+  assert.deepEqual([fresh.ok, fresh.source.name, fresh.source.scope, fresh.apart], [true, "origin/feature", "remote", null]);
+
+  // No such remote branch: no source, even with a local branch of that name.
+  sh(repo, "git branch -q nowhere");
+  worded(await sourceOnRemote(git, repo, { remote: "origin", branch: "nowhere" }), "worktree.notFetched");
+}
+
+// What a local branch of the pull request's name tracks, when that is another branch than the pull
+// request's: another repository's, another name's or a local one, also with nothing fetched of it.
+// None for a branch that tracks nothing or the pull request's, by whichever remote or address.
+{
+  const { repo } = setup("tracks-other");
+  const at = { remote: "origin", branch: "feature", headRepo: "octo-org/demo" };
+  sh(repo, `git remote add fork https://github.com/mona/demo.git && git remote add again git@github.com:Octo-Org/demo.git && git config branch.feature.merge refs/heads/feature`);
+  const tracks = async (remote, merge = "refs/heads/feature") => {
+    sh(repo, `git config branch.feature.remote '${remote}' && git config branch.feature.merge ${merge}`);
+    const r = await sourceOnRemote(git, repo, at);
+    assert.deepEqual([r.ok, r.source.scope], [true, "local"]);
+    return r.tracks;
+  };
+  for (const remote of ["origin", "again", "https://github.com/octo-org/demo"]) assert.equal(await tracks(remote), null, remote);
+  assert.deepEqual(await tracks("fork"), { remote: "fork", branch: "feature" });
+  assert.deepEqual(await tracks("https://github.com/hubot/demo"), { remote: "https://github.com/hubot/demo", branch: "feature" });
+  assert.deepEqual(await tracks("origin", "refs/heads/develop"), { remote: "origin", branch: "develop" });
+  assert.deepEqual(await tracks(".", "refs/heads/main"), { remote: null, branch: "main" });
+
+  // git can't say: not taken for a branch that tracks nothing.
+  const cut = makeGit((cmd, args, opts) => (args.includes("branch.feature.remote") ? Promise.reject(new Error("no answer")) : exec(cmd, args, opts)), null);
+  assert.match((await sourceOnRemote(cut, repo, at)).tracks.err, /no answer/);
+
+  sh(repo, "git config --unset branch.feature.remote && git config --unset branch.feature.merge");
+  assert.equal((await sourceOnRemote(git, repo, at)).tracks, null);
+  sh(repo, "git branch -q -D feature");
+  assert.equal((await sourceOnRemote(git, repo, at)).tracks, null, "the remote branch itself");
+}
+
+// A local branch gone since it was picked: git would take a remote branch or a tag of that name
+// for it, so nothing is made. Not being able to tell isn't the same as gone.
+{
+  const { repo, remote } = setup("source-gone");
+  const path = `${base}/source-gone-wt`, make = (run = git) => createWorktree(run, repo, { source: { name: "feature", scope: "local" }, path });
+  const cut = makeGit((cmd, args, opts) => (args.some((arg) => arg.startsWith("refs/heads/feature")) ? Promise.reject(new Error("no answer")) : exec(cmd, args, opts)), null);
+  const unread = await make(cut);
+  assert.deepEqual([unread.ok, unread.msg], [false, undefined]);
+  assert.match(unread.err, /no answer/);
+
+  sh(repo, `git remote add fork ${remote} && git fetch -q fork && git config checkout.defaultRemote fork && git branch -q -D feature`);
+  const before = worktrees(repo), heads = sh(repo, "git for-each-ref refs/heads/");
+  worded(await make(), "worktree.sourceGone");
+  sh(repo, "git tag feature v1 && git remote remove fork && git remote remove origin");
+  worded(await make(), "worktree.sourceGone");
+  assert.deepEqual([worktrees(repo), sh(repo, "git for-each-ref refs/heads/"), existsSync(path)], [before, heads, false]);
 }
 
 // A branch another worktree has checked out, with no new branch: git refuses, its words

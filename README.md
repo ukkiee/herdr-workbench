@@ -398,7 +398,16 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - A row shows one reason, the checks and how long ago it changed. With more than one account,
     your own pull requests show which login they are from, and the header's account menu narrows the
     popup to one login. The button's number always counts every account.
-  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, Copy Link,
+  - A row whose branch is checked out in a repository your spaces have a terminal in, or the one the
+    VCS widget follows, says where:
+    **Current branch** for the one the VCS widget shows, else the name of the worktree's folder. Its
+    tooltip has the whole path and the machine.
+  - **Go to Work**, the button left of … and in the row's menu, takes you to that worktree: to a
+    terminal of a space that is in it, else to a new space on its folder. It looks again first, and
+    says so when the folder is gone or has left the branch.
+  - **Open as Worktree…** in the menu is there while no worktree has the branch, for a pull request
+    that isn't from a fork, when a repository found that way has the branch's repository as a remote.
+  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, those two, Copy Link,
     Copy Branch Name and Hide Until It Changes, which takes it off the list and the number until
     the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
     Show Again.
@@ -502,7 +511,14 @@ their license.
   kept as they are and anything else a dash. A location that is taken is refused with
   git's words, as when Herdr makes a worktree. A remote branch without New branch is
   checked out as a detached HEAD at its commit. A new branch made from a remote branch
-  tracks nothing. When git makes a branch for the worktree and then can't
+  tracks nothing. **Open as Worktree…** on a pull request opens the same dialog on the pull
+  request's branch: it fetches that branch first, and while it can't be had, Create stays off
+  with the reason and no other branch is offered. Without a local branch of that name, the new
+  branch gets the name and tracks the pull request's branch; under another name it tracks
+  nothing. With one, that branch is opened as it is, and a line says how far ahead or behind the
+  pull request's it is; when it tracks another branch than the pull request's, a warning names
+  that one. When git makes a branch for
+  the worktree and then can't
   make the worktree, the branch stays, and the error says so, with the upstream git saved
   for it if any. When git reports an error after it made the worktree (a `post-checkout`
   hook that fails), the space opens all the same and a notification shows git's words. For a
@@ -1632,6 +1648,11 @@ no file is open.
     seconds while the window shows, once after about 10 seconds when GitHub was still working out
     whether one can be merged, and when the PR popup opens or you press Refresh there, then also
     for requests to your teams and pull requests you reviewed.
+    When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine your
+    spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`,
+    `git symbolic-ref`, `git remote -v`, `git config --get-regexp` and `git worktree list` in the
+    terminals' folders and the one the VCS widget follows. Go to Work runs it once
+    more on the worktree's machine.
     Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
     (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
@@ -1662,7 +1683,8 @@ no file is open.
     `rm`, and opens a zsh pane there.
 - **Network**: nothing goes out but these.
   - `git fetch` when you press Fetch, Pull, Update Project, Update or Checkout and
-    Update, or save a remote with Fetch from the remote on.
+    Update, or save a remote with Fetch from the remote on, and for the branch of a pull
+    request you open as a worktree (then `git ls-remote` too when that fetch fails).
   - `git pull` for Pull and the branch menus' Pull into.
   - `git push` when you press Push, Force Push or Push Tag.
   - `gh api` GET requests to GitHub for the Status bar's Pull request item (above); it writes
@@ -1985,6 +2007,9 @@ no file is open.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
   for an account, and while a search answers only in part, those it found before too. Where a search
   finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
+- **The PR popup finds a pull request's worktree only in a repository a space's terminal is in or
+  the VCS widget follows**, and by the branch's own name: a local branch under another name isn't found. On a Windows machine none
+  is, as the folders are read through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English

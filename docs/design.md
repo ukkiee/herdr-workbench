@@ -66,7 +66,8 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
 - **PR button** (`view-pr-button.js`)과 **PR popup** (`view-pr-popup.js`, 620×470): 모든 저장소와 gh에 로그인한
   모든 계정의 열린 풀 리퀘스트 가운데 내 차례인 것을 세고, 누르면 묶음으로 나눈 목록을 바로 아래에 연다. macOS에서는
   VCS widget과 Git 버튼 사이의 블록 `git-pr-button`, 다른 OS에서는 Commit list 툴바의 VCS widget 오른쪽에 그린다.
-  읽기는 `pr-read.js`, 묶음과 이유는 `pr-list.js`, 버튼의 얼굴과 팝업의 줄은 `pr-rows.js`, 사본들이 함께 쓰는 상태는
+  읽기는 `pr-read.js`, 묶음과 이유는 `pr-list.js`, 터미널이 있는 저장소와 워크트리 읽기는 `worktree-places.js`, 그 가운데
+  풀 리퀘스트의 것 고르기는 `pr-worktree.js`, 버튼의 얼굴과 팝업의 줄은 `pr-rows.js`, 사본들이 함께 쓰는 상태는
   `pr-state.js`가 맡는다(4절 "PR button과 PR popup").
 - **VCS Operations popup** (`view-vcs-ops.js`, 판단은 `vcs-ops.js`): `cmd-shift-v`가 여는, git 동작에
   1~0 번호를 단 팝업.
@@ -255,6 +256,7 @@ mods/workbench/
 | 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`, `icons/phosphor/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
 | `core/domain` | `status-items.js`, `active-session.js`, `agent-readers.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. 기록을 읽는 에이전트마다 규칙을 두는 기록 읽기 표. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
+| `core/domain` | `pr-worktree.js` | 풀 리퀘스트의 브랜치가 있는 워크트리와 워크트리를 만들 저장소 고르기, 작업으로 이동이 갈 곳 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/domain` | `line-changes.js` | 줄 변경: HEAD 글과 지금 글의 바뀐 줄 범위와 그 종류, 다음·이전 변경, 줄 롤백의 편집, 줄 diff(`sameRuns`) |
@@ -264,7 +266,7 @@ mods/workbench/
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `worktree-setup.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리와 그 뒤의 setup 단계, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
-| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `github.js`, `status-pr.js`, `pr-read.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `pi-guess.js`, `session-guess.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `summary-shape.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, Pi·omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약과 네 요약 도우미가 함께 쓰는 막대·목록·최근 1시간, 사용량 색인) |
+| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `github.js`, `status-pr.js`, `pr-read.js`, `worktree-places.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `pi-guess.js`, `session-guess.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `summary-shape.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 터미널이 있는 폴더들의 저장소·원격·워크트리를 기계마다 한 번에 읽기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, Pi·omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약과 네 요약 도우미가 함께 쓰는 막대·목록·최근 1시간, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
@@ -276,7 +278,7 @@ mods/workbench/
 | `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-pr-button.js`, `view-log-button.js`, `view-panel-tabs.js`, `view-status-bar.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, PR button, Git button, Git panel의 탭 줄, Status bar |
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js`, `view-pr-popup.js` |
-| `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js`, `pr-state.js` | `pr-state.js`: PR button과 PR popup의 사본이 함께 쓰는 읽은 값과 고른 것. `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
+| `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js`, `pr-state.js` | `pr-state.js`: PR button과 PR popup의 사본이 함께 쓰는 읽은 값(풀 리퀘스트, 워크트리)과 고른 것. `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
 | `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-rows.js`, `status-settings-rows.js`, `agent-popup-model.js`, `pr-rows.js`, `asked-deletes.js` | 화면 쪽 순수 계산과 데이터: PR button의 얼굴과 PR popup의 줄·스크롤·메뉴 자리·고른 것, Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈), Delete Branch 대화상자가 물은 worktree 삭제를 물은 사본에 두고 번호로 꺼내기 |
 | `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
 
@@ -357,7 +359,7 @@ mods/workbench/
 - **테스트는 모듈 옆에 있다.** `x.test.mjs`는 `x.js`와 같은 폴더다. 여러 파일을 보는 테스트는 그것이 보는
   쪽에 둔다: 패널 소스를 읽거나 돌리는 `commit-move.test.mjs`·`commit-press.test.mjs`·`vcs-widget-start.test.mjs`와
   Log panel을 그려 보는 `log-wait.test.mjs`는 `adapters/in/panels`, Git console을 돌려 보는 `console-view.test.mjs`는
-  `adapters/in/tabs`, Push dialog와 Git Remotes를 그려 보는 `push-shown.test.mjs`·`remotes-shown.test.mjs`는 `adapters/in/dialogs`,
+  `adapters/in/tabs`, Push dialog와 Git Remotes를 그려 보는 `push-shown.test.mjs`·`remotes-shown.test.mjs`와 New Worktree dialog를 그려 보는 `worktree-pr-scene.test.mjs`는 `adapters/in/dialogs`,
   `ui.js`의 실패 준비를 가짜 Herdr 모듈로 돌려 보는 `failure-words.test.mjs`와
   화면 전체를 훑는 `failure-fields.test.mjs`·`first-reads.test.mjs`·`screen-fields.test.mjs`·`tab-storage.test.mjs`·`ui-ids.test.mjs`는
   `adapters/in/shared`, `git-operation-*.test.mjs`·`git-rewrite-fixup.test.mjs`는 `core/app`. 설치는
@@ -1573,6 +1575,30 @@ Rollback은 Rollback dialog의 버튼으로만 실행되고, 쓰기 전에 버�
 - **원격 브랜치에서 New branch를 켜고 만들면 `--no-track`이다.** git의 `branch.autoSetupMerge` 기본값은
   원격 추적 브랜치를 새 브랜치의 upstream으로 잡아, 새 브랜치의 push가 `origin/main` 같은 원래 브랜치로
   가게 된다. 로컬 브랜치에서 만들 때는 git이 원래 upstream을 잡지 않으므로 옵션을 붙이지 않는다.
+- **PR에서 연 창은 PR의 브랜치 하나만 시작점으로 받는다**(`openPrWorktree`, `sourceOnRemote`). 가져오지 못했거나
+  목록에 없을 때 현재 브랜치로 넘어가면 엉뚱한 코드를 PR의 것으로 알고 고치게 된다. 그래서 Source branch는
+  바꿀 수 없고, 이유(`blocked`)는 칸을 고쳐도 지워지지 않으며 Create는 꺼진 채다.
+  - 가져오기는 창이 아니라 owner 사본이 저장소의 쓰기 잠금 아래서 한다(`worktree-fetch`). 창이 Esc로 닫혀도
+    끝나고, `after`가 없어 아무것도 열지 않는다. 닫힌 창은 늦은 답과 늦은 읽기를 버린다.
+  - 원격에 그 브랜치가 없는 것과 원격에 닿지 못한 것은 `git fetch`에서 종료 코드가 같다. 문구는 언어마다
+    다르므로, 페치가 실패하면 `ls-remote --exit-code`를 불러 2(맞는 ref 없음)일 때만 없다고 한다. 그 밖에는
+    다른 페치처럼 git의 말을 보인다. 원격이 로컬 브랜치로 바로 받도록 설정돼 있어도(`refs/heads/*:refs/heads/*`) 로컬
+    브랜치가 움직이지 않도록 `--refmap=`을 붙인다. 원격 이름은 `git remote` 목록과, 브랜치 이름은
+    `check-ref-format`과 대조한 뒤 넘긴다: refspec 안의 `*`나 `:`는 다른 뜻이 된다.
+  - 가져오기 직전에 잠금 아래서 그 원격의 주소가 아직 PR의 head 저장소인지 다시 읽는다(`remoteRepo`). 창은 앞서 읽은
+    원격 이름으로 열리므로, 그 사이 주소가 바뀌면 다른 저장소의 같은 이름 브랜치를 PR의 것으로 열게 된다.
+  - 새 브랜치가 PR의 브랜치 이름 그대로일 때만 `upstream`을 넘겨 `--track`으로 만든다. 이름을 바꾼 브랜치의 push가
+    PR에 올라가면 안 되기 때문이다. git은 원격이 가져오기로 정한 브랜치만 upstream으로 받으므로, 브랜치
+    하나만 따르는 clone(`--single-branch`, `--depth`)에서도 되도록 그 명령에만 `-c remote.<원격>.fetch`를 더한다. 저장소의
+    설정은 그대로라 그런 clone에서는 `@{upstream}`이 풀리지 않지만 push와 pull은 그 브랜치로 간다.
+  - 같은 이름의 로컬 브랜치가 있으면 그것을 열고 옮기지 않는다: 거기에만 있는 커밋을 잃지 않는다. 앞뒤 개수를
+    세지 못하면 같다고 하지 않고 이유를 적는다. 그 브랜치의 upstream이 PR의 브랜치가 아니면 경고로 알리고 만들기는
+    막지 않는다: 이름만 같은 다른 fork의 브랜치일 수 있지만, 여는 것은 사용자가 정한다. upstream은 설정에서 읽는다. git은 원격이
+    가져오기로 정하지 않은 브랜치를 upstream으로 답하지 않는다.
+  - 새 브랜치에 대해 창이 알리는 것은 upstream까지다. push 주소와 push 설정은 따로 정할 수 있어, push가 어디로 가는지는
+    upstream만으로 알 수 없다.
+- **로컬 브랜치를 그대로 체크아웃할 때는 그 브랜치가 있는지 먼저 읽는다**(`createWorktree`). 없으면 git은 같은 이름의 원격
+  브랜치로 새 브랜치를 만들거나 태그의 커밋에 분리된 HEAD를 두고 성공으로 답한다.
 - **New branch를 끄고 원격 브랜치를 고르면 그 커밋의 분리된 HEAD다**(`worktree add --detach <위치> refs/remotes/<이름>`).
   `--detach`가 없으면 git은 이름이 글자 그대로 `refs/remotes/<이름>`인 로컬 브랜치를 대신 체크아웃한다. 같은 이름의 로컬 브랜치를 만들거나 체크아웃하지 않는다: 그 이름을
   고르려면 대소문자만 다른 로컬 브랜치(대소문자를 가리지 않는 디스크에서 git이 같은 브랜치로 여긴다),
@@ -2145,7 +2171,35 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   팝업에서 이 바인딩이 창의 것보다 먼저 받는지는 [미확인: 화면].
 - **보이는 줄만 그린다**(`linesView`). 묶음 머리와 행의 높이가 다르고 제목을 펼친 행은 더 높아 `WindowedList`를 쓰지
   않는다. `tools/render-budget.mjs`의 `pr-popup`이 행 200개로 재고, 펼친 행이 실제로 그려졌는지도 본다.
-- **`…` 버튼의 자리는 늘 비워 둔다.** 마우스를 올릴 때 제목이 움직이지 않게 하려는 것이다.
+- **두 버튼(작업으로 이동, `…`)의 자리는 늘 비워 둔다.** 마우스를 올릴 때 제목이 움직이지 않게 하려는 것이다. 갈 곳이 없는
+  줄도 자리는 같다.
+- **브랜치 이름과 원격이 함께 맞아야 그 풀 리퀘스트의 워크트리다**(`worktreeOf`). upstream만으로 고르면
+  `origin/develop`에서 만든 브랜치가 develop을 올린 풀 리퀘스트의 작업으로 보인다. 자기 이름을 따라가는 브랜치는 그
+  원격까지 본다: 이름이 같은 fork의 브랜치를 가른다. 다른 이름으로 받아 둔 브랜치는 찾지 못한다.
+- **줄마다 워크트리 전체를 다시 훑지 않는다**(`rowPlaces`). 브랜치 이름으로 한 번 묶어 찾고, 읽은 워크트리와 줄이 그대로면
+  앞의 답을 쓴다. 줄과 워크트리가 수백 개면 접고 펼칠 때마다 렌더 한도에 다가간다.
+- **"현재 브랜치"는 VCS widget과 같은 함수(`location`)로 정하고, 팝업을 띄우기 직전에 읽는다.** 따로 정하면 위젯과
+  다른 브랜치를 가리킬 수 있고, 뜬 팝업이 포커스를 가져갈 수 있다. 새로고침도 그때의 폴더를 쓴다.
+- **워크트리는 기계마다 명령 하나로 읽고, 기계마다 따로 받는다**(`readPrPlaces`). `exec`의 동시 실행 한도를 Git 화면과
+  나눠 쓰고, 닿지 않는 기계가 다른 기계의 표시를 막지 않는다. 읽지 못한 기계는 앞의 값도 지운다: 확인하지 못한
+  표시보다 없는 쪽이 낫다. 답마다 차례를 적어, 뒤에 시작한 읽기의 답을 받은 뒤에는 앞선 답을 버린다.
+- **읽기 스크립트의 답은 NUL로 끊는다**(`PLACES_SCRIPT`). 경로에는 줄바꿈이 있을 수 있다. 셸의 명령 치환은 끝의 줄바꿈을
+  지우므로 경로 뒤에 글자 하나를 붙였다 뗀다. 끝 표시가 없는 답은 잘린 것이라 통째로 실패다. 저장소 하나의 목록을 못
+  읽으면 그 저장소만 뺀다.
+- **터미널이 어느 워크트리에 있는지는 git의 최상위 폴더로 가린다.** 워크트리가 다른 워크트리 폴더 안에 있을 수 있어
+  경로의 앞부분만 보면 바깥 것의 터미널로 센다. 목록에 그 최상위 폴더가 없으면 폴더의 HEAD 브랜치로 잇는다(`checkoutOf`):
+  대소문자를 가리지 않는 디스크에서는 목록의 경로와 글자가 다를 수 있고, 서브모듈은 목록에 git 폴더로 나온다. 경로를 소문자로
+  바꿔 비교하면 대소문자를 가리는 디스크에서 다른 폴더를 하나로 본다.
+- **작업으로 이동은 누른 뒤 그 폴더를 다시 읽는다**(`goTo`, `judgeWork`). 팝업은 몇 분 전에 읽은 것을 그리고 있을 수
+  있다. 판정은 저장소의 워크트리 목록이 아니라 그 폴더 자신의 HEAD로 한다: 목록의 경로에 다른 워크트리를 가리키는 링크가
+  놓일 수 있다. 폴더가 없음, 그 브랜치가 아님, 읽지 못함을 갈라 알리고 어느 경우에도 다른 곳을 열지 않는다. 다시 읽기와
+  이동은 버튼 사본이 한다.
+- **워크트리로 열기…의 창은 버튼 사본이 주인이다.** 가져오기와 만들기가 그 사본의 쓰기로 저장소 잠금 아래서 돌아, 버튼
+  사본도 VCS widget의 host처럼 `serve`, `setBusy`, `writeFailed`를 가진다. git이 그 저장소에서 쓰는 중이면 창은 말없이 열리지
+  않으므로, 버튼 사본이 먼저 보고 이유를 알린다.
+- **가짜 Herdr 모듈로 돌려 보는 워크트리 표시.** `pr-popup-scene.test.mjs`는 진짜 임시 저장소에서 읽기 스크립트를 돌려
+  표시, 메뉴, 이동, 실패 알림, 늦은 답을 본다. 다른 기계는 이 컴퓨터의 셸로 대신한다. 못 잡는 것: 모양, 좁은 줄에서 실제로 잘리는
+  순서, 진짜 다른 기계의 `sh`와 git.
 
 ### Status bar
 
@@ -4145,6 +4199,11 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   그린다. 그린 글 어디에도 비밀이 없고 각 URL이 콘솔처럼 가린 꼴(ssh는 로그인 이름이 남음)로 한 번씩 보이는지,
   원격마다 연 원격 정의 창의 URL 칸이 원문인지 본다. 잡는 실패: 표가 원문을 그림, URL 안의 작은따옴표를 git 인용의
   끝으로 읽어 그 뒤 토큰을 남김, 가리려고 칸의 값까지 바꿔 편집이 가린 URL을 다시 씀.
+- **가짜 Herdr 모듈로 돌려 보는 PR의 New Worktree dialog.** `worktree-pr-scene.test.mjs`는 로컬 bare 원격을 둔 임시
+  저장소에서 창과 여는 사본을 대역 버스로 잇고 가져오기와 만들기를 진짜 git으로 돌린다. 가져오는 동안과 실패한 뒤
+  Create가 아무것도 보내지 않는지, 이름을 바꾸거나 New branch를 끄면 upstream 안내와 upstream이 함께 사라지는지, 로컬
+  브랜치가 옮겨지지 않는지, 닫힌 창에 온 답이 아무것도 바꾸지 않는지, 원격의 주소가 바뀌면 가져오지 않는지, Herdr가 작업을 거절하면 가져오는 중이
+  풀리는지 본다. 원격은 github.com 주소이고, git이 부르는 ssh를 로컬 저장소로 잇는다. 못 잡는 것: 모양, 진짜 원격의 인증.
 - **변경 눈금.** `line-changes.test.mjs`(node:test)는 손으로 쓴 작은 글에서 종류 넷, CRLF와 LF가 같음, 공백만
   바뀐 줄, 상한의 `null`, 끝에서 멈추는 다음·이전, CRLF 글의 롤백이 CRLF로 남음을 보고, 고정 시드의 글 2,000쌍에서 롤백 결과를
   `lineChanges`의 정의와 대조한다. `head-file.test.mjs`는
@@ -4201,7 +4260,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, New Worktree dialog의 `worktree-pr-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node
@@ -4512,7 +4571,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   펼쳐 더 새로 읽었으면 다음 새로고침까지 한 번 옛 항목이 보인다.
 - Git 버튼과 VCS widget·PR button 블록은 macOS에만 있다. 다른 OS에서는 `cmd-shift-g`와 Commit panel의 Git Log
   버튼으로 Log panel을 열고, VCS widget과 PR button은 Commit list 툴바 왼쪽 끝에 있다. 그 PR button은 Log panel이
-  보이는 동안만 읽는다. 버튼은 탭 바 밖의 블록이어서 Changes 버튼과의 사이에 탭 바의 오른쪽 여백 12px와 두 블록이 끼어, 탭 바 안의
+  보이는 동안만 읽는다. PR popup은 space의 터미널이 있거나 VCS widget이 따라가는 저장소에서만, 브랜치 이름이 같을 때만 워크트리를 찾고, `sh`가 없는
+  Windows 기계에서는 찾지 못한다. 버튼은 탭 바 밖의 블록이어서 Changes 버튼과의 사이에 탭 바의 오른쪽 여백 12px와 두 블록이 끼어, 탭 바 안의
   두 버튼처럼 붙어 있지 않다.
 - Log tab에서 Commit list가 약 280px보다 좁으면 필터 단추와 검색칸 토글, 모두 지우기를 다 ⋯ 뒤로 접어도
   검색칸의 입력 칸이 40px보다 좁아진다. 도구 단추는 접지 않는다.

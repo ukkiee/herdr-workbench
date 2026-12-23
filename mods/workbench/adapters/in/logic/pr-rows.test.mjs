@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   PR_POPUP, NO_LIST, takePrList, isFolded, hidePr, showPr, showChanged, foldAs, pickAccount,
-  reasonText, REASON_COLORS, ageOf, rowTip, isNarrow, NARROW, prFace, faceWidth, insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot,
+  reasonText, REASON_COLORS, ageOf, rowTip, treeLabel, rowPlaces, isNarrow, NARROW, prFace, faceWidth, insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot,
 } from "./pr-rows.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
@@ -74,6 +74,44 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   assert.equal(rowTip(row(7), en), "Change 7 · octo-org/paper #7 · octo-home · fix/7 → main");
   assert.equal(rowTip(row(7, { mine: false, author: { login: "mona", bot: false }, logins: ["octo-home", "octo-work"] }), en),
     "Change 7 · octo-org/paper #7 · @mona · fix/7 → main · for octo-home, octo-work");
+}
+
+// The worktree a row's branch is checked out in: the followed one says so, another one its folder's name.
+// The tooltip has the whole path and the machine.
+{
+  const tree = (rest) => ({ on: null, path: "/work/paper-tags", branch: "fix/7", current: false, held: false, ...rest });
+  assert.deepEqual([treeLabel(tree(), en), treeLabel(tree({ current: true }), en), treeLabel(tree({ current: true }), ko)], ["paper-tags", "Current branch", "현재 브랜치"]);
+  assert.equal(rowTip(row(7), en, tree()), "Change 7 · octo-org/paper #7 · octo-home · fix/7 → main · Worktree: /work/paper-tags (this computer)");
+  assert.equal(rowTip(row(7), ko, tree({ on: "far", current: true })), "Change 7 · octo-org/paper #7 · octo-home · fix/7 → main · 현재 브랜치: /work/paper-tags (far)");
+}
+
+// Each row's worktree, or where one can be made, never both.
+{
+  const repo = { on: null, root: "/work/paper", current: false, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: [{ on: null, path: "/work/paper", branch: "fix/1", upstream: null, current: false, held: true }] };
+  const lines = prLines(model({ turn: group("turn", [row(1, { headRepo: "octo-org/paper" }), row(2, { headRepo: "octo-org/paper" }), row(3, { headRepo: "mona/paper", fork: true })]) }), { folded: {}, t: en });
+  const places = [repo], placed = rowPlaces(lines, places), got = placed.trees;
+  assert.deepEqual([1, 2, 3].map((n) => { const { tree, home } = got.get(row(n).url); return [tree?.path ?? null, home]; }),
+    [["/work/paper", null], [null, { root: "/work/paper", on: null, remote: "origin" }], [null, null]]);
+
+  // Worked out again only for other places or other rows.
+  const rows = (...prs) => prLines(model({ turn: group("turn", prs) }), { folded: {}, t: en });
+  const same = () => rows(...[1, 2].map((n) => row(n, { headRepo: "octo-org/paper" })));
+  const first = rowPlaces(same(), places);
+  assert.equal(rowPlaces(same(), places, first).trees, first.trees);
+  assert.equal(rowPlaces(same(), [], first).trees.get(row(1).url).tree, null);
+  const turned = rowPlaces(rows(row(1, { headRepo: "octo-org/paper" }), row(2, { headRepo: "octo-org/paper", branch: "fix/1" })), places, first);
+  assert.equal(turned.trees.get(row(2).url).tree?.path, "/work/paper");
+  assert.equal(rowPlaces(rows(row(1, { headRepo: "octo-org/paper" })), places, first).trees.size, 1);
+}
+
+// A long list doesn't look through every worktree for each of its rows.
+{
+  let looks = 0;
+  const N = 60, trees = Array.from({ length: N }, (_, i) => ({ on: null, path: `/work/${i}`, get branch() { looks++; return `fix/${i}`; }, upstream: null, current: false, held: false }));
+  const lines = prLines(model({ turn: group("turn", Array.from({ length: N }, (_, i) => row(i, { headRepo: "octo-org/paper" }))) }), { folded: {}, t: en });
+  const { trees: got } = rowPlaces(lines, [{ on: null, root: "/work", current: false, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: trees }]);
+  assert.equal(got.get(row(N - 1).url).tree.path, `/work/${N - 1}`);
+  assert.ok(looks < N * 10, `${looks} looks for ${N} rows`);
 }
 
 // The button: its word alone until something is read and what was hidden is known, the number of

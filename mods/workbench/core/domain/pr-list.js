@@ -99,7 +99,7 @@ function place({ pr, seen }, logins) {
     login = ROLES.map((role) => seen.find((one) => one.name === role)).find(Boolean).login;
   }
   const row = {
-    url: pr.url, number: pr.number, repo: pr.repo, title: pr.title, branch: pr.branch, base: pr.base,
+    url: pr.url, number: pr.number, repo: pr.repo, title: pr.title, branch: pr.branch, headRepo: pr.headRepo, base: pr.base,
     fork: pr.fork, draft: pr.draft, mine, login, logins: linked, author: pr.author, reason: got.reason,
     tone: toneOf(got.reason?.id, mine), ci: pr.ci, updatedAt: pr.updatedAt,
   };

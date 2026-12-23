@@ -32,7 +32,7 @@ import { runRemote } from "../dialogs/view-update-project.js";
 import { serveExtract, serveDropChanges } from "../dialogs/view-extract.js";
 import { serveOperation } from "../dialogs/view-merge.js";
 import { serveInteractive } from "../dialogs/view-interactive-rebase.js";
-import { runWorktreeCreate, openWorktree } from "../dialogs/view-worktree.js";
+import { runWorktreeCreate, runWorktreeFetch, openWorktree } from "../dialogs/view-worktree.js";
 import { runPatchLocal } from "../dialogs/view-create-patch.js";
 import { runPatchApply } from "../dialogs/view-apply-patch.js";
 
@@ -81,6 +81,8 @@ export const SERVE_ACTIONS = {
   "merge-start": { work: "merge.merging", run: (git, root, args, panel) => serveOperation(git, root, args, panel) },
   "rebase-start": { work: "merge.rebasing", run: (git, root, args, panel) => serveOperation(git, root, args, panel) },
   "rebase-interactive": { work: "interactive.rebasing", run: (git, root, args, panel) => serveInteractive(git, root, args, panel) },
+  // The branch of the pull request a New Worktree dialog was opened for.
+  "worktree-fetch": { work: "worktree.fetchingBranch", run: (git, root, args, panel) => runWorktreeFetch(git, root, args, panel) },
   "worktree-create": { work: "worktree.creating", run: (git, root, args, panel) => runWorktreeCreate(git, root, args, panel), after: (_repo, r, args, panel) => openWorktree(panel, args, r) },
   "patch-local": { work: "patch.preparing", run: (git, root, args, panel) => runPatchLocal(git, root, args, panel) },
   "patch-apply": { work: "patch.applying", run: (git, root, args, panel) => runPatchApply(git, root, args, panel) },

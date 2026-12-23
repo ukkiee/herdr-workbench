@@ -7,22 +7,31 @@
 // Log panel draws it right of the VCS widget in the Commit list's toolbar (view-log.js). Each makes
 // a PrButton part with a host:
 //   bus, lang, t         as main.js sets them on a screen
+//   where()              the folder the VCS widget beside the button follows (ui.js location)
+//   setBusy, writeFailed, serve   as a panel that serves the New Worktree dialog has them (ui.js
+//                        serveRequest, serve-actions.js): the popup's Open as Worktree… opens it with
+//                        the host as owner
 //   popupRight(origin)?  the rightmost window px the popup may reach (origin: the button's top left)
 //
-// The host's copy makes the reads and the saves, also the popup's: a popup's copy stops at its
-// next await once it closed (shared/pr-state.js). It reads only while the window shows.
+// The host's copy makes the reads and the saves, also the popup's, and does what a pick in the popup
+// starts: a popup's copy stops at its next await once it closed (shared/pr-state.js). It reads only
+// while the window shows.
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, theme, window, settings, openOverlay, run } from "herdr";
+import { exec, theme, window, settings, openOverlay, run, terminals, panes, spaces } from "herdr";
 import { oneTimer, each, spawnOrUndo } from "../logic/later.js";
 import { popupPress } from "../logic/popup-press.js";
 import { pressSpot, widgetBlockWidth, zoomOf, TAB_BAND, GIT_BUTTON } from "../logic/ui-size.js";
 import { PR_POPUP, prFace, faceWidth, isNarrow } from "../logic/pr-rows.js";
 import { STATUS_ICONS } from "../logic/status-face.js";
 import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
-import { MOD, tip, notify, sentence } from "../shared/ui.js";
+import { readPlaces } from "../../../core/app/worktree-places.js";
+import { spaceTerminals, judgeWork } from "../../../core/domain/pr-worktree.js";
+import { serveAction } from "../shared/serve-actions.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
+import { MOD, location, releaseWrite, takeWrite, writeBlock, tip, notify, sentence } from "../shared/ui.js";
+import { openPrWorktree } from "../dialogs/view-worktree.js";
 
 // How often the copy looks whether a read is due and whether what it shows changed, ms.
 const TICK_MS = 5000;
@@ -33,15 +42,24 @@ const BLOCK_ID = "git-pr-button";
 const PAD = 2;
 const DIM = 0.5; // what may be out of date
 
+// The terminals the spaces show now, the ones of the space in front first.
+const terminalsNow = () => spaceTerminals({ terminals: terminals(), panes: panes(), spaces: spaces() });
+// Why a worktree isn't gone to, by judgeWork's kind.
+const NOT_THERE = { gone: "prs.goGone", moved: "prs.goMoved", unread: "prs.goUnread" };
+
 const popupKey = () => `pr-popup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export class PrButton {
-  init(host) {
+  // who: the host as the person knows it, a message key, for what the New Worktree dialog says of its
+  // opener.
+  init(host, { who = "ui.logPanel" } = {}) {
     this.host = host;
+    this.who = who;
     this.drawn = null; // the face last drawn, as JSON: a tick draws again only when it differs
     this.presses = popupPress();
     this.copy = prCopy();
     this.begun = false; // begin() ran
+    this.focus = null; // the folder the VCS widget followed when the popup was opened
     this.starting = oneTimer();
   }
 
@@ -84,6 +102,12 @@ export class PrButton {
     }));
   }
 
+  // The worktrees the open popup marks, seen from the folder followed before it opened: an open popup
+  // may hold the focus. again: for the popup already open (pr-state.js readPrPlaces).
+  readPlaces(cx, again = false) {
+    each(() => cx.spawn(() => readPrPlaces({ focus: this.focus, terminals: terminalsNow() }, { again })));
+  }
+
   save(cx) {
     cx.spawn(async (cx) => {
       const failed = await savePrChoices();
@@ -96,8 +120,10 @@ export class PrButton {
 
   event(e, cx) {
     if (e?.owner !== this.host.bus?.id) return;
-    if (e.type === PR_READ_EVENT) this.read(cx, true);
-    else if (e.type === PR_SAVE_EVENT) {
+    if (e.type === PR_READ_EVENT) {
+      this.read(cx, true);
+      this.readPlaces(cx, true);
+    } else if (e.type === PR_SAVE_EVENT) {
       this.save(cx);
       this.redraw(cx);
     }
@@ -115,15 +141,19 @@ export class PrButton {
   press(e, cx) {
     if (!this.presses.opens()) { cx.notify(); return; }
     const { host } = this, key = popupKey(), answer = host.bus.wait(key), shown = this.presses.opened();
+    this.focus = host.where();
     const at = pressSpot(e, { width: PR_POPUP.width * zoomOf(settings()), right: (origin) => host.popupRight?.(origin) });
     openOverlay({ mod: MOD, kind: "popup", ...PR_POPUP, ...(at ? { at } : {}), props: { view: "pr-popup", key, lang: host.lang, owner: host.bus.id } });
     this.read(cx, true);
+    this.readPlaces(cx);
     const closed = () => this.presses.closed(shown);
     spawnOrUndo(cx, closed, async (cx) => {
       let pick = null;
       try { pick = await answer; } finally { closed(); }
       // The popup is gone by now: what the pick starts is this copy's.
       if (pick?.argv) this.launch(pick);
+      else if (pick?.go) await this.goTo(pick.go);
+      else if (pick?.open) this.openWorktree(pick.open);
       cx.notify();
     });
     cx.notify();
@@ -133,6 +163,29 @@ export class PrButton {
     runOpening(way, { exec }).then((result) => {
       if (!result.ok) notify(openFailedNotice("address", result, this.host.t), this.host.t);
     });
+  }
+
+  // To the worktree of a pull request's branch: the focus to a terminal there, or a new space on its
+  // folder. All of it is read again first: the popup may show what was read a while ago, and going to a
+  // folder that has left the branch would be going to other work.
+  async goTo({ on, path, branch, headRepo }) {
+    const { t } = this.host, there = () => terminalsNow().filter((one) => one.on === on);
+    const read = await readPlaces(exec, on, [...new Set([path, ...there().map((one) => one.folder)])]);
+    const to = read.ok ? judgeWork(read, { on, path, branch, headRepo }, there()) : { kind: "unread" };
+    let failed = NOT_THERE[to.kind] ? [t(NOT_THERE[to.kind], { path, branch }), ...(read.ok ? [] : [read.err])].join("\n") : null;
+    try {
+      if (to.kind === "terminal") run("pane.focus", { terminal: to.address });
+      else if (to.kind === "new") run("space.new", { folder: path, machine: on ?? "" });
+    } catch (error) { failed = String(error?.message ?? error); }
+    if (failed) notify({ title: t("prs.goFailed"), body: failed, level: "warning" }, t);
+  }
+
+  // The New Worktree dialog for a pull request's branch, which no worktree has. It doesn't open while
+  // git writes there.
+  openWorktree({ root, on, branch, remote, headRepo }) {
+    const { host } = this, blocked = writeBlock(host, { root, on });
+    if (blocked) notify({ title: host.t("prs.worktreeFailed"), body: blocked, level: "warning" }, host.t);
+    else openPrWorktree(host, { root, on }, { branch, remote, headRepo }, this.who);
   }
 
   // tight: see face. The button, or an empty element when there is nothing to read with.
@@ -157,8 +210,10 @@ export class PrButton {
 // The block between the VCS widget and the Git button (the Workbench layout on macOS).
 export default class PrButtonBlock {
   init(_p, cx) {
+    this.busy = null; // the work of this copy's git write (ui.js takeWrite)
+    this.held = null;
     this.button = new PrButton();
-    this.button.init(this);
+    this.button.init(this, { who: "prs.host" });
     this.unset = [];
     this.resetting = oneTimer();
     this.startTimers(cx, [
@@ -177,6 +232,21 @@ export default class PrButtonBlock {
   }
 
   event(e, cx) { this.button.event(e, cx); }
+
+  where() { return location(); }
+
+  // The New Worktree dialog's requests: its writes run as this copy's own, under the repository's lock.
+  serve(e, cx) { return serveAction(this, e, cx); }
+  setBusy(work, cx, repo) {
+    let ok = true;
+    if (work) ok = takeWrite(this, repo, work);
+    else releaseWrite(this);
+    cx.notify();
+    return ok;
+  }
+  // There is no room for a strip here. A notification's title is cut to one line, so git's words go in
+  // its body.
+  writeFailed(said) { if (said) notify({ title: this.t("ui.gitFailed"), body: said, level: "error" }, this.t); }
 
   // The popup keeps inside the block's right edge. origin: the button's top left, PAD in from the
   // block's left edge. The width is the one fit() gave the block, as a size watch on the strip

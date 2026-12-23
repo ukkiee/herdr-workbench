@@ -393,22 +393,26 @@ export default class Budget extends View {
 }
 `;
 
-// The PR popup with 200 pull requests of two accounts in open groups, long Korean titles, the longest
-// one shown whole with the keyboard on it and its menu open, scrolled to that row.
+// The PR popup with 200 pull requests of two accounts in open groups, long Korean titles, each one's
+// branch checked out in a worktree with a long name, the longest title shown whole with the keyboard on
+// it and its menu open, scrolled to that row.
 const prPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { prPopupElement } from "./adapters/in/dialogs/view-pr-popup.js";
-import { prLines, linesView, lineTop, failedText, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
+import { prLines, rowPlaces, linesView, lineTop, failedText, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const NOW = 1.8e12, ROWS = 200;
 const IDS = ["turn", "waiting", "draft", "team", "bot"];
 const row = (i) => ({
   url: "https://github.com/octo-org/paper/pull/" + i, number: i, repo: "octo-org/paper", title: "목록에서 저장한 값이 다시 열어도 남도록 고친다 ".repeat(1 + (i % 4)),
-  branch: "fix/" + i, base: "main", fork: false, draft: false, mine: i % 2 === 0, login: "octo-home", logins: ["octo-home", "octo-work"], author: { login: "mona", bot: false },
+  branch: "fix/" + i, headRepo: "octo-org/paper", base: "main", fork: false, draft: false, mine: i % 2 === 0, login: "octo-home", logins: ["octo-home", "octo-work"], author: { login: "mona", bot: false },
   reason: { id: "threads", n: 3 }, tone: "warn", ci: ["pass", "fail", "pending"][i % 3], updatedAt: new Date(NOW - i * 3600000).toISOString(),
 });
 const ACCOUNTS = [{ login: "octo-home", count: 100, failed: "HTTP 502" }, { login: "octo-work", count: 100, failed: null }];
+const PLACES = [{ on: null, root: "/Users/me/paper", current: true, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: Array.from({ length: ROWS }, (_, i) => ({
+  on: null, path: "/Users/me/worktrees/paper/" + "목록에서-저장한-값-".repeat(4) + i, branch: "fix/" + i, upstream: { branch: "fix/" + i, repo: "octo-org/paper" }, current: i === 80, held: i % 2 === 0,
+})) }];
 
 export default class Budget extends View {
   render() {
@@ -421,9 +425,11 @@ export default class Budget extends View {
     const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, t: tr });
     const at = lines.findIndex((line) => line.whole), view = linesView(lines, lineTop(lines, at) - 100, room);
     if (at < view.from || at >= view.to || !(lines[at].height > lines[at - 1].height)) throw new Error("the row shown whole isn't drawn");
-    const menu = { kind: "row", at: 1, width: 220, spot: { x: 200, y: 200 }, items: ["prs.open", "prs.copyLink", "prs.copyBranch", "prs.hide"].map((key) => ({ label: tr(key) })) };
+    const { trees } = rowPlaces(lines, PLACES);
+    if (lines.slice(view.from, view.to).some((line) => line.kind === "pr" && !trees.get(line.row.url).tree)) throw new Error("a row drawn has no worktree");
+    const menu = { kind: "row", at: 1, width: 220, spot: { x: 200, y: 200 }, items: ["prs.open", "prs.go", "prs.copyLink", "prs.copyBranch", "prs.hide"].map((key) => ({ label: tr(key) })) };
     prPopupElement(t, {
-      now: NOW, at: NOW, model, many: true, only: null, folded: {}, lines, failed: failedText(ACCOUNTS, tr), reading: true, room,
+      now: NOW, at: NOW, model, many: true, only: null, folded: {}, lines, trees, failed: failedText(ACCOUNTS, tr), reading: true, room,
       instead: null, view, on: lines[at].key, over: lines[at + 1].key, menu,
     }, tr, { scroll: 0 });
     throw new Error(\`[budget] \${Date.now() - start} ms, \${lines.filter((line) => line.kind === "pr").length} items\`);

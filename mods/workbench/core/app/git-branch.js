@@ -5,6 +5,8 @@
 // No `herdr` import: node tests it.
 
 import { nextFavorites, remoteOf } from "../domain/branch-order.js";
+import { sameRepository } from "../domain/pr-worktree.js";
+import { repoName } from "./github.js";
 
 // What we refuse ourselves, in the shape git's own answers have.
 const refused = (err, more = {}) => ({ ok: false, code: -1, out: "", err, ...more });
@@ -220,6 +222,52 @@ async function startPoint(git, root, from) {
 // Up to five minutes; herdr's exec gives a command 30 s unless told otherwise.
 export async function fetchAll(git, root) {
   return git(root, ["fetch", "--all", "--prune"], { timeout: 300000, env: { GIT_TERMINAL_PROMPT: "0" } });
+}
+
+const FETCH_ONE = { timeout: 300000, env: { GIT_TERMINAL_PROMPT: "0" } };
+
+// remoteRepo(git, root, remote) → { ok: true, repo } or git's failure: the "owner/name" on github.com
+//   that a remote's address names now, as the person's settings expand it, null for an address
+//   elsewhere. A remote that isn't defined fails with code 2.
+export async function remoteRepo(git, root, remote) {
+  const r = await git.read(root, ["remote", "get-url", "--end-of-options", remote]);
+  return r.ok ? { ...r, repo: repoName(r.out) } : r;
+}
+
+// fetchBranch(git, root, { remote, branch, repo? }) → git's result: that remote's branch alone, put in
+//   refs/remotes/<remote>/<branch>, whatever the remote is set to fetch. No local branch moves:
+//   --refmap= keeps git from also following the remote's own refspecs, which may write into refs/heads/.
+//   --no-tags: git would bring the tags on the branch's commits too.
+//   repo: the "owner/name" on github.com the branch is wanted of. A remote whose address isn't that
+//   repository now is refused (worktree.remoteMoved) before git fetches: it may have a branch of
+//   the same name. Left out, any address will do.
+//   Like fetchAll it never asks for a password and has five minutes.
+//   absent: true, with msg worktree.branchGone: the remote answered and has no such branch.
+//   git's fetch fails with the same code for that and for a remote it can't reach, so the remote
+//   is asked again (ls-remote --exit-code answers 2 when nothing matches); any other answer
+//   leaves the fetch's failure as it came.
+//   A remote the repository doesn't define, or a name no branch can have ("*", "a:b"), is
+//   refused before git fetches: in a refspec it would mean something else.
+export async function fetchBranch(git, root, { remote, branch, repo } = {}) {
+  const from = typeof remote === "string" ? remote : "", name = typeof branch === "string" ? branch : "";
+  const shown = `${from}/${name}`;
+  const not = refused(`'${shown}' is not a remote branch.`, { msg: { key: "log.notRemoteBranch", args: { name: shown } } });
+  if (!from || !name) return not;
+  const remotes = await git.read(root, ["remote"]);
+  if (!remotes.ok) return remotes;
+  if (!remotes.out.split("\n").includes(from)) return not;
+  const format = await git.read(root, ["check-ref-format", HEADS + name]);
+  if (!format.ok) return format.code < 0 ? format : not;
+  if (repo !== undefined) {
+    const at = await remoteRepo(git, root, from);
+    if (!at.ok) return at;
+    if (!sameRepository(at.repo, repo)) return refused(`The remote '${from}' is no longer ${repo}, so nothing was fetched.`, { msg: { key: "worktree.remoteMoved", args: { remote: from, repo } } });
+  }
+  const r = await git(root, ["fetch", "--no-tags", "--refmap=", "--end-of-options", from, `+${HEADS}${name}:${REMOTES}${shown}`], FETCH_ONE);
+  if (r.ok || r.code <= 0) return r;
+  const there = await git.read(root, ["ls-remote", "--exit-code", "--end-of-options", from, HEADS + name], FETCH_ONE);
+  if (there.code !== 2) return r;
+  return { ...r, absent: true, err: `The remote '${from}' has no branch '${name}'.`, msg: { key: "worktree.branchGone", args: { remote: from, branch: name } } };
 }
 
 // ---- favorites (branch-order.js decides what is one) and Show My Branches

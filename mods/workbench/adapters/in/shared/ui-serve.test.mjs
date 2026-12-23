@@ -106,8 +106,9 @@ const { openWorktree } = await import("../dialogs/view-worktree.js");
   assert.deepEqual(seen, [["open", "/work/wt/app/topic", "box", 1]]);
 }
 
-// Under the write lock New Worktree runs only what makes the worktree: the setup's label and the
-// checkout's HEAD are read later, in the setup step, so a slow git there holds no lock.
+// Under the write lock New Worktree runs only what makes the worktree, with the look that its local
+// source is still a branch: the setup's label and the checkout's HEAD are read later, in the setup
+// step, so a slow git there holds no lock.
 {
   const { runWorktreeCreate } = await import("../dialogs/view-worktree.js");
   const calls = [];
@@ -117,7 +118,7 @@ const { openWorktree } = await import("../dialogs/view-worktree.js");
   const r = await runWorktreeCreate(fake, "/work/app", { source: { name: "main", scope: "local" }, path: "/work/wt/app/main" }, panel);
   assert.equal(r.ok, true);
   assert.equal(r.root, "/work/app", "the setup step reads from the repository's root");
-  assert.deepEqual(calls.filter((c) => !c.startsWith("worktree ")), [], "no git but the worktree's own");
+  assert.deepEqual(calls.filter((c) => !c.startsWith("worktree ")), ["rev-parse --verify --quiet refs/heads/main^{commit}"], "no git but the source's look and the worktree's own");
 }
 
 console.log("ok");

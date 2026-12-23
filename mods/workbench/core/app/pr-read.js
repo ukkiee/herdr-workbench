@@ -12,7 +12,8 @@
 //     gh has no token of it.
 //     lists: { mine, direct, assigned, requested?, reviewed? }, each { total, prs, partial? }
 //     partial: there only when some of that search's answer is missing: why, in one line.
-//     a pr: { url, number, repo, title, branch, head, base, fork, draft, updatedAt,
+//     a pr: { url, number, repo, title, branch, head, headRepo, base, fork, draft, updatedAt,
+//       headRepo: "owner/name" of the repository the branch is in, null once a fork was deleted;
 //       author: { login, bot }, review, mergeable, mergeState (GitHub's words or null),
 //       ci: "pass" | "fail" | "pending" | "none" | null (not read),
 //       threads: { open, whole } | null, reviews: [{ login, state }] (both the user's own only),
@@ -32,7 +33,7 @@ const SOON_MS = 10000;
 // The searches every read makes; a full one makes them all.
 const ALWAYS = ["mine", "direct", "assigned"];
 const FIELDS = "number title url isDraft updatedAt headRefName headRefOid baseRefName isCrossRepository " +
-  "repository { nameWithOwner } author { login __typename } reviewDecision mergeable mergeStateStatus " +
+  "repository { nameWithOwner } headRepository { nameWithOwner } author { login __typename } reviewDecision mergeable mergeStateStatus " +
   "commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
 const REVIEWS = "(first: 100) { nodes { state author { login } } }";
 // For the user's own: latestReviews leaves out a reviewer asked again, so asking again ends their
@@ -74,6 +75,7 @@ function prOf(node, own, noChecks) {
     title: String(node.title ?? ""),
     branch: node.headRefName ?? "",
     head: node.headRefOid ?? null,
+    headRepo: node.headRepository?.nameWithOwner ?? null,
     base: node.baseRefName ?? "",
     fork: node.isCrossRepository === true,
     draft: node.isDraft === true,

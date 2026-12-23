@@ -59,6 +59,9 @@ export function githubRepo(url) {
   return { owner: parts[0], name: parts[1] };
 }
 
+// repoName(url) → githubRepo's as "owner/name", or null.
+export const repoName = (url) => { const at = githubRepo(url); return at && `${at.owner}/${at.name}`; };
+
 // gh(exec, login, args) runs gh as `login` (null: the active account) → { code, stdout, stderr },
 // or { unstarted: detail } when the shell couldn't start.
 export async function gh(exec, login, args) {

@@ -2,12 +2,13 @@
 // function returns { ok, code, out, err, msg?, … } and never throws.
 //
 //   worktreeSources(git, root)                      the New Worktree dialog's source list
+//   sourceOnRemote(git, root, { remote, branch, headRepo })   where a worktree for a remote's branch starts
 //   worktreesRoot(settings, home)                   where worktrees go (Herdr's setting)
 //   worktreeFolder(git, root, base)                 the repository's folder there
 //   repositoryName(git, root)                       the main repository's folder name
 //   setupFacts(git, { root, path, branch })         the setup event's checkout and label
 //   worktreePath(folder, branch)                    the location the dialog suggests
-//   createWorktree(git, root, { source, newBranch?, path })
+//   createWorktree(git, root, { source, newBranch?, upstream?, path })
 //   checkoutRef(git, root, text)                    a detached HEAD at a tag, branch or hash
 //
 // The location is where Herdr puts a worktree it makes: <worktrees.directory>/<repository>/
@@ -18,8 +19,10 @@
 // The new worktree's git folder is under this repository's, outside the folder the
 // panels watch: its own writes show here on the next read, not at once.
 
-import { checkBranchName, checkoutRevision, headBranch } from "./git-branch.js";
+import { checkBranchName, checkoutRevision, hasRef, headBranch, remoteRepo } from "./git-branch.js";
+import { repoName } from "./github.js";
 import { remoteOf } from "../domain/branch-order.js";
+import { sameRepository } from "../domain/pr-worktree.js";
 
 const HEADS = "refs/heads/", REMOTES = "refs/remotes/";
 const refused = (err, msg) => ({ ok: false, code: -1, out: "", err, msg });
@@ -76,6 +79,51 @@ export async function worktreeSources(git, root) {
   }
   const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   return { ok: true, code: 0, out: "", err: "", branches: [...local.sort(byName), ...remote.sort(byName)], current: head.branch };
+}
+
+// sourceOnRemote(git, root, { remote, branch, headRepo }) → { ok: true, source, apart, tracks } or
+// { ok: false, err, msg? }: where a worktree for that remote's branch starts, an entry of worktreeSources. The
+// local branch of the same name when there is one, left where it is, with apart: { ahead,
+// behind }, the commits only it has and only the remote branch has, or { err } when git can't
+// count them. Else the remote branch, apart null. A remote branch that isn't there is a failure
+// (worktree.notFetched), even with a local branch of that name: nothing else is picked for it.
+// tracks: for a local source, otherUpstream's answer: what it tracks when that isn't the remote's
+// branch. headRepo: the "owner/name" on github.com that remote is, so another remote of the same
+// repository counts as it.
+export async function sourceOnRemote(git, root, { remote, branch, headRepo = null }) {
+  const r = await worktreeSources(git, root);
+  if (!r.ok) return r;
+  const name = `${remote}/${branch}`;
+  const there = r.branches.find((b) => b.scope === "remote" && b.name === name);
+  if (!there) return refused(`'${name}' isn't among the repository's branches, so there is nothing to open.`, { key: "worktree.notFetched", args: { name } });
+  const own = r.branches.find((b) => b.scope === "local" && b.name === branch);
+  if (!own) return { ok: true, source: there, apart: null, tracks: null };
+  const [count, tracks] = await Promise.all([
+    git.read(root, ["rev-list", "--left-right", "--count", `${HEADS}${branch}...${REMOTES}${name}`, "--"]),
+    otherUpstream(git, root, { remote, branch, headRepo }),
+  ]);
+  const found = count.ok ? /^(\d+)\t(\d+)$/.exec(count.out.trim()) : null;
+  return { ok: true, source: own, apart: found ? { ahead: Number(found[1]), behind: Number(found[2]) } : { err: count.err || "git rev-list failed." }, tracks };
+}
+
+// otherUpstream(git, root, { remote, branch, headRepo }) → what the local branch tracks when that isn't the
+// branch of the same name on that remote or on another remote of headRepo: { remote, branch }, remote a
+// name or an address, null for a local branch; { err } when git can't say; null for no upstream or
+// that one. Read from the settings: git names no upstream that the remote isn't set to fetch.
+async function otherUpstream(git, root, { remote, branch, headRepo }) {
+  const [to, merge] = await Promise.all(["remote", "merge"].map((key) => git.read(root, ["config", "--get", `branch.${branch}.${key}`])));
+  // git config answers 1 for a key that isn't set.
+  const failed = [to, merge].find((r) => !r.ok && r.code !== 1);
+  if (failed) return { err: failed.err || "git config failed." };
+  if (!to.ok || !merge.ok) return null;
+  const at = to.out.replace(/\n$/, ""), ref = merge.out.replace(/\n$/, "");
+  const found = { remote: at === "." ? null : at, branch: ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref };
+  if (ref !== HEADS + branch || found.remote === null) return found;
+  if (at === remote) return null;
+  const is = await remoteRepo(git, root, at);
+  // 2: no remote of that name, so it is an address.
+  if (!is.ok && is.code !== 2) return { err: is.err || "git remote failed." };
+  return sameRepository(is.ok ? is.repo : repoName(at), headRepo) ? null : found;
 }
 
 // sourceTaken(source, { newBranch }) → whether the New Worktree dialog warns that the
@@ -183,15 +231,18 @@ export function worktreePath(folder, branch) {
   return folder && String(branch ?? "") ? `${folder}/${pathSlug(branch)}` : "";
 }
 
-// createWorktree(git, root, { source: { name, scope }, newBranch?, path }) → git's result
+// createWorktree(git, root, { source: { name, scope }, newBranch?, upstream?, path }) → git's result
 // with path (where the worktree is: the path asked for, but for a drive or share path on a
 // machine that isn't Windows, which git takes as a folder inside the repository) and branch
 // (the branch checked out there, null for a detached HEAD). With
 // newBranch, that branch is made at the source and checked out there; from a remote branch
 // it tracks nothing (--no-track: git would make the remote branch its upstream, and a push
-// would go there).
+// would go there), unless upstream: { remote, branch } names that same remote branch: then it
+// tracks it, whatever branch.autoSetupMerge says. An upstream that isn't the source, or with no
+// newBranch, is refused (worktree.badUpstream).
 // Without one, a local source is checked out there: git refuses one another worktree has,
-// and its words come back. A remote source without one gives a detached HEAD at its
+// and its words come back. One that is no longer a branch is refused (worktree.sourceGone): git would
+// take a tag, or make a branch from a remote's, of that name. A remote source without one gives a detached HEAD at its
 // commit. path must be a full path on the repository's machine (fullPath).
 //
 // git can fail after it has made the worktree (a post-checkout hook that exits non-zero):
@@ -201,22 +252,26 @@ export function worktreePath(folder, branch) {
 // worktree.leftTracking or worktree.leftBranch (the branch, and the upstream git saved for it)
 // with changed: true, so the screens read the repository again. They say the branch is there,
 // not who made it: another git client may have, just before the add.
-export async function createWorktree(git, root, { source, newBranch, path } = {}) {
+export async function createWorktree(git, root, { source, newBranch, upstream = null, path } = {}) {
   if (!source || typeof source.name !== "string" || !source.name) return refused("Choose a branch to start from.", { key: "worktree.needSource", args: {} });
   const where = String(path ?? "").trim();
   if (!where) return refused("Enter a location.", { key: "worktree.needPath", args: {} });
   if (!fullPath(where)) return refused(`'${where}' is not a full path.`, { key: "worktree.pathNotFull", args: { path: where } });
   const remote = source.scope === "remote";
   const from = remote ? REMOTES + source.name : source.name;
-  const args = ["worktree", "add"];
   const wanted = typeof newBranch === "string" ? newBranch.trim() : "";
+  const tracks = upstream ? `${upstream.remote}/${upstream.branch}` : null;
+  if (tracks && !(wanted && remote && source.name === tracks)) return refused(`'${tracks}' can't be the upstream: the worktree doesn't start a new branch there.`, { key: "worktree.badUpstream", args: { name: tracks } });
+  // git takes a remote branch as an upstream only when its remote is set to fetch it, and a
+  // clone of one branch isn't: this command alone is told so.
+  const args = [...(tracks ? ["-c", `remote.${upstream.remote}.fetch=+${HEADS}${upstream.branch}:${from}`] : []), "worktree", "add"];
   let branch = remote ? null : source.name;
   if (wanted) {
     const check = await checkBranchName(git, root, wanted);
     if (!check.ok) return refused(check.reason, check.msg);
     branch = wanted;
     // The full ref: a local branch and a tag may share a name.
-    args.push(...(remote ? ["--no-track"] : []), "-b", wanted, "--end-of-options", where, remote ? from : HEADS + source.name);
+    args.push(...(tracks ? ["--track"] : remote ? ["--no-track"] : []), "-b", wanted, "--end-of-options", where, remote ? from : HEADS + source.name);
   } else {
     // A local branch by its short name: the full ref would detach HEAD instead. --detach: git
     // would check out a local branch whose name is the remote branch's full ref.
@@ -227,6 +282,11 @@ export async function createWorktree(git, root, { source, newBranch, path } = {}
   const tip = branch ? null : await git.read(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${from}^{commit}`]);
   const before = await worktreeList(git, root);
   if (!before.ok) return { ...before, ok: false, err: before.err || "git worktree list failed.", path: where, branch };
+  if (!remote && !wanted) {
+    const there = await hasRef(git, root, HEADS + source.name);
+    if (!there.ok) return { ...there, err: there.err || "git rev-parse failed.", path: where, branch };
+    if (!there.found) return refused(`There is no local branch '${source.name}' any more, so no worktree was made.`, { key: "worktree.sourceGone", args: { branch: source.name } });
+  }
   const r = { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
   // A drive or share path in a repository on a machine that isn't Windows: `where` names no folder
   // of its own there, so git is asked which one it made.
