@@ -14,7 +14,7 @@
 // or null:
 //   { argv }   open an address with that command
 //   { go: { on, path, branch, headRepo } }     go to the worktree of a pull request's branch
-//   { open: { root, on, branch, remote } }     make one, in the New Worktree dialog
+//   { open: { root, on, branch, remote, headRepo } }     make one, in the New Worktree dialog
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -148,7 +148,7 @@ export default class PrPopup {
   // To the worktree a pull request's branch is checked out in (tree), or to the New Worktree dialog
   // for one (home).
   goTo(row, tree) { this.leave({ go: { on: tree.on, path: tree.path, branch: row.branch, headRepo: row.headRepo } }); }
-  openWorktree(row, home) { this.leave({ open: { ...home, branch: row.branch } }); }
+  openWorktree(row, home) { this.leave({ open: { ...home, branch: row.branch, headRepo: row.headRepo } }); }
 
   // ---- the lines
 

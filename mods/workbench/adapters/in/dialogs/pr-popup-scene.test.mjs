@@ -1338,7 +1338,7 @@ async function openedWork(folders, front, ...nodes) {
       return overlays.map(({ kind, props }) => [kind, props.view, props.root, props.on, props.pr, props.source, props.owner === block.bus.id, props.who]);
     };
   };
-  const dialog = (root, on) => [["dialog", "worktree", root, on, { branch: "fix/2", remote: "origin" }, null, true, "prs.host"]];
+  const dialog = (root, on) => [["dialog", "worktree", root, on, { branch: "fix/2", remote: "origin", headRepo: "octo-org/shop" }, null, true, "prs.host"]];
   assert.deepEqual(await (await openIt(null))(), dialog(seven, null), "this computer's before another machine's");
   assert.deepEqual(await (await openIt("far/a"))(), dialog(other, "far"), "the focused one before this computer's");
   const go = await openIt("b");

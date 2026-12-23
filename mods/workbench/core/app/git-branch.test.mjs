@@ -537,6 +537,29 @@ if (ask(tmp, ["init", "-q", "--object-format=sha256", `${tmp}/sha256`]) !== null
   assert.equal(ask(one, ["rev-parse", "refs/remotes/origin/rewritten"]), second);
   assert.equal(raw(one, ["rev-parse", "main"]), main);
 
+  // A remote set to fetch right into the local branches: the one here, ahead of the remote's, stays.
+  const direct = `${tmp}/direct`;
+  raw(tmp, ["clone", "-q", origin, direct]);
+  raw(direct, ["checkout", "-q", "feature/login"]);
+  const ahead = commit(direct, "login.txt", "ahead");
+  raw(direct, ["checkout", "-q", "main"]);
+  raw(direct, ["config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"]);
+  raw(direct, ["update-ref", "-d", "refs/remotes/origin/feature/login"]);
+  const kept = await fetchBranch(git, direct, { remote: "origin", branch: "feature/login" });
+  assert.equal(kept.ok, true, kept.err);
+  assert.deepEqual(["refs/heads/feature/login", "refs/remotes/origin/feature/login"].map((ref) => ask(direct, ["rev-parse", ref])), [ahead, f1]);
+
+  // Asked for a repository's branch, a remote whose address is another one now is left alone.
+  const before = raw(one, ["for-each-ref"]);
+  for (const address of [origin, "https://github.com/octo-org/other.git", "https://example.com/octo-org/demo.git"]) {
+    raw(one, ["remote", "set-url", "origin", address]);
+    const other = await fetchBranch(git, one, { remote: "origin", branch: "hotfix/crash", repo: "octo-org/demo" });
+    assert.deepEqual([other.ok, other.code, other.msg?.key], [false, -1, "worktree.remoteMoved"], address);
+    assert.equal(translator("en")(other.msg.key, other.msg.args), other.err);
+  }
+  raw(one, ["remote", "set-url", "origin", origin]);
+  assert.equal(raw(one, ["for-each-ref"]), before);
+
   // The remote answers and has no such branch: told apart from a remote that can't be reached.
   raw(other, ["push", "-q", "origin", "--delete", "rewritten"]);
   raw(other, ["checkout", "-q", "main"]);

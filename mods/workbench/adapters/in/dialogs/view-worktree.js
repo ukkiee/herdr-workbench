@@ -18,8 +18,8 @@
 // New branch is on with the name, and the branch made tracks the remote one while it keeps that
 // name. Esc closes the dialog while it fetches; the fetch goes on and opens nothing.
 //
-// props: { view: "worktree", root, on, source: { name, scope } | null, pr: { branch, remote } | null,
-// owner, lang, who, overlay }.
+// props: { view: "worktree", root, on, source: { name, scope } | null, pr: { branch, remote, headRepo } |
+// null, owner, lang, who, overlay }.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -42,19 +42,21 @@ export function openNewWorktree(host, repo, source, who = "ui.logPanel") {
   openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: from, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 300 });
 }
 
-// openPrWorktree(host, repo, pr, who): Open as Worktree… on a pull request. pr: { branch, remote },
-// the PR's head branch and the repository's remote that is the PR's head repository; the rest
-// as openNewWorktree takes it. Nothing while another write runs, or without both names.
+// openPrWorktree(host, repo, pr, who): Open as Worktree… on a pull request. pr: { branch, remote,
+// headRepo }, the PR's head branch, its head repository ("owner/name") and the repository's remote that
+// is it; the rest as openNewWorktree takes it. Nothing while another write runs, or without all
+// three names.
 export function openPrWorktree(host, repo, pr, who = "ui.logPanel") {
-  if (!repo || !pr?.branch || !pr.remote || writeBlock(host, repo)) return;
-  openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: null, pr: { branch: pr.branch, remote: pr.remote }, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 340 });
+  if (!repo || !pr?.branch || !pr.remote || !pr.headRepo || writeBlock(host, repo)) return;
+  openDialog("worktree", { root: repo.root, on: repo.on ?? null, source: null, pr: { branch: pr.branch, remote: pr.remote, headRepo: pr.headRepo }, owner: host.bus.id, lang: host.lang, who }, { width: 520, height: 420 });
 }
 
-// The opener's side of "worktree-fetch" { remote, branch } (serve-actions.js), under the lock.
-// A remote without that branch is told in our words; any other failure as every fetch's is
+// The opener's side of "worktree-fetch" { remote, branch, headRepo } (serve-actions.js), under the lock.
+// A remote whose address isn't headRepo by then fetches nothing: the dialog was opened on an earlier
+// read. A request that names none is refused the same way. A remote without that branch is told in our words; any other failure as every fetch's is
 // (git-remote.js remoteFailure).
 export async function runWorktreeFetch(git, root, args, panel) {
-  const r = await fetchBranch(git, root, { remote: args.remote, branch: args.branch });
+  const r = await fetchBranch(git, root, { remote: args.remote, branch: args.branch, repo: typeof args.headRepo === "string" ? args.headRepo : "" });
   return r.absent ? r : remoteFailure(panel.t, r, "fetch");
 }
 
@@ -110,7 +112,7 @@ export default class NewWorktree {
     this.owner = p.owner ?? null;
     this.who = typeof p.who === "string" ? p.who : "ui.logPanel";
     this.wanted = p.source ?? null;
-    // The pull request's { branch, remote }, or null for a dialog that starts from any branch.
+    // The pull request's { branch, remote, headRepo }, or null for a dialog that starts from any branch.
     // fetching: its branch is on the way. blocked: why there is no branch to start from, shown
     // until the dialog closes. apart: how far a local branch of its name is from it
     // (git-worktree.js sourceOnRemote).
@@ -171,9 +173,9 @@ export default class NewWorktree {
   // The pull request's branch: fetched by the opener, then read here. No other branch stands in
   // for it.
   fetch(cx) {
-    const { remote, branch } = this.pr;
+    const { remote, branch, headRepo } = this.pr;
     this.fetching = true;
-    askOwner(this, "worktree-fetch", { root: this.root, on: this.on, remote, branch }, this.who, cx, (r, cx) => {
+    askOwner(this, "worktree-fetch", { root: this.root, on: this.on, remote, branch, headRepo }, this.who, cx, (r, cx) => {
       if (!r.ok) { this.fetching = false; this.blocked = failureOf(this.t, r, "ui.gitFailed"); return; }
       cx.spawn(async (cx) => {
         const at = await sourceOnRemote(makeGit(exec, this.on, { wait: this.wait }), this.root, { remote, branch });

@@ -182,10 +182,10 @@ export class PrButton {
 
   // The New Worktree dialog for a pull request's branch, which no worktree has. It doesn't open while
   // git writes there.
-  openWorktree({ root, on, branch, remote }) {
+  openWorktree({ root, on, branch, remote, headRepo }) {
     const { host } = this, blocked = writeBlock(host, { root, on });
     if (blocked) notify({ title: host.t("prs.worktreeFailed"), body: blocked, level: "warning" }, host.t);
-    else openPrWorktree(host, { root, on }, { branch, remote }, this.who);
+    else openPrWorktree(host, { root, on }, { branch, remote, headRepo }, this.who);
   }
 
   // tight: see face. The button, or an empty element when there is nothing to read with.

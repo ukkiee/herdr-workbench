@@ -1,13 +1,14 @@
 // bun worktree-pr-scene.test.mjs: the New Worktree dialog opened for a pull request
 // (view-worktree.js openPrWorktree). The dialog asks its opener for the fetch and the worktree
 // over a stand-in bus, and the opener serves both with serve-actions.js on a real repository whose
-// remote is a local bare one (git runs; Herdr's modules are stood in). What the dialog draws,
+// remote has a github.com address that git's ssh finds in a local bare one (git runs; Herdr's modules
+// are stood in). What the dialog draws,
 // what it may send and what git holds afterwards are checked.
 import "../../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +21,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const MOD = join(here, "../../..");
 const base = realpathSync(tempDir("git-tools-worktree-pr-"));
 
-const env = { ...process.env, LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ASKPASS: "", SSH_ASKPASS: "" };
+// github.com over ssh, as git runs it: `<this> git@github.com "git-upload-pack 'octo-org/name.git'"` runs
+// on the bare repository of that path here, so nothing leaves this computer.
+const HOSTED = join(base, "hosted"), SSH = join(base, "ssh.sh");
+mkdirSync(HOSTED);
+writeFileSync(SSH, `#!/bin/sh\ncd '${HOSTED}' && eval "git \${2#git-}"\n`);
+chmodSync(SSH, 0o755);
+const env = { ...process.env, LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ASKPASS: "", SSH_ASKPASS: "", GIT_SSH_COMMAND: SSH, GIT_SSH_VARIANT: "simple" };
 const exec = (cmd, args = [], { cwd } = {}) => new Promise((resolve, reject) => {
   execFile(cmd, args, { cwd, env }, (err, stdout, stderr) => {
     if (err && typeof err.code !== "number") return reject(err);
@@ -152,22 +159,21 @@ const find = (view, id) => { let at = null; walk(treeOf(view), (n) => { if (n.id
 const click = (view, id) => find(view, id)?.click?.({ position: { x: 0, y: 0 } }, cx);
 const EVENT = { position: { x: 0, y: 0 } }, CX = new Proxy({}, { get: (_t, k) => (k === "stop_propagation" ? () => {} : cx[k]) });
 
-// A repository on main, and a bare origin that also has topic, two commits ahead of main, which
-// the repository hasn't fetched.
+// A repository on main, and a bare origin, octo-org/<name> on github.com, that also has topic, two
+// commits ahead of main, which the repository hasn't fetched. pr: that topic's pull request.
 const setup = (name) => {
-  const remote = join(base, name + "-remote.git"), seed = join(base, name + "-seed"), root = join(base, name);
+  const remote = join(HOSTED, "octo-org", name + ".git"), seed = join(base, name + "-seed"), root = join(base, name);
   mkdirSync(seed);
   git(seed, "init", "-q", "-b", "main");
   const commit = (dir, text) => { writeFileSync(join(dir, "a"), text); git(dir, "add", "a"); git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", text); };
   commit(seed, "one");
   git(base, "clone", "-q", "--bare", seed, remote);
-  git(base, "clone", "-q", remote, root);
+  git(base, "clone", "-q", `git@github.com:octo-org/${name}.git`, root);
   git(seed, "checkout", "-q", "-b", "topic");
   commit(seed, "two"); commit(seed, "three");
   git(seed, "push", "-q", remote, "topic");
-  return { root, remote, seed, commit };
+  return { root, remote, seed, commit, pr: { branch: "topic", remote: "origin", headRepo: `octo-org/${name}` } };
 };
-const PR = { branch: "topic", remote: "origin" };
 const suggested = (name) => join(base, "home/.herdr/worktrees", name, "topic");
 const PUSHES = "A push from this worktree goes to the pull request.";
 
@@ -175,9 +181,9 @@ const PUSHES = "A push from this worktree goes to the pull request.";
 // on with the PR's branch, says where a push goes, and makes the worktree on a branch that
 // tracks the PR's.
 {
-  const { root } = setup("fresh");
+  const { root, pr } = setup("fresh");
   const on = opener(root, { hold: true });
-  const view = open(on, PR, root);
+  const view = open(on, { ...pr, headRepo: "Octo-Org/Fresh" }, root);
   assert.match(textOf(view), /Fetching 'origin\/topic'…/);
   view.pathInput.type(join(base, "too-early"));
   click(view, "worktree-ok"); view.ok(cx);
@@ -213,9 +219,9 @@ const PUSHES = "A push from this worktree goes to the pull request.";
 
 // The same with the name changed: a branch of that name, tracking nothing.
 {
-  const { root } = setup("renamed");
+  const { root, pr } = setup("renamed");
   const on = opener(root);
-  const view = open(on, PR, root);
+  const view = open(on, pr, root);
   await settle();
   view.branchInput.type("mine");
   view.pathInput.type(join(base, "renamed-wt"));
@@ -230,12 +236,12 @@ const PUSHES = "A push from this worktree goes to the pull request.";
 // among the branches. The reason stays while the person edits, no other branch takes its place
 // and nothing can be sent.
 {
-  const { root } = setup("missing");
-  git(root, "remote", "add", "dead", join(base, "no-such-remote.git"));
+  const { root, pr: topic } = setup("missing");
+  git(root, "remote", "add", "dead", "ssh://git@github.com/octo-org/missing.git");
   for (const [pr, answers, said] of [
-    [{ branch: "deleted", remote: "origin" }, {}, /The remote 'origin' has no branch 'deleted'\./],
-    [{ branch: "topic", remote: "dead" }, {}, /no-such-remote/],
-    [PR, { "worktree-fetch": { ok: true, err: "" } }, /'origin\/topic' isn't among the repository's branches/],
+    [{ ...topic, branch: "deleted" }, {}, /The remote 'origin' has no branch 'deleted'\./],
+    [{ ...topic, remote: "dead" }, {}, /'\/octo-org\/missing\.git' does not appear to be a git repository/],
+    [topic, { "worktree-fetch": { ok: true, err: "" } }, /'origin\/topic' isn't among the repository's branches/],
   ]) {
     const on = opener(root, { answers });
     const view = open(on, pr, root);
@@ -255,14 +261,14 @@ const PUSHES = "A push from this worktree goes to the pull request.";
 // A local branch of that name: that one is the source, left where it is, with how far it is from
 // the PR's, and the warning when another worktree has it.
 {
-  const { root, commit } = setup("own");
+  const { root, commit, pr } = setup("own");
   git(root, "fetch", "-q", "origin", "topic");
   const elsewhere = join(base, "own-elsewhere");
   git(root, "worktree", "add", "-q", "-b", "topic", elsewhere, "FETCH_HEAD~1");
   commit(elsewhere, "mine");
   const tip = git(root, "rev-parse", "topic");
   const on = opener(root);
-  const view = open(on, PR, root);
+  const view = open(on, pr, root);
   await settle();
   assert.deepEqual([view.source.name, view.source.scope, view.makeBranch, view.pathInput.value()], ["topic", "local", false, suggested("own")]);
   assert.match(textOf(view), /Your 'topic' is 1 ahead of and 1 behind 'origin\/topic'\. It stays where it is\./);
@@ -276,7 +282,7 @@ const PUSHES = "A push from this worktree goes to the pull request.";
   // Free again and at the PR's commit: no line, and the worktree is on that branch.
   git(root, "worktree", "remove", "--force", elsewhere);
   git(root, "branch", "-q", "-f", "topic", "refs/remotes/origin/topic");
-  const same = open(on, PR, root);
+  const same = open(on, pr, root);
   await settle();
   assert.doesNotMatch(textOf(same), /ahead|behind|another worktree/);
   click(same, "worktree-ok");
@@ -285,22 +291,39 @@ const PUSHES = "A push from this worktree goes to the pull request.";
   closed.length = 0; ran.length = 0;
 }
 
+// The remote's address became another repository's since the popup read it, one with a branch of the
+// same name: nothing is fetched, nothing can be sent, and the person is told.
+{
+  const { root, pr } = setup("readdressed");
+  setup("another");
+  const on = opener(root, { hold: true });
+  const view = open(on, pr, root);
+  git(root, "remote", "set-url", "origin", "git@github.com:octo-org/another.git");
+  on.serve();
+  await settle();
+  assert.match(textOf(view), /The remote 'origin' is no longer octo-org\/readdressed, so nothing was fetched\./);
+  assert.equal(ask(root, "rev-parse", "--verify", "refs/remotes/origin/topic"), null);
+  view.pathInput.type(join(base, "never"));
+  click(view, "worktree-ok"); view.ok(cx);
+  assert.deepEqual([view.source, on.asked.length, on.locks.holder()], [null, 1, null]);
+}
+
 // Esc while it fetches closes the dialog; the fetch ends, nothing opens, and the answer that
 // comes to the closed dialog does no harm. Nor does one it was reading the branches for.
 {
-  const { root } = setup("escaped");
+  const { root, remote, pr } = setup("escaped");
   const on = opener(root, { hold: true });
-  const view = open(on, PR, root);
+  const view = open(on, pr, root);
   treeOf(view).key({ key: "escape" }, CX);
   assert.deepEqual(closed.splice(0), ["dialog"]);
   shut(view);
   on.serve();
   await settle();
-  assert.equal(git(root, "rev-parse", "refs/remotes/origin/topic"), git(join(base, "escaped-remote.git"), "rev-parse", "topic"));
+  assert.equal(git(root, "rev-parse", "refs/remotes/origin/topic"), git(remote, "rev-parse", "topic"));
   assert.deepEqual([opened.length, ran.length, view.source], [1, 0, null]);
   textOf(view);
 
-  const late = open(opener(root, { answers: { "worktree-fetch": { ok: true, err: "" } } }), PR, root);
+  const late = open(opener(root, { answers: { "worktree-fetch": { ok: true, err: "" } } }), pr, root);
   await Promise.resolve(); await Promise.resolve();
   shut(late);
   await settle();
@@ -310,13 +333,13 @@ const PUSHES = "A push from this worktree goes to the pull request.";
 
 // Another write on the repository, or a name missing: no dialog.
 {
-  const { root } = setup("busy");
+  const { root, pr } = setup("busy");
   const on = opener(root);
   opened.length = 0;
-  openPrWorktree(on.panel, { root, on: null }, { branch: "topic" });
-  openPrWorktree(on.panel, null, PR);
+  for (const part of ["branch", "remote", "headRepo"]) openPrWorktree(on.panel, { root, on: null }, { ...pr, [part]: null });
+  openPrWorktree(on.panel, null, pr);
   on.locks.take({ root }, "Committing…", { key: "commit.committing" });
-  openPrWorktree(on.panel, { root, on: null }, PR);
+  openPrWorktree(on.panel, { root, on: null }, pr);
   assert.equal(opened.length, 0);
 }
 
