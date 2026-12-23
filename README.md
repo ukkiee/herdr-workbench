@@ -398,7 +398,8 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - A row shows one reason, the checks and how long ago it changed. With more than one account,
     your own pull requests show which login they are from, and the header's account menu narrows the
     popup to one login. The button's number always counts every account.
-  - A row whose branch is checked out in a repository your spaces have a terminal in says where:
+  - A row whose branch is checked out in a repository your spaces have a terminal in, or the one the
+    VCS widget follows, says where:
     **Current branch** for the one the VCS widget shows, else the name of the worktree's folder. Its
     tooltip has the whole path and the machine.
   - **Go to Work**, the button left of … and in the row's menu, takes you to that worktree: to a
@@ -1650,7 +1651,7 @@ no file is open.
     When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine your
     spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`,
     `git symbolic-ref`, `git remote -v`, `git config --get-regexp` and `git worktree list` in the
-    terminals' folders. Go to Work runs it once
+    terminals' folders and the one the VCS widget follows. Go to Work runs it once
     more on the worktree's machine.
     Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
