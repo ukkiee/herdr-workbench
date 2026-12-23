@@ -196,7 +196,7 @@ export class PrButton {
     this.drawn = JSON.stringify(face);
     if (!face) return div().id("pr-button-none");
     return h_flex().id("git-pr-button").h(b.height).px(b.pad).gap(b.gap).flex_none().items_center().rounded(b.rounded).text_size(b.text)
-      .text_color(open ? t.foreground : t.muted).when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .text_color(t.foreground).when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
       // With no number to dim, the button itself says that the read failed.
       .when(face.dim && !face.count, (el) => el.opacity(DIM))
       .map((el) => tip(el, face.tip, "git-pr-button"))

@@ -281,8 +281,8 @@ the tab bar does.
 
 **PR button** (block `git-pr-button`, macOS, between the VCS widget and the Git button; elsewhere
 right of the VCS widget in the Commit list's toolbar): one button of the Git button's size on the
-same `chrome` band, the `git-pull-request` icon, `PR` and, in semibold `accent`, how many open
-pull requests are the person's turn. No number for none, and only `PR` until the first read and the
+same `chrome` band, the `git-pull-request` icon and `PR` in `foreground` and, in semibold `accent`, how many open
+pull requests are the person's turn. While its popup is open only the background changes, to `selected`. No number for none, and only `PR` until the first read and the
 settings file have answered (or the file couldn't be read three times). The block starts at 76px, then is as wide as the button plus 2px each
 side. In a window under 900px wide (at Herdr's zoom) the icon and the number stay. So they do in a
 toolbar where the word would take from the VCS widget's widest, the search box's least width or the
@@ -9459,7 +9459,8 @@ signed in to two accounts on github.com that have open pull requests. Keep the a
    the strip above the button moves the window. Switch to `main` and back: the number is there
    within 60 seconds.
 2. Press it: the popup opens right under it, inside the window, with rows at once. The number is
-   `Your turn`'s. Press the button again: it only closes.
+   `Your turn`'s. The icon and `PR` are as bright as the branch's name in the VCS widget beside them, before the press and
+   while the popup is open. Press the button again: it only closes.
 3. Point at rows one after another: the … button comes and goes and no title moves. The tooltip
    holds the whole title.
 4. Right-click a row near the popup's right and bottom edges, and press … on the last row: the menu
