@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   PR_POPUP, NO_LIST, takePrList, isFolded, hidePr, showPr, showChanged, foldAs, pickAccount,
-  reasonText, REASON_COLORS, ageOf, rowTip, treeLabel, rowPlaces, isNarrow, NARROW, prFace, faceWidth, insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot,
+  reasonText, REASON_COLORS, ageOf, teamLabels, rowTip, treeLabel, rowPlaces, isNarrow, NARROW, prFace, faceWidth, insteadOf, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot,
 } from "./pr-rows.js";
 import { translator } from "../../../core/i18n/i18n.js";
 
@@ -12,7 +12,7 @@ const NOW = Date.parse("2026-05-20T12:00:00Z");
 const row = (n, rest = {}) => ({
   url: `https://github.com/octo-org/paper/pull/${n}`, number: n, repo: "octo-org/paper", title: `Change ${n}`, branch: `fix/${n}`, base: "main",
   fork: false, draft: false, mine: true, login: "octo-home", logins: ["octo-home"], author: { login: "octo-home", bot: false },
-  reason: { id: "ready" }, tone: "good", ci: "pass", updatedAt: "2026-05-20T11:48:00Z", ...rest,
+  reason: { id: "ready" }, tone: "good", ci: "pass", updatedAt: "2026-05-20T11:48:00Z", teams: [], ...rest,
 });
 const group = (id, rows = [], quiet = []) => ({ id, rows, quiet, count: rows.length + quiet.length });
 const model = (groups = {}, rest = {}) => ({
@@ -20,6 +20,13 @@ const model = (groups = {}, rest = {}) => ({
   accounts: [{ login: "octo-home", count: 3, failed: null }, { login: "octo-work", count: 2, failed: null }],
   groups: ["turn", "waiting", "draft", "team", "bot"].map((id) => groups[id] ?? group(id)), over: [], partial: false, hidden: [], ...rest,
 });
+const team = (key, name) => ({ key, name });
+// A model with a group for each of `teams` ([team, rows, quiet?]) where prModel puts them.
+const divided = (teams, groups = {}, rest = {}) => {
+  const one = model(groups, rest), at = one.groups.findIndex((group) => group.id === "team");
+  one.groups.splice(at, 0, ...teams.map(([team, rows, quiet]) => ({ ...group(`team:${team.key}`, rows, quiet), team })));
+  return one;
+};
 const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
 
 // The settings value: a part of another shape is the starting one, the others stay.
@@ -34,6 +41,8 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
 {
   assert.deepEqual(["turn", "waiting", "draft", "team", "bot", "team-quiet", "hidden"].map((id) => isFolded({}, id)), [false, false, false, true, true, true, true]);
   assert.deepEqual([isFolded({ team: false }, "team"), isFolded({ turn: true }, "turn")], [false, true]);
+  // A team's group too, each by itself.
+  assert.deepEqual([isFolded({}, "team:octo-org/shop"), isFolded({ "team:octo-org/shop": false }, "team:octo-org/shop"), isFolded({ "team:octo-org/shop": false, team: false }, "team:octo-org/pay")], [true, false, true]);
 }
 
 // Each change made twice gives what it gives once, and leaves the rest.
@@ -74,6 +83,25 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   assert.equal(rowTip(row(7), en), "Change 7 · octo-org/paper #7 · octo-home · fix/7 → main");
   assert.equal(rowTip(row(7, { mine: false, author: { login: "mona", bot: false }, logins: ["octo-home", "octo-work"] }), en),
     "Change 7 · octo-org/paper #7 · @mona · fix/7 → main · for octo-home, octo-work");
+}
+
+// A team's name in words: "team" follows it but where it ends so already, in either language. Two that would
+// read the same are told apart by their organization, both of them.
+{
+  const said = (t, ...teams) => [...teamLabels(teams, t).values()];
+  const named = (...names) => names.map((name, i) => team(`octo-org/t${i}`, name));
+  assert.deepEqual(said(ko, ...named("디자인", "플랫폼 팀", "결제팀", "Core Team", "infra TEAM", "Shop")), ["디자인 팀", "플랫폼 팀", "결제팀", "Core Team", "infra TEAM", "Shop 팀"]);
+  assert.deepEqual(said(en, ...named("디자인", "플랫폼 팀", "Core Team", "Shop", "$& {name}")), ["디자인 team", "플랫폼 팀", "Core Team", "Shop team", "$& {name} team"]);
+  assert.deepEqual(said(en, team("octo-org/shop", "Shop"), team("octo-org/pay", "Pay"), team("octo-corp/shop", "Shop")), ["octo-org/shop", "Pay team", "octo-corp/shop"]);
+  assert.deepEqual(said(ko, team("octo-org/a", "디자인"), team("octo-corp/b", "디자인 팀")), ["octo-org/a", "octo-corp/b"], "the same once in words");
+}
+
+// A row's tooltip names every team of the user's that it asks.
+{
+  const asks = row(7, { mine: false, author: { login: "mona", bot: false }, teams: [team("octo-org/pay", "Payments"), team("octo-org/shop", "Shop")] });
+  assert.equal(rowTip(asks, en), "Change 7 · octo-org/paper #7 · @mona · fix/7 → main · for octo-home · Your teams: Payments team, Shop team");
+  assert.equal(rowTip({ ...asks, teams: asks.teams.slice(1) }, en), "Change 7 · octo-org/paper #7 · @mona · fix/7 → main · for octo-home · Your team: Shop team");
+  assert.ok(rowTip(asks, ko).endsWith(" · 내 팀: Payments 팀, Shop 팀"));
 }
 
 // The worktree a row's branch is checked out in: the followed one says so, another one its folder's name.
@@ -157,6 +185,40 @@ assert.deepEqual([isNarrow(NARROW - 1, 1), isNarrow(NARROW, 1), isNarrow(NARROW,
   assert.deepEqual(keys(open), ["group:turn", "empty:turn", "group:waiting", "group:team", "pr:3", "fold:team-quiet"]);
   assert.equal(open[3].side, "");
   assert.deepEqual(keys(prLines(some, { folded: { team: false, waiting: true, "team-quiet": false }, t: ko })).slice(-3), ["fold:team-quiet", "pr:4", "pr:5"]);
+}
+
+// Each team's requests are a group under its name, folded by itself, its quiet ones once more inside; those of
+// no known team keep theirs after them.
+{
+  const shop = team("octo-org/shop", "Shop"), long = team("octo-org/shop-quiet", "Shop-quiet");
+  const some = divided([[shop, [row(1)], [row(2)]], [long, [row(3)]]], { team: group("team", [row(4)]) });
+  const shut = prLines(some, { folded: { turn: true }, t: ko });
+  assert.deepEqual(keys(shut), ["group:turn", "group:team:octo-org/shop", "group:team:octo-org/shop-quiet", "group:team"]);
+  assert.deepEqual(shut.slice(1).map((line) => [line.label, line.count, line.side, line.open]), [["Shop 팀", "2", "14일 넘게 갱신 없음 · 1개", false], ["Shop-quiet 팀", "1", "", false], ["팀 요청", "1", "", false]]);
+  const open = prLines(some, { folded: { turn: true, [shut[1].id]: false }, t: en });
+  assert.deepEqual(open.map((line) => line.kind), ["group", "group", "pr", "fold", "group", "group"]);
+  assert.equal(open[3].open, false, "the quiet ones start shut");
+  // What is quiet of one team folds apart from another team's group, whatever the two are called.
+  const quiet = prLines(some, { folded: { turn: true, [shut[1].id]: false, [open[3].id]: false }, t: en });
+  assert.deepEqual(quiet.map((line) => [line.kind, line.open]), [["group", false], ["group", true], ["pr", undefined], ["fold", true], ["pr", undefined], ["group", false], ["group", false]]);
+  // Two shown with one name are both told by their organization.
+  const twins = prLines(divided([[team("octo-corp/shop", "Shop"), [row(1)]], [shop, [row(2)]]]), { folded: {}, t: en });
+  assert.deepEqual(twins.slice(-2).map((line) => line.label), ["octo-corp/shop", "octo-org/shop"]);
+  // While an account shown wasn't asked for its requests, the numbers aren't known.
+  const partial = prLines(divided([[shop, [row(1)], [row(2)]]], { turn: group("turn", [row(9)]) }, { partial: true }), { folded: {}, t: en });
+  assert.deepEqual(partial.filter((line) => line.kind === "group").map((line) => [line.label, line.count, line.side]), [["Your turn", "1", ""], ["Shop team", "", ""], ["Team requests", "", ""], ["Bots", "", ""]]);
+}
+
+// Why the teams couldn't be read is on the header of the requests they leave without one; a team's own header has
+// its whole name, which the header may cut.
+{
+  const failed = [{ login: "octo-home", detail: "no scope" }, { login: "octo-work", detail: "HTTP 502" }];
+  const tipOf = (one, t, label) => prLines(one, { folded: {}, t }).find((line) => line.label === label).tip;
+  const some = divided([[team("octo-org/shop", "Shop"), [row(1)]]], { team: { ...group("team", [row(4)]), failed } });
+  assert.equal(tipOf(some, en, "Team requests"), "Couldn't read the teams of octo-home: no scope · Couldn't read the teams of octo-work: HTTP 502");
+  assert.equal(tipOf(some, ko, "팀 요청"), "octo-home 계정의 팀을 읽지 못했습니다: no scope · octo-work 계정의 팀을 읽지 못했습니다: HTTP 502");
+  assert.deepEqual([tipOf(some, en, "Shop team"), tipOf(some, en, "Your turn")], ["Shop team", ""]);
+  assert.equal(tipOf(divided([], { team: { ...group("team", [row(4)]), failed: [] } }), en, "Team requests"), "");
 }
 
 // An account shown couldn't be read: a turn of none isn't known, so none is claimed, also past a

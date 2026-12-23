@@ -4,7 +4,7 @@
 // Pure: no `herdr`, tested by pr-rows.test.mjs.
 
 import { textWidth, GIT_BUTTON } from "./ui-size.js";
-import { prSearch } from "../../../core/domain/pr-list.js";
+import { prSearch, teamGroup } from "../../../core/domain/pr-list.js";
 import { treesByBranch, worktreeOf, homeOf } from "../../../core/domain/pr-worktree.js";
 
 // The popup's size as openOverlay is given it, px, and its parts' heights: the header, the line
@@ -39,9 +39,12 @@ export const takePrList = (value) => ({
 });
 
 // The folds shut until the person opens them. A group's quiet part and the hidden pull requests
-// fold like a group, under ids of their own.
+// fold like a group, under ids of their own. A team's quiet part has its mark before the team's key: after
+// it, it would be the id of another team's group ("shop-quiet").
 const SHUT = new Set(["team", "bot", "team-quiet", "bot-quiet", "hidden"]);
-export const isFolded = (folded, id) => (Object.hasOwn(folded, id) ? folded[id] : SHUT.has(id));
+const TEAM = teamGroup(""), TEAM_QUIET = "team-quiet:";
+const quietFold = (id) => (id.startsWith(TEAM) ? TEAM_QUIET + id.slice(TEAM.length) : `${id}-quiet`);
+export const isFolded = (folded, id) => (Object.hasOwn(folded, id) ? folded[id] : SHUT.has(id) || id.startsWith(TEAM) || id.startsWith(TEAM_QUIET));
 
 // Changes to what the popup remembers, each (list) → list. One is made again on what the file
 // holds when it is saved, so doing it twice gives what doing it once does.
@@ -80,6 +83,14 @@ export function ageOf(updatedAt, now, t) {
 // sign-in failed says what to do: reading it again alone changes nothing.
 export const failedText = (accounts, t) => accounts.filter((one) => one.failed !== null).map((one) => t(one.signIn ? "prs.accountSignIn" : "prs.accountFailed", { login: one.login, detail: one.failed })).join(" · ");
 
+// teamLabels(teams, t) → a Map by key of what each team ({ key, name }) shown together is called: its name
+// followed by "team", unless it ends so already, or for two that would read the same, each one's key.
+export function teamLabels(teams, t) {
+  const labels = new Map(teams.map(({ key, name }) => [key, /(?:팀|team)$/i.test(name) ? name : t("prs.teamName", { name })]));
+  const said = [...labels.values()];
+  return new Map([...labels].map(([key, label]) => [key, said.indexOf(label) === said.lastIndexOf(label) ? label : key]));
+}
+
 // treeLabel(tree, t) → what a row says of the worktree its branch is checked out in (pr-worktree.js
 // worktreeOf): that it is the current branch, or the worktree's folder name.
 export const treeLabel = (tree, t) => (tree.current ? t("prs.current") : tree.path.split("/").filter(Boolean).at(-1) ?? tree.path);
@@ -101,12 +112,13 @@ export function rowPlaces(lines, places, before = null) {
 const PLACED_BY = ["url", "branch", "headRepo", "fork"];
 
 // rowTip(row, t, tree) → a row's tooltip: everything the row may cut, the accounts another person's
-// pull request reached, and where its branch is checked out (tree, or null).
+// pull request reached, the user's teams it asks, and where its branch is checked out (tree, or null).
 export function rowTip(row, t, tree = null) {
   const who = row.mine ? row.login : `@${row.author.login}`;
   const through = row.mine ? [] : [t("prs.through", { logins: row.logins.join(", ") })];
+  const asks = row.teams.length ? [t("prs.asks", { n: row.teams.length, names: [...teamLabels(row.teams, t).values()].join(", ") })] : [];
   const at = tree ? [t(tree.current ? "prs.currentAt" : "prs.worktreeAt", { path: tree.path, machine: tree.on ?? t("prs.here") })] : [];
-  return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through, ...at].join(" · ");
+  return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through, ...asks, ...at].join(" · ");
 }
 
 // readFailed(model, t) → why the read brought nothing: each account's reason, else the whole read's.
@@ -183,7 +195,8 @@ export function insteadOf(model, { only, reading, t }) {
 
 // prLines(model, { only, folded, whole, t }) → the popup's lines, top to bottom, each
 // { kind, key, height } and its own:
-//   "group"  { id, label, count, side, open }   a group's header. count: "" while the
+//   "group"  { id, label, count, side, open, tip }   a group's header. tip: a team's name whole, why
+//            the teams of the requests in "team" aren't known, or "". count: "" while the
 //            model's partial says the group isn't all read, "—" for a turn of none that isn't known, as
 //            an account shown couldn't be read. side: the quiet ones a shut group holds.
 //            The hidden pull requests are the last one
@@ -196,17 +209,20 @@ export function insteadOf(model, { only, reading, t }) {
 export function prLines(model, { only = null, folded, whole = null, t }) {
   const lines = [];
   const quietWords = (n) => t("prs.quiet", { n });
-  for (const { id, count, rows, quiet } of model.groups) {
-    const unread = model.partial && (id === "team" || id === "bot"), unsure = id === "turn" && count === 0 && missed(model, only);
+  const names = teamLabels(model.groups.map((group) => group.team).filter(Boolean), t);
+  for (const { id, count, rows, quiet, team, failed = [] } of model.groups) {
+    const label = team ? names.get(team.key) : t(GROUP_WORDS[id]);
+    const tip = team ? label : failed.map((one) => t("prs.teamsFailed", one)).join(" · ");
+    const unread = model.partial && (Boolean(team) || id === "team" || id === "bot"), unsure = id === "turn" && count === 0 && missed(model, only);
     if (count === 0 && id !== "turn" && !unread) continue;
     const open = !isFolded(folded, id) && !(unread && count === 0);
-    lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label: t(GROUP_WORDS[id]), count: unread ? "" : unsure ? "—" : String(count), side: !open && !unread && quiet.length ? quietWords(quiet.length) : "", open });
+    lines.push({ kind: "group", key: `group:${id}`, id, height: GROUP_H, label, tip, count: unread ? "" : unsure ? "—" : String(count), side: !open && !unread && quiet.length ? quietWords(quiet.length) : "", open });
     if (!open) continue;
     // A search past its page may hold one: nothing is claimed then.
     if (unsure || (count === 0 && !model.over.length)) lines.push({ kind: "empty", key: `empty:${id}`, height: GROUP_H, label: t(unsure ? "prs.turnUnsure" : "prs.turnEmpty") });
     for (const row of rows) lines.push(prLine(row, id, whole, t));
     if (quiet.length) {
-      const fold = `${id}-quiet`, shown = !isFolded(folded, fold);
+      const fold = quietFold(id), shown = !isFolded(folded, fold);
       lines.push({ kind: "fold", key: `fold:${fold}`, id: fold, group: id, height: GROUP_H, label: quietWords(quiet.length), open: shown });
       if (shown) for (const row of quiet) lines.push(prLine(row, fold, whole, t));
     }
@@ -214,7 +230,7 @@ export function prLines(model, { only = null, folded, whole = null, t }) {
   for (const one of model.over) lines.push({ kind: "more", key: `more:${one.login}:${one.list}`, height: GROUP_H, label: t(OVER_WORDS[one.list], { login: one.login, n: one.total }), url: pageOf(one) });
   if (model.hidden.length) {
     const shown = !isFolded(folded, "hidden");
-    lines.push({ kind: "group", key: "group:hidden", id: "hidden", height: GROUP_H, label: t("prs.hidden"), count: String(model.hidden.length), side: "", open: shown });
+    lines.push({ kind: "group", key: "group:hidden", id: "hidden", height: GROUP_H, label: t("prs.hidden"), tip: "", count: String(model.hidden.length), side: "", open: shown });
     if (shown) for (const row of model.hidden) lines.push(prLine(row, "hidden", whole, t));
   }
   return lines;

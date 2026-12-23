@@ -397,9 +397,10 @@ function lineElement(t, line, i, shown, words, does) {
     .cursor_pointer().on_click((_e, cx) => does.act(line, cx));
   if (line.kind === "more") return row.pl(INDENT).text_color(t.accent).child(div().min_w(0).truncate().child(line.label));
   const group = line.kind === "group", turn = line.id === "turn";
-  return row.pl(group ? 6 : INDENT).gap(group ? 4 : 6).when(group && !line.open, (el) => el.border_t(1).border_color(t.border))
+  return tip(row, shown.menu ? null : line.tip, `pr-line-${i}`).pl(group ? 6 : INDENT).gap(group ? 4 : 6).when(group && !line.open, (el) => el.border_t(1).border_color(t.border))
     .child(uiGlyph(line.open ? "chevron-down" : "chevron-right", { dark: darkLook(t.popover) }).text_color(t.muted))
-    .child(div().flex_none().when(group, (el) => el.font_semibold()).text_color(turn ? t.accent : group ? t.foreground : t.muted).child(line.label))
+    // A team's name may be any length: it is cut, and the number and the words at the right stay whole.
+    .child(div().min_w(0).truncate().when(group, (el) => el.font_semibold()).text_color(turn ? t.accent : group ? t.foreground : t.muted).child(line.label))
     .when(Boolean(line.count), (el) => el.child(div().id("pr-group-count").flex_none().ml(4).text_color(turn ? t.accent : t.muted).child(line.count)))
     .child(div().flex_1())
     .when(Boolean(line.side), (el) => el.child(div().flex_none().text_size(SMALL).text_color(t.muted).child(line.side)));
