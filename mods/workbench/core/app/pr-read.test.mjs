@@ -89,7 +89,7 @@ const read = (options, run = exec) => readPrs({ exec: run, now: () => now }, opt
 const node = (number, more = {}) => ({
   number, title: `change ${number}`, url: `https://github.com/octo-org/demo/pull/${number}`, isDraft: false,
   updatedAt: "2026-03-20T10:00:00Z", headRefName: "topic", headRefOid: "a".repeat(40), baseRefName: "main", isCrossRepository: false,
-  repository: { nameWithOwner: "octo-org/demo" }, author: { login: "octo-home", __typename: "User" }, reviewDecision: "APPROVED",
+  headRepository: { nameWithOwner: "octo-org/demo" }, repository: { nameWithOwner: "octo-org/demo" }, author: { login: "octo-home", __typename: "User" }, reviewDecision: "APPROVED",
   mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
   latestReviews: { nodes: [{ state: "APPROVED", author: { login: "someone" } }] },
   latestOpinionatedReviews: { nodes: [{ state: "CHANGES_REQUESTED", author: { login: "third" } }] },
@@ -110,7 +110,7 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
   assert.deepEqual(Object.keys(got.accounts[0].lists), ["mine", "direct", "assigned"]);
   assert.deepEqual(got.accounts[0].lists.mine, { total: 1, prs: [{
     url: "https://github.com/octo-org/demo/pull/1", number: 1, repo: "octo-org/demo", title: "change 1", branch: "topic", head: "a".repeat(40),
-    base: "main", fork: false, draft: false, updatedAt: "2026-03-20T10:00:00Z", author: { login: "octo-home", bot: false },
+    headRepo: "octo-org/demo", base: "main", fork: false, draft: false, updatedAt: "2026-03-20T10:00:00Z", author: { login: "octo-home", bot: false },
     review: "APPROVED", mergeable: "MERGEABLE", mergeState: "CLEAN", ci: "pass", threads: { open: 0, whole: true },
     reviews: [{ login: "someone", state: "APPROVED" }], opinions: [],
   }] });
@@ -151,6 +151,16 @@ const BAD = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', s
     "is:pr is:open reviewed-by:@me -author:@me archived:false sort:updated-desc",
   ]) assert.ok(queries()[0].includes(search), search);
   assert.equal(queries()[0].split("reviewThreads").length - 1, 1);
+}
+
+// ---- the repository a branch is in: a fork's own, and none once the fork was deleted
+{
+  const fork = { isCrossRepository: true, headRepository: { nameWithOwner: "mona/demo" } };
+  scenario({ "octo-home": ok({ mine: found([node(1, fork), node(2, { ...fork, headRepository: null })]) }), "octo-work": ok() });
+  const kept = keepPrs(null, await read());
+  assert.deepEqual(kept.accounts[0].lists.mine.prs.map((pr) => [pr.repo, pr.fork, pr.headRepo]), [["octo-org/demo", true, "mona/demo"], ["octo-org/demo", true, null]]);
+  const [turn] = prModel(kept, { hidden: {}, account: null, now }).groups;
+  assert.deepEqual(turn.rows.map((row) => row.headRepo), ["mona/demo", null], "the rows have it too");
 }
 
 // ---- no gh, no account, and failures: each its own value
