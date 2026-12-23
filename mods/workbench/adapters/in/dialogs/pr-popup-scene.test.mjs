@@ -81,6 +81,11 @@ const HOME = {
   requested: found(...Array.from({ length: 30 }, (_, i) => pr("octo-org/shop", 800 + i, "mona", 100 + i))), reviewed: found(),
 };
 const WORK = { mine: found(pr("octo-corp/checkout", 831, "octo-work", 12)), direct: found(), assigned: found(), requested: found(), reviewed: found() };
+// An account in teams ([organization, slug, name]), and those each of its requests asks: [address, teams].
+const teamsIn = (own, ...asks) => ({
+  viewer: { organizations: { nodes: own.map(([login, slug, name]) => ({ login, teams: { nodes: [{ slug, name }] } })) } },
+  requested: { nodes: asks.map(([url, teams]) => ({ url, reviewRequests: { nodes: teams.map(([login, slug, name]) => ({ requestedReviewer: { __typename: "Team", slug, name, organization: { login } } })) } })) },
+});
 
 let gh;
 const ran = [];
@@ -103,6 +108,11 @@ async function exec(command, args, options = {}) {
   if (gh.missing) return { code: 127, stdout: "", stderr: "" };
   const { hold } = gh;
   if (rest[0] === "auth") return { code: 0, stdout: JSON.stringify({ hosts: { "github.com": Object.keys(gh.accounts).map((one, i) => ({ login: one, active: i === 0 })) } }), stderr: "" };
+  // The question about an account's teams, apart from its pull requests.
+  if (rest.at(-1).includes("viewer {")) {
+    const teams = gh.teams[login] ?? teamsIn([]);
+    return typeof teams === "string" ? { code: 1, stdout: "", stderr: teams } : { code: 0, stdout: JSON.stringify({ data: teams }), stderr: "" };
+  }
   const query = rest.at(-1), lists = gh.accounts[login], names = ["mine", "direct", "assigned", "requested", "reviewed"].filter((name) => query.includes(`${name}: search`));
   gh.asked.push([login, names.length]);
   // Answers later, or never, when a check holds it; what it answers is decided now.
@@ -122,7 +132,7 @@ let herdrNow = EMPTY;
 let SETTINGS = {};
 // What the settings file's next reads and writes do first: a check makes them fail or wait.
 let reading = () => {}, writing = () => {};
-const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
+const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, teams: {}, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
 reset();
 let overlays = [], closed = [], resized = [], noted = [], refused = null;
 let busyAt = null; // the root of the repository another copy's git write runs in

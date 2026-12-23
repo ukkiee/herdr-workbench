@@ -7,7 +7,7 @@
 // milliseconds; at: when the answers came; full: team requests and reviewed ones too):
 //   { kind: "noGh", at } | { kind: "signedOut", at } | { kind: "failed", detail, at }
 //   { kind: "read", full, at, accounts }
-//     accounts: [{ login, ok: true, lists } | { login, ok: false, detail, signIn? }]
+//     accounts: [{ login, ok: true, lists, teams? } | { login, ok: false, detail, signIn?, teams? }]
 //     signIn: there only when the account's sign-in is what failed (true): GitHub answered 401, or
 //     gh has no token of it.
 //     lists: { mine, direct, assigned, requested?, reviewed? }, each { total, prs, partial? }
@@ -18,6 +18,11 @@
 //       ci: "pass" | "fail" | "pending" | "none" | null (not read),
 //       threads: { open, whole } | null, reviews: [{ login, state }] (both the user's own only),
 //       opinions: [{ login, state }] (other people's only) }
+//     teams: there only in a full read, and its failure is none of the account's:
+//       { ok: true, mine: { list, partial? }, asked: { list, partial? } } | { ok: false, detail }
+//       mine: the account's own teams; asked: the teams each pull request of `requested` asks,
+//       { [url]: teams }. A team: { key: "<organization>/<slug>", name }. partial: there only when
+//       some of that half is missing: why, in one line.
 
 import { PR_LISTS, PR_PAGE, prSearch } from "../domain/pr-list.js";
 import { HOST, NO_GH, NO_TOKEN, firstLine, gh, accountsOf } from "./github.js";
@@ -46,6 +51,11 @@ const OTHER_FIELDS = `latestOpinionatedReviews${REVIEWS}`;
 const searchFor = (name) => `${name}: search(query: ${JSON.stringify(prSearch(name, "@me"))}, type: ISSUE, first: ${PR_PAGE}) ` +
   `{ issueCount nodes { ... on PullRequest { ${FIELDS} ${name === "mine" ? OWN_FIELDS : OTHER_FIELDS} } } }`;
 const queryFor = (names) => `query { ${names.map(searchFor).join(" ")} }`;
+// The account's teams, and those each request of its `requested` search asks. A question of its own:
+// GitHub may refuse all of a query that asks for teams to a token that can't read them.
+const teamsQuery = (login) => `query { viewer { organizations(first: 100) { nodes { login teams(first: 100, userLogins: [${JSON.stringify(login)}]) { nodes { slug name } } } } } ` +
+  `requested: search(query: ${JSON.stringify(prSearch("requested", "@me"))}, type: ISSUE, first: ${PR_PAGE}) { nodes { ... on PullRequest { url ` +
+  "reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on Team { slug name organization { login } } } } } } } } }";
 
 const CI = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "pending", EXPECTED: "pending" };
 function ciOf(node) {
@@ -94,9 +104,15 @@ function prOf(node, own, noChecks) {
 
 const wordsOf = (error) => firstLine(error.message ?? "GraphQL error");
 
+// Why the part of an answer under `name`, one of the `names` asked for, isn't whole, or null: an error
+// that names it or names none, else `said` (what gh said without errors in the answer).
+function lacking(name, names, errors, said) {
+  const error = errors.find((one) => one.path?.[0] === name || !names.includes(one.path?.[0]));
+  return error ? wordsOf(error) : said;
+}
+
 // The lists of an answer's data, or null when a search asked for is missing. A search is partial by
-// an error that names it or names none, else by `said` (what gh said without errors in the
-// answer), else by nodes that couldn't be read (null for a repository the token may not see).
+// what `lacking` says, else by nodes that couldn't be read (null for a repository the token may not see).
 function listsOf(data, names, errors, said) {
   // Checks GitHub answered an error for read as none otherwise: `search.index` of each.
   const noChecks = new Set(errors.filter((one) => one.path?.includes?.("statusCheckRollup")).map((one) => `${one.path[0]}.${one.path[2]}`));
@@ -105,19 +121,19 @@ function listsOf(data, names, errors, said) {
     const found = data?.[name];
     if (!Array.isArray(found?.nodes) || !Number.isInteger(found.issueCount)) return null;
     const prs = found.nodes.map((node, i) => prOf(node, name === "mine", noChecks.has(`${name}.${i}`))).filter(Boolean);
-    const error = errors.find((one) => one.path?.[0] === name || !names.includes(one.path?.[0]));
-    const partial = error ? wordsOf(error) : said ?? (prs.length < found.nodes.length ? "Some pull requests couldn't be read" : null);
+    const partial = lacking(name, names, errors, said) ?? (prs.length < found.nodes.length ? "Some pull requests couldn't be read" : null);
     lists[name] = { total: found.issueCount, prs, ...(partial !== null && { partial }) };
   }
   return lists;
 }
 
-// as: the account gh runs as, null for its active one.
-async function readAccount(exec, login, as, names) {
-  const fail = (detail, signIn = false) => ({ login, ok: false, detail: firstLine(detail), ...(signIn && { signIn }) });
-  const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, "-f", `query=${queryFor(names)}`]);
+// One query as an account → { data, errors, said, why } | { failed, signIn?, gone? }. as: the account gh
+// runs as, null for its active one. why: the words for an answer without what was asked.
+async function ask(exec, login, as, query) {
+  const fail = (detail, signIn = false) => ({ failed: firstLine(detail), ...(signIn && { signIn }) });
+  const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, "-f", `query=${query}`]);
   if (r.unstarted !== undefined) return fail(r.unstarted);
-  if (r.code === NO_GH) return { gone: "noGh" };
+  if (r.code === NO_GH) return { ...fail("gh isn't on PATH"), gone: "noGh" };
   if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`, true);
   // gh exits 1 for an answer that carries `errors`, and still prints all of it.
   let answer = null;
@@ -130,8 +146,47 @@ async function readAccount(exec, login, as, names) {
   if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(firstLine(r.stderr) || answer.message, true);
   const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
   const said = !errors.length && r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
-  const lists = listsOf(answer?.data, names, errors, said);
-  return lists ? { login, ok: true, lists } : fail(errors.length ? wordsOf(errors[0]) : said ?? "gh api graphql: no data");
+  return { data: answer?.data, errors, said, why: errors.length ? wordsOf(errors[0]) : said ?? "gh api graphql: no data" };
+}
+
+async function readAccount(exec, login, as, names) {
+  const r = await ask(exec, login, as, queryFor(names));
+  if (r.gone) return { gone: r.gone };
+  if (r.failed !== undefined) return { login, ok: false, detail: r.failed, ...(r.signIn && { signIn: true }) };
+  const lists = listsOf(r.data, names, r.errors, r.said);
+  return lists ? { login, ok: true, lists } : { login, ok: false, detail: r.why };
+}
+
+// ---- teams
+
+// A team GitHub names, or null when it lacks what tells it from others.
+const teamOf = (org, node) => (typeof org === "string" && typeof node?.slug === "string" ? { key: `${org}/${node.slug}`, name: String(node.name ?? node.slug) } : null);
+
+// The two halves of an answer about teams, each { list, holes } or null when it isn't there. holes: a node
+// whose teams couldn't be read.
+function mineOf(nodes) {
+  if (!Array.isArray(nodes)) return null;
+  const read = nodes.filter((one) => Array.isArray(one?.teams?.nodes));
+  return { list: read.flatMap((one) => one.teams.nodes.map((node) => teamOf(one.login, node)).filter(Boolean)), holes: read.length < nodes.length };
+}
+function askedOf(nodes) {
+  if (!Array.isArray(nodes)) return null;
+  const read = nodes.filter((one) => typeof one?.url === "string" && Array.isArray(one.reviewRequests?.nodes));
+  // Only a team has an organization here: people and a reviewer the token may not see are passed over.
+  const teams = (one) => one.reviewRequests.nodes.map((node) => teamOf(node?.requestedReviewer?.organization?.login, node?.requestedReviewer)).filter(Boolean);
+  return { list: Object.fromEntries(read.map((one) => [one.url, teams(one)])), holes: read.length < nodes.length };
+}
+
+async function readTeams(exec, login, as) {
+  const r = await ask(exec, login, as, teamsQuery(login));
+  if (r.failed !== undefined) return { ok: false, detail: r.failed };
+  const mine = mineOf(r.data?.viewer?.organizations?.nodes), asked = askedOf(r.data?.requested?.nodes);
+  if (!mine && !asked) return { ok: false, detail: r.why };
+  const half = (name, got, none) => {
+    const partial = lacking(name, ["viewer", "requested"], r.errors, r.said) ?? (!got || got.holes ? "Some teams couldn't be read" : null);
+    return { list: got?.list ?? none, ...(partial !== null && { partial }) };
+  };
+  return { ok: true, mine: half("viewer", mine, []), asked: half("requested", asked, {}) };
 }
 
 export async function readPrs({ exec, now }, { full = false } = {}) {
@@ -141,7 +196,11 @@ export async function readPrs({ exec, now }, { full = false } = {}) {
   if (known.failed !== undefined) return came({ kind: "failed", detail: known.failed });
   if (!known.logins.length) return came({ kind: "signedOut" });
   const names = full ? PR_LISTS : ALWAYS;
-  const accounts = await Promise.all(known.logins.map((login) => readAccount(exec, login, known.fromEnv && login === known.active ? null : login, names)));
+  const accounts = await Promise.all(known.logins.map(async (login) => {
+    const as = known.fromEnv && login === known.active ? null : login;
+    const [read, teams] = await Promise.all([readAccount(exec, login, as, names), full ? readTeams(exec, login, as) : null]);
+    return { ...read, ...(teams && { teams }) };
+  }));
   if (accounts.some((one) => one.gone)) return came({ kind: "noGh" });
   return came({ kind: "read", full, accounts });
 }
@@ -157,8 +216,24 @@ function settle(pr, before, was, at) {
   return { ...pr, mergeable: known("mergeable"), mergeState: known("mergeState"), unsettled: pr.draft ? undefined : (was?.head === pr.head ? was.unsettled : null) ?? at };
 }
 
+// What is kept of an account's teams: { mine, asked, failed } with the lists of the last read of each half, or
+// undefined while none was made. A half answered in part keeps what it had that this answer lacks, and
+// failed says why until the teams are read whole.
+function keepTeams(before, read) {
+  if (!read) return before;
+  const had = before ?? { mine: [], asked: {} };
+  if (!read.ok) return { ...had, failed: read.detail };
+  const { mine, asked } = read, now = new Set(mine.list.map((team) => team.key));
+  return {
+    mine: mine.partial === undefined ? mine.list : [...mine.list, ...had.mine.filter((team) => !now.has(team.key))],
+    asked: asked.partial === undefined ? asked.list : { ...had.asked, ...asked.list },
+    failed: mine.partial ?? asked.partial ?? null,
+  };
+}
+
 function keepAccount(before, read, at) {
-  if (!read.ok) return { login: read.login, failed: read.detail, lists: before?.lists ?? null, ...(read.signIn && { signIn: true }) };
+  const kept = keepTeams(before?.teams, read.teams), teams = kept && { teams: kept };
+  if (!read.ok) return { login: read.login, failed: read.detail, lists: before?.lists ?? null, ...(read.signIn && { signIn: true }), ...teams };
   const known = new Map();
   for (const list of Object.values(before?.lists ?? {})) {
     for (const pr of list.prs) if (!known.has(pr.url) || known.get(pr.url).mergeState === "UNKNOWN") known.set(pr.url, pr);
@@ -175,7 +250,7 @@ function keepAccount(before, read, at) {
     }
     lists[name] = { ...list, prs };
   }
-  return { login: read.login, failed: Object.values(lists).find((list) => list.partial)?.partial ?? null, lists };
+  return { login: read.login, failed: Object.values(lists).find((list) => list.partial)?.partial ?? null, lists, ...teams };
 }
 
 // The addresses of an account's own pull requests that have closed: its own search listed them before, and
@@ -197,15 +272,16 @@ function withoutClosed(kept, read, closed) {
 }
 
 // keepPrs(kept, read) → what is kept after `read` (readPrs), for prModel, prsDue, changedHidden and
-// capHidden: { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists, signIn? }] }.
+// capHidden: { kind: "read" | "noGh" | "signedOut", at, failed, accounts: [{ login, failed, lists, signIn?, teams? }] }.
 // failed: why the read, or that account's part of it, isn't whole, else null; a search answered in
 // part says so until it is read whole. A failed account keeps its earlier lists; an account gh no
-// longer has is left out.
+// longer has is left out. teams: keepTeams', there once a full read asked for them; its own failed is
+// apart from the account's.
 export function keepPrs(kept, read) {
   const before = kept?.kind === "read" ? kept.accounts : [];
   if (read.kind === "noGh" || read.kind === "signedOut") return { kind: read.kind, at: read.at, failed: null, accounts: [] };
   const next = (failed, accounts) => ({ kind: "read", at: read.at, failed, accounts });
-  if (read.kind === "failed") return next(read.detail, before.map(({ login, lists }) => ({ login, failed: read.detail, lists })));
+  if (read.kind === "failed") return next(read.detail, before.map(({ login, lists, teams }) => ({ login, failed: read.detail, lists, ...(teams && { teams }) })));
   const pairs = read.accounts.map((one) => [before.find((was) => was.login === one.login), one]);
   const closed = new Set(pairs.flatMap(([was, one]) => closedOf(was, one)));
   return next(null, pairs.map(([was, one]) => withoutClosed(keepAccount(was, one, read.at), one, closed)));
