@@ -280,7 +280,9 @@ export default class NewWorktree {
   }
 
   render() {
-    const t = theme(), said = this.blocked ?? this.error ?? this.writing(), failed = Boolean(this.blocked ?? this.error), b = this.source, pr = this.pr;
+    const t = theme(), b = this.source, pr = this.pr;
+    let said = this.error ?? this.writing();
+    if (this.blocked) said = this.blocked;
     const name = b ? b.name : pr ? `${pr.remote}/${pr.branch}` : this.sources === null ? "…" : this.t("worktree.noSources");
     // Until the pull request's branch is there, New branch has nothing to start from.
     const off = this.waiting || Boolean(pr && !b), apart = this.apartText();
@@ -306,7 +308,7 @@ export default class NewWorktree {
         .when(!this.on, (el) => el.child(iconButton("worktree-pick", "folder", t, { title: this.t("worktree.pickFolder"), disabled: this.waiting, onClick: (_e, cx) => this.pickPath(cx) }))))
       .when(Boolean(this.placeNote), (el) => el.child(div().w_full().pl(LABEL_W).child(scrollText("worktree-place", this.placeNote ?? "", t, { maxHeight: 48, color: t.ansi3 }))))
       .when(!this.placeNote, (el) => el.child(div().w_full().pl(LABEL_W).text_size(11.5).text_color(t.dim).child(this.t("worktree.locationHint"))))
-      .when(Boolean(said), (el) => el.child(scrollText("worktree-error", said ?? "", t, { maxHeight: 48, color: failed ? t.ansi1 : t.muted })));
+      .when(Boolean(said), (el) => el.child(scrollText("worktree-error", said ?? "", t, { maxHeight: 48, color: this.blocked || this.error ? t.ansi1 : t.muted })));
     return dialogFrame("worktree", this.t("worktree.title"), t, {
       body, onClose: () => this.shut(),
       footer: [
