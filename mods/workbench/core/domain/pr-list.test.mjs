@@ -191,12 +191,30 @@ assert.deepEqual(teamGroups(model(keptOf(account("octo-home", requests(1))))), [
   // A group with nothing of the account shown isn't there.
   assert.deepEqual(model(keptOf(kept.accounts[0], inTeams(account("octo-work", requests(3)), [PAY], { 3: [PAY] })), { account: "octo-home" }).groups.map((g) => g.id).includes("team:octo-org/pay"), false);
 }
+// An account that lists the request no more says nothing of whom it asks, whatever it was kept saying; its own
+// teams still count.
+{
+  const kept = keptOf(inTeams(account("octo-home"), [SHOP, PAY], { 1: [PAY] }, "HTTP 502"), inTeams(account("octo-work", requests(1)), [], { 1: [SHOP] }));
+  assert.deepEqual([teamGroups(model(kept)), teamsOf(model(kept), "team:octo-org/shop")], [[["team:octo-org/shop", [1]]], [["octo-org/shop"]]]);
+}
+// A reviewer the token may not see (null) may be a team: the only one seen isn't the only one asked.
+{
+  const m = model(keptOf(inTeams(account("octo-home", requests(1, 2)), [SHOP], { 1: [CORE, null], 2: [null, SHOP] })));
+  assert.deepEqual(teamGroups(m), [["team:octo-org/shop", [2]], ["team", [1]]]);
+}
+// The reason is of the accounts the request came to, not of one that only reviewed it.
+{
+  const m = model(keptOf(inTeams(account("octo-home", requests(1)), [], { 1: [CORE, DOCS] }), inTeams(account("octo-work", { reviewed: list([other(1)]) }), [], {}, "HTTP 502")));
+  assert.deepEqual([teamGroups(m), group(m, "team").failed], [[["team", [1]]], []]);
+}
 // Only the team requests are divided: a bot's, the user's turn and what they wait on stay where they are, though
 // they ask a team too.
 {
   const bot = other(1, { author: { login: "helper", bot: true } }), fixing = other(3, { opinions: [{ login: "octo-home", state: "CHANGES_REQUESTED" }] });
   const m = model(keptOf(inTeams(account("octo-home", { requested: list([bot, other(2), fixing, pr(4)]), direct: list([other(2)]), reviewed: list([fixing]) }), [SHOP], { 1: [SHOP], 2: [SHOP], 3: [SHOP], 4: [SHOP] })));
   assert.deepEqual([teamGroups(m), numbers(group(m, "bot").rows), numbers(group(m, "turn").rows), numbers(group(m, "waiting").rows), m.turn], [[], [1], [2, 4], [3], 2]);
+  // Each still says the user's teams it asks; their own pull request asks others.
+  assert.deepEqual([teamsOf(m, "bot"), teamsOf(m, "turn"), teamsOf(m, "waiting")], [[["octo-org/shop"]], [["octo-org/shop"], []], [["octo-org/shop"]]]);
 }
 
 // ---- 14 days without an update: team requests and bots fold, nothing else

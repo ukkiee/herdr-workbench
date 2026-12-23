@@ -21,7 +21,8 @@
 //     teams: there only in a full read, and its failure is none of the account's:
 //       { ok: true, mine: { list, partial? }, asked: { list, partial? } } | { ok: false, detail }
 //       mine: the account's own teams; asked: the teams each pull request of `requested` asks,
-//       { [url]: teams }. A team: { key: "<organization>/<slug>", name }. partial: there only when
+//       { [url]: teams }, null there for a reviewer the token may not see, person or team.
+//       A team: { key: "<organization>/<slug>", name }. partial: there only when
 //       some of that half is missing: why, in one line.
 
 import { PR_LISTS, PR_PAGE, prSearch } from "../domain/pr-list.js";
@@ -172,8 +173,8 @@ function mineOf(nodes) {
 function askedOf(nodes) {
   if (!Array.isArray(nodes)) return null;
   const read = nodes.filter((one) => typeof one?.url === "string" && Array.isArray(one.reviewRequests?.nodes));
-  // Only a team has an organization here: people and a reviewer the token may not see are passed over.
-  const teams = (one) => one.reviewRequests.nodes.map((node) => teamOf(node?.requestedReviewer?.organization?.login, node?.requestedReviewer)).filter(Boolean);
+  // Only a team has an organization here: people are passed over. A reviewer the token may not see stays, as null.
+  const teams = (one) => one.reviewRequests.nodes.map((node) => node?.requestedReviewer ?? null).filter((who) => who === null || who.organization).map((who) => who && teamOf(who.organization.login, who));
   return { list: Object.fromEntries(read.map((one) => [one.url, teams(one)])), holes: read.length < nodes.length };
 }
 

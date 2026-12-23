@@ -308,7 +308,7 @@ button while it is open only closes it), `popover` background, 12.8px text:
   request (`<team name> team`, the name alone when it ends in `team` or `팀` already, in the order of the names
   whatever their case; two shown that would read the same are both `<organization>/<slug>`), `Team requests` for those whose team isn't known, and `Bots`.
   A request is under the first of the person's teams it asks, or, when it asks none of them, under the only team it asks;
-  when it asks several it is in `Team requests`, whose tooltip says for each account with requests there whose teams couldn't be read
+  when it asks several, or a reviewer gh's token can't see beside that one, it is in `Team requests`, whose tooltip says for each account with requests there whose teams couldn't be read
   `Couldn't read the teams of <login>: <reason>`. A team's name is cut before the number and the words at the right are,
   and its header's tooltip has it whole. An empty group isn't drawn but Your turn, which says `Nothing is waiting for you`
   unless a search found more than it handed over. When an account shown couldn't be read and nothing

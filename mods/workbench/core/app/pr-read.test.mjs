@@ -372,7 +372,7 @@ const url = (number) => node(number).url;
 const withTeams = (teams, api = { "octo-home": ok(), "octo-work": ok() }) => scenario(api, TWO, TOKENS, TOKENS, teams);
 const HOME_TEAMS = teamsOk([org("octo-org", ["shop", "Shop"], ["pay", "Payments"]), org("octo-corp", ["shop", "Shop"])], [asking(1, askedTeam("octo-org", "shop", "Shop"), PERSON), asking(2, PERSON)]);
 {
-  // Every team by its organization and slug; people, null reviewers and null nodes are passed over.
+  // Every team by its organization and slug. People are passed over; a reviewer the token may not see stays, as null.
   withTeams({
     "octo-home": teamsOk([org("octo-org", ["shop", "Shop"], ["pay", "Payments"]), org("octo-corp", ["shop", "Shop"])],
       [asking(1, askedTeam("octo-org", "shop", "Shop"), PERSON, { requestedReviewer: null }, null, askedTeam("octo-corp", "shop", "Shop")), asking(2, PERSON)]),
@@ -380,7 +380,7 @@ const HOME_TEAMS = teamsOk([org("octo-org", ["shop", "Shop"], ["pay", "Payments"
   });
   const got = await read({ full: true });
   assert.deepEqual(got.accounts.map((a) => a.teams), [
-    { ok: true, mine: { list: [SHOP, PAY, CORP] }, asked: { list: { [url(1)]: [SHOP, CORP], [url(2)]: [] } } },
+    { ok: true, mine: { list: [SHOP, PAY, CORP] }, asked: { list: { [url(1)]: [SHOP, null, null, CORP], [url(2)]: [] } } },
     { ok: true, mine: { list: [] }, asked: { list: {} } },
   ]);
   // One question an account, for its own teams and the requests its full read lists.
@@ -392,7 +392,7 @@ const HOME_TEAMS = teamsOk([org("octo-org", ["shop", "Shop"], ["pay", "Payments"
 
   // A shorter read doesn't ask, and leaves what was read.
   const kept = keepPrs(null, got);
-  assert.deepEqual(kept.accounts[0].teams, { mine: [SHOP, PAY, CORP], asked: { [url(1)]: [SHOP, CORP], [url(2)]: [] }, failed: null });
+  assert.deepEqual(kept.accounts[0].teams, { mine: [SHOP, PAY, CORP], asked: { [url(1)]: [SHOP, null, null, CORP], [url(2)]: [] }, failed: null });
   scenario({ "octo-home": ok(), "octo-work": ok() });
   const short = await read({ full: false });
   assert.deepEqual([teamQueries().length, "teams" in short.accounts[0]], [0, false]);

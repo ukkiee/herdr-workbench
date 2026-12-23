@@ -2014,7 +2014,7 @@ no file is open.
   for an account, and while a search answers only in part, those it found before too. Where a search
   finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
 - **The PR popup divides requests by team only where gh's token may read your teams** (`read:org`, which
-  `gh auth login` asks for). Without it they stay under Team requests, whose tooltip has GitHub's reason; the rest of
+  `gh auth login` asks for). A request whose team it can't tell is under Team requests, whose tooltip has GitHub's reason; the rest of
   the popup and the button's number are the same. It reads at most 100 organizations of an account, 100 of your teams in
   each and 100 reviewers of a request.
 - **The PR popup finds a pull request's worktree only in a repository a space's terminal is in or
