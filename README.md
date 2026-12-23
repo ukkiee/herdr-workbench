@@ -398,7 +398,15 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - A row shows one reason, the checks and how long ago it changed. With more than one account,
     your own pull requests show which login they are from, and the header's account menu narrows the
     popup to one login. The button's number always counts every account.
-  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, Copy Link,
+  - A row whose branch is checked out in a repository your spaces have a terminal in says where:
+    **Current branch** for the one the VCS widget shows, else the name of the worktree's folder. Its
+    tooltip has the whole path and the machine.
+  - **Go to Work**, the button left of … and in the row's menu, takes you to that worktree: to a
+    terminal of a space that is in it, else to a new space on its folder. It looks again first, and
+    says so when the folder is gone or has left the branch.
+  - **Open as Worktree…** in the menu is there while no worktree has the branch, for a pull request
+    that isn't from a fork, when a repository found that way has the branch's repository as a remote.
+  - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, those two, Copy Link,
     Copy Branch Name and Hide Until It Changes, which takes it off the list and the number until
     the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
     Show Again.
@@ -1638,6 +1646,10 @@ no file is open.
     seconds while the window shows, once after about 10 seconds when GitHub was still working out
     whether one can be merged, and when the PR popup opens or you press Refresh there, then also
     for requests to your teams and pull requests you reviewed.
+    When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine your
+    spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`, `git remote -v`,
+    `git config --get-regexp` and `git worktree list` in the terminals' folders. Go to Work runs it once
+    more on the worktree's machine.
     Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
     (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
@@ -1992,6 +2004,9 @@ no file is open.
 - **The PR button and popup know github.com only**, and list at most the 50 newest of each search
   for an account, and while a search answers only in part, those it found before too. Where a search
   finds more, a line at the end of the list says how many in all and opens that search on GitHub; the button's number and the groups' count only those read. In a Windows window they can't read, as `gh` runs through `sh`.
+- **The PR popup finds a pull request's worktree only in a repository a space's terminal is in**, and
+  by the branch's own name: a local branch under another name isn't found. On a Windows machine none
+  is, as the folders are read through `sh`.
 - **English and Korean only**, picked from the system with no switch.
 - **Not checked on a real machine**: Windows (picking the language, the Files panel's
   folder lists and search there, and the git operations' screens), Linux, and an English
