@@ -237,6 +237,7 @@ export async function remoteRepo(git, root, remote) {
 // fetchBranch(git, root, { remote, branch, repo? }) → git's result: that remote's branch alone, put in
 //   refs/remotes/<remote>/<branch>, whatever the remote is set to fetch. No local branch moves:
 //   --refmap= keeps git from also following the remote's own refspecs, which may write into refs/heads/.
+//   --no-tags: git would bring the tags on the branch's commits too.
 //   repo: the "owner/name" on github.com the branch is wanted of. A remote whose address isn't that
 //   repository now is refused (worktree.remoteMoved) before git fetches: it may have a branch of
 //   the same name. Left out, any address will do.
@@ -262,7 +263,7 @@ export async function fetchBranch(git, root, { remote, branch, repo } = {}) {
     if (!at.ok) return at;
     if (!sameRepository(at.repo, repo)) return refused(`The remote '${from}' is no longer ${repo}, so nothing was fetched.`, { msg: { key: "worktree.remoteMoved", args: { remote: from, repo } } });
   }
-  const r = await git(root, ["fetch", "--refmap=", "--end-of-options", from, `+${HEADS}${name}:${REMOTES}${shown}`], FETCH_ONE);
+  const r = await git(root, ["fetch", "--no-tags", "--refmap=", "--end-of-options", from, `+${HEADS}${name}:${REMOTES}${shown}`], FETCH_ONE);
   if (r.ok || r.code <= 0) return r;
   const there = await git.read(root, ["ls-remote", "--exit-code", "--end-of-options", from, HEADS + name], FETCH_ONE);
   if (there.code !== 2) return r;

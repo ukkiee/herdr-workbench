@@ -527,9 +527,11 @@ if (ask(tmp, ["init", "-q", "--object-format=sha256", `${tmp}/sha256`]) !== null
 
   raw(other, ["checkout", "-q", "-B", "rewritten", m1]);
   const first = commit(other, "rewritten.txt", "first");
-  raw(other, ["push", "-q", "origin", "rewritten"]);
+  raw(other, ["tag", "on-first", first]);
+  raw(other, ["push", "-q", "origin", "rewritten", "on-first"]);
   assert.equal((await fetchBranch(git, one, { remote: "origin", branch: "rewritten" })).ok, true);
   assert.equal(ask(one, ["rev-parse", "refs/remotes/origin/rewritten"]), first);
+  assert.equal(exists(one, "refs/tags/on-first"), false, "a tag on the branch stays on the remote");
   raw(other, ["reset", "-q", "--hard", m1]);
   const second = commit(other, "rewritten.txt", "second");
   raw(other, ["push", "-q", "--force", "origin", "rewritten"]);
