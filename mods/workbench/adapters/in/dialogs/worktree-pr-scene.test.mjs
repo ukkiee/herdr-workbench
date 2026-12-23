@@ -105,8 +105,10 @@ const { serveAction } = await import("../shared/serve-actions.js");
 const { letGo } = await import("../logic/let-go.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
-let tasks = [];
-const cx = new Proxy({}, { get: (_t, k) => (k === "spawn" ? (fn) => { tasks.push(fn(cx)); return ANY; } : k === "notify" ? () => {} : k === "then" ? undefined : ANY) });
+// full: Herdr refuses any further task. drawn: how many redraws were asked for.
+let tasks = [], full = false, drawn = 0;
+const spawn = (fn) => { if (full) throw new Error("outstanding host task limit reached"); tasks.push(fn(cx)); return ANY; };
+const cx = new Proxy({}, { get: (_t, k) => (k === "spawn" ? spawn : k === "notify" ? () => { drawn++; } : k === "then" ? undefined : ANY) });
 async function settle() { while (tasks.length) { const now = tasks; tasks = []; await Promise.all(now); } }
 
 // The opener: a panel on the repository with its lock, and the bus between it and the dialog.
@@ -339,6 +341,23 @@ const TRACKS = "The new branch tracks 'origin/topic', the pull request's branch.
   assert.equal(git(suggested("astray"), "symbolic-ref", "--short", "HEAD"), "topic");
   assert.equal(git(root, "config", "branch.topic.remote"), "fork");
   closed.length = 0; ran.length = 0;
+}
+
+// Herdr refuses the task that reads the fetched branch: the dialog stops saying it fetches, says why
+// instead, and is drawn again. The refusal is still reported.
+{
+  const { root, pr } = setup("refused");
+  const on = opener(root, { hold: true });
+  const view = open(on, pr, root);
+  on.serve();
+  full = true;
+  const before = drawn, ends = await Promise.allSettled(tasks.splice(0));
+  full = false;
+  assert.deepEqual(ends.filter((one) => one.status === "rejected").map((one) => one.reason.message), ["outstanding host task limit reached"]);
+  assert.ok(drawn > before);
+  assert.doesNotMatch(textOf(view), /Fetching/);
+  assert.match(textOf(view), /Herdr is running too many commands at once/);
+  assert.deepEqual([view.fetching, view.source, on.locks.holder()], [false, null, null]);
 }
 
 // Esc while it fetches closes the dialog; the fetch ends, nothing opens, and the answer that

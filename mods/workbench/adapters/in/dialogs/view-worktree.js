@@ -180,7 +180,8 @@ export default class NewWorktree {
     this.fetching = true;
     askOwner(this, "worktree-fetch", { root: this.root, on: this.on, remote, branch, headRepo }, this.who, cx, (r, cx) => {
       if (!r.ok) { this.fetching = false; this.blocked = failureOf(this.t, r, "ui.gitFailed"); return; }
-      cx.spawn(async (cx) => {
+      const refused = () => { this.fetching = false; this.blocked = failure(this.t("ui.hostBusy"), this.t); cx.notify(); };
+      spawnOrUndo(cx, refused, async (cx) => {
         const at = await sourceOnRemote(makeGit(exec, this.on, { wait: this.wait }), this.root, { remote, branch, headRepo });
         if (this.closed) return;
         this.fetching = false;
