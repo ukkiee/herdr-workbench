@@ -403,12 +403,18 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - A row shows one reason, the checks and how long ago it changed. With more than one account,
     your own pull requests show which login they are from, and the header's account menu narrows the
     popup to one login. The button's number always counts every account.
-  - A row whose branch is checked out in a repository your spaces have a terminal in, or the one the
-    VCS widget follows, says where:
+  - A row whose branch is checked out in a repository a terminal of your spaces or an agent is in, or the
+    one the VCS widget follows, says where:
     **Current branch** for the one the VCS widget shows, else the name of the worktree's folder. Its
     tooltip has the whole path and the machine.
+  - A dot right after that name means an agent is in the worktree, in the sidebar's colors for needing you,
+    done and working, and a ring for idle. Of several it is the first of those in that order. Agents that
+    another agent started and no space shows count too. The tooltip names each agent with its state. The dot
+    follows the state while the popup is open; which worktree an agent is in is looked up when the popup
+    opens and on Refresh.
   - **Go to Work**, the button left of … and in the row's menu, takes you to that worktree: to a
-    terminal of a space that is in it, else to a new space on its folder. It looks again first, and
+    terminal of a space that is in it, else, also when only an agent no space shows is there, to a new space
+    on its folder. It looks again first, and
     says so when the folder is gone or has left the branch.
   - **Open as Worktree…** in the menu is there while no worktree has the branch, for a pull request
     that isn't from a fork, when a repository found that way has the branch's repository as a remote.
@@ -1654,10 +1660,10 @@ no file is open.
     whether one can be merged, and when the PR popup opens or you press Refresh there, then also
     for requests to your teams and pull requests you reviewed. Beside that query it then sends one more for
     each account, which asks for the teams the account is in, its login in the query, and the teams each of those requests asks.
-    When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine your
-    spaces have a terminal on, 10 seconds at most, which only reads: `git rev-parse`,
+    When the popup opens or you press Refresh there, it also runs one `sh -c` on each machine a
+    terminal of your spaces or an agent is on, 10 seconds at most, which only reads: `git rev-parse`,
     `git symbolic-ref`, `git remote -v`, `git config --get-regexp` and `git worktree list` in the
-    terminals' folders and the one the VCS widget follows. Go to Work runs it once
+    folders of those terminals and agents and the one the VCS widget follows. Go to Work runs it once
     more on the worktree's machine.
     Opening a pull request runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
@@ -2017,7 +2023,7 @@ no file is open.
   `gh auth login` asks for). A request whose team it can't tell is under Team requests, whose tooltip has GitHub's reason; the rest of
   the popup and the button's number are the same. It reads at most 100 organizations of an account, 100 of your teams in
   each and 100 reviewers of a request.
-- **The PR popup finds a pull request's worktree only in a repository a space's terminal is in or
+- **The PR popup finds a pull request's worktree only in a repository a space's terminal or an agent is in or
   the VCS widget follows**, and by the branch's own name: a local branch under another name isn't found. On a Windows machine none
   is, as the folders are read through `sh`.
 - **English and Korean only**, picked from the system with no switch.

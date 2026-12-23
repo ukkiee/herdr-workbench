@@ -395,15 +395,16 @@ export default class Budget extends View {
 
 // The PR popup with 200 pull requests of two accounts in open groups, most of them team requests in a group
 // for each of many teams, two of one name and each of a long one, long Korean titles, each one's
-// branch checked out in a worktree with a long name, the longest title shown whole with the keyboard on
+// branch checked out in a worktree with a long name and several agents in it, the longest title shown whole with the keyboard on
 // it and its menu open, scrolled to that row.
 const prPopupHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { prPopupElement } from "./adapters/in/dialogs/view-pr-popup.js";
 import { prLines, rowPlaces, linesView, lineTop, failedText, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
+import { agentTerminals } from "./core/domain/pr-worktree.js";
 import { translator } from "./core/i18n/i18n.js";
 
-const NOW = 1.8e12, ROWS = 200;
+const NOW = 1.8e12, ROWS = 200, AGENTS = 4;
 const TEAMS = Array.from({ length: 20 }, (_, i) => ({ key: "octo-org/team-" + i, name: "결제와 정산을 맡은 플랫폼 ".repeat(4) + Math.max(1, i) }));
 const IDS = ["turn", "waiting", "draft", ...TEAMS.map((team) => "team:" + team.key), "team", "bot"];
 const EACH = Math.ceil(ROWS / IDS.length);
@@ -415,7 +416,12 @@ const row = (i) => ({
 const ACCOUNTS = [{ login: "octo-home", count: 100, failed: "HTTP 502" }, { login: "octo-work", count: 100, failed: null }];
 const PLACES = [{ on: null, root: "/Users/me/paper", current: true, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: Array.from({ length: ROWS }, (_, i) => ({
   on: null, path: "/Users/me/worktrees/paper/" + "목록에서-저장한-값-".repeat(4) + i, branch: "fix/" + i, upstream: { branch: "fix/" + i, repo: "octo-org/paper" }, current: i === 80, held: i % 2 === 0,
+  agents: Array.from({ length: AGENTS }, (_, k) => "far/agent-" + i + "-" + k),
 })) }];
+const STATES = ["idle", "working", "done", "blocked"];
+const TERMINALS = PLACES[0].worktrees.flatMap(({ path, agents }, i) => agents.map((address, k) => ({ address, cwd: path, state: "live", status: "working", program: { name: "Claude Code" }, shown: STATES[(i + k) % STATES.length] })));
+// Read on the popup's timer, not in its render().
+const NOW_THERE = new Map(agentTerminals({ terminals: TERMINALS, agents: TERMINALS.map(({ address, shown }) => ({ address, status: shown })) }).map((one) => [one.address, one]));
 
 export default class Budget extends View {
   render() {
@@ -431,9 +437,10 @@ export default class Budget extends View {
     if (at < view.from || at >= view.to || !(lines[at].height > lines[at - 1].height)) throw new Error("the row shown whole isn't drawn");
     const { trees } = rowPlaces(lines, PLACES);
     if (lines.slice(view.from, view.to).some((line) => line.kind === "pr" && !trees.get(line.row.url).tree)) throw new Error("a row drawn has no worktree");
+    if (NOW_THERE.size !== ROWS * AGENTS) throw new Error("an agent of a worktree isn't counted");
     const menu = { kind: "row", at: 1, width: 220, spot: { x: 200, y: 200 }, items: ["prs.open", "prs.go", "prs.copyLink", "prs.copyBranch", "prs.hide"].map((key) => ({ label: tr(key) })) };
     prPopupElement(t, {
-      now: NOW, at: NOW, model, many: true, only: null, folded: {}, lines, trees, failed: failedText(ACCOUNTS, tr), reading: true, room,
+      now: NOW, at: NOW, model, many: true, only: null, folded: {}, lines, trees, agents: NOW_THERE, failed: failedText(ACCOUNTS, tr), reading: true, room,
       instead: null, view, on: lines[at].key, over: lines[at + 1].key, menu,
     }, tr, { scroll: 0 });
     throw new Error(\`[budget] \${Date.now() - start} ms, \${lines.filter((line) => line.kind === "pr").length} items\`);

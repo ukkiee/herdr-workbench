@@ -114,6 +114,15 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   assert.equal(rowTip(row(7), ko, tree({ on: "far", current: true })), "Change 7 · octo-org/paper #7 · octo-home · fix/7 → main · 현재 브랜치: /work/paper-tags (far)");
 }
 
+// After the worktree each agent there, by its program's name and in words how it is; one with no name is an agent.
+{
+  const tree = { on: null, path: "/work/paper-tags", branch: "fix/7", current: false, held: false };
+  const agents = [["blocked", "Claude Code"], ["done", "Codex"], ["working", "Claude Code"], ["idle", null]].map(([status, name]) => ({ address: status, status, name }));
+  assert.ok(rowTip(row(7), en, tree, agents).endsWith(" · Worktree: /work/paper-tags (this computer) · Claude Code needs you, Codex done, Claude Code working, agent idle"));
+  assert.ok(rowTip(row(7), ko, tree, agents).endsWith(" · 워크트리: /work/paper-tags (이 컴퓨터) · Claude Code 답을 기다림, Codex 끝남, Claude Code 작업 중, 에이전트 쉬는 중"));
+  assert.equal(rowTip(row(7), en, tree, []), rowTip(row(7), en, tree));
+}
+
 // Each row's worktree, or where one can be made, never both.
 {
   const repo = { on: null, root: "/work/paper", current: false, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: [{ on: null, path: "/work/paper", branch: "fix/1", upstream: null, current: false, held: true }] };

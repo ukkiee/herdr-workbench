@@ -323,7 +323,9 @@ button while it is open only closes it), `popover` background, 12.8px text:
 - **A row** (44px, two lines): the title over `<owner>/<repo> #<number>` and, for the person's own
   with more than one account, the login in `accent`, or `@<author>` for another's, then where its branch
   is checked out: `Current branch` in `done` in the folder the VCS widget follows, else the `layout` icon
-  and the worktree's folder name in `muted`. Short of room that name is cut first, then the login. At the
+  and the worktree's folder name in `muted`. Right after either, 4px off, a 7px dot when an agent is in that worktree: filled in
+  `blocked`, `done` or `working`, or for idle a 1.5px ring in `idle` (`dim` in a theme without it), of several agents the first state in that
+  order. It neither turns nor blinks. Short of room that name is cut first, then the login; the icon and the dot stay. At the
   right the places of two 22px buttons, always kept, Go to Work (`locate`) and …: both are drawn on the row
   under the pointer or the keyboard, Go to Work only where there is another worktree to go to, its tooltip
   saying whether that is `its terminal` or `a new space in its folder`. Then the reason in its color (`Conflicts` and `Checks failed` `ansi1`;
@@ -331,7 +333,9 @@ button while it is open only closes it), `popover` background, 12.8px text:
   `Review requested` and `Assigned to you` `accent`; the rest `muted`), the checks' icon in the Status bar badge's
   colors but for none, `muted` here (85% strength on another's), and the age (`now`, `12m`, `3h`, `5d`). The tooltip holds what the row may cut (the title, the repository
   and number, who), the branches, the accounts another's reached, the person's teams a request asks (`Your teams: <names>`), and `Current branch: <path> (<machine>)` or
-  `Worktree: <path> (<machine>)`, the machine `this computer` here.
+  `Worktree: <path> (<machine>)`, the machine `this computer` here, then each agent there, the most urgent first, as
+  `<program's name> <state>` with commas between: `needs you`, `done`, `working` or `idle` (`답을 기다림`, `끝남`, `작업 중`, `쉬는 중`), and
+  `agent` (`에이전트`) for one with no name.
 - **A row's menu** (right-click or …), drawn inside the popup: `Open on GitHub`, `Go to Work` where the
   row has that button or `Open as Worktree…` where a worktree can be made, `Copy Link`, `Copy Branch Name`, `Hide Until It Changes` (`Show Again` on a hidden one). It turns over at the
   popup's bottom edge and moves left at its right one. While a menu is open the list stays as it was:
@@ -3018,10 +3022,16 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
   submodule's checkout, which git lists by its git folder, has the folder's top as its path, and is
   none when no folder read is in it.
 - **The worktrees are read** when the popup opens and on its Refresh, by the button's copy, from the folders
-  of the terminals the spaces show (the foreground program's, else the terminal's own) and the folder the
+  of the terminals the spaces show (the foreground program's, else the terminal's own), those of the agents and the folder the
   VCS widget followed right before the popup opened. One command a machine; each machine's answer is
   drawn as it comes, apart from GitHub's, and what was read before is drawn at once. A machine that
   can't be read has no marks, and an earlier read's late answer changes nothing.
+- **The agents of a worktree** (`pr-worktree.js` `agentTerminals`, `agentsIn`) are the live terminals that report a state and
+  whose folder is in it, by the same rule: also those no space shows, as another agent's workers. One the spaces show has the state
+  `agents()` gives it. For another its word in `terminals()` counts, `error` as blocked and `done` as idle. Where each
+  is comes with the read of the worktrees; its state is looked at every 0.5 s while the popup is open with no menu, and only another
+  state, name or agent draws the popup again, not a title. The agents change neither which of several worktrees is
+  taken nor where Go to Work leads: only a space's terminal counts there.
 - **Go to Work** closes the popup; the button's copy reads the worktree again, by what git says in its own folder and not by
   where the repository lists it, and focuses the first terminal in
   it, of the space in front, else in Herdr's order, or opens a space on its folder when none is. When the
@@ -4185,13 +4195,15 @@ mods/workbench/
     domain/                 rules as pure functions: git's (tree, merge-chunks, rebase-plan,
                             branch-order) and a shown file's (views, document, history, links,
                             edit-state, markdown-blocks, checkbox); the Status bar's item
-                            table (status-items); a pull request's worktree (pr-worktree)
+                            table (status-items); a pull request's worktree and the
+                            agents in it (pr-worktree)
     app/                    the git modules that run git and read its answer: git-*.js
                             (all but git.js, git-console.js and git-port.js); what the viewer,
                             the path picker and the link handler decide; system-open; what
                             the Status bar reads and shows (status-read, status-system,
                             status-settings); gh and the pull requests it reads (github,
-                            pr-read); the worktrees the terminals are in (worktree-places)
+                            pr-read); the worktrees the terminals and
+                            agents are in (worktree-places)
     ports/                  git-port.js: what core expects of a git runner; mod-name.js: the
                             installed name; remote-results.js, write-refusal.js;
                             status-port.js: the Status bar's port
@@ -4935,8 +4947,8 @@ repositories):
 | `pr-read.js` | `PR_LIST_MS` (60 s), `PR_LIST_STUCK_MS` (2 min), `readPrs({ exec, now }, { full })` (one GraphQL request an account, the accounts at once; `full`: also the requests to teams and the pull requests reviewed; a failed account's `signIn` is true for GitHub's 401 or a token gh lacks; `full` also asks, in a request of its own, for the account's teams and those each request asks: an account's `teams`, `{ ok: true, mine: { list, partial? }, asked: { list, partial? } }` or `{ ok: false, detail }`; a pull request's `headRepo` is the repository its branch is in, null for a fork since deleted), `keepPrs(kept, read)` (an account that failed keeps its earlier lists, a search answered in part the pull requests its answer lacks; `teams`: `{ mine, asked, failed }`, kept through reads that don't ask or fail), `prsDue(kept, now, busySince)` |
 | `pr-list.js` | `PR_GROUPS` (`turn`, `waiting`, `draft`, `team`, `bot`), `teamGroup(key)` (the id of a team's group, which `prModel` puts before `team`), `PR_LISTS` (the searches), `PR_PAGE` (50), `prSearch(name, who)` (a search's words, for `@me` or a login), `HIDDEN_MAX` (200), `prModel(kept, { hidden, account, now })` → `{ state, detail, turn, all, stale, accounts, groups, over, partial, hidden }` (each pull request once, by its address, with one reason; `turn` and `all` over every account; `over` the searches past their page; `partial` while an account wasn't asked for everything; an account's `count` is null when it was never read), `changedHidden(hidden, kept)` (the entries read with a newer update since), `capHidden(hidden, kept)` (`HIDDEN_MAX` at most, those not listed going first) |
 | `worktree-places.js` | `PLACES_TIMEOUT` (10 s), `readPlaces(exec, on, folders)` → `{ ok: true, folders: [{ folder, gone, common, top, branch, upstream, unread }], repos: [{ common, root, remotes: [{ name, repo }], worktrees: [{ path, branch, upstream }] }] }` or `{ ok: false, err }` (one `sh -c` on the machine, its answer NUL-ended so any path comes whole; a repository git couldn't list whole is missing from `repos` while its folders name it; `branch` is the folder's own HEAD's, null when detached, or with `unread` when git couldn't say) |
-| `pr-worktree.js` | `spaceTerminals({ terminals, panes, spaces })` → `[{ address, on, folder }]` (the live ones the spaces show, the space in front first), `foldersOf({ focus, terminals })` → `[{ on, folders }]`, `placesOf({ focus, terminals, answers })` → the repositories with their worktrees, each worktree told whether the followed folder is in it and whether a terminal is, `checkoutOf(worktrees, { top, branch })` (which of them a folder is in, or null), `sameRepository(a, b)` (two `owner/name`, case aside), `treesByBranch(places)` → a Map by branch name, `worktreeOf(pr, places, trees)`, `homeOf(pr, places)` → `{ root, on, remote }` (where a worktree of it can be made) or null, `judgeWork(answer, wanted, terminals)` → `{ kind: "terminal", address }` or `{ kind }` alone: `"new"`, `"gone"`, `"moved"`, `"unread"` |
-| `pr-rows.js` | `PR_POPUP` (620×470), `HEAD_H`, `STRIP_H`, `GROUP_H`, `ROW_H`, `TITLE`, `COLUMNS` (px), `PR_LIST_KEY` (`prList`), `NO_LIST`, `takePrList(value)` → `{ hidden, folded, account }`, `isFolded(folded, id)`, `hidePr(url, updatedAt)`, `showPr(url)`, `showChanged(changed)` (without those entries, one hidden again since aside), `foldAs(id, shut)`, `pickAccount(login)` (each a change to make to the choices, so it can be made again over what the file holds), `reasonText(reason, t)`, `REASON_COLORS`, `ageOf(updatedAt, now, t)`, `failedText(accounts, t)`, `teamLabels(teams, t)` (a Map by key of what teams shown together are called), `treeLabel(tree, t)` (what a row says of its worktree), `rowPlaces(lines, places, before)` → `{ trees }`, a Map by address of `{ tree, home }` (`worktreeOf` and, with none, `homeOf`), or `before`, the last answer, while neither the places nor the rows changed, `rowTip(row, t, tree)`, `NARROW` (900), `isNarrow(viewportWidth, zoom)`, `prFace(model, { t, counted, narrow })` → `{ label, count, dim, tip }` or null for no button, `faceWidth(face)`, `insteadOf(model, { only, reading, t })` → `{ text, busy, failed }` (the words in the list's place, and whether they are of a failed read) or null, `prLines(model, { only, folded, whole, t })` (the popup's lines with their heights), `linesView(lines, scroll, room)` (those in view), `lineTop(lines, i)`, `lineShown(lines, i, scroll, room)` (whether line i is in view), `lineNear(lines, i)` (the line that stands for one gone from there), `revealLine(lines, i, scroll, room)`, `stepLine(lines, at, by)`, `menuSpot(at, size, box)` (a menu's place inside the popup) |
+| `pr-worktree.js` | `spaceTerminals({ terminals, panes, spaces })` → `[{ address, on, folder }]` (the live ones the spaces show, the space in front first), `agentTerminals({ terminals, agents })` → `[{ address, on, folder, status, name }]` (the live ones that report a state, in a space or not), `agentsIn(tree, now)` (a worktree's agents, the most urgent first; `now`: a Map by address of `agentTerminals`'), `foldersOf({ focus, terminals, agents })` → `[{ on, folders }]`, `placesOf({ focus, terminals, agents, answers })` → the repositories with their worktrees, each worktree told whether the followed folder is in it, whether a space's terminal is and the addresses of the agents in it, `checkoutOf(worktrees, { top, branch })` (which of them a folder is in, or null), `sameRepository(a, b)` (two `owner/name`, case aside), `treesByBranch(places)` → a Map by branch name, `worktreeOf(pr, places, trees)`, `homeOf(pr, places)` → `{ root, on, remote }` (where a worktree of it can be made) or null, `judgeWork(answer, wanted, terminals)` → `{ kind: "terminal", address }` or `{ kind }` alone: `"new"`, `"gone"`, `"moved"`, `"unread"` |
+| `pr-rows.js` | `PR_POPUP` (620×470), `HEAD_H`, `STRIP_H`, `GROUP_H`, `ROW_H`, `TITLE`, `COLUMNS` (px), `PR_LIST_KEY` (`prList`), `NO_LIST`, `takePrList(value)` → `{ hidden, folded, account }`, `isFolded(folded, id)`, `hidePr(url, updatedAt)`, `showPr(url)`, `showChanged(changed)` (without those entries, one hidden again since aside), `foldAs(id, shut)`, `pickAccount(login)` (each a change to make to the choices, so it can be made again over what the file holds), `reasonText(reason, t)`, `REASON_COLORS`, `ageOf(updatedAt, now, t)`, `failedText(accounts, t)`, `teamLabels(teams, t)` (a Map by key of what teams shown together are called), `treeLabel(tree, t)` (what a row says of its worktree), `rowPlaces(lines, places, before)` → `{ trees }`, a Map by address of `{ tree, home }` (`worktreeOf` and, with none, `homeOf`), or `before`, the last answer, while neither the places nor the rows changed, `rowTip(row, t, tree, agents)`, `NARROW` (900), `isNarrow(viewportWidth, zoom)`, `prFace(model, { t, counted, narrow })` → `{ label, count, dim, tip }` or null for no button, `faceWidth(face)`, `insteadOf(model, { only, reading, t })` → `{ text, busy, failed }` (the words in the list's place, and whether they are of a failed read) or null, `prLines(model, { only, folded, whole, t })` (the popup's lines with their heights), `linesView(lines, scroll, room)` (those in view), `lineTop(lines, i)`, `lineShown(lines, i, scroll, room)` (whether line i is in view), `lineNear(lines, i)` (the line that stands for one gone from there), `revealLine(lines, i, scroll, room)`, `stepLine(lines, at, by)`, `menuSpot(at, size, box)` (a menu's place inside the popup) |
 | `claude-models.js` | `modelName(model)` (`claude-opus-5-5` → `Opus 5.5`, an id it doesn't know as it is), `windowOf(model, requested)` → `{ window, compactAt, idleFrom }` or null (Claude Code's model rules: Fable, Sonnet 5 and later, Haiku 5.5 and Opus 4.7 and later 1M compacting near 365K and, idle, from 200K, Opus 4.6 and Sonnet 4.6 1M only as `[1m]`, other Claude models 200K, Mythos none), `PRICES_AS_OF` (the day of the list prices), `tokenCount(value)` (a usage field's tokens: a finite positive number, else 0), `tokensOf(usage)` → `{ input, write5m, write1h, read, output }` (a write not split by lifetime counts as 5-minute), `costOf(model, usage)` → dollars at list prices, US-only inference 1.1 times, Haiku 5.5's dearer prices over a 100K prompt, or null for a model without a price or a fast-mode request, `priceRules()` → `{ pattern, prices, long, longPrompt, usOnly }` (the prices and rules `costOf` goes by, as plain data, for the session helper that prices requests in node) |
 | `active-session.js` | `followAgent(memory, { focused, agents, spaces })` → `{ memory, agent }` (the Active session: the focused pane's agent, a layout terminal block's by its terminal, else the agent focused last in the same space, which `memory` keeps per space; none once its pane closes or it moves to another space; a space no longer listed is forgotten; the same `memory` object when nothing changed), `agentKind(agent)` → the agent reader table key the agent is read by, or null |
 | `agent-readers.js` | `AGENT_READERS` (the agent reader table, one frozen entry per agent whose records are read: `key` Herdr's `Program.key` and the readers' kind, `app` its own report, `name`, `short` (before an account row's name while the agent's icon is missing), `folder` (how its account folders' names start), `holds` (the folders under one that hold its records; the first marks an added folder), `remote` (read on another machine), `limits` `account`, `record` or null, `dir` and `finds` (`tty` by the note it writes per terminal, `cwd` by the process's folder and start, a guess) for an agent of Pi's session format, `db` (the database under the home) and `finds` (`db`) for one that keeps its sessions in SQLite, `summary` (This session sums it up), `tagged` (Today's session rows name it); Claude Code, Codex, Pi, omp and OpenCode, the last three with `folder` null), `ACCOUNT_READERS` (the entries with account folders, for `agent-accounts.js` and `usage-index.js`), `readerByKey(key)` → the entry or null, `readerOf(agent)` → the entry by the program's key, else by the agent's report, or null |
@@ -5885,7 +5897,7 @@ plain strings (`VIEWER_TABLES`).
   faces kept for the targets in front drawn in place of reads not answered yet, the memory full (no
   budget line unless it left the visit before, scheduled the widget's catch-up and the agent's read,
   and the faces drawn are the ones kept for the targets now, which differ from every other target's), `system-popup`, the System popup
-  with its four rows, `pr-popup`, the PR popup with 200 pull requests in open groups, most of them teams' with long names, each with a worktree, one title whole with the keyboard on it and that row's menu open (no budget line unless that row and a team's header are drawn and every row drawn has its worktree), `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
+  with its four rows, `pr-popup`, the PR popup with 200 pull requests in open groups, most of them teams' with long names, each with a worktree and four agents in it, one title whole with the keyboard on it and that row's menu open (no budget line unless that row and a team's header are drawn and every row drawn has its worktree), `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, `agent-popup-codex`, This session for a Codex session at its fullest in tokens, with the pointer on a bar of This session's chart and of Today's days, Accounts with more limits' cards than the tab is tall over `MODEL_ROWS` model rows with each agent's other and unknown ones,
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
   `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
@@ -6008,7 +6020,7 @@ plain strings (`VIEWER_TABLES`).
   the account opened, is asked by name to review and is assigned to, and in a full read those that
   ask it or a team of its and those it reviewed. A full read sends one more such query for each account beside it: `viewer { organizations { teams(userLogins: [<login>]) } }`
   and the `reviewRequests` of the same search for requests, of which it takes the teams (100 at most of each). Neither holds a mutation. And on each machine a space has a terminal
-  on, `exec("sh", ["-c", PLACES_SCRIPT, "sh", …folders], { on, timeout: 10000 })`: for each folder `git rev-parse
+  or an agent is on, `exec("sh", ["-c", PLACES_SCRIPT, "sh", …folders], { on, timeout: 10000 })`: for each folder `git rev-parse
   --path-format=absolute --git-common-dir` and `--show-toplevel`, and once a repository `git remote -v`,
   `git config -z --get-regexp` on the branches' upstreams and `git worktree list --porcelain -z`, with
   `GIT_OPTIONAL_LOCKS=0`; it exits 127 without git. When it reads: "PR button and
@@ -6854,6 +6866,8 @@ plain strings (`VIEWER_TABLES`).
   `location()`: an open popup may hold the focus, and a second rule for it would name another branch than the widget.
 - Tell which worktree a terminal is in by git's top folder, not by the path: a worktree may lie inside
   another one's folder.
+- Read the agents for the PR popup's dots on its timer, not in `render()`: a render that reads `terminals()` is drawn again on every
+  terminal's change.
 - Read a pull request's worktree again when Go to Work is pressed: the popup may show what was read
   minutes ago, and the folder may be on other work by now.
 - Don't show the PR button's number before the settings file has answered: hidden pull requests
@@ -9491,11 +9505,15 @@ signed in to two accounts on github.com that have open pull requests. Keep the a
     in that worktree: the focus goes there. Close that space and press it again: a new space opens on the
     folder. Check another branch out there with the popup open and press it: nothing opens and a notification
     says that the folder isn't on the branch any more.
-16. Right-click a pull request of that repository that no worktree has: Open as Worktree… opens New Worktree
+16. With an agent working in the second worktree, open the popup: a dot in the sidebar's color stands right after the folder's name, and the
+    tooltip ends with the agent's name and `working`. Let it ask something, with the popup open: the dot turns to the color of
+    `blocked` within a second, and no row moves. Have an agent start another one in a worktree no terminal is in, and press Refresh: that
+    worktree's row has a dot, and Go to Work there opens a new space.
+17. Right-click a pull request of that repository that no worktree has: Open as Worktree… opens New Worktree
     on its branch. A fork's pull request has no such item.
-17. On Windows or Linux, the PR button is right of the VCS widget in the Commit list's toolbar; on
+18. On Windows or Linux, the PR button is right of the VCS widget in the Commit list's toolbar; on
     Linux its popup opens from there inside the window.
-18. In an account asked to review as a member of two teams or more: each team with a request has a group, by name, between
+19. In an account asked to review as a member of two teams or more: each team with a request has a group, by name, between
     Drafts and Bots, shut at first. Open one, close the popup and open it again: it is open. A row that asks two of the teams names both in
     its tooltip. A long team name is cut with … and its number stays.
-19. `herdr-app status` reports no mod error after these steps.
+20. `herdr-app status` reports no mod error after these steps.

@@ -29,7 +29,7 @@ import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { readPlaces } from "../../../core/app/worktree-places.js";
 import { spaceTerminals, judgeWork } from "../../../core/domain/pr-worktree.js";
 import { serveAction } from "../shared/serve-actions.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, prAgents, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
 import { MOD, location, releaseWrite, takeWrite, writeBlock, tip, notify, sentence } from "../shared/ui.js";
 import { openPrWorktree } from "../dialogs/view-worktree.js";
 
@@ -105,7 +105,7 @@ export class PrButton {
   // The worktrees the open popup marks, seen from the folder followed before it opened: an open popup
   // may hold the focus. again: for the popup already open (pr-state.js readPrPlaces).
   readPlaces(cx, again = false) {
-    each(() => cx.spawn(() => readPrPlaces({ focus: this.focus, terminals: terminalsNow() }, { again })));
+    each(() => cx.spawn(() => readPrPlaces({ focus: this.focus, terminals: terminalsNow(), agents: prAgents() }, { again })));
   }
 
   save(cx) {

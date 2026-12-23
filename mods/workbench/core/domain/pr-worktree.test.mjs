@@ -1,8 +1,9 @@
 // bun pr-worktree.test.mjs: which terminals count and in which order, and which of several worktrees
-// or repositories a pull request's work is (pr-worktree.js), on hand-made reads (no app needed).
+// or repositories a pull request's work is, and which agents are in a worktree (pr-worktree.js), on hand-made
+// reads (no app needed).
 // How a worktree fits a pull request is checked on real repositories (worktree-places.test.mjs).
 import assert from "node:assert/strict";
-import { spaceTerminals, foldersOf, placesOf, worktreeOf, homeOf } from "./pr-worktree.js";
+import { spaceTerminals, agentTerminals, agentsIn, foldersOf, placesOf, worktreeOf, homeOf } from "./pr-worktree.js";
 
 const WORKSPACE = {
   terminals: [
@@ -36,6 +37,27 @@ assert.deepEqual(foldersOf({ focus: { folder: "/w/focus", on: null }, terminals:
 ]);
 assert.deepEqual(foldersOf({ focus: { folder: null, on: null }, terminals: [] }), []);
 
+// The agents: the live terminals that report a state, on whatever machine and shown in a space or not. One the
+// spaces show has the state agents() gives it; another its own report, where an error needs the person and one
+// that finished has told the agent that started it.
+{
+  const program = { key: "claude", name: "Claude Code", agent: true };
+  const one = (address, status, rest = {}) => ({ address, cwd: `/w/${address}`, state: "live", status, program, ...rest });
+  const terminals = [
+    one("shown", "idle", { foreground: { cwd: "/w/run" } }), one("shown-error", "error"), one("shell", null, { program: { key: "shell", name: "zsh", agent: false } }),
+    one("w", "working"), one("e", "error"), one("d", "done"), one("b", "blocked"), one("far/i", "idle", { cwd: "/w/i", program: null }),
+    one("over", "working", { state: "finished" }), one("other", "paused"), one("nowhere", "working", { cwd: null }),
+  ];
+  const got = agentTerminals({ terminals, agents: [{ address: "shown", status: "done" }, { address: "shown-error", status: "blocked" }, { address: "over", status: "idle" }] });
+  assert.deepEqual(got.map(({ address, status }) => [address, status]), [
+    ["shown", "done"], ["shown-error", "blocked"], ["w", "working"], ["e", "blocked"], ["d", "idle"], ["b", "blocked"], ["far/i", "idle"],
+  ]);
+  assert.deepEqual([got[0], got.at(-1)], [
+    { address: "shown", on: null, folder: "/w/run", status: "done", name: "Claude Code" }, { address: "far/i", on: "far", folder: "/w/i", status: "idle", name: null },
+  ]);
+  assert.deepEqual(agentTerminals({ terminals: null, agents: null }), []);
+}
+
 const repo = (root, worktrees, remotes = [{ name: "origin", repo: "octo-org/demo" }]) => ({ common: `${root}/.git`, root, remotes, worktrees: worktrees.map((path) => ({ path, branch: "fix/1", upstream: null })) });
 const answerOf = (...repos) => ({
   ok: true, repos,
@@ -56,6 +78,33 @@ const near = answerOf(repo("/n/one", ["/n/one-a", "/n/one-b"])), far = answerOf(
   assert.deepEqual(at(null, [term("/n/one-a/src", "far")]), ["far", "/n/one-a", false, true], "a terminal comes before this computer");
   assert.deepEqual(at({ folder: "/n/one-b/src", on: null }, [term("/n/one-a/src")]), [null, "/n/one-b", true, false]);
   assert.deepEqual(at({ folder: "/n/one-a/src", on: "far" }, [term("/n/one-a/src")]), ["far", "/n/one-a", true, false], "the same path on another machine is another folder");
+}
+
+// The agents in each worktree, also in a folder under it and in no space. They say nothing of where a space's
+// terminal is (held), so they don't change which of several worktrees is the pull request's.
+{
+  const agent = (address, folder, on = null) => ({ address, on, folder, status: "working", name: "Codex" });
+  const agents = [agent("a1", "/n/one-b/src"), agent("a2", "/n/one-b/src"), agent("away", "/n/one-b"), agent("far/a3", "/n/one-a/src", "far"), agent("root", "/n/one")];
+  const answers = [{ on: null, answer: near }, { on: "far", answer: far }];
+  const places = placesOf({ focus: null, terminals: [{ address: "a1", on: null, folder: "/n/one-b/src" }], agents, answers });
+  assert.deepEqual(places.flatMap((one) => one.worktrees.map(({ on, path, held, agents }) => [on, path, held, agents])), [
+    [null, "/n/one-a", false, []], [null, "/n/one-b", true, ["a1", "a2"]], ["far", "/n/one-a", false, ["far/a3"]],
+  ]);
+  const unseen = placesOf({ focus: null, terminals: [], agents, answers });
+  assert.deepEqual([worktreeOf(PR, unseen).path, worktreeOf(PR, unseen).held], ["/n/one-a", false]);
+  assert.deepEqual(foldersOf({ focus: null, terminals: [{ address: "a1", on: null, folder: "/n/one-b/src" }], agents }), [
+    { on: null, folders: ["/n/one-b/src", "/n/one-b", "/n/one"] }, { on: "far", folders: ["/n/one-a/src"] },
+  ]);
+}
+
+// A worktree's agents as they are now, the most urgent first and those alike as the worktree lists them. One
+// that is no agent any more is left out.
+{
+  const now = new Map(Object.entries({ i: "idle", w: "working", d: "done", b: "blocked", w2: "working" }).map(([address, status]) => [address, { address, status, name: null }]));
+  const states = (...agents) => agentsIn({ agents }, now).map((one) => one.address);
+  assert.deepEqual(states(), []);
+  assert.deepEqual(states("i"), ["i"]);
+  assert.deepEqual(states("i", "w2", "w", "d", "b", "gone"), ["b", "d", "w2", "w", "i"]);
 }
 
 // Where to make a worktree: the followed repository, else one on this computer, by the remote that is

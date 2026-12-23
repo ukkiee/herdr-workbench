@@ -66,8 +66,8 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
 - **PR button** (`view-pr-button.js`)과 **PR popup** (`view-pr-popup.js`, 620×470): 모든 저장소와 gh에 로그인한
   모든 계정의 열린 풀 리퀘스트 가운데 내 차례인 것을 세고, 누르면 묶음으로 나눈 목록을 바로 아래에 연다. macOS에서는
   VCS widget과 Git 버튼 사이의 블록 `git-pr-button`, 다른 OS에서는 Commit list 툴바의 VCS widget 오른쪽에 그린다.
-  읽기는 `pr-read.js`, 묶음과 이유는 `pr-list.js`, 터미널이 있는 저장소와 워크트리 읽기는 `worktree-places.js`, 그 가운데
-  풀 리퀘스트의 것 고르기는 `pr-worktree.js`, 버튼의 얼굴과 팝업의 줄은 `pr-rows.js`, 사본들이 함께 쓰는 상태는
+  읽기는 `pr-read.js`, 묶음과 이유는 `pr-list.js`, 터미널과 에이전트가 있는 저장소와 워크트리 읽기는 `worktree-places.js`, 그 가운데
+  풀 리퀘스트의 것 고르기와 거기 있는 에이전트는 `pr-worktree.js`, 버튼의 얼굴과 팝업의 줄은 `pr-rows.js`, 사본들이 함께 쓰는 상태는
   `pr-state.js`가 맡는다(4절 "PR button과 PR popup").
 - **VCS Operations popup** (`view-vcs-ops.js`, 판단은 `vcs-ops.js`): `cmd-shift-v`가 여는, git 동작에
   1~0 번호를 단 팝업.
@@ -256,7 +256,7 @@ mods/workbench/
 | 루트 | `mod.json`, `extensions.json`, `icons/theme/`, `icons/ui/`, `icons/phosphor/`(그 밖의 `icons/` 파일 포함) | mod 설정, 뷰어의 확장자 목록(`markdown`, `image`, `code` 세 묶음), 아이콘 파일 |
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
 | `core/domain` | `status-items.js`, `active-session.js`, `agent-readers.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. 기록을 읽는 에이전트마다 규칙을 두는 기록 읽기 표. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
-| `core/domain` | `pr-worktree.js` | 풀 리퀘스트의 브랜치가 있는 워크트리와 워크트리를 만들 저장소 고르기, 작업으로 이동이 갈 곳 |
+| `core/domain` | `pr-worktree.js` | 풀 리퀘스트의 브랜치가 있는 워크트리와 워크트리를 만들 저장소 고르기, 워크트리에 있는 에이전트와 급한 순서, 작업으로 이동이 갈 곳 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/domain` | `line-changes.js` | 줄 변경: HEAD 글과 지금 글의 바뀐 줄 범위와 그 종류, 다음·이전 변경, 줄 롤백의 편집, 줄 diff(`sameRuns`) |
@@ -2185,7 +2185,7 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   (`docs/herdr-mod-platform.md`). 문맥은 Tab이 계정 메뉴를 열 때만 준다: 메뉴가 열렸거나 계정이 하나면 창의 Tab 그대로다.
   팝업에서 이 바인딩이 창의 것보다 먼저 받는지는 [미확인: 화면].
 - **보이는 줄만 그린다**(`linesView`). 묶음 머리와 행의 높이가 다르고 제목을 펼친 행은 더 높아 `WindowedList`를 쓰지
-  않는다. `tools/render-budget.mjs`의 `pr-popup`이 팀 묶음이 여럿인 행 200개로 재고, 펼친 행이 실제로 그려졌는지도 본다.
+  않는다. `tools/render-budget.mjs`의 `pr-popup`이 팀 묶음이 여럿인 행 200개와 워크트리마다 여러 에이전트로 재고, 펼친 행이 실제로 그려졌는지도 본다.
 - **두 버튼(작업으로 이동, `…`)의 자리는 늘 비워 둔다.** 마우스를 올릴 때 제목이 움직이지 않게 하려는 것이다. 갈 곳이 없는
   줄도 자리는 같다.
 - **브랜치 이름과 원격이 함께 맞아야 그 풀 리퀘스트의 워크트리다**(`worktreeOf`). upstream만으로 고르면
@@ -2205,6 +2205,17 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   경로의 앞부분만 보면 바깥 것의 터미널로 센다. 목록에 그 최상위 폴더가 없으면 폴더의 HEAD 브랜치로 잇는다(`checkoutOf`):
   대소문자를 가리지 않는 디스크에서는 목록의 경로와 글자가 다를 수 있고, 서브모듈은 목록에 git 폴더로 나온다. 경로를 소문자로
   바꿔 비교하면 대소문자를 가리는 디스크에서 다른 폴더를 하나로 본다.
+- **에이전트가 있는 자리와 상태는 따로 읽는다.** 자리는 git에 물어야 하므로 워크트리를 읽을 때 함께 받아 주소로 남기고
+  (`placesOf`의 `agents`), 상태는 팝업의 0.5초 타이머가 Herdr의 목록에서 받아 그릴 때 주소로 찾는다(`agentsIn`). 상태를 워크트리에
+  적으면 상태가 바뀔 때마다 `rowPlaces`의 답을 버리게 된다. 그 사이 폴더를 옮긴 에이전트는 새로고침까지 앞의 자리에 보인다.
+- **팝업의 그리기는 `terminals()`를 읽지 않는다**(`takeAgents`). 읽으면 터미널이 바뀔 때마다 다시 그려진다. 타이머가 읽은 것 가운데
+  줄에 보이는 것(주소, 상태, 이름)만 `stamp`에 넣어, 제목이나 출력만 바뀌면 그리지 않는다.
+- **space에 보이지 않는 에이전트도 센다**(`agentTerminals`). 다른 에이전트가 띄운 작업자가 그 브랜치에서 일하고 있을 수 있다.
+  `agents()`에는 이들이 없어 `terminals()`의 상태를 쓴다. Herdr의 사이드바처럼 error는 사람이 볼 일이라 blocked로, done은 결과를 띄운
+  에이전트가 받으므로 idle로 친다. 네 상태가 아닌 말은 뜻을 몰라 세지 않는다.
+- **에이전트는 고르는 순서와 이동에 끼지 않는다.** 여러 워크트리 가운데 고르기(`held`)와 작업으로 이동은 space에 보이는 터미널만 본다.
+  보이지 않는 터미널로는 포커스를 옮길 pane이 없다.
+- **점은 움직이지 않는다.** 사이드바의 도는 표시를 줄마다 두면 제목을 읽는 눈을 빼앗는다.
 - **작업으로 이동은 누른 뒤 그 폴더를 다시 읽는다**(`goTo`, `judgeWork`). 팝업은 몇 분 전에 읽은 것을 그리고 있을 수
   있다. 판정은 저장소의 워크트리 목록이 아니라 그 폴더 자신의 HEAD로 한다: 목록의 경로에 다른 워크트리를 가리키는 링크가
   놓일 수 있다. 폴더가 없음, 그 브랜치가 아님, 읽지 못함을 갈라 알리고 어느 경우에도 다른 곳을 열지 않는다. 다시 읽기와
@@ -2213,7 +2224,7 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   사본도 VCS widget의 host처럼 `serve`, `setBusy`, `writeFailed`를 가진다. git이 그 저장소에서 쓰는 중이면 창은 말없이 열리지
   않으므로, 버튼 사본이 먼저 보고 이유를 알린다.
 - **가짜 Herdr 모듈로 돌려 보는 워크트리 표시.** `pr-popup-scene.test.mjs`는 진짜 임시 저장소에서 읽기 스크립트를 돌려
-  표시, 메뉴, 이동, 실패 알림, 늦은 답을 본다. 다른 기계는 이 컴퓨터의 셸로 대신한다. 못 잡는 것: 모양, 좁은 줄에서 실제로 잘리는
+  표시, 에이전트의 점, 메뉴, 이동, 실패 알림, 늦은 답을 본다. 다른 기계는 이 컴퓨터의 셸로 대신한다. 못 잡는 것: 모양, 좁은 줄에서 실제로 잘리는
   순서, 진짜 다른 기계의 `sh`와 git.
 
 ### Status bar
@@ -4585,7 +4596,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   펼쳐 더 새로 읽었으면 다음 새로고침까지 한 번 옛 항목이 보인다.
 - Git 버튼과 VCS widget·PR button 블록은 macOS에만 있다. 다른 OS에서는 `cmd-shift-g`와 Commit panel의 Git Log
   버튼으로 Log panel을 열고, VCS widget과 PR button은 Commit list 툴바 왼쪽 끝에 있다. 그 PR button은 Log panel이
-  보이는 동안만 읽는다. PR popup은 space의 터미널이 있거나 VCS widget이 따라가는 저장소에서만, 브랜치 이름이 같을 때만 워크트리를 찾고, `sh`가 없는
+  보이는 동안만 읽는다. PR popup은 space의 터미널이나 에이전트가 있거나 VCS widget이 따라가는 저장소에서만, 브랜치 이름이 같을 때만 워크트리를 찾고, `sh`가 없는
   Windows 기계에서는 찾지 못한다. 버튼은 탭 바 밖의 블록이어서 Changes 버튼과의 사이에 탭 바의 오른쪽 여백 12px와 두 블록이 끼어, 탭 바 안의
   두 버튼처럼 붙어 있지 않다.
 - Log tab에서 Commit list가 약 280px보다 좁으면 필터 단추와 검색칸 토글, 모두 지우기를 다 ⋯ 뒤로 접어도

@@ -20,19 +20,20 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, settings, window, closeOverlay } from "herdr";
 import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
+import { agentsIn } from "../../../core/domain/pr-worktree.js";
 import {
   PR_POPUP, HEAD_H, STRIP_H, TITLE, COLUMNS, REASON_COLORS, reasonText, ageOf, rowTip, failedText,
   insteadOf, treeLabel, rowPlaces, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
 } from "../logic/pr-rows.js";
 import { STATUS_ICONS, CI_ICONS, CI_COLORS, CI_WORDS, clock } from "../logic/status-face.js";
 import { menuWidth, zoomOf } from "../logic/ui-size.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prPlaces, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prPlaces, prAgents, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
 import { answerMenu, broadcast, darkLook, iconButton, menuMetrics, notice, notify, takeEscape, tip, uiGlyph } from "../shared/ui.js";
 
 // How often the popup looks whether what it shows changed, ms, and how often an age may.
 const TICK_MS = 500, MINUTE = 60000;
 const PAD = COLUMNS.pad, INDENT = COLUMNS.indent, ICON = COLUMNS.ci; // px
-const TEXT = 12.8, SMALL = 11.5, TREE_ICON = 12;
+const TEXT = 12.8, SMALL = 11.5, TREE_ICON = 12, TREE_GAP = 4, DOT = 7;
 const MENU_X = 54; // where the account menu starts
 const FAINT = 0.85; // the checks of another person's pull request
 // The badge's colors but for none, whose thin dashes don't show in dim on the popup.
@@ -64,14 +65,27 @@ export default class PrPopup {
     this.looked = null; // what the popup shows (look)
     this.stale = false; // the person changed something since `looked` was made
     this.placed = null; // the rows' worktrees as last worked out (pr-rows.js rowPlaces)
+    this.takeAgents();
     bindTab(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
-    cx.timer.every(TICK_MS, (cx) => { if (window()?.visible && !this.menu && this.stamp() !== this.looked?.stamp) cx.notify(); });
+    cx.timer.every(TICK_MS, (cx) => {
+      if (!window()?.visible || this.menu) return;
+      this.takeAgents();
+      if (this.stamp() !== this.looked?.stamp) cx.notify();
+    });
   }
 
-  // What changes the popup when nobody touches it: a read or a save, and an age.
-  stamp() { return `${prRevision()} ${readingAll(Date.now())} ${Math.floor(Date.now() / MINUTE)}`; }
+  // The agents as they are now, for the renders until the next look: a render doesn't read them (prAgents).
+  // agentStates holds only what a row shows of them, so a title or a folder that changed draws nothing.
+  takeAgents() {
+    const list = prAgents();
+    this.agents = new Map(list.map((one) => [one.address, one]));
+    this.agentStates = JSON.stringify(list.map(({ address, status, name }) => [address, status, name]));
+  }
+
+  // What changes the popup when nobody touches it: a read or a save, an age, and an agent's state.
+  stamp() { return `${prRevision()} ${readingAll(Date.now())} ${Math.floor(Date.now() / MINUTE)} ${this.agentStates}`; }
 
   // Everything a render needs. Only a render takes up what was read since (render): what a press or
   // a key acts on is what the popup shows.
@@ -95,7 +109,7 @@ export default class PrPopup {
     // The accounts that failed, unless the words in the list's place are the same.
     const said = failedText(model.accounts, this.t), failed = instead?.text === said ? "" : said;
     this.placed = rowPlaces(lines, prPlaces(), this.placed);
-    return { stamp: this.stamp(), now, model, many, only, folded, lines, trees: this.placed.trees, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
+    return { stamp: this.stamp(), now, model, many, only, folded, lines, trees: this.placed.trees, agents: this.agents, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
   }
 
   // Other lines came in place of `before`'s: one that is gone hands the keyboard to the line now
@@ -130,6 +144,7 @@ export default class PrPopup {
   close() {
     this.answer(null);
     this.looked = this.menu = this.placed = null;
+    this.agents = new Map();
   }
 
   // Opens an address in the browser and closes the popup. A command is the button's copy's to run
@@ -406,15 +421,23 @@ function lineElement(t, line, i, shown, words, does) {
     .when(Boolean(line.side), (el) => el.child(div().flex_none().text_size(SMALL).text_color(t.muted).child(line.side)));
 }
 
+// An agent's state as the sidebar colors it: a dot, or for idle a ring. It stands still also while the agent
+// works: a mark turning on every other row would keep the eye off the titles.
+function agentDot(t, { status }) {
+  const dot = div().id("pr-agent").size(DOT).flex_none().rounded(DOT / 2);
+  return status === "idle" ? dot.border(1.5).border_color(t.idle ?? t.dim) : dot.bg(t[status]);
+}
+
 // A pull request's row: its title over the repository, who and the worktree its branch is checked out
-// in, then the reason, the checks and the age in columns. The two buttons keep their room while they
-// aren't drawn, so the title stays put when the pointer comes. The worktree's name has the room the
-// others leave on its line, so it is cut before the login is.
+// in with a dot for the agents there, then the reason, the checks and the age in columns. The two
+// buttons keep their room while they aren't drawn, so the title stays put when the pointer comes. The
+// worktree's name has the room the others leave on its line, so it is cut before the login is; its icon
+// and the agents' dot always have room.
 function prElement(t, { key, row, whole, height }, i, shown, words, does) {
   const { menu, many, now } = shown, line = shown.lines[i];
   const reason = reasonText(row.reason, words), near = !menu && (shown.over === key || shown.on === key);
   const who = row.mine ? (many ? row.login : "") : `@${row.author.login}`;
-  const { tree } = shown.trees.get(row.url), dark = darkLook(t.popover);
+  const { tree } = shown.trees.get(row.url), agents = tree ? agentsIn(tree, shown.agents) : [], dark = darkLook(t.popover);
   const button = (id) => div().id(id).size(COLUMNS.button).flex_none().flex().items_center().justify_center().rounded(5);
   const live = (one, text, id, press) => tip(one, text, id).hover((s) => s.bg(t.selected)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); press(cx); });
   const el = h_flex().id(`pr-row-${i}`).h(height).w_full().flex_none().pl(INDENT).pr(PAD).gap(COLUMNS.gap).items_center().cursor_pointer()
@@ -422,16 +445,19 @@ function prElement(t, { key, row, whole, height }, i, shown, words, does) {
     .on_hover((over, cx) => does.hover(key, over, cx))
     .on_click((_e, cx) => does.act(line, cx))
     .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); does.rowMenu(key, e, cx); });
-  return tip(el, menu ? null : rowTip(row, words, tree), `pr-row-${i}`)
+  return tip(el, menu ? null : rowTip(row, words, tree, agents), `pr-row-${i}`)
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().id("pr-title").min_w(0).font_medium().map((one) => (whole ? one.whitespace_normal().line_height(TITLE.line) : one.truncate())).child(row.title))
       .child(h_flex().min_w(0).gap(6).text_size(SMALL).text_color(t.muted).overflow_hidden()
         .child(div().flex_none().child(`${row.repo} #${row.number}`))
         .when(Boolean(who), (one) => one.child(div().id("pr-who").min_w(0).truncate().text_color(row.mine ? t.accent : t.muted).child(who)))
-        .when(Boolean(tree?.current), (one) => one.child(div().id("pr-current").flex_none().text_color(t.done).child(treeLabel(tree, words))))
-        .when(Boolean(tree && !tree.current), (one) => one.child(h_flex().id("pr-tree").flex_1().min_w(0).gap(4).items_center().overflow_hidden()
+        .when(Boolean(tree?.current), (one) => one.child(h_flex().id("pr-current").flex_none().gap(TREE_GAP).items_center().text_color(t.done)
+          .child(treeLabel(tree, words))
+          .when(agents.length > 0, (el) => el.child(agentDot(t, agents[0])))))
+        .when(Boolean(tree && !tree.current), (one) => one.child(h_flex().id("pr-tree").flex_1().min_w(agents.length ? TREE_ICON + DOT + 2 * TREE_GAP : 0).gap(TREE_GAP).items_center().overflow_hidden()
           .child(uiGlyph("layout", { dark, size: TREE_ICON }))
-          .child(div().min_w(0).truncate().child(treeLabel(tree, words)))))))
+          .child(div().min_w(0).truncate().child(treeLabel(tree, words)))
+          .when(agents.length > 0, (el) => el.child(agentDot(t, agents[0])))))))
     .child(h_flex().flex_none().gap(COLUMNS.buttonGap)
       .child(button("pr-go").when(Boolean(near && tree && !tree.current), (one) => live(one, words(tree.held ? "prs.goTerminal" : "prs.goSpace"), `pr-go-${i}`, () => does.goTo(row, tree))
         .child(uiGlyph("locate", { dark }))))

@@ -2,19 +2,19 @@
 // pr-rows.js PR_LIST_KEY), as one state every copy shares: the copies share the module, so the PR
 // button (view-pr-button.js) draws what the popup's read found and the popup what the button's did.
 //
-// It also holds the worktrees the terminals' folders are in, which say where a pull request's branch is
-// checked out: read when the popup opens and by its Refresh, apart from GitHub's answer.
+// It also holds the worktrees the folders of the terminals and the agents are in, which say where a pull
+// request's branch is checked out: read when the popup opens and by its Refresh, apart from GitHub's answer.
 //
 // Work goes on only in a copy that lives: a popup's copy runs nothing after its next await once it
 // closed. So the button's copy makes every read and every save, and the popup asks it to
 // (PR_READ_EVENT, PR_SAVE_EVENT), naming it as `owner`. Nothing here draws: the copies look at
 // prRevision on their timers.
 
-import { exec } from "herdr";
+import { exec, agents, terminals } from "herdr";
 import { readPrs, keepPrs, prsDue, PR_LIST_STUCK_MS } from "../../../core/app/pr-read.js";
 import { prModel, changedHidden, capHidden } from "../../../core/domain/pr-list.js";
 import { readPlaces, PLACES_TIMEOUT } from "../../../core/app/worktree-places.js";
-import { foldersOf, placesOf } from "../../../core/domain/pr-worktree.js";
+import { agentTerminals, foldersOf, placesOf } from "../../../core/domain/pr-worktree.js";
 import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js";
 import { NO_LIST, PR_LIST_KEY, takePrList, showChanged } from "../logic/pr-rows.js";
 
@@ -39,7 +39,7 @@ const START = {
   looks: 0, lookTaken: 0, // as asked and taken, for the settings file; a save counts as both
   changes: [], // choices not saved yet ((list) => list, pr-rows.js), in the order made
   saving: null, // the save going: { since }
-  places: { turn: 0, focus: null, terminals: [], machines: [] }, // the folders last asked about (readPrPlaces)
+  places: { turn: 0, focus: null, terminals: [], agents: [], machines: [] }, // the folders last asked about (readPrPlaces)
   placed: null, // prPlaces' answer for `places`, until something there changes
   revision: 0,
 };
@@ -102,22 +102,26 @@ export async function readPrList({ full = false, now = Date.now } = {}) {
   if (Object.keys(freed).length) state.changes = [...state.changes, showChanged(freed)];
 }
 
+// prAgents() → pr-worktree.js agentTerminals: every agent as it is now. Not for a render: one that read
+// terminals() would be drawn again on every terminal's change.
+export const prAgents = () => agentTerminals({ terminals: terminals(), agents: agents() });
+
 // prPlaces() → pr-worktree.js placesOf: the repositories and worktrees read, seen from the folder the
-// VCS widget followed and the terminals there were when they were last asked for. The same object until
+// VCS widget followed and the terminals and agents there were when they were last asked for. The same object until
 // another answer comes or the folders are asked for again.
 export const prPlaces = () => (state.placed ??= placesOf({ ...state.places, answers: state.places.machines.filter((one) => one.answer) }));
 
-// readPrPlaces({ focus, terminals }, { again, now }) → reads the folders of the terminals and of the
-// focus, each machine by itself, so none waits for another, and takes each answer as it comes. Until
+// readPrPlaces({ focus, terminals, agents }, { again, now }) → reads the folders of the terminals, of the
+// agents and of the focus, each machine by itself, so none waits for another, and takes each answer as it comes. Until
 // then a machine keeps what it answered before; one that fails has nothing, and one with no folder
 // left goes. An answer is dropped once one asked for later was taken.
-//   focus, terminals: pr-worktree.js foldersOf. again: a read for the same popup, which leaves out a
+//   focus, terminals, agents: pr-worktree.js foldersOf. again: a read for the same popup, which leaves out a
 //   machine whose read is still going: that answer is as new.
-export async function readPrPlaces({ focus, terminals }, { again = false, now = Date.now } = {}) {
+export async function readPrPlaces({ focus, terminals, agents }, { again = false, now = Date.now } = {}) {
   const turn = state.places.turn + 1, before = new Map(state.places.machines.map((one) => [one.on, one]));
-  const asked = foldersOf({ focus, terminals });
+  const asked = foldersOf({ focus, terminals, agents });
   const machines = asked.map(({ on }) => before.get(on) ?? { on, answer: null, taken: 0, since: null });
-  state.places = { turn, focus, terminals, machines };
+  state.places = { turn, focus, terminals, agents, machines };
   placesChanged();
   await Promise.all(asked.map(async ({ on, folders }, i) => {
     const machine = machines[i], since = now();

@@ -113,14 +113,18 @@ export function rowPlaces(lines, places, before = null) {
 // What a row's place is told from.
 const PLACED_BY = ["url", "branch", "headRepo", "fork"];
 
-// rowTip(row, t, tree) → a row's tooltip: everything the row may cut, the accounts another person's
-// pull request reached, the user's teams it asks, and where its branch is checked out (tree, or null).
-export function rowTip(row, t, tree = null) {
+const AGENT_WORDS = { blocked: "prs.agentBlocked", done: "prs.agentDone", working: "prs.agentWorking", idle: "prs.agentIdle" };
+
+// rowTip(row, t, tree, agents) → a row's tooltip: everything the row may cut, the accounts another person's
+// pull request reached, the user's teams it asks, where its branch is checked out (tree, or null) and the
+// agents there (pr-worktree.js agentsIn), each with its state.
+export function rowTip(row, t, tree = null, agents = []) {
   const who = row.mine ? row.login : `@${row.author.login}`;
   const through = row.mine ? [] : [t("prs.through", { logins: row.logins.join(", ") })];
   const asks = row.teams.length ? [t("prs.asks", { n: row.teams.length, names: [...teamLabels(row.teams, t).values()].join(", ") })] : [];
   const at = tree ? [t(tree.current ? "prs.currentAt" : "prs.worktreeAt", { path: tree.path, machine: tree.on ?? t("prs.here") })] : [];
-  return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through, ...asks, ...at].join(" · ");
+  const states = agents.length ? [agents.map(({ name, status }) => `${name ?? t("prs.agent")} ${t(AGENT_WORDS[status])}`).join(", ")] : [];
+  return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through, ...asks, ...at, ...states].join(" · ");
 }
 
 // readFailed(model, t) → why the read brought nothing: each account's reason, else the whole read's.

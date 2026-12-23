@@ -127,8 +127,9 @@ async function exec(command, args, options = {}) {
 const APP_HOME = tempDir("workbench-pr-scene-");
 let win = { platform: "macos", visible: true, active: true };
 // Herdr's terminals, panes, spaces and focus, as a check sets them.
-const EMPTY = { terminals: [], panes: [], spaces: [], focused: null };
+const EMPTY = { terminals: [], agents: [], panes: [], spaces: [], focused: null };
 let herdrNow = EMPTY;
+let listings = 0; // how often terminals() or agents() was read
 let SETTINGS = {};
 // What the settings file's next reads and writes do first: a check makes them fail or wait.
 let reading = () => {}, writing = () => {};
@@ -143,7 +144,7 @@ const FAKES = {
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
     exec, window: () => win, theme: () => COLORS, settings: () => SETTINGS, appHome: () => APP_HOME,
-    spaces: () => herdrNow.spaces, focused: () => herdrNow.focused, panes: () => herdrNow.panes, terminals: () => herdrNow.terminals, machines: () => [], layout: () => null,
+    spaces: () => herdrNow.spaces, focused: () => herdrNow.focused, panes: () => herdrNow.panes, terminals: () => { listings++; return herdrNow.terminals; }, agents: () => { listings++; return herdrNow.agents; }, machines: () => [], layout: () => null,
     readTextFile: async (path) => { await reading(); return files.get(path) ?? null; },
     writeTextFile: async (path, text, expected) => {
       await writing();
@@ -1267,6 +1268,7 @@ function shop(name, trees) {
 }
 // Terminals, one a space: { address: folder }. front: the address the focus is on.
 const herdrWith = (folders, front) => ({
+  agents: [],
   terminals: Object.entries(folders).map(([address, cwd]) => ({ address, cwd, state: "live" })),
   panes: Object.entries(folders).map(([address, cwd]) => ({ pane: `pane-${address}`, terminal: address, tab: `tab-${address}`, cwd })),
   spaces: Object.entries(folders).map(([address, cwd]) => ({ id: `space-${address}`, folder: cwd, active: address === front, machine: address.includes("/") ? address.split("/")[0] : null, tabs: [{ id: `tab-${address}` }] })),
@@ -1375,6 +1377,99 @@ async function openedWork(folders, front, ...nodes) {
   await soon();
   got.popup.touch(got.ph.cx);
   return got;
+}
+
+// Beside the name of a row's worktree, "Current branch" too, one dot for the agents in it: the most urgent one's
+// state in the sidebar's color, a ring for idle. The tooltip names each. An agent no space shows counts, on
+// whatever machine and in a folder under the worktree; Go to Work doesn't go to it but opens a space.
+{
+  const eight = shop("eight", { quiet: "fix/2", hidden: "fix/3", both: "fix/4" }), at = (name) => join(ROOT, name);
+  shop("nine", { remote: "fix/5" });
+  mkdirSync(join(at("hidden"), "src"));
+  const program = { key: "claude", name: "Claude Code", agent: true };
+  const agent = (address, cwd, status, rest = {}) => ({ address, cwd, state: "live", status, program, title: "one", ...rest });
+  // The space shows a, b and c; the rest were started by another agent.
+  const shown = herdrWith({ a: eight, b: at("quiet"), c: at("both") }, "a");
+  const others = [
+    agent("d", join(at("hidden"), "src"), "done"), agent("e", at("both"), "error", { program: { key: "codex", name: "Codex", agent: true } }),
+    agent("far/f", at("remote"), "working"), agent("over", at("quiet"), "blocked", { state: "finished" }),
+  ];
+  // b is no agent. agents() has its own word for a and c.
+  const herdr = (a, c, rest = others) => ({
+    ...shown, agents: [{ address: "a", status: a }, { address: "c", status: c }],
+    terminals: [...shown.terminals.map((one) => (one.address === "b" ? one : { ...one, status: "idle", program, title: "one" })), ...rest],
+  });
+  herdrNow = herdr("done", "working");
+  const { popup, ph, block, h } = await opened(only(...turnPrs(1, 6, SHOP)));
+  await until(() => shells === 0, "the read ends");
+  await soon();
+  await ph.ring();
+  const dots = () => rowsOf(popup, ph).map((node) => {
+    const [place] = [...find(node, "pr-current"), ...find(node, "pr-tree")], [dot] = find(node, "pr-agent");
+    if (!dot) return null;
+    assert.equal(view(place.children.at(-1)), dot, "right after the name");
+    const { size, flex_none, bg, border, border_color } = dot.calls;
+    assert.deepEqual([size, flex_none], [[7], []]);
+    return bg ? bg[0] : ["ring", border[0], border_color[0]];
+  });
+  const RING = ["ring", 1.5, "idle"];
+  const tips = () => rowsOf(popup, ph).map((node) => node.calls.tooltip[0].split(" · ").slice(5).join(" · "));
+  assert.deepEqual(worksOf(popup, ph), ["Current branch", "quiet", "hidden", "both", "remote", ""]);
+  assert.deepEqual(dots(), ["done", null, RING, "blocked", "working", null]);
+  assert.deepEqual(tips(), ["Claude Code done", "", "Claude Code idle", "Codex needs you, Claude Code working", "Claude Code working", ""]);
+  assert.deepEqual(rowsOf(popup, ph).map((node) => node.calls.h[0]), [44, 44, 44, 44, 44, 44]);
+  // Short of room the name is cut, down to nothing: its box never gets narrower than its icon and the dot.
+  const [bare, dotted] = find(popup.render(ph.cx), "pr-tree");
+  assert.deepEqual([bare, dotted].map((node) => node.calls.min_w[0]), [0, 12 + 4 + 4 + 7]);
+  assert.deepEqual([view(dotted.children[1]).calls.min_w, view(dotted.children[1]).calls.truncate], [[0], []]);
+
+  // A state that changed is drawn at the next look, from the worktrees as they were read; a title alone draws nothing,
+  // and no draw reads Herdr's lists, which would have it drawn at every change of a terminal.
+  const { trees } = popup.look(), reads = asked.length, drawn = () => ph.notified;
+  let before = drawn();
+  await ph.ring();
+  herdrNow = { ...herdrNow, terminals: herdrNow.terminals.map((one) => ({ ...one, title: "two" })) };
+  await ph.ring();
+  assert.equal(drawn(), before, "only the titles changed");
+  herdrNow = herdr("blocked", "idle", [agent("d", at("quiet"), "working"), others[1], { ...others[2], state: "finished" }]);
+  await ph.ring();
+  assert.ok(drawn() > before);
+  const looked = listings;
+  assert.deepEqual(dots(), ["blocked", null, "working", "blocked", null, null], "where each is stays as read");
+  assert.equal(listings, looked);
+  assert.equal(popup.look().trees, trees);
+  assert.equal(asked.length, reads);
+
+  // An open menu leaves the rows as they are.
+  rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+  herdrNow = herdr("working", "idle");
+  before = drawn();
+  await ph.ring();
+  assert.deepEqual([drawn(), dots()[0]], [before, "blocked"]);
+  popup.shutMenu(ph.cx);
+  await ph.ring();
+  assert.equal(dots()[0], "working");
+
+  // Refresh finds where each is now.
+  herdrNow = herdr("done", "idle", [agent("d", at("quiet"), "working")]);
+  popup.refresh();
+  await deliver(block, h);
+  await until(() => { popup.touch(ph.cx); return dots()[1] !== null; }, "Refresh reads the agents' folders");
+  await ph.ring();
+  assert.deepEqual(dots(), ["done", "working", null, RING, null, null]);
+
+  // Only an agent out of sight there: a new space, not that agent.
+  herdrNow = herdr("done", "idle");
+  popup.refresh();
+  await deliver(block, h);
+  await until(() => { popup.touch(ph.cx); return worksOf(popup, ph)[2] === "hidden" && shells === 0; }, "the folders are read again");
+  assert.match(goButton(popup, ph, 2).calls.tooltip[0], /new space/);
+  resized = [];
+  goButton(popup, ph, 2).calls.on_left({}, ph.cx);
+  await answered(block, h);
+  assert.deepEqual(goes(), [["space.new", { folder: at("hidden"), machine: "" }]]);
+  popup.close();
+  reset();
 }
 
 // The folder left the branch, or is gone, or couldn't be read, or Herdr refuses: nothing is opened in
