@@ -100,7 +100,7 @@ test("a failed opening's notification: its kind's title and what went wrong, the
   assert.deepEqual(openFailedNotice("reveal", { ok: false, reason: "unstarted", program: "open", detail: "" }, en),
     { title: "Couldn't show the file in its folder", body: "open couldn't be started on this computer.", level: "warning" });
   assert.deepEqual(openFailedNotice("address", { ok: false, reason: "refused", detail: "" }, ko),
-    { title: "주소를 열지 못했습니다", body: "창이 이 주소를 받지 않았습니다.", level: "warning" });
+    { title: "주소를 열지 못했습니다", body: "이 창에서 해당 주소를 열 수 없습니다.", level: "warning" });
   assert.equal(openFailedNotice("app", exited, ko).body, "xdg-open 프로그램이 실패했습니다(종료 코드 3).");
   assert.throws(() => openFailedNotice("print", exited, en), /no kind "print"/);
 });

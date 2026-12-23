@@ -43,7 +43,7 @@ export const ko = {
   "editor.rows.words": "아주 긴 낱말이 있어 편집기 없이 미리 봅니다",
   "editor.rows.edit": "편집",
   "editor.plain.note": "큰 파일: 색 없이 보입니다",
-  "editor.plain.words": "아주 긴 낱말이 많아 색 없이 보입니다",
+  "editor.plain.words": "아주 긴 낱말이 있어 색 없이 표시합니다",
   "editor.plain.colors": "색 켜기",
   "editor.popup.diff": "Diff 표시",
   "editor.menu.close": "탭 닫기",
@@ -69,6 +69,6 @@ export const ko = {
   // The header's status about a tab's draft (drafts.js draftStatus).
   "editor.draft.unkept": "초안을 남기지 못함",
   "editor.orphan.live": "되살리지 않음: 초안의 pane이 열려 있음",
-  "editor.orphan.gone": "되살리지 않음: 제안한 뒤 초안이 바뀜",
+  "editor.orphan.gone": "되살리기 안내 후 초안이 바뀌어 되살리지 않음",
   "editor.orphan.failed": "되살리지 않음: 초안을 다시 읽지 못함",
 };

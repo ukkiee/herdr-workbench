@@ -56,7 +56,7 @@ export const ko = {
   "remote.pickBranch": "풀할 원격과 브랜치를 고르세요.",
   "remote.detached": "HEAD가 분리되어 업데이트할 브랜치가 없습니다.",
   "remote.noTracked": "브랜치 '{name}'에 추적 브랜치가 없습니다.",
-  "remote.diverged": "'{name}' 브랜치와 '{upstream}' 브랜치가 갈라졌습니다. 빨리 감기로만 옮길 수 있습니다.",
+  "remote.diverged": "'{name}' 브랜치와 '{upstream}' 브랜치의 이력이 갈라졌습니다. 빨리 감기로만 업데이트할 수 있습니다.",
   "remote.trackedGone": "'{name}' 추적 브랜치가 없습니다.",
   "remote.credentialHint": "원격이 비밀번호나 passphrase를 묻는다면 credential helper나 SSH agent를 설정하세요. 여기에는 입력할 곳이 없습니다.",
 

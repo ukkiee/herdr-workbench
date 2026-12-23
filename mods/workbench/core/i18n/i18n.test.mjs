@@ -313,7 +313,7 @@ const forms = (value) => (typeof value === "string" ? [value] : value && typeof 
   assert.equal(ko("log.noChanges"), "변경 사항 없음");
   assert.equal(en("log.noCommit", { text: "abc1234" }).endsWith("."), ko("log.noCommit", { text: "abc1234" }).endsWith("."));
   // The words git-snapshot.js writes itself, worded in Korean with git's parts kept.
-  assert.equal(ko("restore.failedNotAll", { err: "fatal: x", list: "a: y" }), "fatal: x\n지금 있는 것을 지키려고 복원하지 않은 파일:\na: y");
+  assert.equal(ko("restore.failedNotAll", { err: "fatal: x", list: "a: y" }), "fatal: x\n현재 상태를 유지하려고 복원하지 않은 파일:\na: y");
   assert.equal(ko("restore.recordChanged", { path: "src/a.ts" }), "기록하는 동안 기록할 파일이 바뀌었습니다(src/a.ts). 이 저장소에서 다른 롤백이 실행 중일 수 있습니다. 다시 시도하세요.");
 }
 

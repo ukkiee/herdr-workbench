@@ -79,7 +79,7 @@ export const ko = {
   "stash.dropping": "스태시를 삭제하는 중…",
   "stash.clearing": "스태시를 지우는 중…",
   "stash.dropTitle": "{ref} 스태시를 제거하시겠습니까?",
-  "stash.dropBody": "{ref}을(를) 제거하시겠습니까? \"{message}\"",
+  "stash.dropBody": "{ref} 스태시를 제거하시겠습니까? \"{message}\"",
   "stash.clearTitle": "모든 스태시를 제거하시겠습니까?",
   "stash.clearBody": "모든 스태시를 제거하시겠습니까? 이 작업은 실행 취소할 수 없습니다.",
   "stash.unstashTitle": "{folder}의 변경 내용 스태시 취소",

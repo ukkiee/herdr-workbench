@@ -45,7 +45,7 @@ export const en = {
 
 export const ko = {
   "merge.noTarget": "브랜치나 커밋을 고르세요.",
-  "merge.noCurrent": "리베이스할 현재 브랜치가 없습니다.",
+  "merge.noCurrent": "리베이스 기준으로 삼을 현재 브랜치가 없습니다.",
   "merge.badOption": "알 수 없는 옵션: {option}",
   "merge.localChanges": "로컬 변경 내용이 리베이스를 막습니다.",
   "merge.mergeTitle": "{current}에 병합",
@@ -79,6 +79,6 @@ export const ko = {
   "merge.optKeepEmpty": "빈 커밋 유지",
   "merge.optRoot": "도달 가능한 모든 커밋 리베이스",
   "merge.optUpdateRefs": "종속 브랜치 업데이트",
-  "merge.mergedWithConflicts": "충돌이 있는 상태로 병합된 {name}",
+  "merge.mergedWithConflicts": "{name} 병합 중 충돌이 발생했습니다",
   "merge.rebaseStopped": "충돌로 인해 리베이스가 중단됨",
 };

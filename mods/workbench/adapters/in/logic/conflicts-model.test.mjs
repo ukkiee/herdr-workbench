@@ -45,7 +45,7 @@ const picked = { hash: "0acda529c3f0e1d2b3a4958677a8b9c0d1e2f3a4", subject: "fea
   // A stash that came back with conflicts leaves no operation: the opener names the stash.
   const unstash = op({ conflicts: [conflict("a")] });
   assert.deepEqual(say(en, heading(unstash, { branch: "main", stash: "stash@{0}" })), ["Conflicts during unstashing stash@{0}"]);
-  assert.deepEqual(say(ko, heading(unstash, { branch: "main", stash: "stash@{0}" })), ["stash@{0} 스태시 취소 중에 충돌이 발생했습니다"]);
+  assert.deepEqual(say(ko, heading(unstash, { branch: "main", stash: "stash@{0}" })), ["stash@{0} 스태시를 적용하던 중 충돌이 발생했습니다"]);
   // Nothing known about where the conflicts came from.
   assert.deepEqual(say(en, heading(unstash, { branch: "main" })), ["The following files have conflicts:"]);
   assert.deepEqual(say(ko, heading(unstash, { branch: "main" })), ["다음 파일에 충돌이 있습니다:"]);

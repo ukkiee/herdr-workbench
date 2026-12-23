@@ -21,6 +21,6 @@ export const ko = {
   "filters.loading": "로드 중…",
   "filters.noUsers": "일치하는 사용자 없음",
   "filters.typed": "포함",
-  "filters.userHint": "Enter로 줄을 체크하거나 글자를 추가",
+  "filters.userHint": "Enter로 항목 선택 또는 검색어 추가",
   "filters.users": "사용자 {n}명",
 };

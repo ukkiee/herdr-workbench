@@ -32,8 +32,8 @@ export const en = {
 };
 
 export const ko = {
-  "ops.nothingInProgress": "이어 갈 진행 중인 작업이 없습니다.",
-  "ops.nothingToAbort": "중단할 진행 중인 작업이 없습니다.",
+  "ops.nothingInProgress": "진행 중인 작업이 없어 이어 갈 수 없습니다.",
+  "ops.nothingToAbort": "진행 중인 작업이 없어 중단할 수 없습니다.",
   "ops.nothingToSkip": "건너뛸 커밋이 없습니다.",
   "ops.unknownRequest": "알 수 없는 요청: {type}",
   "ops.conflictsLeft": "충돌을 먼저 해결하세요: 충돌 파일 {n}개가 남아 있습니다.",

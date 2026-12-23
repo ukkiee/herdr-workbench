@@ -30,14 +30,14 @@ export const en = {
 
 export const ko = {
   "reset.title": "Git 재설정",
-  "reset.header": "{branch} -> {author}이(가) 작성한 {hash} \"{subject}\"",
+  "reset.header": "{branch} -> {author} 님이 작성한 {hash} \"{subject}\"",
   "reset.description": "현재 브랜치 HEAD를 선택한 커밋으로 재설정하며, 선택한 모드에 따라 작업 트리와 인덱스를 업데이트합니다.",
   "reset.soft": "소프트",
   "reset.mixed": "혼합",
   "reset.hard": "하드",
   "reset.keep": "유지",
-  "reset.softHint": "파일이 변경되지 않으며 차이점이 커밋을 위해 스테이징됩니다.",
-  "reset.mixedHint": "파일이 변경되지 않으며 차이점이 스테이징되지 않습니다.",
+  "reset.softHint": "파일은 그대로 두고 변경 내용은 커밋할 수 있도록 스테이징합니다.",
+  "reset.mixedHint": "파일은 그대로 두고 변경 내용은 스테이징하지 않습니다.",
   "reset.hardHint": "파일을 선택한 커밋 상태로 되돌립니다. 경고: 로컬 변경 사항이 사라집니다.",
   "reset.keepHint": "파일을 선택한 커밋 상태로 되돌리지만, 로컬 변경 사항이 온전히 유지됩니다.",
   "reset.run": "재설정",

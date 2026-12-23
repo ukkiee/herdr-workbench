@@ -1750,7 +1750,7 @@ no file is open.
 - **Files in Herdr's app home** (`~/.config/herdr-app`, or `$HERDR_APP_HOME`)
   - `install.mjs` writes `mods/workbench/`, `mods/workbench-commit/`,
     `layouts/workbench.json` and `workbench/built-layout.sha256` (the note of the layout it
-    wrote), and adds four keys to `keys.json`. With older mods installed it
+    wrote), and adds five keys to `keys.json`. With older mods installed it
     also changes `side-viewer` in your personal layouts' `link_handlers` and copies two files
     of `git-tools/` into `workbench/`; with `--remove-old` it moves `mods/git-tools/` and
     `mods/side-viewer/`, once nothing names them, into `workbench/old-mods/`. A

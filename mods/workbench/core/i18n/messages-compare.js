@@ -43,7 +43,7 @@ export const ko = {
   "compare.onlyIn": "{a}에는 있지만 {b}에는 없는 커밋",
   "compare.noCommits": "커밋 없음",
   "compare.selectCommit": "커밋을 선택하면 변경 내용이 보입니다",
-  "compare.workingTreeHead": "{current}상에서 현재 작업 중인 트리와 {ref} 내 파일의 차이점:",
+  "compare.workingTreeHead": "{ref} 쪽 파일과 현재 작업 트리({current})의 파일 차이",
   "compare.swapBranches": "브랜치 스왑",
   "compare.getFromBranch": "브랜치에서 가져오기",
   "compare.get": "가져오기",
