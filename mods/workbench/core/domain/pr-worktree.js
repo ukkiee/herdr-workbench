@@ -1,5 +1,6 @@
 // Which worktree a pull request's branch is checked out in, among the repositories the terminals'
-// folders are in (worktree-places.js reads them), and where going to its work leads. Pure: tested by
+// folders are in (worktree-places.js reads them), which agents are there, and where going to its work
+// leads. Pure: tested by
 // pr-worktree.test.mjs, and on real repositories by worktree-places.test.mjs.
 //
 // A worktree is a pull request's when its local branch has the name of the pull request's branch and one of
@@ -16,16 +17,18 @@ export const sameRepository = (a, b) => Boolean(a && b) && a.toLowerCase() === b
 // The machine in a terminal's address ("<machine>/<id>"), null for this computer.
 const machineOf = (address) => (address.includes("/") ? address.slice(0, address.indexOf("/")) : null);
 
+// Where a terminal is: its foreground program's folder, else its own; null for neither.
+const folderOf = (terminal) => text(terminal?.foreground?.cwd) ?? text(terminal?.cwd);
+
 // spaceTerminals({ terminals, panes, spaces }) → [{ address, on, folder }]: the live terminals the
 // spaces show, those of the space in front first, then in the order of the spaces and their tabs.
-// Each is where its foreground program is, else in the terminal's own folder. The arguments are what
-// Herdr's calls of those names give.
+// The arguments are what Herdr's calls of those names give.
 export function spaceTerminals({ terminals, panes, spaces } = {}) {
   const found = [], byAddress = new Map((terminals ?? []).filter((one) => text(one?.address)).map((one) => [one.address, one]));
   for (const space of [...(spaces ?? [])].sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)))) {
     for (const tab of space.tabs ?? []) {
       for (const pane of (panes ?? []).filter((one) => one.tab === tab.id)) {
-        const terminal = byAddress.get(pane.terminal), folder = text(terminal?.foreground?.cwd) ?? text(terminal?.cwd);
+        const terminal = byAddress.get(pane.terminal), folder = folderOf(terminal);
         if (folder && terminal.state !== "finished") found.push({ address: terminal.address, on: machineOf(terminal.address), folder });
       }
     }
@@ -33,11 +36,37 @@ export function spaceTerminals({ terminals, panes, spaces } = {}) {
   return found;
 }
 
-// foldersOf({ focus, terminals }) → [{ on, folders }]: what to read on each machine, each folder once.
-//   focus: { folder, on }, the folder the VCS widget follows, or null; terminals: spaceTerminals'.
-export function foldersOf({ focus, terminals }) {
+// An agent's states, the most urgent first, as Herdr orders a space's and a tab's.
+const URGENCY = ["blocked", "done", "working", "idle"];
+// What an agent no space shows reports, as a state. It has no place where the person would see that it
+// finished, and the agent that started it is told: done is no news of its own, as in Herdr's sidebar.
+const unseenState = (word) => (word === "error" ? "blocked" : word === "done" ? "idle" : word);
+
+// agentTerminals({ terminals, agents }) → [{ address, on, folder, status, name }]: the live terminals that
+// report a state, whether a space shows them or another agent started them out of sight, in Herdr's order.
+// status: one of URGENCY; name: the program's, or null. The arguments are what Herdr's calls of those
+// names give: agents() has the state of those the spaces show, where done lasts until it is looked at.
+export function agentTerminals({ terminals, agents } = {}) {
+  const shown = new Map((agents ?? []).map((one) => [one.address, one.status]));
+  return (terminals ?? []).flatMap((one) => {
+    const address = text(one?.address), folder = folderOf(one);
+    if (!address || !folder || one.state === "finished") return [];
+    const status = shown.has(address) ? shown.get(address) : unseenState(one.status);
+    return URGENCY.includes(status) ? [{ address, on: machineOf(address), folder, status, name: text(one.program?.name) }] : [];
+  });
+}
+
+// agentsIn(tree, now) → the agents in a worktree (placesOf), the most urgent first.
+//   now: a Map by address of agentTerminals' as they are now. One that is no agent there any more is left out.
+export const agentsIn = (tree, now) => tree.agents.map((address) => now.get(address)).filter(Boolean)
+  .sort((a, b) => URGENCY.indexOf(a.status) - URGENCY.indexOf(b.status));
+
+// foldersOf({ focus, terminals, agents }) → [{ on, folders }]: what to read on each machine, each folder once.
+//   focus: { folder, on }, the folder the VCS widget follows, or null; terminals: spaceTerminals';
+//   agents: agentTerminals'.
+export function foldersOf({ focus, terminals, agents = [] }) {
   const machines = new Map();
-  for (const { on, folder } of [...(focus?.folder ? [focus] : []), ...terminals]) {
+  for (const { on, folder } of [...(focus?.folder ? [focus] : []), ...terminals, ...agents]) {
     const key = on ?? null;
     if (!machines.has(key)) machines.set(key, new Set());
     machines.get(key).add(folder);
@@ -56,21 +85,23 @@ export function checkoutOf(worktrees, { top, branch }) {
   return worktrees.find((one) => one.path === top) ?? (branch ? worktrees.find((one) => one.branch === branch) : null) ?? null;
 }
 
-// placesOf({ focus, terminals, answers }) → [{ on, root, current, remotes, worktrees }], one a repository
+// placesOf({ focus, terminals, agents, answers }) → [{ on, root, current, remotes, worktrees }], one a repository
 //   answers: [{ on, answer }], readPlaces' answer of each machine; one that failed brings none.
 //   current: the focus is in it. root: a checkout of it, the focus's own when current.
-//   worktrees: [{ on, path, branch, upstream, current, held }]. current: the focus is in this one;
-//   held: a terminal is.
-export function placesOf({ focus, terminals, answers }) {
+//   worktrees: [{ on, path, branch, upstream, current, held, agents }]. current: the focus is in this one;
+//   held: a terminal of a space is; agents: the addresses of the agents in it, which may be in no space.
+export function placesOf({ focus, terminals, agents = [], answers }) {
   return answers.filter(({ answer }) => answer.ok).flatMap(({ on, answer }) => {
     const here = focus?.folder && same(focus.on, on) ? entryOf(answer, focus.folder) : null;
-    const entries = terminals.filter((one) => same(one.on, on)).map((one) => entryOf(answer, one.folder)).filter(Boolean);
+    const placed = (list) => list.filter((one) => same(one.on, on)).map(({ address, folder }) => ({ address, entry: entryOf(answer, folder) })).filter(({ entry }) => entry);
+    const entries = placed(terminals), agentEntries = placed(agents);
     return answer.repos.map((repo) => {
       const current = here !== null && here.common === repo.common, at = current ? checkoutOf(repo.worktrees, here) : null;
-      const held = new Set(entries.filter((one) => one.common === repo.common).map((one) => checkoutOf(repo.worktrees, one)));
+      const inRepo = (list) => list.filter(({ entry }) => entry.common === repo.common).map(({ address, entry }) => ({ address, tree: checkoutOf(repo.worktrees, entry) }));
+      const held = new Set(inRepo(entries).map(({ tree }) => tree)), there = inRepo(agentEntries);
       return {
         on: on ?? null, root: (current && here.top) || repo.root, current, remotes: repo.remotes,
-        worktrees: repo.worktrees.map((one) => ({ ...one, on: on ?? null, current: one === at, held: held.has(one) })),
+        worktrees: repo.worktrees.map((one) => ({ ...one, on: on ?? null, current: one === at, held: held.has(one), agents: there.filter(({ tree }) => tree === one).map(({ address }) => address) })),
       };
     });
   });

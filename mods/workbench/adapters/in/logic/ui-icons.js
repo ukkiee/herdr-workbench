@@ -109,6 +109,9 @@ export const UI_ICONS = {
   "favorite-hover": color("glyphs/expui/nodes/starEmpty.svg"),
 };
 
+// The color in the branch-item icon's file, for an icon of another set drawn beside it.
+export const VCS_BLUE = "#4FC3F7";
+
 function entry(name) {
   const e = UI_ICONS[name];
   if (!e) throw new Error(`${MOD}: no icon named "${name}"`);

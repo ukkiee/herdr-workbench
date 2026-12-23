@@ -25,11 +25,12 @@ import { popupPress } from "../logic/popup-press.js";
 import { pressSpot, widgetBlockWidth, zoomOf, TAB_BAND, GIT_BUTTON } from "../logic/ui-size.js";
 import { PR_POPUP, prFace, faceWidth, isNarrow } from "../logic/pr-rows.js";
 import { STATUS_ICONS } from "../logic/status-face.js";
+import { VCS_BLUE } from "../logic/ui-icons.js";
 import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { readPlaces } from "../../../core/app/worktree-places.js";
 import { spaceTerminals, judgeWork } from "../../../core/domain/pr-worktree.js";
 import { serveAction } from "../shared/serve-actions.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, prAgents, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
 import { MOD, location, releaseWrite, takeWrite, writeBlock, tip, notify, sentence } from "../shared/ui.js";
 import { openPrWorktree } from "../dialogs/view-worktree.js";
 
@@ -105,7 +106,7 @@ export class PrButton {
   // The worktrees the open popup marks, seen from the folder followed before it opened: an open popup
   // may hold the focus. again: for the popup already open (pr-state.js readPrPlaces).
   readPlaces(cx, again = false) {
-    each(() => cx.spawn(() => readPrPlaces({ focus: this.focus, terminals: terminalsNow() }, { again })));
+    each(() => cx.spawn(() => readPrPlaces({ focus: this.focus, terminals: terminalsNow(), agents: prAgents() }, { again })));
   }
 
   save(cx) {
@@ -196,12 +197,12 @@ export class PrButton {
     this.drawn = JSON.stringify(face);
     if (!face) return div().id("pr-button-none");
     return h_flex().id("git-pr-button").h(b.height).px(b.pad).gap(b.gap).flex_none().items_center().rounded(b.rounded).text_size(b.text)
-      .text_color(open ? t.foreground : t.muted).when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .text_color(t.foreground).when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
       // With no number to dim, the button itself says that the read failed.
       .when(face.dim && !face.count, (el) => el.opacity(DIM))
       .map((el) => tip(el, face.tip, "git-pr-button"))
       .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.press(e, cx); })
-      .child(svg(STATUS_ICONS.pr).size(b.icon).flex_none())
+      .child(svg(STATUS_ICONS.pr).size(b.icon).flex_none().text_color(VCS_BLUE))
       .when(Boolean(face.label), (el) => el.child(face.label))
       .when(Boolean(face.count), (el) => el.child(div().id("pr-count").flex_none().font_semibold().text_color(t.accent).when(face.dim, (one) => one.opacity(DIM)).child(face.count)));
   }
