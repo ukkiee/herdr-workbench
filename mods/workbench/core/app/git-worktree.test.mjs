@@ -187,6 +187,24 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   assert.equal((await sourceOnRemote(git, repo, at)).tracks, null, "the remote branch itself");
 }
 
+// A local branch gone since it was picked: git would take a remote branch or a tag of that name
+// for it, so nothing is made. Not being able to tell isn't the same as gone.
+{
+  const { repo, remote } = setup("source-gone");
+  const path = `${base}/source-gone-wt`, make = (run = git) => createWorktree(run, repo, { source: { name: "feature", scope: "local" }, path });
+  const cut = makeGit((cmd, args, opts) => (args.some((arg) => arg.startsWith("refs/heads/feature")) ? Promise.reject(new Error("no answer")) : exec(cmd, args, opts)), null);
+  const unread = await make(cut);
+  assert.deepEqual([unread.ok, unread.msg], [false, undefined]);
+  assert.match(unread.err, /no answer/);
+
+  sh(repo, `git remote add fork ${remote} && git fetch -q fork && git config checkout.defaultRemote fork && git branch -q -D feature`);
+  const before = worktrees(repo), heads = sh(repo, "git for-each-ref refs/heads/");
+  worded(await make(), "worktree.sourceGone");
+  sh(repo, "git tag feature v1 && git remote remove fork && git remote remove origin");
+  worded(await make(), "worktree.sourceGone");
+  assert.deepEqual([worktrees(repo), sh(repo, "git for-each-ref refs/heads/"), existsSync(path)], [before, heads, false]);
+}
+
 // A branch another worktree has checked out, with no new branch: git refuses, its words
 // come back, and no worktree or folder is made.
 {

@@ -19,7 +19,7 @@
 // The new worktree's git folder is under this repository's, outside the folder the
 // panels watch: its own writes show here on the next read, not at once.
 
-import { checkBranchName, checkoutRevision, headBranch, remoteRepo } from "./git-branch.js";
+import { checkBranchName, checkoutRevision, hasRef, headBranch, remoteRepo } from "./git-branch.js";
 import { repoName } from "./github.js";
 import { remoteOf } from "../domain/branch-order.js";
 import { sameRepository } from "../domain/pr-worktree.js";
@@ -241,7 +241,8 @@ export function worktreePath(folder, branch) {
 // tracks it, whatever branch.autoSetupMerge says. An upstream that isn't the source, or with no
 // newBranch, is refused (worktree.badUpstream).
 // Without one, a local source is checked out there: git refuses one another worktree has,
-// and its words come back. A remote source without one gives a detached HEAD at its
+// and its words come back. One that is no longer a branch is refused (worktree.sourceGone): git would
+// take a tag, or make a branch from a remote's, of that name. A remote source without one gives a detached HEAD at its
 // commit. path must be a full path on the repository's machine (fullPath).
 //
 // git can fail after it has made the worktree (a post-checkout hook that exits non-zero):
@@ -281,6 +282,11 @@ export async function createWorktree(git, root, { source, newBranch, upstream = 
   const tip = branch ? null : await git.read(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${from}^{commit}`]);
   const before = await worktreeList(git, root);
   if (!before.ok) return { ...before, ok: false, err: before.err || "git worktree list failed.", path: where, branch };
+  if (!remote && !wanted) {
+    const there = await hasRef(git, root, HEADS + source.name);
+    if (!there.ok) return { ...there, err: there.err || "git rev-parse failed.", path: where, branch };
+    if (!there.found) return refused(`There is no local branch '${source.name}' any more, so no worktree was made.`, { key: "worktree.sourceGone", args: { branch: source.name } });
+  }
   const r = { ...(await git(root, args, { timeout: ADD_TIMEOUT })), path: where, branch };
   // A drive or share path in a repository on a machine that isn't Windows: `where` names no folder
   // of its own there, so git is asked which one it made.
