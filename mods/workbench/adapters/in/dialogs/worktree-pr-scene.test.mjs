@@ -175,11 +175,11 @@ const setup = (name) => {
   return { root, remote, seed, commit, pr: { branch: "topic", remote: "origin", headRepo: `octo-org/${name}` } };
 };
 const suggested = (name) => join(base, "home/.herdr/worktrees", name, "topic");
-const PUSHES = "A push from this worktree goes to the pull request.";
+const TRACKS = "The new branch tracks 'origin/topic', the pull request's branch.";
 
 // No local branch of that name: the dialog says it fetches, with Create off, then has New branch
-// on with the PR's branch, says where a push goes, and makes the worktree on a branch that
-// tracks the PR's.
+// on with the PR's branch, says what it will track, and makes the worktree on a branch that
+// tracks the PR's. GitHub's names ignore case.
 {
   const { root, pr } = setup("fresh");
   const on = opener(root, { hold: true });
@@ -194,17 +194,17 @@ const PUSHES = "A push from this worktree goes to the pull request.";
   assert.doesNotMatch(textOf(view), /Fetching/);
   assert.match(textOf(view), /origin\/topic/);
   assert.deepEqual([view.makeBranch, view.branchInput.value(), view.pathInput.value()], [true, "topic", suggested("fresh")]);
-  assert.ok(textOf(view).includes(PUSHES));
+  assert.ok(textOf(view).includes(TRACKS));
 
   // Another name, or New branch off, follows the usual rules: the line goes with the upstream.
   view.branchInput.type("mine");
-  assert.ok(!textOf(view).includes(PUSHES));
+  assert.ok(!textOf(view).includes(TRACKS));
   assert.equal(view.upstream(), null);
   view.branchInput.type("topic");
-  assert.ok(textOf(view).includes(PUSHES));
+  assert.ok(textOf(view).includes(TRACKS));
   click(view, "worktree-new-branch");
   assert.equal(view.makeBranch, false);
-  assert.ok(!textOf(view).includes(PUSHES));
+  assert.ok(!textOf(view).includes(TRACKS));
   assert.equal(view.upstream(), null);
   click(view, "worktree-new-branch");
 
@@ -273,7 +273,7 @@ const PUSHES = "A push from this worktree goes to the pull request.";
   assert.deepEqual([view.source.name, view.source.scope, view.makeBranch, view.pathInput.value()], ["topic", "local", false, suggested("own")]);
   assert.match(textOf(view), /Your 'topic' is 1 ahead of and 1 behind 'origin\/topic'\. It stays where it is\./);
   assert.match(textOf(view), /already checked out in another worktree/);
-  assert.ok(!textOf(view).includes(PUSHES));
+  assert.ok(!textOf(view).includes(TRACKS));
   find(view, "worktree-source").press(EVENT, CX);
   await settle();
   assert.deepEqual([Boolean(view.listOpen), view.source.name, opened.length], [false, "topic", 1], "Source branch can't be changed");
@@ -306,6 +306,39 @@ const PUSHES = "A push from this worktree goes to the pull request.";
   view.pathInput.type(join(base, "never"));
   click(view, "worktree-ok"); view.ok(cx);
   assert.deepEqual([view.source, on.asked.length, on.locks.holder()], [null, 1, null]);
+}
+
+// A local branch of that name that tracks another repository's branch: the dialog says what it tracks
+// and that it isn't the pull request's, while it is the one to be opened. It is still made.
+{
+  const { root, pr } = setup("astray");
+  git(root, "branch", "-q", "topic");
+  git(root, "remote", "add", "fork", "https://github.com/mona/astray.git");
+  git(root, "config", "branch.topic.merge", "refs/heads/topic");
+  const on = opener(root), astray = (view) => textOf(view).split("\n").filter((line) => line.startsWith("⚠"));
+  git(root, "config", "branch.topic.remote", "origin");
+  const own = open(on, pr, root);
+  await settle();
+  assert.deepEqual(astray(own), []);
+
+  git(root, "config", "branch.topic.remote", "https://mona:s3cret@github.com/mona/astray.git");
+  const hidden = open(on, pr, root);
+  await settle();
+  assert.equal(astray(hidden).length, 1);
+  assert.doesNotMatch(textOf(hidden), /s3cret/);
+
+  git(root, "config", "branch.topic.remote", "fork");
+  const view = open(on, pr, root);
+  await settle();
+  assert.deepEqual(astray(view), ["⚠ Your 'topic' tracks 'fork/topic', which isn't the pull request's branch."]);
+  click(view, "worktree-new-branch");
+  assert.deepEqual(astray(view), [], "a new branch only starts there");
+  click(view, "worktree-new-branch");
+  click(view, "worktree-ok");
+  await settle();
+  assert.equal(git(suggested("astray"), "symbolic-ref", "--short", "HEAD"), "topic");
+  assert.equal(git(root, "config", "branch.topic.remote"), "fork");
+  closed.length = 0; ran.length = 0;
 }
 
 // Esc while it fetches closes the dialog; the fetch ends, nothing opens, and the answer that

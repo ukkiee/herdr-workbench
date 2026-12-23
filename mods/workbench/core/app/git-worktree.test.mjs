@@ -158,6 +158,35 @@ git push -q origin feature && git fetch -q origin && git remote set-head origin 
   worded(await sourceOnRemote(git, repo, { remote: "origin", branch: "nowhere" }), "worktree.notFetched");
 }
 
+// What a local branch of the pull request's name tracks, when that is another branch than the pull
+// request's: another repository's, another name's or a local one, also with nothing fetched of it.
+// None for a branch that tracks nothing or the pull request's, by whichever remote or address.
+{
+  const { repo } = setup("tracks-other");
+  const at = { remote: "origin", branch: "feature", headRepo: "octo-org/demo" };
+  sh(repo, `git remote add fork https://github.com/mona/demo.git && git remote add again git@github.com:Octo-Org/demo.git && git config branch.feature.merge refs/heads/feature`);
+  const tracks = async (remote, merge = "refs/heads/feature") => {
+    sh(repo, `git config branch.feature.remote '${remote}' && git config branch.feature.merge ${merge}`);
+    const r = await sourceOnRemote(git, repo, at);
+    assert.deepEqual([r.ok, r.source.scope], [true, "local"]);
+    return r.tracks;
+  };
+  for (const remote of ["origin", "again", "https://github.com/octo-org/demo"]) assert.equal(await tracks(remote), null, remote);
+  assert.deepEqual(await tracks("fork"), { remote: "fork", branch: "feature" });
+  assert.deepEqual(await tracks("https://github.com/hubot/demo"), { remote: "https://github.com/hubot/demo", branch: "feature" });
+  assert.deepEqual(await tracks("origin", "refs/heads/develop"), { remote: "origin", branch: "develop" });
+  assert.deepEqual(await tracks(".", "refs/heads/main"), { remote: null, branch: "main" });
+
+  // git can't say: not taken for a branch that tracks nothing.
+  const cut = makeGit((cmd, args, opts) => (args.includes("branch.feature.remote") ? Promise.reject(new Error("no answer")) : exec(cmd, args, opts)), null);
+  assert.match((await sourceOnRemote(cut, repo, at)).tracks.err, /no answer/);
+
+  sh(repo, "git config --unset branch.feature.remote && git config --unset branch.feature.merge");
+  assert.equal((await sourceOnRemote(git, repo, at)).tracks, null);
+  sh(repo, "git branch -q -D feature");
+  assert.equal((await sourceOnRemote(git, repo, at)).tracks, null, "the remote branch itself");
+}
+
 // A branch another worktree has checked out, with no new branch: git refuses, its words
 // come back, and no worktree or folder is made.
 {

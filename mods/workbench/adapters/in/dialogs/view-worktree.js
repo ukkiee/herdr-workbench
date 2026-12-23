@@ -16,7 +16,8 @@
 // PR's branch ("worktree-fetch") and starts from it alone: Source branch can't be changed, and
 // Create stays off, with the reason, until that branch is there. With no local branch of its name,
 // New branch is on with the name, and the branch made tracks the remote one while it keeps that
-// name. Esc closes the dialog while it fetches; the fetch goes on and opens nothing.
+// name. A local branch of its name that tracks another branch is still what opens, with a warning
+// that names what it tracks. Esc closes the dialog while it fetches; the fetch goes on and opens nothing.
 //
 // props: { view: "worktree", root, on, source: { name, scope } | null, pr: { branch, remote, headRepo } |
 // null, owner, lang, who, overlay }.
@@ -29,7 +30,7 @@ import { readHerdrSettings, homeOn, worktreeSetup } from "../../out/worktree-hos
 import { fetchBranch } from "../../../core/app/git-branch.js";
 import { remoteFailure } from "../../../core/app/git-remote.js";
 import { worktreeSources, sourceOnRemote, worktreesRoot, worktreeFolder, worktreePath, createWorktree, sourceTaken } from "../../../core/app/git-worktree.js";
-import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, failureOf, failure, notify } from "../shared/ui.js";
+import { openDialog, openMenu, dialogFrame, button, checkbox, iconButton, uiGlyph, close, askOwner, writeBlock, scrollText, shownUrl, failureOf, failure, notify } from "../shared/ui.js";
 import { spawnOrUndo } from "../logic/later.js";
 
 // openNewWorktree(host, repo, source, who): New Worktree… from the VCS widget popup
@@ -115,11 +116,13 @@ export default class NewWorktree {
     // The pull request's { branch, remote, headRepo }, or null for a dialog that starts from any branch.
     // fetching: its branch is on the way. blocked: why there is no branch to start from, shown
     // until the dialog closes. apart: how far a local branch of its name is from it
-    // (git-worktree.js sourceOnRemote).
+    // (git-worktree.js sourceOnRemote). tracks: what that local branch tracks when it isn't the
+    // PR's branch, worded, or "".
     this.pr = p.pr ?? null;
     this.fetching = false;
     this.blocked = null;
     this.apart = null;
+    this.tracks = "";
     this.closed = false;
     this.sources = null;
     this.source = null;
@@ -178,12 +181,13 @@ export default class NewWorktree {
     askOwner(this, "worktree-fetch", { root: this.root, on: this.on, remote, branch, headRepo }, this.who, cx, (r, cx) => {
       if (!r.ok) { this.fetching = false; this.blocked = failureOf(this.t, r, "ui.gitFailed"); return; }
       cx.spawn(async (cx) => {
-        const at = await sourceOnRemote(makeGit(exec, this.on, { wait: this.wait }), this.root, { remote, branch });
+        const at = await sourceOnRemote(makeGit(exec, this.on, { wait: this.wait }), this.root, { remote, branch, headRepo });
         if (this.closed) return;
         this.fetching = false;
         if (!at.ok) { this.blocked = failureOf(this.t, at, "ui.gitFailed"); cx.notify(); return; }
         this.source = at.source;
         this.apart = at.apart;
+        this.tracks = this.tracksText(at.tracks);
         this.makeBranch = at.source.scope === "remote";
         if (this.makeBranch) this.branchInput.set_value(branch);
         this.follow();
@@ -206,6 +210,15 @@ export default class NewWorktree {
     if (err) return this.t("worktree.apartUnread", { ...args, err });
     if (ahead && behind) return this.t("worktree.aheadBehind", { ...args, ahead, behind });
     return ahead ? this.t("worktree.ahead", { ...args, ahead }) : behind ? this.t("worktree.behind", { ...args, behind }) : "";
+  }
+
+  // The warning on a local branch that tracks another branch than the pull request's, or "". Worded
+  // once: an address it tracks may hold credentials, which are hidden.
+  tracksText(tracks) {
+    if (!tracks) return "";
+    const { branch } = this.pr;
+    if (tracks.err) return this.t("worktree.tracksUnread", { branch, err: tracks.err });
+    return this.t("worktree.tracksOther", { branch, name: tracks.remote === null ? tracks.branch : `${shownUrl(tracks.remote, this.t)}/${tracks.branch}` });
   }
 
   close() { this.closed = true; }
@@ -287,7 +300,7 @@ export default class NewWorktree {
     if (this.blocked) said = this.blocked;
     const name = b ? b.name : pr ? `${pr.remote}/${pr.branch}` : this.sources === null ? "…" : this.t("worktree.noSources");
     // Until the pull request's branch is there, New branch has nothing to start from.
-    const off = this.waiting || Boolean(pr && !b), apart = this.apartText();
+    const off = this.waiting || Boolean(pr && !b), apart = this.apartText(), upstream = this.upstream();
     const body = v_flex().size_full().min_h(0).px(14).py(12).gap(10).text_size(12.5)
       .child(h_flex().w_full().items_center().child(this.label(t, this.t("worktree.source")))
         .child(h_flex().id("worktree-source").flex_1().min_w(0).h(28).px(8).gap(6).items_center().rounded(6).border_1()
@@ -299,12 +312,14 @@ export default class NewWorktree {
       .when(Boolean(apart), (el) => el.child(div().w_full().pl(LABEL_W).child(scrollText("worktree-apart", apart, t, { maxHeight: 48, color: t.muted }))))
       .when(sourceTaken(b, { newBranch: this.makeBranch }), (el) => el.child(h_flex().w_full().pl(LABEL_W).gap(6).items_center().text_color(t.ansi3)
         .child(div().flex_1().min_w(0).child(`⚠ ${this.t("worktree.checkedOut")}`))))
+      .when(Boolean(this.tracks) && !this.makeBranch, (el) => el.child(div().w_full().pl(LABEL_W)
+        .child(scrollText("worktree-tracks", `⚠ ${this.tracks}`, t, { maxHeight: 48, color: t.ansi3 }))))
       .child(h_flex().w_full().items_center()
         .child(h_flex().w(LABEL_W).flex_none().gap(6).items_center()
           .child(checkbox("worktree-new-branch", this.makeBranch, t, { disabled: off, onClick: (_e, cx) => { this.makeBranch = !this.makeBranch; this.error = null; this.follow(); if (this.makeBranch) this.branchInput.focus(); cx.notify(); } }))
           .child(div().text_color(t.muted).child(this.t("worktree.newBranch"))))
         .child(this.field("worktree-branch", this.branchInput, t, { disabled: !this.makeBranch || off })))
-      .when(Boolean(this.upstream()), (el) => el.child(div().w_full().pl(LABEL_W).text_size(11.5).text_color(t.dim).child(this.t("worktree.pushesToPr"))))
+      .when(Boolean(upstream), (el) => el.child(div().w_full().pl(LABEL_W).text_size(11.5).text_color(t.dim).child(this.t("worktree.tracksPr", { name: `${upstream.remote}/${upstream.branch}` }))))
       .child(h_flex().w_full().gap(6).items_center().child(this.label(t, this.t("worktree.location")))
         .child(this.field("worktree-path", this.pathInput, t))
         .when(!this.on, (el) => el.child(iconButton("worktree-pick", "folder", t, { title: this.t("worktree.pickFolder"), disabled: this.waiting, onClick: (_e, cx) => this.pickPath(cx) }))))

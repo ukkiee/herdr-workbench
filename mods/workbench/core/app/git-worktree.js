@@ -2,7 +2,7 @@
 // function returns { ok, code, out, err, msg?, … } and never throws.
 //
 //   worktreeSources(git, root)                      the New Worktree dialog's source list
-//   sourceOnRemote(git, root, { remote, branch })   where a worktree for a remote's branch starts
+//   sourceOnRemote(git, root, { remote, branch, headRepo })   where a worktree for a remote's branch starts
 //   worktreesRoot(settings, home)                   where worktrees go (Herdr's setting)
 //   worktreeFolder(git, root, base)                 the repository's folder there
 //   repositoryName(git, root)                       the main repository's folder name
@@ -19,8 +19,10 @@
 // The new worktree's git folder is under this repository's, outside the folder the
 // panels watch: its own writes show here on the next read, not at once.
 
-import { checkBranchName, checkoutRevision, headBranch } from "./git-branch.js";
+import { checkBranchName, checkoutRevision, headBranch, remoteRepo } from "./git-branch.js";
+import { repoName } from "./github.js";
 import { remoteOf } from "../domain/branch-order.js";
+import { sameRepository } from "../domain/pr-worktree.js";
 
 const HEADS = "refs/heads/", REMOTES = "refs/remotes/";
 const refused = (err, msg) => ({ ok: false, code: -1, out: "", err, msg });
@@ -79,23 +81,49 @@ export async function worktreeSources(git, root) {
   return { ok: true, code: 0, out: "", err: "", branches: [...local.sort(byName), ...remote.sort(byName)], current: head.branch };
 }
 
-// sourceOnRemote(git, root, { remote, branch }) → { ok: true, source, apart } or { ok: false,
-// err, msg? }: where a worktree for that remote's branch starts, an entry of worktreeSources. The
+// sourceOnRemote(git, root, { remote, branch, headRepo }) → { ok: true, source, apart, tracks } or
+// { ok: false, err, msg? }: where a worktree for that remote's branch starts, an entry of worktreeSources. The
 // local branch of the same name when there is one, left where it is, with apart: { ahead,
 // behind }, the commits only it has and only the remote branch has, or { err } when git can't
 // count them. Else the remote branch, apart null. A remote branch that isn't there is a failure
 // (worktree.notFetched), even with a local branch of that name: nothing else is picked for it.
-export async function sourceOnRemote(git, root, { remote, branch }) {
+// tracks: for a local source, otherUpstream's answer: what it tracks when that isn't the remote's
+// branch. headRepo: the "owner/name" on github.com that remote is, so another remote of the same
+// repository counts as it.
+export async function sourceOnRemote(git, root, { remote, branch, headRepo = null }) {
   const r = await worktreeSources(git, root);
   if (!r.ok) return r;
   const name = `${remote}/${branch}`;
   const there = r.branches.find((b) => b.scope === "remote" && b.name === name);
   if (!there) return refused(`'${name}' isn't among the repository's branches, so there is nothing to open.`, { key: "worktree.notFetched", args: { name } });
   const own = r.branches.find((b) => b.scope === "local" && b.name === branch);
-  if (!own) return { ok: true, source: there, apart: null };
-  const count = await git.read(root, ["rev-list", "--left-right", "--count", `${HEADS}${branch}...${REMOTES}${name}`, "--"]);
+  if (!own) return { ok: true, source: there, apart: null, tracks: null };
+  const [count, tracks] = await Promise.all([
+    git.read(root, ["rev-list", "--left-right", "--count", `${HEADS}${branch}...${REMOTES}${name}`, "--"]),
+    otherUpstream(git, root, { remote, branch, headRepo }),
+  ]);
   const found = count.ok ? /^(\d+)\t(\d+)$/.exec(count.out.trim()) : null;
-  return { ok: true, source: own, apart: found ? { ahead: Number(found[1]), behind: Number(found[2]) } : { err: count.err || "git rev-list failed." } };
+  return { ok: true, source: own, apart: found ? { ahead: Number(found[1]), behind: Number(found[2]) } : { err: count.err || "git rev-list failed." }, tracks };
+}
+
+// otherUpstream(git, root, { remote, branch, headRepo }) → what the local branch tracks when that isn't the
+// branch of the same name on that remote or on another remote of headRepo: { remote, branch }, remote a
+// name or an address, null for a local branch; { err } when git can't say; null for no upstream or
+// that one. Read from the settings: git names no upstream that the remote isn't set to fetch.
+async function otherUpstream(git, root, { remote, branch, headRepo }) {
+  const [to, merge] = await Promise.all(["remote", "merge"].map((key) => git.read(root, ["config", "--get", `branch.${branch}.${key}`])));
+  // git config answers 1 for a key that isn't set.
+  const failed = [to, merge].find((r) => !r.ok && r.code !== 1);
+  if (failed) return { err: failed.err || "git config failed." };
+  if (!to.ok || !merge.ok) return null;
+  const at = to.out.replace(/\n$/, ""), ref = merge.out.replace(/\n$/, "");
+  const found = { remote: at === "." ? null : at, branch: ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref };
+  if (ref !== HEADS + branch || found.remote === null) return found;
+  if (at === remote) return null;
+  const is = await remoteRepo(git, root, at);
+  // 2: no remote of that name, so it is an address.
+  if (!is.ok && is.code !== 2) return { err: is.err || "git remote failed." };
+  return sameRepository(is.ok ? is.repo : repoName(at), headRepo) ? null : found;
 }
 
 // sourceTaken(source, { newBranch }) → whether the New Worktree dialog warns that the
