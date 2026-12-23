@@ -91,6 +91,7 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
   const said = (t, ...teams) => [...teamLabels(teams, t).values()];
   const named = (...names) => names.map((name, i) => team(`octo-org/t${i}`, name));
   assert.deepEqual(said(ko, ...named("디자인", "플랫폼 팀", "결제팀", "Core Team", "infra TEAM", "Shop")), ["디자인 팀", "플랫폼 팀", "결제팀", "Core Team", "infra TEAM", "Shop 팀"]);
+  assert.deepEqual(said(en, ...named("Steam", "core-team", "CoreTeam")), ["Steam team", "core-team", "CoreTeam"], "the word itself, not letters of another");
   assert.deepEqual(said(en, ...named("디자인", "플랫폼 팀", "Core Team", "Shop", "$& {name}")), ["디자인 team", "플랫폼 팀", "Core Team", "Shop team", "$& {name} team"]);
   assert.deepEqual(said(en, team("octo-org/shop", "Shop"), team("octo-org/pay", "Pay"), team("octo-corp/shop", "Shop")), ["octo-org/shop", "Pay team", "octo-corp/shop"]);
   assert.deepEqual(said(ko, team("octo-org/a", "디자인"), team("octo-corp/b", "디자인 팀")), ["octo-org/a", "octo-corp/b"], "the same once in words");

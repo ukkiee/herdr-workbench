@@ -83,10 +83,12 @@ export function ageOf(updatedAt, now, t) {
 // sign-in failed says what to do: reading it again alone changes nothing.
 export const failedText = (accounts, t) => accounts.filter((one) => one.failed !== null).map((one) => t(one.signIn ? "prs.accountSignIn" : "prs.accountFailed", { login: one.login, detail: one.failed })).join(" · ");
 
+// "Steam" ends in the letters but not in the word; "CoreTeam" is the word by its capital.
+const SAYS_TEAM = /팀$|Team$|\b[Tt][Ee][Aa][Mm]$/;
 // teamLabels(teams, t) → a Map by key of what each team ({ key, name }) shown together is called: its name
 // followed by "team", unless it ends so already, or for two that would read the same, each one's key.
 export function teamLabels(teams, t) {
-  const labels = new Map(teams.map(({ key, name }) => [key, /(?:팀|team)$/i.test(name) ? name : t("prs.teamName", { name })]));
+  const labels = new Map(teams.map(({ key, name }) => [key, SAYS_TEAM.test(name) ? name : t("prs.teamName", { name })]));
   const said = [...labels.values()];
   return new Map([...labels].map(([key, label]) => [key, said.indexOf(label) === said.lastIndexOf(label) ? label : key]));
 }
