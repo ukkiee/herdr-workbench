@@ -6,7 +6,8 @@
 // Herdr's modules are stood in (as system-popup-scene.test.mjs does), gh by recorded shapes.
 import "../../../../../tools/test-env.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
@@ -83,7 +84,20 @@ const WORK = { mine: found(pr("octo-corp/checkout", 831, "octo-work", 12)), dire
 
 let gh;
 const ran = [];
-async function exec(command, args) {
+// The shell on the folders of the terminals, run for real on temporary repositories, whatever machine it is
+// asked of. shell(on) says first what becomes of a run: a check holds it or makes it fail.
+let shell = async () => {}, asked = [], shells = 0; // shells: the runs not answered yet
+async function exec(command, args, options = {}) {
+  if (command === "sh" && args[1].includes("worktree list")) {
+    asked.push([options.on ?? null, args.slice(3)]);
+    shells++;
+    const answer = new Promise((done) => execFile("sh", args, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })));
+    // As a slow machine would: what it says is of the time it was asked.
+    await answer;
+    try { await shell(options.on ?? null); } finally { shells--; }
+    return answer;
+  }
+  if (command === "git" || command === "env") return new Promise((done) => execFile(command, args, { cwd: options.cwd }, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr })));
   if (command !== "sh") { ran.push([command, ...args]); return { code: 0, stdout: "", stderr: "" }; }
   const [login, ...rest] = args.slice(4);
   if (gh.missing) return { code: 127, stdout: "", stderr: "" };
@@ -102,12 +116,16 @@ async function exec(command, args) {
 
 const APP_HOME = tempDir("workbench-pr-scene-");
 let win = { platform: "macos", visible: true, active: true };
+// Herdr's terminals, panes, spaces and focus, as a check sets them.
+const EMPTY = { terminals: [], panes: [], spaces: [], focused: null };
+let herdrNow = EMPTY;
 let SETTINGS = {};
 // What the settings file's next reads and writes do first: a check makes them fail or wait.
 let reading = () => {}, writing = () => {};
-const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; };
+const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
 reset();
-let overlays = [], closed = [], resized = [], noted = [];
+let overlays = [], closed = [], resized = [], noted = [], refused = null;
+let busyAt = null; // the root of the repository another copy's git write runs in
 const files = new Map(), shared = new Map();
 const COLORS = new Proxy({}, { get: (_t, k) => String(k) });
 const FAKES = {
@@ -115,7 +133,7 @@ const FAKES = {
   "gpui-base": { h_flex: () => element("h_flex"), v_flex: () => element("v_flex") },
   herdr: {
     exec, window: () => win, theme: () => COLORS, settings: () => SETTINGS, appHome: () => APP_HOME,
-    spaces: () => [], focused: () => null, panes: () => [], machines: () => [], layout: () => null,
+    spaces: () => herdrNow.spaces, focused: () => herdrNow.focused, panes: () => herdrNow.panes, terminals: () => herdrNow.terminals, machines: () => [], layout: () => null,
     readTextFile: async (path) => { await reading(); return files.get(path) ?? null; },
     writeTextFile: async (path, text, expected) => {
       await writing();
@@ -125,7 +143,7 @@ const FAKES = {
     shared: (key) => shared.get(key) ?? null, setShared: (key, value) => { shared.set(key, value); },
     localStorage: { getItem: () => null, setItem: () => {} }, notify: (n) => { noted.push(n); },
     openOverlay: (spec) => { overlays.push(spec); return `overlay-${overlays.length}`; }, closeOverlay: (id) => { closed.push(id); },
-    run: (name, args) => { resized.push([name, args]); },
+    run: (name, args) => { if (name === refused) throw new Error("the space is gone"); resized.push([name, args]); },
   },
 };
 const imported = {};
@@ -180,7 +198,7 @@ async function openButton(lang = "en", { again = false } = {}) {
   if (!again) forgetPrState();
   overlays = []; closed = []; resized = []; noted = []; ran.length = 0;
   const h = host(), block = new PrButtonBlock();
-  Object.assign(block, { t: translator(lang), lang, bus });
+  Object.assign(block, { t: translator(lang), lang, bus, locks: { holder: (repo) => (repo.root === busyAt ? { label: "Committing…" } : null) } });
   block.init({ view: "pr-button" }, h.cx);
   return { block, h, start: async () => { for (const one of h.timers) if (one.after === 0) one.fn(h.cx); await h.settle(); } };
 }
@@ -1082,6 +1100,280 @@ for (const zoom of [0.75, 1.5]) {
   bus.answer(overlays[1].props.key, null);
   await h.settle();
   assert.equal(lit(), false);
+  reset();
+}
+
+// ---- the worktrees of the pull requests' branches
+
+const ROOT = realpathSync(tempDir("workbench-pr-work-"));
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_NAME: "Ann Lee", GIT_AUTHOR_EMAIL: "ann@example.com", GIT_COMMITTER_NAME: "Ann Lee", GIT_COMMITTER_EMAIL: "ann@example.com" } });
+// The repository of octo-org/shop on fix/1, a worktree of it for each of names: { folder: branch }.
+function shop(name, trees) {
+  const dir = join(ROOT, name);
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "fix/1");
+  writeFileSync(join(dir, "a.txt"), "one\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "one");
+  git(dir, "remote", "add", "origin", "git@github.com:octo-org/shop.git");
+  for (const [folder, branch] of Object.entries(trees)) git(dir, "worktree", "add", "-q", "-b", branch, join(dir, "..", folder));
+  return dir;
+}
+// Terminals, one a space: { address: folder }. front: the address the focus is on.
+const herdrWith = (folders, front) => ({
+  terminals: Object.entries(folders).map(([address, cwd]) => ({ address, cwd, state: "live" })),
+  panes: Object.entries(folders).map(([address, cwd]) => ({ pane: `pane-${address}`, terminal: address, tab: `tab-${address}`, cwd })),
+  spaces: Object.entries(folders).map(([address, cwd]) => ({ id: `space-${address}`, folder: cwd, active: address === front, machine: address.includes("/") ? address.split("/")[0] : null, tabs: [{ id: `tab-${address}` }] })),
+  focused: front ? { space: `space-${front}`, pane: `pane-${front}`, terminal: front, cwd: folders[front] } : null,
+});
+const SHOP = { headRepository: { nameWithOwner: "octo-org/shop" } };
+const worksOf = (popup, h) => rowsOf(popup, h).map((node) => [...find(node, "pr-current"), ...find(node, "pr-tree")].map(textOf).join("|"));
+const goes = () => resized.filter(([name]) => name === "pane.focus" || name === "space.new");
+// Waits until `met` holds, two seconds at most.
+async function until(met, what) {
+  for (let i = 0; i < 400 && !met(); i++) await new Promise((done) => setTimeout(done, 5));
+  assert.ok(met(), what);
+}
+// The … button's left neighbor on the row, with the pointer on it.
+const goButton = (popup, h, i) => { rowsOf(popup, h)[i].calls.on_hover[0](true, h.cx); return find(rowsOf(popup, h)[i], "pr-go")[0]; };
+// What the popup answered, handed to the button's copy as Herdr's shared value does.
+async function answered(block, h) {
+  await soon();
+  await deliver(block, h);
+  await until(() => goes().length || noted.length, "the button's copy went there or said why not");
+}
+
+// The rows say which worktree has their branch: the followed folder's says so, others their folder's name.
+// A row that has somewhere to go has a button for it under the pointer, in a place every row keeps.
+{
+  const one = shop("one", { "paper tags": "fix/2", idle: "fix/3" });
+  const at = (name) => join(ROOT, name);
+  mkdirSync(join(one, "src"));
+  herdrNow = herdrWith({ a: join(one, "src"), b: at("paper tags") }, "a");
+  let release;
+  shell = () => new Promise((done) => { release = done; });
+  gh.accounts = only(...turnPrs(1, 4, SHOP), ...turnPrs(5, 5, { headRepository: { nameWithOwner: "mona/shop" }, isCrossRepository: true }));
+  const { block, h, start } = await openButton();
+  await start();
+  assert.deepEqual(asked, [], "nothing is read of the folders until the popup opens");
+  const open = () => { buttonOf(block, h).calls.on_left(PRESS, h.cx); return openPopup(overlays.at(-1)); };
+  const { popup, h: ph, key } = open();
+  await soon();
+  await until(() => release, "the folders are read");
+  assert.deepEqual(asked, [[null, [join(one, "src"), at("paper tags")]]]);
+  assert.deepEqual(worksOf(popup, ph), ["", "", "", "", ""], "the list doesn't wait for the worktrees");
+  release();
+  await until(() => shells === 0, "the read ends");
+  await soon();
+  const before = ph.notified;
+  await ph.ring();
+  assert.ok(ph.notified > before);
+  assert.deepEqual(worksOf(popup, ph), ["Current branch", "paper tags", "idle", "", ""]);
+  assert.deepEqual(rowsOf(popup, ph).map((node) => node.calls.h[0]), [44, 44, 44, 44, 44]);
+  assert.ok(rowsOf(popup, ph)[1].calls.tooltip[0].endsWith(`Worktree: ${at("paper tags")} (this computer)`));
+
+  // Every row keeps the button's place; only one with somewhere to go draws it, under the pointer or the keyboard.
+  assert.equal(find(popup.render(ph.cx), "pr-go").length, 5);
+  assert.deepEqual([0, 1, 2, 3].map((i) => goButton(popup, ph, i).children.length), [0, 1, 1, 0]);
+  assert.match(goButton(popup, ph, 1).calls.tooltip[0], /its terminal/);
+  assert.match(goButton(popup, ph, 2).calls.tooltip[0], /new space/);
+  rowsOf(popup, ph)[2].calls.on_hover[0](false, ph.cx);
+  key("down"); key("down");
+  assert.equal(find(rowsOf(popup, ph)[1], "pr-go")[0].children.length, 1);
+
+  // The menu of each: going there, making a worktree, or neither for the followed one and a fork's.
+  const labels = (i) => { rowsOf(popup, ph)[i].calls.on_right(rightPress, ph.cx); const got = menuOf(popup, ph).map(textOf); key("escape"); return got; };
+  const [plain] = [["Open on GitHub", "Copy Link", "Copy Branch Name", "Hide Until It Changes"]];
+  assert.deepEqual(labels(0), plain);
+  assert.deepEqual(labels(1), ["Open on GitHub", "Go to Work", ...plain.slice(1)]);
+  assert.deepEqual(labels(3), ["Open on GitHub", "Open as Worktree…", ...plain.slice(1)]);
+  assert.deepEqual(labels(4), plain);
+
+  // Going to a terminal: the popup closes, and the button's copy reads the folder again before it moves the focus.
+  shell = async () => {};
+  asked = [];
+  goButton(popup, ph, 1).calls.on_left({}, ph.cx);
+  assert.equal(closed.length, 1);
+  await answered(block, h);
+  assert.equal(asked.length, 1);  assert.deepEqual(goes(), [["pane.focus", { terminal: "b" }]]);
+
+  // Opened again: what was read is drawn at once, for the folder the focus is on now.
+  herdrNow = herdrWith({ a: join(one, "src"), b: at("paper tags") }, "b");
+  shell = () => new Promise(() => {});
+  clock += 1000;
+  const again = open();
+  assert.deepEqual(worksOf(again.popup, again.h), ["one", "Current branch", "idle", "", ""]);
+  shell = async () => {};
+
+  // No terminal there: a new space on the folder, on this computer. From the menu too.
+  resized = [];
+  rowsOf(again.popup, again.h)[2].calls.on_right(rightPress, again.h.cx);
+  menuOf(again.popup, again.h)[1].calls.on_left({}, again.h.cx);
+  await soon(); await deliver(block, h);
+  await until(() => goes().length, "somewhere was gone to");
+  assert.deepEqual(goes(), [["space.new", { folder: at("idle"), machine: "" }]]);
+  assert.deepEqual(noted, []);
+  popup.close();
+  reset();
+}
+
+// Opens the popup on accounts' pull requests with the worktrees read.
+async function openedWork(folders, front, ...nodes) {
+  herdrNow = herdrWith(folders, front);
+  const got = await opened(only(...nodes));
+  await until(() => shells === 0, "the read ends");
+  await soon();
+  got.popup.touch(got.ph.cx);
+  return got;
+}
+
+// The folder left the branch, or is gone, or couldn't be read, or Herdr refuses: nothing is opened in its place, and the
+// person is told.
+{
+  const two = shop("two", { left: "fix/2" }), left = join(ROOT, "left");
+  const press = async () => {
+    const { popup, ph, block, h } = await openedWork({ a: two, b: left }, "a", ...turnPrs(1, 2, SHOP));
+    return async () => { goButton(popup, ph, 1).calls.on_left({}, ph.cx); await answered(block, h); popup.close(); };
+  };
+  const told = () => { const got = [noted.map((n) => n.title), noted.map((n) => n.body), goes()]; noted = []; return got; };
+  let go = await press();
+  refused = "pane.focus";
+  await go();
+  refused = null;
+  assert.deepEqual(told(), [["Couldn't go to the work"], ["the space is gone"], []]);
+  go = await press();
+  shell = async () => { throw new Error("no answer"); };
+  await go();
+  assert.deepEqual(told(), [["Couldn't go to the work"], [`The worktree at ${left} couldn't be read\nno answer`], []]);
+  shell = async () => {};
+  go = await press();
+  git(left, "checkout", "-q", "-b", "other");
+  await go();
+  assert.deepEqual(told(), [["Couldn't go to the work"], [`${left} isn't on fix/2 any more`], []]);
+  git(left, "checkout", "-q", "fix/2");
+  go = await press();
+  renameSync(left, join(ROOT, "elsewhere"));
+  await go();
+  assert.deepEqual(told(), [["Couldn't go to the work"], [`The folder ${left} isn't there`], []]);
+  reset();
+}
+
+// A terminal that ended after the popup opened is no place to go: a new space.
+{
+  const three = shop("three", { quit: "fix/2" }), quit = join(ROOT, "quit");
+  const { popup, ph, block, h } = await openedWork({ a: three, b: quit }, "a", ...turnPrs(1, 2, SHOP));
+  herdrNow = herdrWith({ a: three }, "a");
+  goButton(popup, ph, 1).calls.on_left({}, ph.cx);
+  await answered(block, h);
+  assert.deepEqual(goes(), [["space.new", { folder: quit, machine: "" }]]);
+  popup.close();
+  reset();
+}
+
+// Each machine is read by itself: one that fails or hangs has no marks and holds none back. What is on
+// another machine is gone to there.
+{
+  const four = shop("four", { away: "fix/2" }), away = join(ROOT, "away");
+  shell = async (on) => { if (on === "broken") throw new Error("unreachable"); };
+  const { popup, ph, block, h } = await openedWork({ "broken/a": four, "far/b": away }, null, ...turnPrs(1, 2, SHOP));
+  assert.deepEqual(asked.map(([on]) => on).sort(), ["broken", "far"]);
+  assert.deepEqual(worksOf(popup, ph), ["four", "away"], "as far says, whose repository it is too");
+  assert.ok(rowsOf(popup, ph)[1].calls.tooltip[0].endsWith("(far)"));
+  goButton(popup, ph, 0).calls.on_left({}, ph.cx);
+  await answered(block, h);
+  assert.deepEqual(goes(), [["space.new", { folder: four, machine: "far" }]]);
+  popup.close();
+  reset();
+}
+
+// The answer of an earlier read that comes last changes nothing.
+{
+  const five = shop("five", { turned: "fix/2" }), turned = join(ROOT, "turned");
+  const holds = [];
+  shell = () => new Promise((done) => holds.push(done));
+  herdrNow = herdrWith({ a: five, b: turned }, "a");
+  gh.accounts = only(...turnPrs(1, 3, SHOP));
+  const { block, h, start } = await openButton();
+  await start();
+  const press = () => buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  press();
+  await until(() => holds.length === 1, "the first read answers");
+  press();
+  git(turned, "checkout", "-q", "-b", "fix/3");
+  press();
+  await until(() => holds.length === 2, "the second read answers");
+  const { popup, h: ph } = openPopup(overlays.at(-1));
+  holds[1]();
+  await soon();
+  assert.deepEqual(worksOf(popup, ph), ["Current branch", "", "turned"]);
+  holds[0]();
+  await soon();
+  popup.touch(ph.cx);
+  assert.deepEqual(worksOf(popup, ph), ["Current branch", "", "turned"]);
+
+  // Refresh reads the folders again, for the focus the popup opened on, whatever has it since.
+  shell = async () => {};
+  git(turned, "checkout", "-q", "fix/2");
+  herdrNow = { ...herdrWith({ a: five, b: turned }, "b") };
+  popup.refresh();
+  await deliver(block, h);
+  await until(() => { popup.touch(ph.cx); return worksOf(popup, ph)[1] !== ""; }, "Refresh reads the folders");
+  assert.deepEqual(worksOf(popup, ph), ["Current branch", "turned", ""]);
+  popup.close();
+  reset();
+}
+
+// A branch no worktree has: the New Worktree dialog for it, owned by the button's copy, in the repository whose remote
+// has the branch. While git writes there the dialog can't open, and the person is told why.
+{
+  const seven = shop("seven", {}), other = shop("other", {});
+  const openIt = async (front) => {
+    const { popup, ph, block, h } = await openedWork({ "far/a": other, b: seven }, front, ...turnPrs(2, 2, SHOP));
+    return async () => {
+      rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
+      menuOf(popup, ph).find((item) => textOf(item) === "Open as Worktree…").calls.on_left({}, ph.cx);
+      overlays = [];
+      await soon(); await deliver(block, h); await soon();
+      popup.close();
+      return overlays.map(({ kind, props }) => [kind, props.view, props.root, props.on, props.pr, props.source, props.owner === block.bus.id, props.who]);
+    };
+  };
+  const dialog = (root, on) => [["dialog", "worktree", root, on, { branch: "fix/2", remote: "origin" }, null, true, "prs.host"]];
+  assert.deepEqual(await (await openIt(null))(), dialog(seven, null), "this computer's before another machine's");
+  assert.deepEqual(await (await openIt("far/a"))(), dialog(other, "far"), "the focused one before this computer's");
+  const go = await openIt("b");
+  busyAt = seven;
+  assert.deepEqual(await go(), []);
+  assert.deepEqual(noted.map((n) => n.title), ["Couldn't open a worktree"]);
+  assert.match(noted[0].body, /Another git operation is running/);
+  busyAt = null;
+  reset();
+}
+
+// The button's copy serves the dialog that makes a worktree: the write runs under the repository's lock, and a new
+// space opens on it.
+{
+  const six = shop("six", {}), made = join(ROOT, "made");
+  const { block, h } = await openButton();
+  const answers = [], locked = [];
+  Object.assign(block, {
+    bus: { ...bus, answer: (key, value) => answers.push([key, value.ok]) },
+    locks: { holder: () => null, take: (repo) => { locked.push(["take", repo.root]); return { ok: true }; }, release: (repo) => locked.push(["release", repo.root]) },
+  });
+  assert.equal(block.serve({ key: "k", action: "worktree-create", args: { root: six, on: "far", source: { name: "fix/1", scope: "local" }, newBranch: "fix/9", path: made } }, h.cx), true);
+  await until(() => answers.length, "the dialog is answered");
+  assert.deepEqual([answers, locked], [[["k", true]], [["take", six], ["release", six]]]);
+  assert.equal(git(made, "branch", "--show-current").trim(), "fix/9");
+  assert.deepEqual(goes(), [["space.new", { folder: made, machine: "far" }]]);
+  assert.equal(block.serve({ key: "k", action: "no-such-action", args: {} }, h.cx), false);
+
+  // A write that fails comes as a notification: the button has no room for git's words.
+  assert.deepEqual(noted, []);
+  assert.equal(block.serve({ key: "k2", action: "worktree-create", args: { root: six, on: null, source: { name: "fix/1", scope: "local" }, newBranch: "fix/9", path: join(ROOT, "made-again") } }, h.cx), true);
+  await until(() => answers.length === 2, "the dialog is told of the failure");
+  assert.deepEqual(answers[1], ["k2", false]);
+  await until(() => noted.length, "so is the person");
+  assert.match(noted[0].body, /fix\/9/);
   reset();
 }
 

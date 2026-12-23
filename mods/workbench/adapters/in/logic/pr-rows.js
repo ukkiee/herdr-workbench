@@ -5,6 +5,7 @@
 
 import { textWidth, GIT_BUTTON } from "./ui-size.js";
 import { prSearch } from "../../../core/domain/pr-list.js";
+import { worktreeOf, homeOf } from "../../../core/domain/pr-worktree.js";
 
 // The popup's size as openOverlay is given it, px, and its parts' heights: the header, the line
 // naming the accounts that couldn't be read, a group's header, a pull request's row.
@@ -12,9 +13,10 @@ export const PR_POPUP = { width: 620, height: 470 };
 export const HEAD_H = 36, STRIP_H = 26, GROUP_H = 28, ROW_H = 44;
 // A row's title size, and what each further line of a title shown whole adds.
 export const TITLE = { text: 12.8, line: 18 };
-// A row's columns, px: where its text starts, the gap between them, the … button, the most its reason
-// takes, the checks, the age and the padding at its end. The title has what they leave.
-export const COLUMNS = { indent: 26, gap: 8, more: 22, reason: 170, ci: 14, age: 44, pad: 14 };
+// A row's columns, px: where its text starts, the gap between them, its two buttons (each, and the
+// room between the two), the most its reason takes, the checks, the age and the padding at its end. The title has
+// what they leave.
+export const COLUMNS = { indent: 26, gap: 8, button: 22, buttonGap: 2, reason: 170, ci: 14, age: 44, pad: 14 };
 // A menu keeps this far from the popup's edges.
 const EDGE = 6;
 
@@ -78,12 +80,25 @@ export function ageOf(updatedAt, now, t) {
 // sign-in failed says what to do: reading it again alone changes nothing.
 export const failedText = (accounts, t) => accounts.filter((one) => one.failed !== null).map((one) => t(one.signIn ? "prs.accountSignIn" : "prs.accountFailed", { login: one.login, detail: one.failed })).join(" · ");
 
-// rowTip(row, t) → a row's tooltip: everything the row may cut, and the accounts another person's
-// pull request reached.
-export function rowTip(row, t) {
+// treeLabel(tree, t) → what a row says of the worktree its branch is checked out in (pr-worktree.js
+// worktreeOf): that it is the current branch, or the worktree's folder name.
+export const treeLabel = (tree, t) => (tree.current ? t("prs.current") : tree.path.split("/").filter(Boolean).at(-1) ?? tree.path);
+
+// rowPlaces(lines, places) → a Map by address of each pull request's { tree, home }: the worktree its branch
+// is checked out in, or with none the repository one can be made in; null for neither.
+//   places: pr-worktree.js placesOf's.
+export function rowPlaces(lines, places) {
+  const of = (row) => { const tree = worktreeOf(row, places); return { tree, home: tree ? null : homeOf(row, places) }; };
+  return new Map(lines.filter((line) => line.kind === "pr").map(({ row }) => [row.url, of(row)]));
+}
+
+// rowTip(row, t, tree) → a row's tooltip: everything the row may cut, the accounts another person's
+// pull request reached, and where its branch is checked out (tree, or null).
+export function rowTip(row, t, tree = null) {
   const who = row.mine ? row.login : `@${row.author.login}`;
   const through = row.mine ? [] : [t("prs.through", { logins: row.logins.join(", ") })];
-  return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through].join(" · ");
+  const at = tree ? [t(tree.current ? "prs.currentAt" : "prs.worktreeAt", { path: tree.path, machine: tree.on ?? t("prs.here") })] : [];
+  return [row.title, `${row.repo} #${row.number}`, who, `${row.branch} → ${row.base}`, ...through, ...at].join(" · ");
 }
 
 // readFailed(model, t) → why the read brought nothing: each account's reason, else the whole read's.
@@ -130,8 +145,8 @@ const pageOf = ({ login, list }) => `https://github.com/pulls?q=${encodeURICompo
 const rowText = (text) => Math.max(textWidth(text, TITLE.text), [...text].length * 0.61 * TITLE.text);
 // The px a title's line has beside the row's other columns, with that reason among them.
 function titleRoom(reason) {
-  const { indent, gap, more, ci, age, pad } = COLUMNS;
-  return PR_POPUP.width - indent - more - ci - age - pad - 3 * gap - (reason ? gap + Math.min(COLUMNS.reason, rowText(reason)) : 0);
+  const { indent, gap, button, buttonGap, ci, age, pad } = COLUMNS;
+  return PR_POPUP.width - indent - 2 * button - buttonGap - ci - age - pad - 3 * gap - (reason ? gap + Math.min(COLUMNS.reason, rowText(reason)) : 0);
 }
 const prLine = (row, group, whole, t) => {
   const lines = row.url === whole ? Math.max(1, Math.ceil(rowText(row.title) / titleRoom(reasonText(row.reason, t)))) : 1;
