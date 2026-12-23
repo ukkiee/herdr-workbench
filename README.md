@@ -1797,7 +1797,7 @@ no file is open.
     graph and view options, Branch tree settings, the console's Soft-Wrap, "don't ask
     again", which Status bar items show under `statusItems`, the account folders you added and
     removed under `accountFolders` as `{ "add": [...], "remove": [...] }`, and under `prList` the PR
-    popup's hidden pull requests (address and update time, 200 at most), folded groups (a team's as `organization/team`) and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
+    popup's hidden pull requests (address and update time, 200 at most), folded groups (a team's as `team:<organization>/<slug>`, its quiet ones as `team-quiet:<organization>/<slug>`) and account). If `settings.json` isn't one JSON object (a hand edit gone wrong), it is
     left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
