@@ -1227,8 +1227,8 @@ async function openedWork(folders, front, ...nodes) {
   return got;
 }
 
-// The folder left the branch, or is gone, or couldn't be read, or Herdr refuses: nothing is opened in its place, and the
-// person is told.
+// The folder left the branch, or is gone, or couldn't be read, or Herdr refuses: nothing is opened in
+// its place, and the person is told.
 {
   const two = shop("two", { left: "fix/2" }), left = join(ROOT, "left");
   const press = async () => {
@@ -1323,8 +1323,8 @@ async function openedWork(folders, front, ...nodes) {
   reset();
 }
 
-// A branch no worktree has: the New Worktree dialog for it, owned by the button's copy, in the repository whose remote
-// has the branch. While git writes there the dialog can't open, and the person is told why.
+// A branch no worktree has: the New Worktree dialog for it, owned by the button's copy, in the
+// repository whose remote has the branch. While git writes there the dialog can't open, and the person is told why.
 {
   const seven = shop("seven", {}), other = shop("other", {});
   const openIt = async (front) => {
@@ -1350,8 +1350,8 @@ async function openedWork(folders, front, ...nodes) {
   reset();
 }
 
-// The button's copy serves the dialog that makes a worktree: the write runs under the repository's lock, and a new
-// space opens on it.
+// The button's copy serves the dialog that makes a worktree: the write runs under the repository's
+// lock, and a new space opens on it.
 {
   const six = shop("six", {}), made = join(ROOT, "made");
   const { block, h } = await openButton();

@@ -14,8 +14,8 @@ export const HEAD_H = 36, STRIP_H = 26, GROUP_H = 28, ROW_H = 44;
 // A row's title size, and what each further line of a title shown whole adds.
 export const TITLE = { text: 12.8, line: 18 };
 // A row's columns, px: where its text starts, the gap between them, its two buttons (each, and the
-// room between the two), the most its reason takes, the checks, the age and the padding at its end. The title has
-// what they leave.
+// room between the two), the most its reason takes, the checks, the age and the padding at its end.
+// The title has what they leave.
 export const COLUMNS = { indent: 26, gap: 8, button: 22, buttonGap: 2, reason: 170, ci: 14, age: 44, pad: 14 };
 // A menu keeps this far from the popup's edges.
 const EDGE = 6;
@@ -84,8 +84,8 @@ export const failedText = (accounts, t) => accounts.filter((one) => one.failed !
 // worktreeOf): that it is the current branch, or the worktree's folder name.
 export const treeLabel = (tree, t) => (tree.current ? t("prs.current") : tree.path.split("/").filter(Boolean).at(-1) ?? tree.path);
 
-// rowPlaces(lines, places) → a Map by address of each pull request's { tree, home }: the worktree its branch
-// is checked out in, or with none the repository one can be made in; null for neither.
+// rowPlaces(lines, places) → a Map by address of each pull request's { tree, home }: the worktree its
+// branch is checked out in, or with none the repository one can be made in; null for neither.
 //   places: pr-worktree.js placesOf's.
 export function rowPlaces(lines, places) {
   const of = (row) => { const tree = worktreeOf(row, places); return { tree, home: tree ? null : homeOf(row, places) }; };

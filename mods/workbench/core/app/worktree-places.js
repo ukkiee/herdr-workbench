@@ -1,6 +1,6 @@
 // The repositories a machine's folders are in, each with its remotes and its worktrees, read by one
-// sh command a machine: what the PR popup finds a pull request's worktree with (core/domain/pr-worktree.js).
-// Pure but for the exec it is handed: tested by worktree-places.test.mjs on real repositories.
+// sh command a machine: what the PR popup finds a pull request's worktree with
+// (core/domain/pr-worktree.js). Pure but for the exec it is handed: tested by worktree-places.test.mjs on real repositories.
 //
 // A machine without sh (Windows) can't be read this way and answers with a failure.
 
@@ -55,7 +55,8 @@ function remotesOf(listed) {
   });
 }
 
-// "branch.<name>.remote\n<value>" and "….merge\n<ref>" → name → { remote, merge }. The last value stands.
+// "branch.<name>.remote\n<value>" and "….merge\n<ref>" → name → { remote, merge }. The last value
+// stands.
 function trackedOf(entries) {
   const tracked = new Map();
   for (const entry of entries) {
@@ -66,8 +67,8 @@ function trackedOf(entries) {
   return tracked;
 }
 
-// `git worktree list --porcelain -z`: one's lines, then an empty one. A bare one is no checkout, and one git calls
-// prunable has lost its folder.
+// `git worktree list --porcelain -z`: one's lines, then an empty one. A bare one is no checkout, and
+// one git calls prunable has lost its folder.
 function checkoutsOf(lines) {
   const list = [];
   let one = null;
@@ -81,7 +82,8 @@ function checkoutsOf(lines) {
   return list.filter((each) => !each.lost);
 }
 
-// The repository of git's three lists, or null when one couldn't be read. `git config` exits 1 when nothing matched.
+// The repository of git's three lists, or null when one couldn't be read. `git config` exits 1 when
+// nothing matched.
 function repositoryOf(common, { remotes, branches, worktrees }) {
   if (remotes.code !== "0" || !["0", "1"].includes(branches.code) || worktrees.code !== "0") return null;
   const known = remotesOf(remotes.list.join("\0")), tracked = trackedOf(branches.list), checkouts = checkoutsOf(worktrees.list);
@@ -127,10 +129,12 @@ function parse(out) {
 // Never rejects:
 //   { ok: true, folders, repos } | { ok: false, err }
 //   folders: [{ folder, gone, common, top }], as asked. gone: no such folder; common: its repository
-//     (git's common folder), null for none or one git refused; top: the worktree it is in, null in a bare repository.
+//     (git's common folder), null for none or one git refused; top: the worktree it is in, null in a
+//     bare repository.
 //   repos: [{ common, root, remotes, worktrees }], one a repository; one git couldn't list whole is
 //     missing here while its folders name it.
-//     root: a checkout of it, or null. remotes: [{ name, repo }], repo "owner/name" on github.com, else null.
+//     root: a checkout of it, or null. remotes: [{ name, repo }], repo "owner/name" on github.com,
+//     else null.
 //     worktrees: [{ path, branch, upstream }], those on a branch with their folder there.
 //     upstream: { branch, repo } as the branch's settings name it, or null.
 export async function readPlaces(exec, on, folders) {

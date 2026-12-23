@@ -78,9 +78,9 @@ const best = (list, ...marks) => marks.reduce((left, mark) => { const some = lef
 export const worktreeOf = (pr, places) => best(places.flatMap((repo) => repo.worktrees.filter((one) => fits(pr, repo, one))),
   (one) => one.current, (one) => one.held, (one) => one.on === null);
 
-// homeOf(pr, places) → { root, on, remote }: the repository a worktree of the pull request's branch can be
-// made in, and its remote that has the branch, or null. The focus's before the others, then one on this computer.
-// None for a fork's pull request.
+// homeOf(pr, places) → { root, on, remote }: the repository a worktree of the pull request's branch can
+// be made in, and its remote that has the branch, or null. The focus's before the others, then one on
+// this computer. None for a fork's pull request.
 export function homeOf(pr, places) {
   if (pr.fork) return null;
   const repo = best(places.filter((one) => one.root !== null && headRemote(one, pr.headRepo)), (one) => one.current, (one) => one.on === null);

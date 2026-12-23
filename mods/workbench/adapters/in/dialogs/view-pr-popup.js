@@ -10,7 +10,8 @@
 // The rows are of several heights and may be hundreds, so only those in view are drawn, scrolled by
 // px (linesView). The account menu and a row's menu are drawn inside the popup: a second overlay
 // can't be placed from here (docs/herdr-mod-platform.md).
-// props: { key, lang, owner, overlay }. The popup answers key with what the button's copy is to do, or null:
+// props: { key, lang, owner, overlay }. The popup answers key with what the button's copy is to do,
+// or null:
 //   { argv }   open an address with that command
 //   { go: { on, path, branch, headRepo } }     go to the worktree of a pull request's branch
 //   { open: { root, on, branch, remote } }     make one, in the New Worktree dialog
@@ -26,7 +27,7 @@ import {
 import { STATUS_ICONS, CI_ICONS, CI_COLORS, CI_WORDS, clock } from "../logic/status-face.js";
 import { menuWidth, zoomOf } from "../logic/ui-size.js";
 import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prPlaces, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
-import { answerMenu, broadcast, darkLook, icon, iconButton, menuMetrics, notice, notify, takeEscape, tip, uiGlyph } from "../shared/ui.js";
+import { answerMenu, broadcast, darkLook, iconButton, menuMetrics, notice, notify, takeEscape, tip, uiGlyph } from "../shared/ui.js";
 
 // How often the popup looks whether what it shows changed, ms, and how often an age may.
 const TICK_MS = 500, MINUTE = 60000;
@@ -144,7 +145,8 @@ export default class PrPopup {
     closeOverlay(this.overlay);
   }
 
-  // To the worktree a pull request's branch is checked out in (tree), or to the New Worktree dialog for one (home).
+  // To the worktree a pull request's branch is checked out in (tree), or to the New Worktree dialog
+  // for one (home).
   goTo(row, tree) { this.leave({ go: { on: tree.on, path: tree.path, branch: row.branch, headRepo: row.headRepo } }); }
   openWorktree(row, home) { this.leave({ open: { ...home, branch: row.branch } }); }
 
@@ -403,8 +405,8 @@ function lineElement(t, line, i, shown, words, does) {
 
 // A pull request's row: its title over the repository, who and the worktree its branch is checked out
 // in, then the reason, the checks and the age in columns. The two buttons keep their room while they
-// aren't drawn, so the title stays put when the pointer comes. The worktree's name has the room the others leave on
-// its line, so it is cut before the login is.
+// aren't drawn, so the title stays put when the pointer comes. The worktree's name has the room the
+// others leave on its line, so it is cut before the login is.
 function prElement(t, { key, row, whole, height }, i, shown, words, does) {
   const { menu, many, now } = shown, line = shown.lines[i];
   const reason = reasonText(row.reason, words), near = !menu && (shown.over === key || shown.on === key);
@@ -425,7 +427,7 @@ function prElement(t, { key, row, whole, height }, i, shown, words, does) {
         .when(Boolean(who), (one) => one.child(div().id("pr-who").min_w(0).truncate().text_color(row.mine ? t.accent : t.muted).child(who)))
         .when(Boolean(tree?.current), (one) => one.child(div().id("pr-current").flex_none().text_color(t.done).child(treeLabel(tree, words))))
         .when(Boolean(tree && !tree.current), (one) => one.child(h_flex().id("pr-tree").flex_1().min_w(0).gap(4).items_center().overflow_hidden()
-          .child(svg(icon("layout")).size(TREE_ICON).flex_none().text_color(t.muted))
+          .child(uiGlyph("layout", { dark, size: TREE_ICON }))
           .child(div().min_w(0).truncate().child(treeLabel(tree, words)))))))
     .child(h_flex().flex_none().gap(COLUMNS.buttonGap)
       .child(button("pr-go").when(Boolean(near && tree && !tree.current), (one) => live(one, words(tree.held ? "prs.goTerminal" : "prs.goSpace"), `pr-go-${i}`, () => does.goTo(row, tree))

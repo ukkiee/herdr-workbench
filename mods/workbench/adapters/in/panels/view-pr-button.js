@@ -13,9 +13,9 @@
 //                        the host as owner
 //   popupRight(origin)?  the rightmost window px the popup may reach (origin: the button's top left)
 //
-// The host's copy makes the reads and the saves, also the popup's, and does what a pick in the popup starts: a
-// popup's copy stops at its next await once it closed (shared/pr-state.js). It reads only while the
-// window shows.
+// The host's copy makes the reads and the saves, also the popup's, and does what a pick in the popup
+// starts: a popup's copy stops at its next await once it closed (shared/pr-state.js). It reads only
+// while the window shows.
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -50,7 +50,8 @@ const NOT_THERE = { gone: "prs.goGone", moved: "prs.goMoved", unread: "prs.goUnr
 const popupKey = () => `pr-popup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export class PrButton {
-  // who: the host as the person knows it, a message key, for what the New Worktree dialog says of its opener.
+  // who: the host as the person knows it, a message key, for what the New Worktree dialog says of its
+  // opener.
   init(host, { who = "ui.logPanel" } = {}) {
     this.host = host;
     this.who = who;
@@ -101,8 +102,8 @@ export class PrButton {
     }));
   }
 
-  // The worktrees the open popup marks, seen from the folder followed before it opened: an open popup may
-  // hold the focus. again: for the popup already open (pr-state.js readPrPlaces).
+  // The worktrees the open popup marks, seen from the folder followed before it opened: an open popup
+  // may hold the focus. again: for the popup already open (pr-state.js readPrPlaces).
   readPlaces(cx, again = false) {
     each(() => cx.spawn(() => readPrPlaces({ focus: this.focus, terminals: terminalsNow() }, { again })));
   }
@@ -164,9 +165,9 @@ export class PrButton {
     });
   }
 
-  // To the worktree of a pull request's branch: the focus to a terminal there, or a new space on its folder. All of
-  // it is read again first: the popup may show what was read a while ago, and going to a folder that has
-  // left the branch would be going to other work.
+  // To the worktree of a pull request's branch: the focus to a terminal there, or a new space on its
+  // folder. All of it is read again first: the popup may show what was read a while ago, and going to a
+  // folder that has left the branch would be going to other work.
   async goTo({ on, path, branch, headRepo }) {
     const { t } = this.host, there = () => terminalsNow().filter((one) => one.on === on);
     const read = await readPlaces(exec, on, [...new Set([path, ...there().map((one) => one.folder)])]);
@@ -179,7 +180,8 @@ export class PrButton {
     if (failed) notify({ title: t("prs.goFailed"), body: failed, level: "warning" }, t);
   }
 
-  // The New Worktree dialog for a pull request's branch, which no worktree has. It doesn't open while git writes there.
+  // The New Worktree dialog for a pull request's branch, which no worktree has. It doesn't open while
+  // git writes there.
   openWorktree({ root, on, branch, remote }) {
     const { host } = this, blocked = writeBlock(host, { root, on });
     if (blocked) notify({ title: host.t("prs.worktreeFailed"), body: blocked, level: "warning" }, host.t);
@@ -242,7 +244,8 @@ export default class PrButtonBlock {
     cx.notify();
     return ok;
   }
-  // There is no room for a strip here. A notification's title is cut to one line, so git's words go in its body.
+  // There is no room for a strip here. A notification's title is cut to one line, so git's words go in
+  // its body.
   writeFailed(said) { if (said) notify({ title: this.t("ui.gitFailed"), body: said, level: "error" }, this.t); }
 
   // The popup keeps inside the block's right edge. origin: the button's top left, PAD in from the
