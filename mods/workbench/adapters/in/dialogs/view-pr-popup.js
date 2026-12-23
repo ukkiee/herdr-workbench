@@ -63,6 +63,7 @@ export default class PrPopup {
     this.answered = false;
     this.looked = null; // what the popup shows (look)
     this.stale = false; // the person changed something since `looked` was made
+    this.placed = null; // the rows' worktrees as last worked out (pr-rows.js rowPlaces)
     bindTab(cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -93,7 +94,8 @@ export default class PrPopup {
     const lines = instead ? [] : prLines(model, { only, folded, whole: this.whole, t: this.t });
     // The accounts that failed, unless the words in the list's place are the same.
     const said = failedText(model.accounts, this.t), failed = instead?.text === said ? "" : said;
-    return { stamp: this.stamp(), now, model, many, only, folded, lines, trees: rowPlaces(lines, prPlaces()), instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
+    this.placed = rowPlaces(lines, prPlaces(), this.placed);
+    return { stamp: this.stamp(), now, model, many, only, folded, lines, trees: this.placed.trees, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
   }
 
   // Other lines came in place of `before`'s: one that is gone hands the keyboard to the line now
@@ -127,7 +129,7 @@ export default class PrPopup {
   // The app keeps a closed popup's objects (let-go.js): the list goes here.
   close() {
     this.answer(null);
-    this.looked = this.menu = null;
+    this.looked = this.menu = this.placed = null;
   }
 
   // Opens an address in the browser and closes the popup. A command is the button's copy's to run

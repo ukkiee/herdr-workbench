@@ -1170,6 +1170,10 @@ async function answered(block, h) {
   assert.ok(ph.notified > before);
   assert.deepEqual(worksOf(popup, ph), ["Current branch", "paper tags", "idle", "", ""]);
   assert.deepEqual(rowsOf(popup, ph).map((node) => node.calls.h[0]), [44, 44, 44, 44, 44]);
+  // Drawn again with nothing read since, the worktrees aren't looked for again.
+  const { trees } = popup.look();
+  popup.touch(ph.cx);
+  assert.equal(popup.look().trees, trees);
   assert.ok(rowsOf(popup, ph)[1].calls.tooltip[0].endsWith(`Worktree: ${at("paper tags")} (this computer)`));
 
   // Every row keeps the button's place; only one with somewhere to go draws it, under the pointer or the keyboard.
@@ -1384,7 +1388,7 @@ async function openedWork(folders, front, ...nodes) {
   rowsOf(popup, ph)[0].calls.on_right(rightPress, ph.cx);
   popup.close(ph.cx);
   letGo(popup);
-  assert.equal(JSON.stringify([popup.looked, popup.menu]).includes("octo-org"), false);
+  assert.equal(JSON.stringify([popup.looked, popup.menu, popup.placed]).includes("octo-org"), false);
   reset();
 }
 

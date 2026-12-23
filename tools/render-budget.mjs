@@ -425,7 +425,7 @@ export default class Budget extends View {
     const lines = prLines(model, { folded: { team: false, bot: false }, whole: groups[2].rows[3].url, t: tr });
     const at = lines.findIndex((line) => line.whole), view = linesView(lines, lineTop(lines, at) - 100, room);
     if (at < view.from || at >= view.to || !(lines[at].height > lines[at - 1].height)) throw new Error("the row shown whole isn't drawn");
-    const trees = rowPlaces(lines, PLACES);
+    const { trees } = rowPlaces(lines, PLACES);
     if (lines.slice(view.from, view.to).some((line) => line.kind === "pr" && !trees.get(line.row.url).tree)) throw new Error("a row drawn has no worktree");
     const menu = { kind: "row", at: 1, width: 220, spot: { x: 200, y: 200 }, items: ["prs.open", "prs.go", "prs.copyLink", "prs.copyBranch", "prs.hide"].map((key) => ({ label: tr(key) })) };
     prPopupElement(t, {

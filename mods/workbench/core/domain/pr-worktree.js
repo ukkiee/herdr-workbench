@@ -84,10 +84,25 @@ const fits = ({ branch, headRepo }, repo, at) => at.branch === branch && headRem
 // The first of list with the most of the marks, an earlier mark before any later one.
 const best = (list, ...marks) => marks.reduce((left, mark) => { const some = left.filter(mark); return some.length ? some : left; }, list)[0] ?? null;
 
-// worktreeOf(pr, places) → the worktree the pull request's branch is checked out in, or null: of
+// treesByBranch(places) → a Map by branch name of [{ repo, tree }], in the order of places: for a caller
+// that looks for many pull requests' worktrees.
+export function treesByBranch(places) {
+  const trees = new Map();
+  for (const repo of places) {
+    for (const tree of repo.worktrees) {
+      const { branch } = tree;
+      if (!trees.has(branch)) trees.set(branch, []);
+      trees.get(branch).push({ repo, tree });
+    }
+  }
+  return trees;
+}
+
+// worktreeOf(pr, places, trees?) → the worktree the pull request's branch is checked out in, or null: of
 // several the one the focus is in, else one with a terminal, else one on this computer.
-//   pr: { branch, headRepo } (pr-read.js)
-export const worktreeOf = (pr, places) => best(places.flatMap((repo) => repo.worktrees.filter((one) => fits(pr, repo, one))),
+//   pr: { branch, headRepo } (pr-read.js); trees: treesByBranch(places)
+export const worktreeOf = (pr, places, trees = treesByBranch(places)) => best(
+  (trees.get(pr.branch) ?? []).filter(({ repo, tree }) => fits(pr, repo, tree)).map(({ tree }) => tree),
   (one) => one.current, (one) => one.held, (one) => one.on === null);
 
 // homeOf(pr, places) → { root, on, remote }: the repository a worktree of the pull request's branch can

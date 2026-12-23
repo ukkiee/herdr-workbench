@@ -5,7 +5,7 @@
 
 import { textWidth, GIT_BUTTON } from "./ui-size.js";
 import { prSearch } from "../../../core/domain/pr-list.js";
-import { worktreeOf, homeOf } from "../../../core/domain/pr-worktree.js";
+import { treesByBranch, worktreeOf, homeOf } from "../../../core/domain/pr-worktree.js";
 
 // The popup's size as openOverlay is given it, px, and its parts' heights: the header, the line
 // naming the accounts that couldn't be read, a group's header, a pull request's row.
@@ -84,13 +84,21 @@ export const failedText = (accounts, t) => accounts.filter((one) => one.failed !
 // worktreeOf): that it is the current branch, or the worktree's folder name.
 export const treeLabel = (tree, t) => (tree.current ? t("prs.current") : tree.path.split("/").filter(Boolean).at(-1) ?? tree.path);
 
-// rowPlaces(lines, places) → a Map by address of each pull request's { tree, home }: the worktree its
-// branch is checked out in, or with none the repository one can be made in; null for neither.
-//   places: pr-worktree.js placesOf's.
-export function rowPlaces(lines, places) {
-  const of = (row) => { const tree = worktreeOf(row, places); return { tree, home: tree ? null : homeOf(row, places) }; };
-  return new Map(lines.filter((line) => line.kind === "pr").map(({ row }) => [row.url, of(row)]));
+// rowPlaces(lines, places, before?) → { trees, … }, trees a Map by address of each pull request's
+// { tree, home }: the worktree its branch is checked out in, or with none the repository one can be made
+// in; null for neither.
+//   places: pr-worktree.js placesOf's. before: the last answer, which comes back while places is the same
+//   object and the lines hold the same pull requests: the popup makes its lines again at every fold, and
+//   hundreds of rows over hundreds of worktrees would cost each of those draws.
+export function rowPlaces(lines, places, before = null) {
+  const rows = lines.filter((line) => line.kind === "pr").map(({ row }) => row);
+  if (before?.places === places && before.rows.length === rows.length && rows.every((row, i) => PLACED_BY.every((key) => row[key] === before.rows[i][key]))) return before;
+  const byBranch = treesByBranch(places);
+  const of = (row) => { const tree = worktreeOf(row, places, byBranch); return { tree, home: tree ? null : homeOf(row, places) }; };
+  return { places, rows, trees: new Map(rows.map((row) => [row.url, of(row)])) };
 }
+// What a row's place is told from.
+const PLACED_BY = ["url", "branch", "headRepo", "fork"];
 
 // rowTip(row, t, tree) → a row's tooltip: everything the row may cut, the accounts another person's
 // pull request reached, and where its branch is checked out (tree, or null).

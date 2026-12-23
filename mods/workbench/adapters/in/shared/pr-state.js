@@ -40,6 +40,7 @@ const START = {
   changes: [], // choices not saved yet ((list) => list, pr-rows.js), in the order made
   saving: null, // the save going: { since }
   places: { turn: 0, focus: null, terminals: [], machines: [] }, // the folders last asked about (readPrPlaces)
+  placed: null, // prPlaces' answer for `places`, until something there changes
   revision: 0,
 };
 let state = { ...START };
@@ -47,6 +48,7 @@ let state = { ...START };
 export const forgetPrState = () => { state = { ...START }; };
 
 const changed = () => { state.revision++; };
+const placesChanged = () => { state.placed = null; changed(); };
 
 // prRevision() → a number that is another one once anything here changed.
 export const prRevision = () => state.revision;
@@ -101,8 +103,9 @@ export async function readPrList({ full = false, now = Date.now } = {}) {
 }
 
 // prPlaces() → pr-worktree.js placesOf: the repositories and worktrees read, seen from the folder the
-// VCS widget followed and the terminals there were when they were last asked for.
-export const prPlaces = () => placesOf({ ...state.places, answers: state.places.machines.filter((one) => one.answer) });
+// VCS widget followed and the terminals there were when they were last asked for. The same object until
+// another answer comes or the folders are asked for again.
+export const prPlaces = () => (state.placed ??= placesOf({ ...state.places, answers: state.places.machines.filter((one) => one.answer) }));
 
 // readPrPlaces({ focus, terminals }, { again, now }) → reads the folders of the terminals and of the
 // focus, each machine by itself, so none waits for another, and takes each answer as it comes. Until
@@ -115,7 +118,7 @@ export async function readPrPlaces({ focus, terminals }, { again = false, now = 
   const asked = foldersOf({ focus, terminals });
   const machines = asked.map(({ on }) => before.get(on) ?? { on, answer: null, taken: 0, since: null });
   state.places = { turn, focus, terminals, machines };
-  changed();
+  placesChanged();
   await Promise.all(asked.map(async ({ on, folders }, i) => {
     const machine = machines[i], since = now();
     if (again && machine.since !== null && since - machine.since < PLACES_TIMEOUT) return;
@@ -124,7 +127,7 @@ export async function readPrPlaces({ focus, terminals }, { again = false, now = 
     if (machine.since === since) machine.since = null;
     if (turn < machine.taken) return;
     Object.assign(machine, { answer, taken: turn });
-    changed();
+    placesChanged();
   }));
 }
 

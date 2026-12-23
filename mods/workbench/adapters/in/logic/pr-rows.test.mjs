@@ -89,9 +89,29 @@ const keys = (lines) => lines.map((line) => line.key.replace(/https:.*\//, ""));
 {
   const repo = { on: null, root: "/work/paper", current: false, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: [{ on: null, path: "/work/paper", branch: "fix/1", upstream: null, current: false, held: true }] };
   const lines = prLines(model({ turn: group("turn", [row(1, { headRepo: "octo-org/paper" }), row(2, { headRepo: "octo-org/paper" }), row(3, { headRepo: "mona/paper", fork: true })]) }), { folded: {}, t: en });
-  const got = rowPlaces(lines, [repo]);
+  const places = [repo], placed = rowPlaces(lines, places), got = placed.trees;
   assert.deepEqual([1, 2, 3].map((n) => { const { tree, home } = got.get(row(n).url); return [tree?.path ?? null, home]; }),
     [["/work/paper", null], [null, { root: "/work/paper", on: null, remote: "origin" }], [null, null]]);
+
+  // Worked out again only for other places or other rows.
+  const rows = (...prs) => prLines(model({ turn: group("turn", prs) }), { folded: {}, t: en });
+  const same = () => rows(...[1, 2].map((n) => row(n, { headRepo: "octo-org/paper" })));
+  const first = rowPlaces(same(), places);
+  assert.equal(rowPlaces(same(), places, first).trees, first.trees);
+  assert.equal(rowPlaces(same(), [], first).trees.get(row(1).url).tree, null);
+  const turned = rowPlaces(rows(row(1, { headRepo: "octo-org/paper" }), row(2, { headRepo: "octo-org/paper", branch: "fix/1" })), places, first);
+  assert.equal(turned.trees.get(row(2).url).tree?.path, "/work/paper");
+  assert.equal(rowPlaces(rows(row(1, { headRepo: "octo-org/paper" })), places, first).trees.size, 1);
+}
+
+// A long list doesn't look through every worktree for each of its rows.
+{
+  let looks = 0;
+  const N = 60, trees = Array.from({ length: N }, (_, i) => ({ on: null, path: `/work/${i}`, get branch() { looks++; return `fix/${i}`; }, upstream: null, current: false, held: false }));
+  const lines = prLines(model({ turn: group("turn", Array.from({ length: N }, (_, i) => row(i, { headRepo: "octo-org/paper" }))) }), { folded: {}, t: en });
+  const { trees: got } = rowPlaces(lines, [{ on: null, root: "/work", current: false, remotes: [{ name: "origin", repo: "octo-org/paper" }], worktrees: trees }]);
+  assert.equal(got.get(row(N - 1).url).tree.path, `/work/${N - 1}`);
+  assert.ok(looks < N * 10, `${looks} looks for ${N} rows`);
 }
 
 // The button: its word alone until something is read and what was hidden is known, the number of
