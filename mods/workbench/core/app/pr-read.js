@@ -26,7 +26,7 @@
 //       some of that half is missing: why, in one line.
 
 import { PR_LISTS, PR_PAGE, prSearch } from "../domain/pr-list.js";
-import { HOST, NO_GH, NO_TOKEN, firstLine, gh, accountsOf } from "./github.js";
+import { HOST, accountsOf, errorWords, graphql } from "./github.js";
 
 // A read every PR_LIST_MS; one still going after PR_LIST_STUCK_MS is given up.
 export const PR_LIST_MS = 60000;
@@ -103,13 +103,11 @@ function prOf(node, own, noChecks) {
   };
 }
 
-const wordsOf = (error) => firstLine(error.message ?? "GraphQL error");
-
 // Why the part of an answer under `name`, one of the `names` asked for, isn't whole, or null: an error
 // that names it or names none, else `said` (what gh said without errors in the answer).
 function lacking(name, names, errors, said) {
   const error = errors.find((one) => one.path?.[0] === name || !names.includes(one.path?.[0]));
-  return error ? wordsOf(error) : said;
+  return error ? errorWords(error) : said;
 }
 
 // The lists of an answer's data, or null when a search asked for is missing. A search is partial by
@@ -128,30 +126,8 @@ function listsOf(data, names, errors, said) {
   return lists;
 }
 
-// One query as an account → { data, errors, said, why } | { failed, signIn?, gone? }. as: the account gh
-// runs as, null for its active one. why: the words for an answer without what was asked.
-async function ask(exec, login, as, query) {
-  const fail = (detail, signIn = false) => ({ failed: firstLine(detail), ...(signIn && { signIn }) });
-  const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, "-f", `query=${query}`]);
-  if (r.unstarted !== undefined) return fail(r.unstarted);
-  if (r.code === NO_GH) return { ...fail("gh isn't on PATH"), gone: "noGh" };
-  if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`, true);
-  // gh exits 1 for an answer that carries `errors`, and still prints all of it.
-  let answer = null;
-  try {
-    answer = JSON.parse(r.stdout);
-  } catch {
-    // Told apart below: no data.
-  }
-  // What GitHub answers in place of data, which gh prints as it came.
-  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(firstLine(r.stderr) || answer.message, true);
-  const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
-  const said = !errors.length && r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
-  return { data: answer?.data, errors, said, why: errors.length ? wordsOf(errors[0]) : said ?? "gh api graphql: no data" };
-}
-
 async function readAccount(exec, login, as, names) {
-  const r = await ask(exec, login, as, queryFor(names));
+  const r = await graphql(exec, login, as, queryFor(names));
   if (r.gone) return { gone: r.gone };
   if (r.failed !== undefined) return { login, ok: false, detail: r.failed, ...(r.signIn && { signIn: true }) };
   const lists = listsOf(r.data, names, r.errors, r.said);
@@ -179,7 +155,7 @@ function askedOf(nodes) {
 }
 
 async function readTeams(exec, login, as) {
-  const r = await ask(exec, login, as, teamsQuery(login));
+  const r = await graphql(exec, login, as, teamsQuery(login));
   if (r.failed !== undefined) return { ok: false, detail: r.failed };
   const mine = mineOf(r.data?.viewer?.organizations?.nodes), asked = askedOf(r.data?.requested?.nodes);
   if (!mine && !asked) return { ok: false, detail: r.why };

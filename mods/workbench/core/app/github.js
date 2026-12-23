@@ -25,6 +25,9 @@ const GH_SCRIPT = [
 export const NO_GH = 127, NO_TOKEN = 97, SIGNED_OUT = 4;
 const GH_TIMEOUT = 20000;
 
+// A check run that ended in one of these fails the checks (GitHub's REST words; GraphQL's are the same in capitals).
+export const FAILED_RUNS = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"];
+
 export const firstLine = (text) => String(text ?? "").trim().split("\n")[0].trim();
 
 // githubRepo(url) → { owner, name } when the remote address is a repository on github.com, else
@@ -70,6 +73,37 @@ export async function gh(exec, login, args) {
   } catch (error) {
     return { unstarted: String(error?.message ?? error) };
   }
+}
+
+// The words of one of a GraphQL answer's `errors`, in one line.
+export const errorWords = (error) => firstLine(error.message ?? "GraphQL error");
+
+// graphql(exec, login, as, query, vars) → one query as an account: { data, errors, said, why } |
+// { failed, signIn?, gone? }.
+//   as: the account gh runs as, null for its active one. vars: the query's variables, texts and whole
+//   numbers, so that no name is ever read as part of the query.
+//   why: the words for an answer without what was asked. said: why gh failed without `errors`, or null.
+//   signIn: true when GitHub answered 401 or gh has no token of the account.
+export async function graphql(exec, login, as, query, vars = {}) {
+  const fail = (detail, signIn = false) => ({ failed: firstLine(detail), ...(signIn && { signIn }) });
+  // -f hands a value over as text, -F a number as a number.
+  const given = Object.entries(vars).flatMap(([name, value]) => [Number.isInteger(value) ? "-F" : "-f", `${name}=${value}`]);
+  const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, ...given, "-f", `query=${query}`]);
+  if (r.unstarted !== undefined) return fail(r.unstarted);
+  if (r.code === NO_GH) return { ...fail("gh isn't on PATH"), gone: "noGh" };
+  if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`, true);
+  // gh exits 1 for an answer that carries `errors`, and still prints all of it.
+  let answer = null;
+  try {
+    answer = JSON.parse(r.stdout);
+  } catch {
+    // Told apart below: no data.
+  }
+  // What GitHub answers in place of data, which gh prints as it came.
+  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(firstLine(r.stderr) || answer.message, true);
+  const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
+  const said = !errors.length && r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
+  return { data: answer?.data, errors, said, why: errors.length ? errorWords(errors[0]) : said ?? "gh api graphql: no data" };
 }
 
 // Where gh says a token came from its environment, which it then uses for the active account.

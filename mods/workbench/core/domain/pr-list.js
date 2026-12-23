@@ -131,7 +131,7 @@ function place({ pr, seen }, logins, teamsOf) {
   const row = {
     url: pr.url, number: pr.number, repo: pr.repo, title: pr.title, branch: pr.branch, headRepo: pr.headRepo, base: pr.base,
     fork: pr.fork, draft: pr.draft, mine, login, logins: linked, author: pr.author, reason: got.reason,
-    tone: toneOf(got.reason?.id, mine), ci: pr.ci, updatedAt: pr.updatedAt, teams: own,
+    tone: toneOf(got.reason?.id, mine), ci: pr.ci, threads: pr.threads?.open ?? 0, updatedAt: pr.updatedAt, teams: own,
   };
   return { group: team ? teamGroup(team.key) : got.group, team, asked, row };
 }

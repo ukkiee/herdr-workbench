@@ -22,7 +22,7 @@
 //     repository's machine (git.js); root, the repository's root there.
 //   accounts: { [owner]: login } from earlier reads, or null.
 
-import { HOST, NO_GH, NO_TOKEN, SIGNED_OUT, firstLine, githubRepo, gh, accountsOf } from "./github.js";
+import { HOST, NO_GH, NO_TOKEN, SIGNED_OUT, FAILED_RUNS, firstLine, githubRepo, gh, accountsOf } from "./github.js";
 import { readTracking } from "./git-remote.js";
 
 // Each reason the item is hidden, and its words (messages-status.js). The Settings popup shows
@@ -49,8 +49,6 @@ const PER_PAGE = 10;
 const PULLS_JQ = "[.[] | {number, state, draft, merged: (.merged_at != null), url: .html_url, sha: .head.sha}]";
 const RUNS_JQ = "{total: .total_count, runs: [.check_runs[] | [.status, .conclusion]]}";
 const STATUS_JQ = "{state, total: .total_count}";
-// A check run that ended in one of these fails the checks.
-const FAILED_RUNS = ["failure", "timed_out", "cancelled", "action_required", "startup_failure"];
 // GitHub hands at most 100 check runs a page, and only the first page is read: runs past it leave
 // the checks unknown unless one read failed (ciOf).
 const RUNS_PER_PAGE = 100;
