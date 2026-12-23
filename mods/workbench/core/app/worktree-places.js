@@ -4,15 +4,17 @@
 //
 // A machine without sh (Windows) can't be read this way and answers with a failure.
 
-import { firstLine, githubRepo } from "./github.js";
+import { firstLine, repoName } from "./github.js";
+import { checkoutOf } from "../domain/pr-worktree.js";
 
 // The longest one read may take: it runs while the popup is open, for marks the list does without.
 export const PLACES_TIMEOUT = 10000;
 
 // Run as `sh -c PLACES_SCRIPT sh <folder>...`. Everything is NUL-ended, so a path may hold a line
 // break: a tag that starts with @, then its values. A folder's "@folder" is followed by "@gone", or
-// "@common" (git's folder of the whole repository) and, outside a bare one, "@top" (its worktree); no
-// tag, no repository. At a repository's first folder git's own lists follow, each ended by "@done" and
+// "@common" (git's folder of the whole repository), outside a bare one "@top" (its worktree), and
+// "@head" (the ref its HEAD is on) or "@detached", neither when git couldn't read its HEAD; no tag, no
+// repository. At a repository's first folder git's own lists follow, each ended by "@done" and
 // git's exit code. "@end" closes a whole answer. A command substitution drops the line breaks at a
 // path's end, so an x is printed after it and taken off again.
 // 127: no git on that machine.
@@ -31,6 +33,8 @@ const PLACES_SCRIPT = [
   "    top=${top%\"${nl}x\"}",
   "    printf '@top\\0%s\\0' \"$top\"",
   "  fi",
+  "  head=$(git -C \"$d\" symbolic-ref -q HEAD 2>/dev/null)",
+  "  case $? in 0) printf '@head\\0%s\\0' \"$head\";; 1) printf '@detached\\0';; esac",
   // No absolute path git prints holds "//", so a whole one stands between two.
   "  case $seen in *\"//$common//\"*) continue;; esac",
   "  seen=\"$seen//$common//\"",
@@ -44,14 +48,13 @@ const NO_GIT = 127;
 
 const HEADS = "refs/heads/";
 const branchName = (ref) => (ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref);
-const repoOf = (address) => { const at = githubRepo(address); return at && `${at.owner}/${at.name}`; };
 
 // `git remote -v`: "<name>\t<address> (fetch)", the address as the person's settings expand it, and
 // after it a partial clone's filter.
 function remotesOf(listed) {
   return listed.split("\n").flatMap((line) => {
     const tab = line.indexOf("\t"), end = line.lastIndexOf(" (fetch)");
-    return tab > 0 && end > tab ? [{ name: line.slice(0, tab), repo: repoOf(line.slice(tab + 1, end)) }] : [];
+    return tab > 0 && end > tab ? [{ name: line.slice(0, tab), repo: repoName(line.slice(tab + 1, end)) }] : [];
   });
 }
 
@@ -82,60 +85,78 @@ function checkoutsOf(lines) {
   return list.filter((each) => !each.lost);
 }
 
-// The repository of git's three lists, or null when one couldn't be read. `git config` exits 1 when
-// nothing matched.
-function repositoryOf(common, { remotes, branches, worktrees }) {
+// What git's three lists say, or null when one couldn't be read: { common, remotes, checkouts,
+// upstreamOf(branch) }. `git config` exits 1 when nothing matched.
+function listedOf(common, { remotes, branches, worktrees }) {
   if (remotes.code !== "0" || !["0", "1"].includes(branches.code) || worktrees.code !== "0") return null;
   const known = remotesOf(remotes.list.join("\0")), tracked = trackedOf(branches.list), checkouts = checkoutsOf(worktrees.list);
   const upstreamOf = (branch) => {
     const { remote, merge } = tracked.get(branch) ?? {};
     if (!remote || !merge) return null;
     const named = known.find((one) => one.name === remote);
-    return { branch: branchName(merge), repo: named ? named.repo : repoOf(remote) };
+    return { branch: branchName(merge), repo: named ? named.repo : repoName(remote) };
   };
+  return { common, remotes: known, checkouts, upstreamOf };
+}
+
+// The repository of what git listed, with folders, the answers of the folders in it. git lists a
+// checkout whose git folder is kept apart (a submodule) by that git folder: its path is then the
+// worktree of a folder in it, and with none it is left out, as nothing says where it is.
+function repositoryOf({ common, remotes, checkouts, upstreamOf }, folders) {
+  const listed = checkouts.filter((one) => one.branch !== null), apart = (one) => one.path === common;
+  const topOf = (one) => (apart(one) ? folders.find((folder) => checkoutOf(listed, folder) === one)?.top ?? null : one.path);
   return {
-    common, root: checkouts[0]?.path ?? null, remotes: known,
-    worktrees: checkouts.filter((one) => one.branch !== null).map(({ path, branch }) => ({ path, branch, upstream: upstreamOf(branch) })),
+    common, remotes,
+    root: folders.find((one) => one.top !== null)?.top ?? checkouts.find((one) => !apart(one))?.path ?? null,
+    worktrees: listed.map((one) => ({ path: topOf(one), branch: one.branch, upstream: upstreamOf(one.branch) })).filter((one) => one.path !== null),
   };
 }
 
 // What the script printed → { folders, repos }, or null when its end is missing.
 function parse(out) {
-  const words = out.split("\0"), folders = [], repos = [];
+  const words = out.split("\0"), folders = [], repos = [], known = [];
   if (words.at(-2) !== "@end") return null;
   let lists = {};
   for (let i = 0; i < words.length - 2; i++) {
     const tag = words[i], folder = folders.at(-1);
-    if (tag === "@folder") folders.push({ folder: words[++i], gone: false, common: null, top: null });
+    if (tag === "@folder") folders.push({ folder: words[++i], gone: false, common: null, top: null, branch: null, upstream: null, unread: false });
     else if (tag === "@gone") folder.gone = true;
-    else if (tag === "@common") folder.common = words[++i];
+    else if (tag === "@common") Object.assign(folder, { common: words[++i], unread: true });
     else if (tag === "@top") folder.top = words[++i];
+    else if (tag === "@head") Object.assign(folder, { branch: branchName(words[++i]), unread: false });
+    else if (tag === "@detached") folder.unread = false;
     else {
       const end = words.indexOf("@done", i);
       if (end < 0) return null;
       lists[tag.slice(1)] = { list: words.slice(i + 1, end), code: words[end + 1] };
       i = end + 1;
       if (tag !== "@worktrees") continue;
-      const repo = repositoryOf(folder.common, lists);
+      const listed = listedOf(folder.common, lists);
       lists = {};
-      if (repo) repos.push(repo);
+      if (listed) known.push(listed);
     }
   }
-  for (const repo of repos) repo.root = folders.find((one) => one.common === repo.common && one.top !== null)?.top ?? repo.root;
+  for (const listed of known) {
+    const own = folders.filter((one) => one.common === listed.common);
+    for (const one of own) if (one.branch !== null) one.upstream = listed.upstreamOf(one.branch);
+    repos.push(repositoryOf(listed, own));
+  }
   return { folders, repos };
 }
 
 // readPlaces(exec, on, folders) → what git says of the folders on machine `on` (null: this computer).
 // Never rejects:
 //   { ok: true, folders, repos } | { ok: false, err }
-//   folders: [{ folder, gone, common, top }], as asked. gone: no such folder; common: its repository
-//     (git's common folder), null for none or one git refused; top: the worktree it is in, null in a
-//     bare repository.
+//   folders: [{ folder, gone, common, top, branch, upstream, unread }], as asked. gone: no such folder;
+//     common: its repository (git's common folder), null for none or one git refused; top: the worktree
+//     it is in, null in a bare repository; branch: what its own HEAD is on, null when detached or
+//     (unread: true) when git couldn't say; upstream: that branch's, as in worktrees.
 //   repos: [{ common, root, remotes, worktrees }], one a repository; one git couldn't list whole is
 //     missing here while its folders name it.
 //     root: a checkout of it, or null. remotes: [{ name, repo }], repo "owner/name" on github.com,
 //     else null.
-//     worktrees: [{ path, branch, upstream }], those on a branch with their folder there.
+//     worktrees: [{ path, branch, upstream }], those on a branch with their folder there, by the path
+//     git lists, which may be another case or a link by now (pr-worktree.js checkoutOf).
 //     upstream: { branch, repo } as the branch's settings name it, or null.
 export async function readPlaces(exec, on, folders) {
   let r;

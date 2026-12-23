@@ -4,7 +4,7 @@
 import "../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../tools/temp-dir.mjs";
 import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { readPlaces, PLACES_TIMEOUT } from "./worktree-places.js";
 import { placesOf, worktreeOf, homeOf, judgeWork } from "../domain/pr-worktree.js";
@@ -156,10 +156,72 @@ rmSync(gone, { recursive: true, force: true });
   assert.deepEqual(await judge([spaced, demo], [term("a", demo), term("b", spaced), term("c", spaced)]), { kind: "terminal", address: "b" });
   assert.deepEqual(await judge([demo, nested], [term("n", nested)], { ...work, path: demo, branch: "main" }), { kind: "new" }, "a terminal in a worktree inside this one isn't in it");
   assert.deepEqual(await judge([spaced], [], { ...work, headRepo: "octo-org/other" }), { kind: "moved" });
+  assert.deepEqual(await judge([loose], [], { ...work, path: loose }), { kind: "moved" }, "a detached HEAD is on no branch");
   git(spaced, "checkout", "-q", "-b", "elsewhere");
   assert.deepEqual(await judge([spaced], [term("b", spaced)]), { kind: "moved" });
   rmSync(spaced, { recursive: true, force: true });
   assert.deepEqual(await judge([spaced]), { kind: "gone" });
+}
+
+// git still lists a worktree whose folder was moved away while a link to another worktree stands in
+// its place. Going there is told from the folder's own HEAD, so it isn't gone to.
+{
+  const dir = repository("linked", { origin: "https://github.com/octo-org/linked.git" });
+  const topic = worktree(dir, `${tmp}/linked-topic`, "topic");
+  renameSync(topic, `${tmp}/linked-moved`);
+  symlinkSync(dir, topic);
+  const answer = await read(topic, dir), work = { on: null, path: topic, branch: "topic", headRepo: "octo-org/linked" };
+  assert.deepEqual(shown(answer), [byPath([[dir, "main"], [topic, "topic"]])], "as git lists them");
+  assert.deepEqual(judgeWork(answer, work, []), { kind: "moved" });
+  assert.deepEqual(judgeWork(answer, work, [{ address: "a", on: null, folder: dir }]), { kind: "moved" });
+}
+
+// A submodule's repository is listed by its git folder: its worktree is the folder it is checked out
+// in, known from a folder in it. With none asked for, that worktree is left out.
+{
+  const source = repository("child-source"), dir = repository("super", { origin: "https://github.com/octo-org/super.git" });
+  git(dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "child");
+  const child = `${dir}/child`;
+  git(child, "remote", "set-url", "origin", "https://github.com/octo-org/child.git");
+  git(child, "checkout", "-q", "-b", "topic");
+  mkdirSync(`${child}/src`);
+  const linked = worktree(child, `${tmp}/child-linked`, "other"), topic = pr("topic", "octo-org/child");
+  for (const folders of [[`${child}/src`, dir], [linked, dir, `${child}/src`]]) {
+    const answer = await read(...folders), got = worktreeOf(topic, places(answer, `${child}/src`, [`${child}/src`]));
+    assert.deepEqual([got?.path, got?.current, got?.held], [child, true, true]);
+  }
+  const terminal = { address: "a", on: null, folder: `${child}/src` }, work = { on: null, path: child, branch: "topic", headRepo: "octo-org/child" };
+  assert.deepEqual(judgeWork(await read(child, terminal.folder), work, [terminal]), { kind: "terminal", address: "a" });
+  assert.deepEqual(judgeWork(await read(child), work, []), { kind: "new" });
+
+  const apart = places(await read(linked));
+  assert.equal(worktreeOf(topic, apart), null);
+  assert.equal(worktreeOf(pr("other", "octo-org/child"), apart).path, linked);
+  assert.equal(homeOf(pr("new", "octo-org/child"), apart).root, linked);
+}
+
+// On a disk that takes both cases for one folder git may list a worktree in another case than the
+// folder has: the branch it is on tells that they are one.
+{
+  const dir = repository("cases", { origin: "https://github.com/octo-org/cases.git" });
+  mkdirSync(`${tmp}/CASED`);
+  if (existsSync(`${tmp}/cased`)) {
+    const listed = worktree(dir, `${tmp}/cased`, "topic"), folder = `${tmp}/CASED`;
+    const answer = await read(dir, folder), got = worktreeOf(pr("topic", "octo-org/cases"), places(answer, folder, [folder]));
+    assert.deepEqual([answer.folders[1].top, got.path, got.current, got.held], [folder, listed, true, true]);
+    assert.deepEqual(judgeWork(await read(listed, dir, folder), { on: null, path: listed, branch: "topic", headRepo: "octo-org/cases" }, [{ address: "m", on: null, folder: dir }, { address: "a", on: null, folder }]), { kind: "terminal", address: "a" });
+  }
+}
+
+// A folder whose HEAD git couldn't read isn't one that left the branch.
+{
+  const dir = repository("headless", { origin: "https://github.com/octo-org/headless.git" });
+  const lost = (cmd, args, options) => {
+    const script = args[1].replace("symbolic-ref -q", "symbolic-ref --lost");
+    assert.notEqual(script, args[1]);
+    return exec(cmd, ["-c", script, ...args.slice(2)], options);
+  };
+  assert.deepEqual(judgeWork(await readPlaces(lost, null, [dir]), { on: null, path: dir, branch: "main", headRepo: "octo-org/headless" }, []), { kind: "unread" });
 }
 
 console.log("ok");

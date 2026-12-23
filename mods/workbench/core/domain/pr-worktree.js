@@ -9,8 +9,9 @@
 
 const text = (value) => (typeof value === "string" && value ? value : null);
 const same = (a, b) => (a ?? null) === (b ?? null);
-// GitHub's names ignore case.
-const sameRepository = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+// sameRepository(a, b) → whether two "owner/name" are one repository on GitHub, whose names ignore
+// case; null is none.
+export const sameRepository = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
 
 // The machine in a terminal's address ("<machine>/<id>"), null for this computer.
 const machineOf = (address) => (address.includes("/") ? address.slice(0, address.indexOf("/")) : null);
@@ -46,6 +47,15 @@ export function foldersOf({ focus, terminals }) {
 
 const entryOf = (answer, folder) => answer.folders.find((one) => one.folder === folder) ?? null;
 
+// checkoutOf(worktrees, { top, branch }) → which of a repository's listed worktrees a folder in it is
+// in, or null: the one listed at its top folder, else the one on the branch its HEAD is on. git may
+// list a worktree by another path than its folder has now (another case, a submodule's git folder), and a
+// branch is checked out once. Case is never folded: some disks hold both names.
+export function checkoutOf(worktrees, { top, branch }) {
+  if (!top) return null;
+  return worktrees.find((one) => one.path === top) ?? (branch ? worktrees.find((one) => one.branch === branch) : null) ?? null;
+}
+
 // placesOf({ focus, terminals, answers }) → [{ on, root, current, remotes, worktrees }], one a repository
 //   answers: [{ on, answer }], readPlaces' answer of each machine; one that failed brings none.
 //   current: the focus is in it. root: a checkout of it, the focus's own when current.
@@ -54,20 +64,22 @@ const entryOf = (answer, folder) => answer.folders.find((one) => one.folder === 
 export function placesOf({ focus, terminals, answers }) {
   return answers.filter(({ answer }) => answer.ok).flatMap(({ on, answer }) => {
     const here = focus?.folder && same(focus.on, on) ? entryOf(answer, focus.folder) : null;
-    const tops = new Set(terminals.filter((one) => same(one.on, on)).map((one) => entryOf(answer, one.folder)?.top).filter(Boolean));
+    const entries = terminals.filter((one) => same(one.on, on)).map((one) => entryOf(answer, one.folder)).filter(Boolean);
     return answer.repos.map((repo) => {
-      const current = here !== null && here.common === repo.common;
+      const current = here !== null && here.common === repo.common, at = current ? checkoutOf(repo.worktrees, here) : null;
+      const held = new Set(entries.filter((one) => one.common === repo.common).map((one) => checkoutOf(repo.worktrees, one)));
       return {
         on: on ?? null, root: (current && here.top) || repo.root, current, remotes: repo.remotes,
-        worktrees: repo.worktrees.map((one) => ({ ...one, on: on ?? null, current: current && one.path === here.top, held: tops.has(one.path) })),
+        worktrees: repo.worktrees.map((one) => ({ ...one, on: on ?? null, current: one === at, held: held.has(one) })),
       };
     });
   });
 }
 
 const headRemote = (repo, headRepo) => repo.remotes.find((one) => sameRepository(one.repo, headRepo)) ?? null;
-const fits = ({ branch, headRepo }, repo, worktree) => worktree.branch === branch && headRemote(repo, headRepo) !== null
-  && (worktree.upstream?.branch !== branch || sameRepository(worktree.upstream.repo, headRepo));
+// at: a worktree or a folder's own answer, either with { branch, upstream }.
+const fits = ({ branch, headRepo }, repo, at) => at.branch === branch && headRemote(repo, headRepo) !== null
+  && (at.upstream?.branch !== branch || sameRepository(at.upstream.repo, headRepo));
 
 // The first of list with the most of the marks, an earlier mark before any later one.
 const best = (list, ...marks) => marks.reduce((left, mark) => { const some = left.filter(mark); return some.length ? some : left; }, list)[0] ?? null;
@@ -92,13 +104,15 @@ export function homeOf(pr, places) {
 //   { kind: "gone" }: its folder isn't there
 //   { kind: "moved" }: it is no longer that repository's worktree on that branch
 //   { kind: "unread" }: git couldn't tell
-// answer: a good readPlaces of its folder and the terminals', made after the person asked.
+// answer: a good readPlaces of its folder and the terminals', made after the person asked. Only what git
+// says in the folder itself counts, not where the repository lists its worktrees: another one may
+// stand at the listed path. A terminal is there when its folder has the same top folder.
 export function judgeWork(answer, { on, path, branch, headRepo }, terminals) {
   const entry = entryOf(answer, path);
   if (entry?.gone) return { kind: "gone" };
   const repo = answer.repos.find((one) => one.common === entry?.common);
-  if (entry?.common && !repo) return { kind: "unread" };
-  if (!repo?.worktrees.some((one) => one.path === path && fits({ branch, headRepo }, repo, one))) return { kind: "moved" };
-  const there = terminals.find((one) => same(one.on, on) && entryOf(answer, one.folder)?.top === path);
+  if (entry?.common && (!repo || entry.unread)) return { kind: "unread" };
+  if (!repo || entry.top === null || !fits({ branch, headRepo }, repo, entry)) return { kind: "moved" };
+  const there = terminals.find((one) => same(one.on, on) && entryOf(answer, one.folder)?.top === entry.top);
   return there ? { kind: "terminal", address: there.address } : { kind: "new" };
 }
