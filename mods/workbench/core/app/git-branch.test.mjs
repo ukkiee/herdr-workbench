@@ -1052,7 +1052,7 @@ const ended = Math.floor(Date.now() / 1000);
     { name: "at-root-2", hash: b1, subject: "b1", upstream: null, ...free },
     { name: "at-root", hash: b1, subject: "b1", upstream: null, ...free },
   ]);
-  assert.equal(translator("ko")("branches.nameTaken", { name: "moved" }), "같은 이름의 브랜치가 지금 다른 커밋에 있습니다");
+  assert.equal(translator("ko")("branches.nameTaken", { name: "moved" }), "같은 이름의 브랜치가 현재 다른 커밋을 가리킵니다");
   // Still nothing of theirs in `log --all`.
   for (const hash of [a1, p1, f1b, tw1, v1]) assert.equal(logAll(listed).includes(hash), false);
 }

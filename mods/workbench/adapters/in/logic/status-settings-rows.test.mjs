@@ -53,7 +53,7 @@ assert.deepEqual(SETTINGS_POPUP, { width: 620, height: 430 });
   const reasons = [
     [{ key: PR_REASONS.noGh, args: {} }, "Install gh, the GitHub CLI", "gh(GitHub CLI) 설치가 필요합니다"],
     [{ key: PR_REASONS.signedOut, args: {} }, "Sign in to gh (gh auth login)", "gh 로그인이 필요합니다 (gh auth login)"],
-    [{ key: PR_REASONS.noAccess, args: { repo: "octo-home/demo" } }, "No signed-in gh account can read it · octo-home/demo", "저장소를 읽을 수 있는 gh 계정 없음 · octo-home/demo"],
+    [{ key: PR_REASONS.noAccess, args: { repo: "octo-home/demo" } }, "No signed-in gh account can read it · octo-home/demo", "gh에 로그인한 어느 계정으로도 저장소를 읽을 수 없음 · octo-home/demo"],
     [{ key: PR_REASONS.notGithub, args: {} }, "The branch's remote isn't on GitHub", "브랜치의 원격이 GitHub이 아닙니다"],
     [{ key: PR_REASONS.noPr, args: { branch: "feat/bar" } }, "No pull request · feat/bar", "풀 리퀘스트 없음 · feat/bar"],
     [{ key: PR_REASONS.noBranch, args: {} }, "HEAD is detached: no branch to find a pull request from", "분리된 HEAD라 풀 리퀘스트를 찾을 브랜치가 없습니다"],

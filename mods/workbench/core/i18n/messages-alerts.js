@@ -55,7 +55,7 @@ export const ko = {
   "alerts.noPathTitle": "경로로 읽지 못했습니다",
   "alerts.noPathBody": "확장자 뒤에 영문자, 숫자, _, /가 붙으면 경로로 보지 않습니다: {word}",
   "alerts.openFailedTitle": "파일을 열지 못했습니다",
-  "alerts.noFolder": "클릭한 터미널의 폴더나 홈을 몰라서 이 경로를 풀 수 없습니다: {path}",
+  "alerts.noFolder": "클릭한 터미널의 작업 폴더나 홈 폴더를 알 수 없어 다음 경로를 찾을 수 없습니다: {path}",
   "alerts.otherHost": "다른 기계({host})의 파일 링크입니다: {path}",
   "alerts.missing": "파일이 없습니다",
   "alerts.missingOn": "{machine} 기계에 파일이 없습니다",
@@ -63,5 +63,5 @@ export const ko = {
   "alerts.addressFailedTitle": "주소를 열지 못했습니다",
   "alerts.openUnstarted": "이 컴퓨터에서 {program} 프로그램을 시작하지 못했습니다.",
   "alerts.openExited": "{program} 프로그램이 실패했습니다(종료 코드 {code}).",
-  "alerts.openRefused": "창이 이 주소를 받지 않았습니다.",
+  "alerts.openRefused": "이 창에서 해당 주소를 열 수 없습니다.",
 };

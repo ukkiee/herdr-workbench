@@ -19,7 +19,7 @@ Herdr 갤러리로 받았어도 이 방법으로 받으며, 레이아웃은 내 
 - 무엇이 문제이고, 그것으로 누가 무엇을 할 수 있는지(영향)
 - 재현 단계. 누구나 만들 수 있는 저장소나 파일로 시작하면 좋습니다.
 - Herdr 버전(`herdr-app --version`)과 OS. Git 화면이면 git 버전(space가 도는 기계의
-  `git --version`), 원격 공간이 얽혔다면 그 공간이 도는 기계의 OS도
+  `git --version`), 원격 space가 얽혔다면 그 space가 있는 기계의 OS도
 - 클론으로 설치했다면 시험한 Workbench 커밋(그 클론의 `git rev-parse HEAD`)
 
 ## 답변

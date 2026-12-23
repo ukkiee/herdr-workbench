@@ -36,7 +36,7 @@ export const ko = {
   "find.regex": "정규식",
   "find.invalid": "잘못된 패턴",
   "find.vague": "모호한 패턴",
-  "find.slow": "패턴이 너무 오래 걸립니다",
+  "find.slow": "검색이 너무 오래 걸립니다",
   "find.malformed": "형식이 잘못된 대체 문자열",
   "find.replacePlaceholder": "바꾸기",
   "find.replace": "바꾸기",

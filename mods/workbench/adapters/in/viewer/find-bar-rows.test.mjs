@@ -160,7 +160,7 @@ const REPLACE_IDS = ["side-viewer-find-replace", "side-viewer-find-replace-all"]
 // An error takes the count's place in the error color, and colors the input it is about.
 {
   const replace = { input: replacement, onReplace: () => {}, onReplaceAll: () => {} };
-  const words = { invalid: "잘못된 패턴", vague: "모호한 패턴", slow: "패턴이 너무 오래 걸립니다", malformed: "형식이 잘못된 대체 문자열" };
+  const words = { invalid: "잘못된 패턴", vague: "모호한 패턴", slow: "검색이 너무 오래 걸립니다", malformed: "형식이 잘못된 대체 문자열" };
   assert.deepEqual(FIND_ERRORS.slice().sort(), Object.keys(words).sort());
   for (const [error, said] of Object.entries(words)) {
     const bar = renderFindBar(T, { ...base, error, replace }, ko);

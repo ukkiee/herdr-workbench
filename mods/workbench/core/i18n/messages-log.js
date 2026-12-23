@@ -144,7 +144,7 @@ export const en = {
 
 export const ko = {
   "log.noCommit": "{text} 커밋이 없습니다",
-  "log.noUser": "git에 user.name 또는 user.email이 설정되어 있지 않습니다.",
+  "log.noUser": "git에 user.name도 user.email도 설정되어 있지 않습니다.",
   "log.notRemoteBranch": "원격 브랜치가 아닙니다: '{name}'.",
   "log.notLocalBranch": "로컬 브랜치가 아닙니다: '{name}'.",
   "log.enterBranchName": "브랜치 이름을 입력하세요.",
@@ -156,7 +156,7 @@ export const ko = {
   "log.notFullRef": "전체 ref 이름이나 커밋 해시가 아닙니다: '{from}'.",
   "log.onlyLocalDelete": "로컬 브랜치가 아닙니다: '{name}'. 로컬 브랜치만 삭제할 수 있습니다.",
   "log.deleteCurrent": "'{name}' 브랜치는 현재 브랜치라서 삭제할 수 없습니다.",
-  "log.unmerged": "브랜치 '{name}'에 병합되지 않은 커밋 {n}개가 있어 삭제하면 잃게 됩니다.",
+  "log.unmerged": "'{name}' 브랜치를 삭제하면 아직 병합하지 않은 커밋 {n}개가 사라집니다.",
   "log.configFailed": "git config {key} 명령이 실패했습니다.",
 
   "log.last24Hours": "지난 24시간",
@@ -214,7 +214,7 @@ export const ko = {
   "log.dateOrder": "시작 날짜가 종료 날짜보다 뒤입니다.",
   "log.pathFromRoot": "저장소 루트부터의 경로",
   "log.pathHint": "파일 또는 폴더. Enter로 적용",
-  "log.otherRepository": "로그 패널이 다른 저장소를 보고 있습니다",
+  "log.otherRepository": "로그 패널에 다른 저장소가 표시되어 있습니다",
 
   "log.selectCommit": "변경 사항을 확인할 커밋 선택",
   "log.files": "{n}개 파일",

@@ -1150,7 +1150,7 @@ Top to bottom:
   1px `accent` border, `ansi1` while the query is in error, `background` fill, 12.5px text,
   placeholder `검색`); the count, 11px `dim`, right-aligned in at least 56px (`3/12`,
   `결과 12개`, `결과 1개`, `결과 0개`, `10000+`), or in its place in `ansi1` the error's words
-  (`잘못된 패턴`, `모호한 패턴`, `패턴이 너무 오래 걸립니다`, `형식이 잘못된 대체 문자열`); the
+  (`잘못된 패턴`, `모호한 패턴`, `검색이 너무 오래 걸립니다`, `형식이 잘못된 대체 문자열`); the
   option buttons `Cc`, `W` and `.*`, each 24px tall and at least 24 wide, 4px side padding,
   radius 4, 12px letters, with the tooltips `대/소문자 일치`, `단어` and `정규식` (on: an
   `accent` border, `selected` fill, `foreground` letters; off: `muted` letters on nothing,
@@ -1345,7 +1345,8 @@ is then the bar's top. An item only as tall as its text would put the popup that
   `Context {used} tokens · window unknown`); `Prompt cache ({ttl}) stays warm about {n} more
   minutes` or `Prompt cache ({ttl}) has gone cold`, and for Codex `Last response from {agent}
   {age} ago · {agent} records no cache lifetime`; `{tokens} tokens · {cost} at API list
-  prices ({date})` or `{tokens} tokens · no list price for this model` (omp and OpenCode: `{tokens} tokens · amounts aren't counted for this agent`, ko `{tokens} 토큰 · 이 에이전트는 금액을 세지 않음`), then
+  prices ({date})` or `{tokens} tokens · no list price for this model` (omp and OpenCode: `{tokens} tokens · amounts
+  aren't counted for this agent`, ko `{tokens} 토큰 · 이 에이전트의 사용 금액은 계산하지 않음`), then
   ` · counted from {time}` when the count doesn't start at the record's start; each window's
   `{window} limit {percent}% left, resets {time}` (ko `{window} 한도 {percent}% 남음, {time}에 초기화`)
   from the one on the bar, past its reset `{window} limit {percent}% left before the {time} reset`
@@ -1671,24 +1672,24 @@ the tab does.
   for Codex in a space of another machine, `{name}` Herdr's name for it, `The session has no
   record yet`, for omp before it writes one `No record for this session yet: it starts with the
   first message`, for omp run with `--no-session` `This {name} session keeps no record
-  (--no-session), so there is nothing to sum up` (ko `이 {name} 세션은 기록을 남기지 않아(--no-session)
-  요약할 기록이 없습니다`), for omp under another profile `This {name} session runs under the
-  profile {profile}, whose records this tab doesn't find` (ko `이 {name} 세션은 {profile} 프로필로
-  실행 중이라 이 탭이 기록을 찾지 않습니다`), for omp whose standard input is a file or a pipe `{name} reads its
-  input from a file or a pipe, so nothing in this terminal tells which record is its own` (ko `{name} 입력이
-  파일이나 파이프로 연결되어 이 터미널로는 어느 기록인지 알 수 없습니다`), for OpenCode beside another in its folder `{count}
+  (--no-session), so there is nothing to sum up` (ko `이 {name} 세션은 --no-session 옵션으로 실행해 요약할 기록이 없습니다`), for omp under
+  another profile `This {name} session runs under the
+  profile {profile}, whose records this tab doesn't find` (ko `이 {name} 세션은 {profile} 프로필로 실행 중입니다. 이 탭에서는 해당 프로필의 기록을
+  찾지 않습니다`), for omp whose standard input is a file or a pipe `{name} reads its
+  input from a file or a pipe, so nothing in this terminal tells which record is its own` (ko `{name} 실행 시 파일이나 파이프로
+  입력을 받아 이 터미널 정보만으로는 이 세션의 기록을 구분할 수 없습니다`), for OpenCode beside another in its folder `{count}
   {name} sessions run in this folder: their records hold no terminal, so this tab doesn't guess
-  which is this one` (ko `이 폴더에서 {name} 세션 {count}개가 실행 중입니다. 기록에 터미널이 없어 이 탭은
-  어느 것인지 추측하지 않습니다`), with several forks of the session `--fork` names `{count} sessions were
-  forked from the same session since {name} started, so this tab doesn't guess which is this one` (ko `{name}
-  실행 뒤 같은 세션에서 포크한 세션이 {count}개입니다. 이 탭은 어느 것인지 추측하지 않습니다`), without `sqlite3` `sqlite3 isn't found, so this tab can't read
+  which is this one` (ko `이 폴더에서 {name} 세션 {count}개가 실행 중입니다. 기록에 터미널 정보가 없어 이 탭에서는 세션을 임의로 고르지 않습니다`), with several
+  forks of the session `--fork` names `{count} sessions were
+  forked from the same session since {name} started, so this tab doesn't guess which is this one` (ko `{name} 실행 이후 같은
+  세션에서 포크한 세션이 {count}개입니다. 이 탭에서는 그중 하나를 임의로 고르지 않습니다`), without `sqlite3` `sqlite3 isn't found, so this tab can't
+  read
   the {name} database` (ko `sqlite3를 찾지 못해 이 탭이 {name} 데이터베이스를 읽지 못합니다`), with `--server` or
   `run --worktree` `{name} runs with {flag}, so its session is kept outside this computer's database or
-  this folder, and this tab doesn't guess which it is` (ko `{flag} 옵션으로 실행한 {name}의 세션은 이 컴퓨터의
-  데이터베이스나 이 폴더 밖에 있어, 이 탭은 어느 것인지 추측하지 않습니다`), for a new session `run --archived` makes
+  this folder, and this tab doesn't guess which it is` (ko `{flag} 옵션으로 실행한 {name} 세션은 이 컴퓨터의 데이터베이스 밖이나 이 폴더 밖에
+  저장됩니다. 이 탭에서는 세션을 임의로 고르지 않습니다`), for a new session `run --archived` makes
   `{name} runs with --archived, so its new session is archived from the start, and this tab doesn't
-  guess which it is` (ko `--archived 옵션으로 실행한 {name}의 새 세션은 처음부터 보관되어, 이 탭은 어느 것인지
-  추측하지 않습니다`), a failure).
+  guess which it is` (ko `--archived 옵션으로 실행한 {name}의 새 세션은 처음부터 보관 상태입니다. 이 탭에서는 세션을 임의로 고르지 않습니다`), a failure).
 - **Before a tab's first answer**, when no earlier popup left what the tab may show (a summary
   of the same session; sums for the same folders and day): the tab's parts at their sizes as still blocks
   in `border` (8px bars in the text rows, 20px blocks for the context and the cache, the new tokens'
@@ -1713,7 +1714,7 @@ the tab does.
     `muted` `about {tokens} to compaction` (`압축까지 약 {tokens}`), or for a Claude Code model
     that may be compacted while idle (`windowOf`'s `idleFrom`), from that context on, with an
     hour's cache and until 55 minutes after the last request, `compacts in {tokens} or 55m idle`
-    (`{tokens} 쓰거나 55분 쉬면 압축`), the tooltip saying it is an estimate; under it the context the
+    (`{tokens} 더 쓰거나 55분 쉬면 압축`), the tooltip saying it is an estimate; under it the context the
     last request sent at 17px semibold in the bar's font, `/ {window}` in `muted` and a 6px bar of
     its share in `accent` with a 2px `foreground` mark at the compaction point. The window and the
     point are the summary's, of its last request's model (`readSummary`): for Claude Code by the
@@ -1748,7 +1749,7 @@ the tab does.
     session's totals hold (an OpenCode session whose tokens are all its sub-agents' so far), or
     that only a sub-agent's request names, a zero too, counts in the band and the reads; the chart
     and the lists stay unrecorded.
-  - The chart's head: `Main thread: {n} requests` (`본 대화 {n}회`), `largest of every {n}`
+  - The chart's head: `Main thread: {n} requests` (`본 대화 요청 {n}회`), `largest of every {n}`
     (`{n}건씩 묶어 최댓값`) when a column holds more than one, an `i` whose tooltip says each row
     has its own scale, the average and the last hour's amount; `sub-agents {tokens} apart` in
     `muted` when any (the sub-agents, their requests and amount in its tooltip); at the right an 8px `ansi5`
@@ -1824,7 +1825,7 @@ the tab does.
   - **The limits' title**, `Limits left` (ko `남은 한도`) semibold with a 13px circled `i` in `muted`
     beside it. The title says the rows' shares are what is left, so no row repeats `left`. The
     title's tooltip: `Left as of each account's reading · projected at its average pace until then`
-    (ko `각 계정의 기록 시점에 남은 양 · 예측은 그때까지의 평균 속도로 추정`). With the `about` in a forecast's words, it says the
+    (ko `계정마다 마지막으로 확인한 시점에 남은 한도입니다. 그때까지의 평균 사용 속도로 예측합니다.`). With the `about` in a forecast's words, it says the
     forecasts are estimates.
   - **An account's card**, 7px apart: a 1px `border` with 8px corners, 6px × 11px inside. Its first
     line, 20px, 9px gaps: the agent's icon in a 16px box, the account's name semibold, cut short
@@ -1874,7 +1875,7 @@ the tab does.
     as a rounded percent);
     before the reset and after now: `runs out in about {time}` (ko `약 {time} 뒤 소진`, the time as
     `{d}d {h}h` from a day, `{h}h {m}m` from an hour, else `{m}m`, ko `{d}일 {h}시간`, minutes rounded
-    up); before now: `may have run out by now` (ko `현재 소진 여부 미확인`). Only running out shows in
+    up); before now: `may have run out by now` (ko `이미 소진됐을 수 있음`). Only running out shows in
     the row; every forecast is in its tooltip. None for a value read before 10% of the window had
     gone, without a reset time, at 100% used, past the reset, or for an id of another shape.
   - **Past its reset** the value read is of a window that ended: `—` for the share and `reset` (ko
@@ -1910,9 +1911,8 @@ the tab does.
     by an older Workbench) whose records weren't read again yet or are gone since, its tooltip
     `Tokens of records that name no model, or counted without one (before the index counted by
     model, or by an older Workbench) from records not read again yet or gone since: deleted,
-    rewritten or unreadable` (ko `모델을 적지 않은 기록의 토큰, 또는 모델 없이 센 토큰(색인이 모델별로
-    세기 전이나 옛 Workbench가 센 몫) 중 아직 다시 읽지 않았거나 그 뒤 지워졌거나 바뀌었거나 읽지 못하는
-    기록의 몫`). A model
+    rewritten or unreadable` (ko `기록에 모델 이름이 없는 토큰입니다. 모델별로 집계하기 전이나 옛 Workbench에서 센 토큰도, 그 기록을 아직 다시 읽지 않았거나 기록이
+    지워지거나 바뀌거나 읽을 수 없으면 여기에 넣습니다.`). A model
     row's tooltip says the agent and its ids (`Claude Code · claude-opus-5-5, claude-opus-5-5-20261120`).
     While the agent has no icon (Herdr hasn't answered, or gave none) the robot is the same for
     every agent, so the name starts with the agent's short name (`Claude · Unknown model`, `Codex ·
@@ -3169,7 +3169,7 @@ The mod shows files, not agents, so it has no agent statuses.
   `큰 파일: 색 없이 보입니다` with `색 켜기` (views.js `bodyOf`). Both limits count JavaScript's
   long unbroken words as the size of code that takes as long to color (`colorBytesOf`): code
   under a limit that only they take past it gets the same body, the line over it reading
-  `아주 긴 낱말이 있어 편집기 없이 미리 봅니다` or `아주 긴 낱말이 많아 색 없이 보입니다`. The bar and the editor's box are
+  `아주 긴 낱말이 있어 편집기 없이 미리 봅니다` or `아주 긴 낱말이 있어 색 없이 표시합니다`. The bar and the editor's box are
   children of one flex column (code-view.js `renderCode`'s `top`): the box is sized by
   `flex_1`, and in a plain `div` it would be as tall as the editor's own line or two.
 - **Closing tabs** (editor-tabs.js `closePlan`, tab-close.js, draft-tab.js). `×`, a middle
@@ -3526,7 +3526,7 @@ The mod shows files, not agents, so it has no agent statuses.
     selection. Each search runs in timer turns of `TURN_MS` (20 ms; find-turns.js), the first in
     the handler, and counts up to `MATCH_LIMIT` (10,000); while it goes on the count is the
     matches so far. A turn Herdr cuts (a pattern that backtracks without end) is caught by the
-    `WATCH_MS` (1,000 ms) timer set before it: the bar says `패턴이 너무 오래 걸립니다` and that
+    `WATCH_MS` (1,000 ms) timer set before it: the bar says `검색이 너무 오래 걸립니다` and that
     pattern with those options is not run again by any bar of the host while the host lives,
     recounts after an edit, the bar closed and opened again, other queries searched meanwhile
     and another tab's searches included: the host's memory keeps it (`slow`, the last
@@ -3563,7 +3563,7 @@ The mod shows files, not agents, so it has no agent statuses.
     editor's text is no longer the one searched (an edit whose change has not come yet), it
     puts nothing and counts again. `모두 바꾸기` finds every match with no limit and makes
     `replaceAllSpan`'s one span, from the first match's start to the last one's end, in the
-    same turns (`spanPieces`, a turn cut there says `패턴이 너무 오래 걸립니다` and that
+    same turns (`spanPieces`, a turn cut there says `검색이 너무 오래 걸립니다` and that
     replacement, kept as typed, is not made again while the pattern still counts), then puts it; when the
     editor's text is no longer the one searched it puts nothing and counts again, without a
     word. Both go through `put`: `set_selected_range` and `replace` as the step's last call
@@ -5417,8 +5417,8 @@ plain strings (`VIEWER_TABLES`).
 | `ui.commitPanel` | `Commit panel` | `커밋 패널` |
 | `ui.logPanel` | `Log panel` | `로그 패널` |
 | `ui.notTaken` | `Nothing was started: the {who} that opened this dialog didn't respond. Try again.` | `아무것도 시작하지 않았습니다. 이 창을 연 {who}에서 응답이 없었습니다. 다시 시도하세요.` |
-| `ui.lostWhileRunning` | `The result didn't reach this dialog. The {who} closed while git was running; check the repository before trying again.` | `결과가 이 창에 도착하지 않았습니다. git이 실행되는 동안 {who} 쪽이 닫혔습니다. 다시 시도하기 전에 저장소를 확인하세요.` |
-| `ui.lostShownThere` | `The result didn't reach this dialog. The {who} shows how it ended.` | `결과가 이 창에 도착하지 않았습니다. 어떻게 끝났는지는 {who}에 표시됩니다.` |
+| `ui.lostWhileRunning` | `The result didn't reach this dialog. The {who} closed while git was running; check the repository before trying again.` | `git 실행 중에 {who} 쪽이 닫혀 이 창에서 결과를 받지 못했습니다. 다시 시도하기 전에 저장소를 확인하세요.` |
+| `ui.lostShownThere` | `The result didn't reach this dialog. The {who} shows how it ended.` | `이 창에서는 작업 결과를 받지 못했습니다. {who}에서 결과를 확인하세요.` |
 | `ui.noRepository` | `No repository to work in.` | `작업할 저장소가 없습니다.` |
 | `ui.gitFailed` | `git failed.` | `git이 실패했습니다.` |
 | `ui.omitted` | `… {n} characters left out …` | `… {n}자 생략 …` |
@@ -5464,13 +5464,13 @@ plain strings (`VIEWER_TABLES`).
 | `commit.selectFiles` | `Select files to commit` | `커밋할 파일을 선택하세요` |
 | `commit.specifyMessage` | `Specify a commit message` | `커밋 메시지를 입력하세요` |
 | `commit.noCommitsToAmend` | `No commits to amend yet` | `아직 수정할 커밋이 없습니다` |
-| `commit.amendWarning` | `The last commit is already pushed: after amending it, the next push needs Force Push.` | `마지막 커밋이 이미 푸시되었습니다. 수정하면 다음 푸시에 푸시 강제 실행이 필요합니다.` |
+| `commit.amendWarning` | `The last commit is already pushed: after amending it, the next push needs Force Push.` | `마지막 커밋은 이미 푸시했습니다. 수정하면 다음 푸시 때 '푸시 강제 실행'을 사용해야 합니다.` |
 | `commit.detachedWarning` | `HEAD is detached: a commit made here is on no branch. Create a branch to keep it.` | `HEAD가 분리되어 있습니다. 여기서 만든 커밋은 어느 브랜치에도 없습니다. 보존하려면 브랜치를 만드세요.` |
 | `commit.commitFailed` | `git commit failed.` | `git commit이 실패했습니다.` |
 | `commit.noMessage` | `Specify a commit message.` | `커밋 메시지를 입력하세요.` |
 | `commit.noFiles` | `No files to commit.` | `커밋할 파일이 없습니다.` |
-| `commit.stillRegistered` | `These files are still registered for commit (git rm --cached failed: {reason}): {files}` | `이 파일들은 아직 커밋 대상으로 등록되어 있습니다(git rm --cached 실패: {reason}): {files}` |
-| `commit.stillRegisteredAfter` | `{output}⏎⏎These files are still registered for commit (git rm --cached failed: {reason}): {files}` | `{output}⏎⏎이 파일들은 아직 커밋 대상으로 등록되어 있습니다(git rm --cached 실패: {reason}): {files}` |
+| `commit.stillRegistered` | `These files are still registered for commit (git rm --cached failed: {reason}): {files}` | `git rm --cached 실패로 다음 파일이 아직 커밋 대상으로 남아 있습니다: {files} (원인: {reason})` |
+| `commit.stillRegisteredAfter` | `{output}⏎⏎These files are still registered for commit (git rm --cached failed: {reason}): {files}` | `{output}⏎⏎git rm --cached 실패로 다음 파일이 아직 커밋 대상으로 남아 있습니다: {files} (원인: {reason})` |
 | `commit.noCommitsYet` | `No commits yet.` | `아직 커밋이 없습니다.` |
 | `commit.forEachRefFailed` | `git for-each-ref failed` | `git for-each-ref가 실패했습니다` |
 | `commit.statusFailed` | `git status failed` | `git status가 실패했습니다` |
@@ -5480,7 +5480,7 @@ plain strings (`VIEWER_TABLES`).
 | key | English | Korean |
 |---|---|---|
 | `log.noCommit` | `No commit {text}` | `{text} 커밋이 없습니다` |
-| `log.noUser` | `git has no user.name or user.email set.` | `git에 user.name 또는 user.email이 설정되어 있지 않습니다.` |
+| `log.noUser` | `git has no user.name or user.email set.` | `git에 user.name도 user.email도 설정되어 있지 않습니다.` |
 | `log.notRemoteBranch` | `'{name}' is not a remote branch.` | `원격 브랜치가 아닙니다: '{name}'.` |
 | `log.notLocalBranch` | `'{name}' is not a local branch.` | `로컬 브랜치가 아닙니다: '{name}'.` |
 | `log.enterBranchName` | `Enter a branch name.` | `브랜치 이름을 입력하세요.` |
@@ -5492,7 +5492,7 @@ plain strings (`VIEWER_TABLES`).
 | `log.notFullRef` | `'{from}' is not a full ref name or commit hash.` | `전체 ref 이름이나 커밋 해시가 아닙니다: '{from}'.` |
 | `log.onlyLocalDelete` | `'{name}' is not a local branch. Only local branches can be deleted.` | `로컬 브랜치가 아닙니다: '{name}'. 로컬 브랜치만 삭제할 수 있습니다.` |
 | `log.deleteCurrent` | `Cannot delete the current branch '{name}'.` | `'{name}' 브랜치는 현재 브랜치라서 삭제할 수 없습니다.` |
-| `log.unmerged` | `Branch '{name}' has {n} unmerged commit that would be lost. / Branch '{name}' has {n} unmerged commits that would be lost.` | `브랜치 '{name}'에 병합되지 않은 커밋 {n}개가 있어 삭제하면 잃게 됩니다.` |
+| `log.unmerged` | `Branch '{name}' has {n} unmerged commit that would be lost. / Branch '{name}' has {n} unmerged commits that would be lost.` | `'{name}' 브랜치를 삭제하면 아직 병합하지 않은 커밋 {n}개가 사라집니다.` |
 | `log.configFailed` | `git config {key} failed.` | `git config {key} 명령이 실패했습니다.` |
 | `log.last24Hours` | `Last 24 hours` | `지난 24시간` |
 | `log.last7Days` | `Last 7 days` | `지난 7일` |
@@ -5573,7 +5573,7 @@ plain strings (`VIEWER_TABLES`).
 | `filters.loading` | `Loading…` | `로드 중…` |
 | `filters.noUsers` | `No matching users` | `일치하는 사용자 없음` |
 | `filters.typed` | `contains` | `포함` |
-| `filters.userHint` | `Enter checks a row or adds the text` | `Enter로 줄을 체크하거나 글자를 추가` |
+| `filters.userHint` | `Enter checks a row or adds the text` | `Enter로 항목 선택 또는 검색어 추가` |
 | `filters.users` | `{n} user / {n} users` | `사용자 {n}명` |
 
 `messages-branches.js`
@@ -5582,32 +5582,32 @@ plain strings (`VIEWER_TABLES`).
 |---|---|---|
 | `branches.deleted` | `Deleted branch '{name}' ({hash}).` | `삭제된 브랜치: '{name}' ({hash})` |
 | `branches.restore` | `Restore` | `복원` |
-| `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `'{name}' 브랜치를 복원할 수 없습니다: 커밋을 알 수 없습니다.` |
-| `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `'{name}' 브랜치를 삭제하지 않았습니다: 나중에 복원할 수 있게 기록하지 못했습니다. {err}` |
-| `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path}의 worktree에서 체크아웃되어 있습니다.` |
-| `branches.worktreeAsk` | `'{name}' is checked out in the worktree at {path}. Detach that worktree (its files stay as they are) and delete the branch?` | `'{name}' 브랜치는 {path} worktree에서 체크아웃되어 있습니다. 그 worktree를 분리된 HEAD로 바꾸고(파일은 그대로 둡니다) 브랜치를 삭제하시겠습니까?` |
-| `branches.detachAndDelete` | `Detach and Delete` | `분리 후 삭제` |
+| `branches.unknownCommit` | `Branch '{name}' can't be restored: its commit isn't known.` | `어느 커밋을 가리켰는지 알 수 없어 '{name}' 브랜치를 복원할 수 없습니다.` |
+| `branches.notRecorded` | `Branch '{name}' was not deleted: it couldn't be recorded to restore later. {err}` | `나중에 복원할 기록을 남기지 못해 '{name}' 브랜치를 삭제하지 않았습니다. {err}` |
+| `branches.checkedOutElsewhere` | `Cannot delete branch '{name}': it is checked out in the worktree at {path}.` | `'{name}' 브랜치는 {path} 워크트리에서 체크아웃되어 있어 삭제할 수 없습니다.` |
+| `branches.worktreeAsk` | `'{name}' is checked out in the worktree at {path}. Detach that worktree (its files stay as they are) and delete the branch?` | `'{name}' 브랜치는 {path} 워크트리에서 체크아웃되어 있습니다. 파일은 그대로 두고 이 워크트리의 HEAD를 분리한 뒤 브랜치를 삭제하시겠습니까?` |
+| `branches.detachAndDelete` | `Detach and Delete` | `HEAD 분리 후 브랜치 삭제` |
 | `branches.worktreeUnmerged` | `1 commit on '{name}' is on no other branch or tag. Deleted Branches can restore the branch for about 30 days. / {n} commits on '{name}' are on no other branch or tag. Deleted Branches can restore the branch for about 30 days.` | `'{name}'의 커밋 {n}개는 다른 브랜치나 태그에 없습니다. 삭제된 브랜치에서 약 30일 동안 브랜치를 복원할 수 있습니다.` |
-| `branches.worktreeShared` | `Cannot delete branch '{name}': it is checked out in more than one worktree: {paths}.` | `'{name}' 브랜치를 삭제할 수 없습니다: 둘 이상의 worktree에서 체크아웃되어 있습니다: {paths}` |
-| `branches.worktreeMissing` | `Cannot delete branch '{name}': the folder of the worktree at {path} isn't there.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} worktree의 폴더가 없습니다.` |
-| `branches.worktreeUnreachable` | `Cannot delete branch '{name}': the worktree at {path} couldn't be read: {err}` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} worktree를 읽지 못했습니다: {err}` |
-| `branches.worktreeNotThere` | `Cannot delete branch '{name}': git in the folder at {path} doesn't see the branch checked out there.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} 폴더의 git이 그곳에 그 브랜치가 체크아웃되어 있다고 보지 않습니다.` |
-| `branches.worktreeTerminal` | `Cannot delete branch '{name}': a terminal is in the worktree at {path}. End it or leave that folder first.` | `'{name}' 브랜치를 삭제할 수 없습니다: {path} worktree 안에 터미널이 있습니다. 그 터미널을 끝내거나 그 폴더에서 나간 뒤 다시 삭제하세요.` |
-| `branches.worktreeInUse` | `Cannot delete branch '{name}': space {spaces} has a terminal in the worktree at {path}. Close that space first. / Cannot delete branch '{name}': spaces {spaces} have terminals in the worktree at {path}. Close those spaces first.` | `'{name}' 브랜치를 삭제할 수 없습니다: {spaces} space에 {path} worktree 안의 터미널이 있습니다. 먼저 그 space를 닫으세요.` |
-| `branches.worktreeMoved` | `Nothing was deleted: branch '{name}' is no longer checked out in the worktree at {path}.` | `아무것도 삭제하지 않았습니다: '{name}' 브랜치가 이제 {path} worktree에서 체크아웃되어 있지 않습니다.` |
-| `branches.worktreeNewCommits` | `Nothing was deleted: branch '{name}' has 1 unmerged commit now. / Nothing was deleted: branch '{name}' has {n} unmerged commits now.` | `아무것도 삭제하지 않았습니다: '{name}' 브랜치에 이제 병합되지 않은 커밋 {n}개가 있습니다.` |
-| `branches.worktreeBusy` | `Nothing was deleted: another git operation is running in the worktree at {path}: {label}` | `아무것도 삭제하지 않았습니다: {path} worktree에서 다른 git 작업이 실행 중입니다: {label}` |
-| `branches.askAgain` | `Nothing was deleted: the panel that asked no longer has this question. Delete the branch again.` | `아무것도 삭제하지 않았습니다: 물었던 패널이 이 질문을 더는 갖고 있지 않습니다. 브랜치를 다시 삭제하세요.` |
-| `branches.detachFailed` | `Nothing was deleted: git couldn't detach the worktree at {path}: {err}` | `아무것도 삭제하지 않았습니다: git이 {path} worktree를 분리하지 못했습니다: {err}` |
-| `branches.detachedNotDeleted` | `The worktree at {path} is on a detached HEAD now, but branch '{name}' was not deleted: {err} Check out branch '{name}' there again to put it back.` | `{path} worktree는 이제 분리된 HEAD에 있지만 '{name}' 브랜치는 삭제하지 못했습니다: {err} 되돌리려면 그곳에서 '{name}' 브랜치를 다시 체크아웃하세요.` |
-| `branches.detachUnknown` | `The worktree at {path} was detached, but whether branch '{name}' was deleted couldn't be read: {err}` | `{path} worktree는 분리했지만 '{name}' 브랜치가 삭제되었는지 읽지 못했습니다: {err}` |
-| `branches.detachUnread` | `Branch '{name}' was not deleted: whether the worktree at {path} is on a detached HEAD now couldn't be read: {err}` | `'{name}' 브랜치는 삭제하지 않았습니다: {path} worktree가 지금 분리된 HEAD인지 읽지 못했습니다: {err}` |
-| `branches.detachStuck` | `Branch '{name}' was not deleted, and the worktree at {path} couldn't be put back on it: {err} Check out branch '{name}' there again to put it back.` | `'{name}' 브랜치는 삭제하지 않았지만 {path} worktree를 그 브랜치로 되돌리지 못했습니다: {err} 되돌리려면 그곳에서 '{name}' 브랜치를 다시 체크아웃하세요.` |
-| `branches.detachNeedsGit` | `Nothing was deleted: detaching the worktree at {path} needs git 2.46 or later.` | `아무것도 삭제하지 않았습니다: {path} worktree를 분리하려면 git 2.46 이상이 필요합니다.` |
-| `branches.worktreeOperation` | `Nothing was deleted: a {kind} is in progress in the worktree at {path}. Finish or abort it first.` | `아무것도 삭제하지 않았습니다: {path} worktree에서 {kind} 작업이 진행 중입니다. 먼저 끝내거나 중단하세요.` |
-| `branches.worktreeOperationUnread` | `Nothing was deleted: whether a merge, cherry-pick or revert is in progress in the worktree at {path} couldn't be read, as its git folder's path has a line break.` | `아무것도 삭제하지 않았습니다: {path} worktree의 git 폴더 경로에 줄바꿈이 있어 merge, cherry-pick, revert가 진행 중인지 읽지 못했습니다.` |
-| `branches.worktreeDetached` | `Detached the worktree at {path} and deleted branch '{name}'.` | `{path} worktree를 분리된 HEAD로 바꾸고 '{name}' 브랜치를 삭제했습니다.` |
-| `branches.nameTaken` | `a branch of this name exists now at another commit` | `같은 이름의 브랜치가 지금 다른 커밋에 있습니다` |
+| `branches.worktreeShared` | `Cannot delete branch '{name}': it is checked out in more than one worktree: {paths}.` | `'{name}' 브랜치는 두 개 이상의 워크트리에서 체크아웃되어 있어 삭제할 수 없습니다. 경로: {paths}` |
+| `branches.worktreeMissing` | `Cannot delete branch '{name}': the folder of the worktree at {path} isn't there.` | `{path} 워크트리 폴더가 없어 '{name}' 브랜치를 삭제할 수 없습니다.` |
+| `branches.worktreeUnreachable` | `Cannot delete branch '{name}': the worktree at {path} couldn't be read: {err}` | `{path} 워크트리를 읽지 못해 '{name}' 브랜치를 삭제할 수 없습니다: {err}` |
+| `branches.worktreeNotThere` | `Cannot delete branch '{name}': git in the folder at {path} doesn't see the branch checked out there.` | `'{name}' 브랜치를 삭제할 수 없습니다. {path} 폴더에서 git으로 확인한 체크아웃 정보가 이 브랜치와 일치하지 않습니다.` |
+| `branches.worktreeTerminal` | `Cannot delete branch '{name}': a terminal is in the worktree at {path}. End it or leave that folder first.` | `터미널에서 {path} 워크트리를 사용 중이라 '{name}' 브랜치를 삭제할 수 없습니다. 터미널을 종료하거나 해당 폴더 밖으로 이동한 뒤 다시 삭제하세요.` |
+| `branches.worktreeInUse` | `Cannot delete branch '{name}': space {spaces} has a terminal in the worktree at {path}. Close that space first. / Cannot delete branch '{name}': spaces {spaces} have terminals in the worktree at {path}. Close those spaces first.` | `{spaces} space의 터미널에서 {path} 워크트리를 사용 중이라 '{name}' 브랜치를 삭제할 수 없습니다. 먼저 해당 space를 닫으세요.` |
+| `branches.worktreeMoved` | `Nothing was deleted: branch '{name}' is no longer checked out in the worktree at {path}.` | `{path} 워크트리에서는 더 이상 '{name}' 브랜치가 체크아웃된 상태가 아닙니다. 아무것도 삭제하지 않았습니다.` |
+| `branches.worktreeNewCommits` | `Nothing was deleted: branch '{name}' has 1 unmerged commit now. / Nothing was deleted: branch '{name}' has {n} unmerged commits now.` | `아무것도 삭제하지 않았습니다. 이제 '{name}' 브랜치에는 아직 병합하지 않은 커밋이 {n}개 있습니다.` |
+| `branches.worktreeBusy` | `Nothing was deleted: another git operation is running in the worktree at {path}: {label}` | `{path} 워크트리에서 다른 git 작업이 실행 중이라 아무것도 삭제하지 않았습니다. 작업: {label}` |
+| `branches.askAgain` | `Nothing was deleted: the panel that asked no longer has this question. Delete the branch again.` | `패널에서 이전 삭제 확인 요청을 찾을 수 없어 아무것도 삭제하지 않았습니다. 브랜치 삭제를 다시 시도하세요.` |
+| `branches.detachFailed` | `Nothing was deleted: git couldn't detach the worktree at {path}: {err}` | `git이 {path} 워크트리의 HEAD를 분리하지 못해 아무것도 삭제하지 않았습니다: {err}` |
+| `branches.detachedNotDeleted` | `The worktree at {path} is on a detached HEAD now, but branch '{name}' was not deleted: {err} Check out branch '{name}' there again to put it back.` | `{path} 워크트리의 HEAD는 분리됐지만 '{name}' 브랜치는 삭제하지 못했습니다. 되돌리려면 이 워크트리에서 '{name}' 브랜치를 다시 체크아웃하세요. 오류: {err}` |
+| `branches.detachUnknown` | `The worktree at {path} was detached, but whether branch '{name}' was deleted couldn't be read: {err}` | `{path} 워크트리의 HEAD는 분리했지만 '{name}' 브랜치가 삭제됐는지는 확인하지 못했습니다: {err}` |
+| `branches.detachUnread` | `Branch '{name}' was not deleted: whether the worktree at {path} is on a detached HEAD now couldn't be read: {err}` | `'{name}' 브랜치는 삭제하지 않았습니다. {path} 워크트리의 HEAD가 분리됐는지는 확인하지 못했습니다: {err}` |
+| `branches.detachStuck` | `Branch '{name}' was not deleted, and the worktree at {path} couldn't be put back on it: {err} Check out branch '{name}' there again to put it back.` | `'{name}' 브랜치는 삭제하지 않았지만 {path} 워크트리의 HEAD를 원래 브랜치로 되돌리지 못했습니다. 이 워크트리에서 '{name}' 브랜치를 다시 체크아웃하세요. 오류: {err}` |
+| `branches.detachNeedsGit` | `Nothing was deleted: detaching the worktree at {path} needs git 2.46 or later.` | `아무것도 삭제하지 않았습니다. {path} 워크트리의 HEAD를 분리하려면 git 2.46 이상이 필요합니다.` |
+| `branches.worktreeOperation` | `Nothing was deleted: a {kind} is in progress in the worktree at {path}. Finish or abort it first.` | `{path} 워크트리에서 {kind} 작업이 진행 중이라 아무것도 삭제하지 않았습니다. 먼저 작업을 끝내거나 중단하세요.` |
+| `branches.worktreeOperationUnread` | `Nothing was deleted: whether a merge, cherry-pick or revert is in progress in the worktree at {path} couldn't be read, as its git folder's path has a line break.` | `아무것도 삭제하지 않았습니다. {path} 워크트리의 git 폴더 경로에 줄바꿈이 있어 merge, cherry-pick, revert 중 하나가 진행 중인지 확인하지 못했습니다.` |
+| `branches.worktreeDetached` | `Detached the worktree at {path} and deleted branch '{name}'.` | `{path} 워크트리의 HEAD를 분리하고 '{name}' 브랜치를 삭제했습니다.` |
+| `branches.nameTaken` | `a branch of this name exists now at another commit` | `같은 이름의 브랜치가 현재 다른 커밋을 가리킵니다` |
 | `branches.skipExists` | `a branch of this name exists now` | `같은 이름의 브랜치가 지금 있습니다` |
 | `branches.notAllRestored` | `Restored 1 branch. Not restored:⏎{list} / Restored {n} branches. Not restored:⏎{list}` | `브랜치 {n}개를 복원했습니다. 복원하지 않은 브랜치:⏎{list}` |
 | `branches.notAllUpstream` | `Restored 1 branch. Restored without their upstream:⏎{untracked} / Restored {n} branches. Restored without their upstream:⏎{untracked}` | `브랜치 {n}개를 복원했습니다. 추적 브랜치 없이 복원한 브랜치:⏎{untracked}` |
@@ -5615,7 +5615,7 @@ plain strings (`VIEWER_TABLES`).
 | `branches.openDeleted` | `Deleted Branches…` | `삭제된 브랜치…` |
 | `branches.dialogTitle` | `Deleted Branches` | `삭제된 브랜치` |
 | `branches.keptNote` | `Deleted branches are kept for about 30 days.` | `삭제된 브랜치는 약 30일 동안 보관됩니다.` |
-| `branches.noneKept` | `No deleted branches are kept in this repository.` | `이 저장소에 보관된 삭제된 브랜치가 없습니다.` |
+| `branches.noneKept` | `No deleted branches are kept in this repository.` | `이 저장소에는 삭제 후 보관 중인 브랜치가 없습니다.` |
 | `branches.checked` | `1 branch checked / {n} branches checked` | `브랜치 {n}개 선택됨` |
 | `branches.noneChecked` | `No branches checked` | `선택한 브랜치 없음` |
 | `branches.restoring` | `Restoring branches…` | `브랜치 복원 중…` |
@@ -5652,15 +5652,15 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.push.moved` | `Nothing was pushed: {why}. Check the commits shown and push again.` | `아무것도 푸시하지 않았습니다: {why}. 표시된 커밋을 확인하고 다시 푸시하세요.` |
 | `dialogs.push.movedUnread` | `the plan could not be read` | `푸시 계획을 읽을 수 없습니다` |
 | `dialogs.push.movedSomething` | `there is something to push now` | `이제 푸시할 것이 있습니다` |
-| `dialogs.push.movedBranch` | `the current branch is {branch} now` | `현재 브랜치가 이제 {branch}입니다` |
-| `dialogs.push.movedDetached` | `the current branch is a detached HEAD now` | `현재 브랜치가 이제 분리된 HEAD입니다` |
+| `dialogs.push.movedBranch` | `the current branch is {branch} now` | `지금은 {branch} 브랜치입니다` |
+| `dialogs.push.movedDetached` | `the current branch is a detached HEAD now` | `이제 HEAD가 브랜치에서 분리된 상태입니다` |
 | `dialogs.push.movedTarget` | `it goes to {remote}/{target} now` | `이제 {remote}/{target} 브랜치로 푸시됩니다` |
-| `dialogs.push.movedTop` | `the newest commit to push is a different one now` | `푸시할 최신 커밋이 이제 다른 커밋입니다` |
+| `dialogs.push.movedTop` | `the newest commit to push is a different one now` | `푸시할 최신 커밋이 바뀌었습니다` |
 | `dialogs.push.detached` | `HEAD is detached: check out a branch to push.` | `HEAD가 분리되어 있습니다. 푸시하려면 브랜치를 체크아웃하세요.` |
 | `dialogs.push.noHead` | `git could not read HEAD.` | `git이 HEAD를 읽지 못했습니다.` |
 | `dialogs.push.noRemoteList` | `git could not list the remotes.` | `git이 원격 목록을 읽지 못했습니다.` |
 | `dialogs.push.noRemote` | `This repository has no remote. Add one first: git remote add origin <url>` | `이 저장소에는 원격이 없습니다. 먼저 원격을 추가하세요: git remote add origin <url>` |
-| `dialogs.push.upstreamUndefined` | `The upstream remote "{remote}" of {branch} is not defined.` | `{branch}의 업스트림 원격이 정의되어 있지 않습니다: "{remote}".` |
+| `dialogs.push.upstreamUndefined` | `The upstream remote "{remote}" of {branch} is not defined.` | `{branch} 브랜치의 업스트림으로 지정한 "{remote}" 원격이 없습니다.` |
 | `dialogs.push.noOrigin` | `{branch} has no upstream branch and there is no remote named "origin".` | `{branch}에 업스트림 브랜치가 없고 "origin"이라는 원격도 없습니다.` |
 | `dialogs.push.protected` | `Force Push is not allowed on the protected branch "{name}".` | `보호된 브랜치 "{name}"에는 푸시 강제 실행을 할 수 없습니다.` |
 | `dialogs.branch.newTitle` | `Create Branch from {label}` | `{label}에서 브랜치 생성` |
@@ -5706,17 +5706,17 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.rollback.countAdded` | `{n} added` | `{n}개 추가됨` |
 | `dialogs.rollback.countDeleted` | `{n} deleted` | `{n}개 삭제됨` |
 | `dialogs.rollback.countConflict` | `{n} conflicting` | `{n}개 충돌` |
-| `dialogs.rollback.skipOnDisk` | `something else is there on disk` | `디스크의 그 자리에 다른 것이 있습니다` |
-| `dialogs.rollback.skipOnDiskNotPutBack` | `something else is there on disk; its index could not be put back as it was` | `디스크의 그 자리에 다른 것이 있습니다. 인덱스를 원래대로 되돌리지 못했습니다` |
-| `dialogs.rollback.skipUnchecked` | `git failed before it could check it` | `git이 확인하기 전에 실패했습니다` |
-| `dialogs.rollback.skipUncheckedNotPutBack` | `git failed before it could check it; its index could not be put back as it was` | `git이 확인하기 전에 실패했습니다. 인덱스를 원래대로 되돌리지 못했습니다` |
-| `dialogs.rollback.skipFlagged` | `git is told not to watch this file (assume-unchanged or skip-worktree); clear that flag to roll it back` | `git이 이 파일을 보지 않도록 설정되어 있습니다(assume-unchanged 또는 skip-worktree). 롤백하려면 그 설정을 해제하세요` |
+| `dialogs.rollback.skipOnDisk` | `something else is there on disk` | `디스크의 이 경로에 다른 항목이 있습니다` |
+| `dialogs.rollback.skipOnDiskNotPutBack` | `something else is there on disk; its index could not be put back as it was` | `디스크의 이 경로에 다른 항목이 있습니다. 인덱스를 원래대로 되돌리지 못했습니다` |
+| `dialogs.rollback.skipUnchecked` | `git failed before it could check it` | `파일을 확인하기 전에 git 명령이 실패했습니다` |
+| `dialogs.rollback.skipUncheckedNotPutBack` | `git failed before it could check it; its index could not be put back as it was` | `파일을 확인하기 전에 git 명령이 실패했습니다. 인덱스를 원래대로 되돌리지 못했습니다` |
+| `dialogs.rollback.skipFlagged` | `git is told not to watch this file (assume-unchanged or skip-worktree); clear that flag to roll it back` | `git이 이 파일의 변경을 확인하지 않도록 설정되어 있습니다(assume-unchanged 또는 skip-worktree). 롤백하려면 해당 설정을 해제하세요` |
 | `dialogs.rollback.skipFolder` | `a folder is there now` | `지금 그 자리에 폴더가 있습니다` |
 | `dialogs.rollback.skipUntracked` | `a file git doesn't track is there` | `지금 그 자리에 git이 추적하지 않는 파일이 있습니다` |
 | `dialogs.rollback.skipUntrackedAt` | `a file git doesn't track is there at {at}` | `지금 {at}에 git이 추적하지 않는 파일이 있습니다` |
 | `dialogs.rollback.skipTrackedAt` | `a file git tracks is there at {at}` | `지금 {at}에 git이 추적하는 파일이 있습니다` |
-| `dialogs.rollback.notRolledBack` | `Not rolled back, to keep what is there now:⏎{list}` | `지금 있는 것을 지키려고 롤백하지 않은 파일:⏎{list}` |
-| `dialogs.rollback.failedNotRolledBack` | `{err}⏎Not rolled back, to keep what is there now:⏎{list}` | `{err}⏎지금 있는 것을 지키려고 롤백하지 않은 파일:⏎{list}` |
+| `dialogs.rollback.notRolledBack` | `Not rolled back, to keep what is there now:⏎{list}` | `현재 상태를 유지하려고 롤백하지 않은 파일:⏎{list}` |
+| `dialogs.rollback.failedNotRolledBack` | `{err}⏎Not rolled back, to keep what is there now:⏎{list}` | `{err}⏎현재 상태를 유지하려고 롤백하지 않은 파일:⏎{list}` |
 | `dialogs.rollback.indexLost` | `The index could not be put back as it was for:⏎{paths}⏎{err}` | `다음 파일의 인덱스를 원래대로 되돌리지 못했습니다:⏎{paths}⏎{err}` |
 | `dialogs.rollback.failedIndexLost` | `{gitErr}⏎The index could not be put back as it was for:⏎{paths}⏎{err}` | `{gitErr}⏎다음 파일의 인덱스를 원래대로 되돌리지 못했습니다:⏎{paths}⏎{err}` |
 
@@ -5734,7 +5734,7 @@ plain strings (`VIEWER_TABLES`).
 | `restore.hint` | `Files changed since the rollback are left as they are.` | `롤백한 뒤에 바뀐 파일은 그대로 둡니다.` |
 | `restore.noFiles` | `No files checked` | `선택한 파일 없음` |
 | `restore.restored` | `Restored 1 file. / Restored {n} files.` | `{n}개 파일을 복원했습니다.` |
-| `restore.notAll` | `Restored 1 file. Not restored, to keep what is there now:⏎{list} / Restored {n} files. Not restored, to keep what is there now:⏎{list}` | `{n}개 파일을 복원했습니다. 지금 있는 것을 지키려고 복원하지 않은 파일:⏎{list}` |
+| `restore.notAll` | `Restored 1 file. Not restored, to keep what is there now:⏎{list} / Restored {n} files. Not restored, to keep what is there now:⏎{list}` | `{n}개 파일을 복원했습니다. 현재 상태를 유지하려고 복원하지 않은 파일:⏎{list}` |
 | `restore.rolledBack` | `Rolled back 1 file. / Rolled back {n} files.` | `{n}개 파일을 롤백했습니다.` |
 | `restore.open` | `Restore…` | `복원…` |
 | `restore.noSnapshot` | `No rollback to restore from.` | `복원할 롤백 기록이 없습니다.` |
@@ -5742,22 +5742,22 @@ plain strings (`VIEWER_TABLES`).
 | `restore.recordChanged` | `The recorded files changed while they were being recorded ({path}); another rollback may be running on this repository. Try again.` | `기록하는 동안 기록할 파일이 바뀌었습니다({path}). 이 저장소에서 다른 롤백이 실행 중일 수 있습니다. 다시 시도하세요.` |
 | `restore.noCopy` | `This copy of Workbench has no id to name its scratch index with.` | `이 Workbench 사본에는 임시 인덱스의 이름에 쓸 식별자가 없습니다.` |
 | `restore.skipNotIn` | `it isn't in this rollback` | `이 롤백에 없는 파일입니다` |
-| `restore.skipFlagged` | `git is told not to watch this file (assume-unchanged or skip-worktree); clear that flag to restore it` | `git이 이 파일을 보지 않도록 설정되어 있습니다(assume-unchanged 또는 skip-worktree). 복원하려면 그 설정을 해제하세요` |
+| `restore.skipFlagged` | `git is told not to watch this file (assume-unchanged or skip-worktree); clear that flag to restore it` | `git이 이 파일의 변경을 확인하지 않도록 설정되어 있습니다(assume-unchanged 또는 skip-worktree). 복원하려면 해당 설정을 해제하세요` |
 | `restore.skipHeadMoved` | `HEAD has another version of it now` | `지금 HEAD에 다른 버전이 있습니다` |
 | `restore.skipChanged` | `it was changed after the rollback` | `롤백한 뒤에 변경되었습니다` |
 | `restore.skipTracked` | `git tracks a file at this path now` | `지금 git이 이 경로의 파일을 추적합니다` |
-| `restore.skipTaken` | `something is there on disk now` | `지금 디스크의 그 자리에 다른 것이 있습니다` |
-| `restore.skipBroken` | `git failed while writing it: it is neither as HEAD has it nor as it was before the rollback` | `쓰는 도중 git이 실패했습니다. 지금은 HEAD의 내용도, 롤백하기 전의 내용도 아닙니다` |
-| `restore.failedNotAll` | `{err}⏎Not restored, to keep what is there now:⏎{list}` | `{err}⏎지금 있는 것을 지키려고 복원하지 않은 파일:⏎{list}` |
-| `restore.notRestored` | `Not restored, to keep what is there now:⏎{list}` | `지금 있는 것을 지키려고 복원하지 않은 파일:⏎{list}` |
+| `restore.skipTaken` | `something is there on disk now` | `디스크의 이 경로에 다른 항목이 있습니다` |
+| `restore.skipBroken` | `git failed while writing it: it is neither as HEAD has it nor as it was before the rollback` | `git이 파일을 쓰다가 실패했습니다. 현재 파일 내용은 HEAD 버전과도, 롤백 직전 버전과도 다릅니다` |
+| `restore.failedNotAll` | `{err}⏎Not restored, to keep what is there now:⏎{list}` | `{err}⏎현재 상태를 유지하려고 복원하지 않은 파일:⏎{list}` |
+| `restore.notRestored` | `Not restored, to keep what is there now:⏎{list}` | `현재 상태를 유지하려고 복원하지 않은 파일:⏎{list}` |
 | `restore.stagingNotAll` | `Restored 1 file. Restored without their staging:⏎{staged} / Restored {n} files. Restored without their staging:⏎{staged}` | `{n}개 파일을 복원했습니다. 스테이징은 복원하지 않은 파일:⏎{staged}` |
-| `restore.notAllStaging` | `Restored 1 file. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged} / Restored {n} files. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged}` | `{n}개 파일을 복원했습니다. 지금 있는 것을 지키려고 복원하지 않은 파일:⏎{list}⏎스테이징은 복원하지 않은 파일:⏎{staged}` |
+| `restore.notAllStaging` | `Restored 1 file. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged} / Restored {n} files. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged}` | `{n}개 파일을 복원했습니다. 현재 상태를 유지하려고 복원하지 않은 파일:⏎{list}⏎스테이징은 복원하지 않은 파일:⏎{staged}` |
 | `restore.stagingChanged` | `something else is staged for it now` | `지금 다른 내용이 스테이징되어 있습니다` |
 | `restore.stagingConflict` | `it was in a conflict, and a conflict can't be brought back` | `충돌 중이던 파일이라 충돌 상태는 복원하지 못합니다` |
 | `restore.stagingFailed` | `git failed before staging it` | `스테이징하기 전에 git이 실패했습니다` |
 | `restore.stagingSilent` | `git failed while staging, without a message.` | `스테이징하던 중 git이 아무 메시지 없이 실패했습니다.` |
 | `restore.stagingNotAllFailed` | `Restored 1 file. Restored without their staging:⏎{staged}⏎{err} / Restored {n} files. Restored without their staging:⏎{staged}⏎{err}` | `{n}개 파일을 복원했습니다. 스테이징은 복원하지 않은 파일:⏎{staged}⏎{err}` |
-| `restore.notAllStagingFailed` | `Restored 1 file. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged}⏎{err} / Restored {n} files. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged}⏎{err}` | `{n}개 파일을 복원했습니다. 지금 있는 것을 지키려고 복원하지 않은 파일:⏎{list}⏎스테이징은 복원하지 않은 파일:⏎{staged}⏎{err}` |
+| `restore.notAllStagingFailed` | `Restored 1 file. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged}⏎{err} / Restored {n} files. Not restored, to keep what is there now:⏎{list}⏎Restored without their staging:⏎{staged}⏎{err}` | `{n}개 파일을 복원했습니다. 현재 상태를 유지하려고 복원하지 않은 파일:⏎{list}⏎스테이징은 복원하지 않은 파일:⏎{staged}⏎{err}` |
 
 `messages-files.js`
 
@@ -5811,7 +5811,7 @@ plain strings (`VIEWER_TABLES`).
 | `files.fail.clipboardPartial` | `Only {held} of {written} files reached the clipboard. Copy again.` | `파일 {written}개 중 {held}개만 클립보드에 들어갔습니다. 다시 복사하세요.` |
 | `files.fail.noClipboard` | `This computer has no file clipboard (osascript is missing).` | `이 컴퓨터에서는 파일 클립보드를 쓸 수 없습니다(osascript 없음).` |
 | `files.fail.pasteInside` | `A directory can't be pasted into itself.` | `디렉터리를 자기 안에 붙여넣을 수 없습니다.` |
-| `files.reveal.outside` | `The file is outside the folder the Files panel shows.` | `파일 패널이 보는 폴더 밖의 파일입니다.` |
+| `files.reveal.outside` | `The file is outside the folder the Files panel shows.` | `이 파일은 파일 패널에 표시된 폴더 밖에 있습니다.` |
 | `files.fail.noTrash` | `This Mac can't move files to the Trash (macOS 15 or later is needed).` | `이 Mac에서는 휴지통으로 이동할 수 없습니다(macOS 15 이상 필요).` |
 | `files.revealFailed` | `Finder could not show this file.` | `Finder에서 이 파일을 보여 주지 못했습니다.` |
 | `files.openBeside` | `Open in Right Split` | `오른쪽 분할에서 열기` |
@@ -5842,7 +5842,7 @@ plain strings (`VIEWER_TABLES`).
 | `files.edit.lock.window` | `Read only · another machine's files can't be saved from a Windows window` | `읽기 전용 · Windows 창에서는 다른 기계의 파일을 저장할 수 없음` |
 | `files.edit.lock.machine` | `Read only · this machine's files can't be saved` | `읽기 전용 · 이 기계의 파일은 저장할 수 없음` |
 | `files.edit.failure.permission` | `Not saved: no permission to write this file. Your edits are kept.` | `저장하지 못했습니다: 이 파일에 쓸 권한이 없습니다. 편집한 내용은 남아 있습니다.` |
-| `files.edit.failure.unreadable` | `Not saved: the file there can't be read. Your edits are kept.` | `저장하지 못했습니다: 그곳의 파일을 읽을 수 없습니다. 편집한 내용은 남아 있습니다.` |
+| `files.edit.failure.unreadable` | `Not saved: the file there can't be read. Your edits are kept.` | `저장할 위치의 파일을 읽을 수 없어 저장하지 못했습니다. 편집한 내용은 남아 있습니다.` |
 | `files.edit.failure.large` | `Not saved: over 1 MiB. Your edits are kept.` | `저장하지 못했습니다: 1 MiB가 넘습니다. 편집한 내용은 남아 있습니다.` |
 | `files.edit.failure.machine` | `Not saved: this machine's files can't be saved. Your edits are kept.` | `저장하지 못했습니다: 이 기계의 파일은 저장할 수 없습니다. 편집한 내용은 남아 있습니다.` |
 | `files.edit.failure.unreachable` | `Not saved: the machine is out of reach. Your edits are kept.` | `저장하지 못했습니다: 기계에 연결할 수 없습니다. 편집한 내용은 남아 있습니다.` |
@@ -9136,7 +9136,7 @@ not here.
     last two stay off.
 90. `파일 패널에서 파일 선택` on a file under the Files panel's folder: the Files panel comes
     forward with the folders down to the file open and the file selected. On a file outside that
-    folder: the notification `파일 패널이 보는 폴더 밖의 파일입니다.`; on a file deleted from a
+    folder: the notification `이 파일은 파일 패널에 표시된 폴더 밖에 있습니다.`; on a file deleted from a
     terminal: `파일이 더 이상 없습니다.`
 91. A tab in a space on another machine: no `Finder에서 표시` and no `연결된 애플리케이션에서 열기`;
     `경로 복사` puts that machine's path on the clipboard.

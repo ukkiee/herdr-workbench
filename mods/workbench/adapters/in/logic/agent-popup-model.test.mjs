@@ -269,7 +269,7 @@ function bodyWords(node, out = []) {
   assert.deepEqual(sessionModel({ kept: { summary: FULL, fail: null }, bar: { row: "output", i: 9 } }, t, NOW_S).chart.axis.mid, "request order", "a bar gone from a new summary");
   // In Korean.
   const k = sessionModel({ kept: { summary: FULL, fail: null } }, translator("ko"), NOW_S);
-  assert.deepEqual([k.context.right, k.cache.text, k.cache.left, k.chart.title, k.chart.note, k.lists[0].rows[1].why], ["압축까지 약 243K", "유지 추정", "약 50분 남음", "본 대화 24회", "8건씩 묶어 최댓값", "재작성 추정"]);
+  assert.deepEqual([k.context.right, k.cache.text, k.cache.left, k.chart.title, k.chart.note, k.lists[0].rows[1].why], ["압축까지 약 243K", "유지 추정", "약 50분 남음", "본 대화 요청 24회", "8건씩 묶어 최댓값", "재작성 추정"]);
 }
 
 // Compacted after the last request: the compaction's time, not the context from before it, and no
@@ -290,7 +290,7 @@ function bodyWords(node, out = []) {
   const view = (over, words = t) => sessionModel({ kept: { summary: { ...FULL, context: 279000, compactAt: 365000, idleFrom: 200000, ...over }, fail: null } }, words, NOW_S).context;
   assert.equal(view({}).right, "compacts in 86K or 55m idle");
   assert.match(view({}).tip, / · from 200K, about 55 minutes without a request may compact it sooner \(est\.\)$/);
-  assert.equal(view({}, translator("ko")).right, "86K 쓰거나 55분 쉬면 압축");
+  assert.equal(view({}, translator("ko")).right, "86K 더 쓰거나 55분 쉬면 압축");
   const plain = "about 86K to compaction";
   assert.equal(view({ cacheFrom: NOW_S - 55 * 60000 + 1 }).right, "compacts in 86K or 55m idle");
   assert.equal(view({ cacheFrom: NOW_S - 55 * 60000 }).right, plain, "55 minutes passed without one");
@@ -568,7 +568,7 @@ const kept = (over = {}) => ({ at: NOW, usage: USAGE, fail: null, why: null, ...
   }
   assert.equal(none.chart.tip, "A blank day had no use\nAmounts are at API list prices\n↓: read the bars by keyboard · ←/→: move · ↑: back to the tabs");
   assert.deepEqual(zero({}, { bar: 1 }).chart.axis, { text: "today · No use" });
-  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "빈칸은 읽은 기록에 사용 없음\n금액은 API 정가 환산\n↓: 키보드로 막대 보기 · ←/→: 옮기기 · ↑: 탭으로 돌아가기", "tokens today, some records not read");
+  assert.equal(todayModel({ usage: kept({ usage: { ...USAGE, unreadable: 1 } }) }, translator("ko"), NOW).chart.tip, "읽어 온 기록에 사용 내역이 없는 날은 빈칸입니다\n금액은 API 정가 환산\n↓: 키보드로 막대 보기 · ←/→: 옮기기 · ↑: 탭으로 돌아가기", "tokens today, some records not read");
   // Some records not read after a run that failed for a long reason: the line says the records
   // first, as a long reason is cut at the line's end; the tooltip has the reason and the counts.
   const broken = { key: "status.usage.broken", args: { file: "/Users/someone/" + "deep/".repeat(40) + "usage-index.json" } };
@@ -647,7 +647,7 @@ const rowsOf = (m) => m.sums.rows;
   const ko = translator("ko");
   assert.deepEqual(rowsOf(accountsModel({ usage: kept(), limits: null, home: "/home/someone" }, ko, NOW)).slice(4).map((row) => [row.label, row.tip]), [
     ["그 밖의 모델", "Claude Code · Sonnet 4.5, Haiku 4.5"],
-    ["모델 미상", "Claude Code · 모델을 적지 않은 기록의 토큰, 또는 모델 없이 센 토큰(색인이 모델별로 세기 전이나 옛 Workbench가 센 몫) 중 아직 다시 읽지 않았거나 그 뒤 지워졌거나 바뀌었거나 읽지 못하는 기록의 몫"],
+    ["모델 미상", "Claude Code · 기록에 모델 이름이 없는 토큰입니다. 모델별로 집계하기 전이나 옛 Workbench에서 센 토큰도, 그 기록을 아직 다시 읽지 않았거나 기록이 지워지거나 바뀌거나 읽을 수 없으면 여기에 넣습니다."],
     ["그 밖의 모델", "Codex · 외 3개"],
   ]);
   // A model of the 30 days by one token isn't put with the others; an agent's models unused in 30
@@ -717,7 +717,7 @@ const rowsOf = (m) => m.sums.rows;
   assert.deepEqual(forecast(0.75, 150, ko), { kind: "out", text: "약 50분 뒤 소진" });
   // The same reading an hour old: by its pace it ran out 10 minutes ago.
   assert.deepEqual(one({ id: "5h", used: 0.75, resetsAt: NOW + 90 * MIN }, t, NOW - 60 * MIN).forecast, { kind: "unknown", text: "may have run out by now" });
-  assert.equal(one({ id: "5h", used: 0.75, resetsAt: NOW + 90 * MIN }, ko, NOW - 60 * MIN).forecast.text, "현재 소진 여부 미확인");
+  assert.equal(one({ id: "5h", used: 0.75, resetsAt: NOW + 90 * MIN }, ko, NOW - 60 * MIN).forecast.text, "이미 소진됐을 수 있음");
   // 7 days: 2 of 7 days gone at 60%, all of it 3 days and 8 hours after the start, 1 day and 8
   // hours after the reading.
   assert.deepEqual(forecast(0.6, 5 * 1440, t, NOW, "7d"), { kind: "out", text: "runs out in about 1d 8h" });

@@ -59,6 +59,6 @@ export const ko = {
   "refs.remoteUrlEmpty": "원격 URL이 비어 있습니다.",
   "refs.notOnBranch": "이 커밋은 현재 브랜치에 없습니다.",
   "refs.noSuchCommit": "없는 커밋입니다: {commit}",
-  "refs.fetchFailedAfter": "{name} 원격을 정의했지만 가져오지 못했습니다",
+  "refs.fetchFailedAfter": "{name} 원격을 등록했지만 페치에 실패했습니다",
   "refs.noSuchBranch": "이름이 \"{name}\"이고 커밋이 있는 로컬 브랜치가 없습니다.",
 };
