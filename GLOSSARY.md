@@ -47,8 +47,12 @@ _Avoid_: 히스토리 창, 복구 창
 _Avoid_: diff 창, 비교 뷰
 
 **Diff popup**:
-파일을 더블클릭하거나 Show Diff를 누르면 창 위에 뜨는 Diff. 머리줄의 Keep Beside(옆에 두기)가 열 때 포커스가 있던 pane 오른쪽의 pane으로, Open in New Tab(새 탭으로 열기)이 Diff tab으로 옮기고, ×와 Esc와 바깥 클릭이 닫는다.
+파일을 더블클릭하거나 Show Diff를 누르면 창 위에 뜨는 Diff. 머리줄의 Keep Beside(옆에 두기)가 열 때 포커스가 있던 pane 오른쪽의 pane으로, Open in New Tab(새 탭으로 열기)이 Diff tab으로 옮기고, ×와 Esc와 바깥 클릭이 닫는다. 목록에서 열면 Next File과 Previous File이 그 목록의 파일로 옮긴다.
 _Avoid_: diff 창, 미리보기 창, 빠른 보기
+
+**Change** (Diff):
+Diff에서 이어진 추가·삭제 줄 한 덩어리. Next Change와 Previous Change가 옮겨 다니는 단위이고, `@@` 하나에 여럿일 수 있다. 지금 있는 변경은 왼쪽 띠로 표시한다.
+_Avoid_: hunk(`@@` 하나를 가리킨다), 차이
 
 **Push dialog**:
 푸시될 커밋을 보여 주고 푸시를 확정하는 창.

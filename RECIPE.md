@@ -660,7 +660,12 @@ repository) and the `x`.
 
 A tab in the shown space, titled with the file name, `background`:
 
-- Header, 34px, line under it: the file's Icon theme icon (14px), the file name semibold (up to
+- Header, 34px, line under it: at its left the ways through the diff, 24px icon buttons with the
+  mod's own arrows, faint when there is nowhere to go: `↑ ↓` to the previous and the next change
+  and, in a Diff popup opened from a list of two files or more, `‹ ›` to the previous and the
+  next file with `3 / 15` (12px `muted`, thousands grouped) after them; tooltips
+  `Previous Change (⇧F7)`, `Next Change (F7)`, `Previous File (⌃⇧←)`, `Next File (⌃⇧→)`
+  (`Shift+F7`, `F7`, `Alt+Shift+←`, `Alt+Shift+→` on Windows and Linux). Then the file's Icon theme icon (14px), the file name semibold (up to
   360px), its folder in `dim`, for a file its commit renamed `renamed from <old path>` at
   12px `dim`, what is compared at 12px `muted` (`HEAD → Working Tree`,
   `9d3f6d7 → b7aabca`, or only the right side when there is no left one), then on the
@@ -686,7 +691,12 @@ A tab in the shown space, titled with the file name, `background`:
   laid over each other. A line with a character outside printable ASCII (Hangul, CJK, emoji)
   and text of another color after it in view is drawn as colored pieces side by side
   instead, each a little right of its column (about 0.65 px per piece). No side-by-side view.
-- States: the skeleton, `Binary file`, `Contents are identical`, `Empty file`,
+- The change it is at has a 3px band in `accent` at the left end of each of its rows.
+- After a press that found no more changes that way, a 26px line under the rows, `raised` with a
+  line over it, 12px: `Press again to go to the next file: b.js` (`previous` for ↑), or
+  `This is the last change` / `This is the first change` where there is no file to go to. The rows give it its
+  height, and the change it is at stays in view.
+- States: the skeleton (in a popup moved to another file, nothing for the first 150 ms), `Binary file`, `Contents are identical`, `Empty file`,
   `Can't show this diff.`, and git's words in an error strip.
 
 The same screen shows in two more places: the **Diff popup**, a dialog over the window
@@ -2564,6 +2574,31 @@ layout is told the same as a peek, so the screens hold then too.
   Commits dialog, `Show Diff in a New Tab` in Commit details, `Show Diff in New Tab` in
   the Stash tab, and Show Changes to Parents on a merge commit (a tab per parent).
 - While a Diff kept beside has the focus, the panels follow its repository, as for a tab.
+- **From change to change**, in the popup, a pane and a tab, two compared revisions too: ↓ and ↑ in the
+  header, F7 and ⇧F7, or ⌃⌥⇧↓ and ⌃⌥⇧↑ (the editor pane's). A change is one run of added and
+  deleted lines; one `@@` can hold several. The diff opens at its top with the first change marked by the
+  band. A press moves the band to the next change and scrolls so that its first line stands under
+  3 lines of context, or not at all when the whole change is in view. After you scrolled the marked
+  change out of view, the next press goes on from what is in view. When a working file is read
+  again with other lines, the change nearest the same line number is marked and the scroll stays.
+- **From file to file**, in the popup only: ‹ and › or ⌃⇧← and ⌃⇧→ (Alt+Shift+← and
+  Alt+Shift+→ on Windows and Linux) go through the list the popup was opened from, in its order,
+  the files in folded folders too, and stop at its ends. The Commit panel's list is Merge
+  Conflicts, Changes and Unversioned Files as one, folded groups too; from the Last commit group it
+  is that group. Commit details, the Stash tab, the Compare Files, History, Update Info and branch compare tabs give
+  the files they show. The Files panel, the File popup, an editor tab, Commit details' Compare
+  with Local and Show Changes to Parents show one file: no ‹ ›. The list and its number stay as they
+  were when the popup opened; a file committed meanwhile says it has no difference. Past 2,000
+  files the popup goes through the 2,000 around the one opened, and the number still counts all.
+- Pressing ↓ at the last change says so under the diff, and pressing it again goes to the next
+  file's first change; ↑ at the first goes to the previous file's last. Scrolling or any other
+  move takes the line away and the count starts over. A key held down goes through the changes
+  and never on to another file.
+- The file moved to shows at its first change, scrolled to the left end. The header changes at
+  once; the body is empty, then after 150 ms the skeleton, until the file is read. The answer of a
+  file left meanwhile is dropped. The list it was opened from selects the file and scrolls to
+  it, checks, folds and focus as they were; a file in a folded folder leaves the selection.
+  Keep Beside and Open in New Tab move the file shown.
 - A working file is compared with HEAD; an unversioned file shows all added, a deleted
   one all removed. A commit's file is compared with the commit's first parent; a first
   commit shows all added. A file the commit renamed (opened from Commit details) is
@@ -4219,7 +4254,7 @@ out adapters (`makeGit`, the locks, the bus) directly; an out adapter never impo
 screen. A file's name is unique across the folders, so the rest of this brief names files
 alone. Every `*.test.mjs` sits beside the module it tests; one that reads several
 files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start`, `status-bar-scene` in `adapters/in/panels/`;
-`console-view` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene`, `pr-popup-scene`, `worktree-pr-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
+`console-view`, `diff-nav-scene`, `diff-list-scene` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene`, `pr-popup-scene`, `worktree-pr-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
 `adapters/in/shared/`).
 
 ```text
@@ -4268,7 +4303,7 @@ mods/workbench/
                             pr-state.js (what the PR button's and the popup's copies share)
       logic/                the screens' pure modules and data (graph, read-turns, later,
                             icon-theme, icon-theme-data, files-tree, file-edit, ui-size, recent,
-                            entry-screen, find, find-turns, rendered-find, markdown-chunks,
+                            entry-screen, find, find-turns, rendered-find, markdown-chunks, diff-nav,
                             status-face, system-rows, status-settings-rows, pr-rows,
                             blocker-rows, ...)
     out/                    git.js (the runner), git-console, clock, folder-watch,
@@ -4524,7 +4559,8 @@ language) or `{ since, until }`) and `filterOpen`
 `owner` is the opening panel copy's bus id (`bus.id`): that copy runs the dialog's
 write. `chosen` is true when a Log tab opened with `props.folder` opened the dialog.
 
-Screen openers: `openDiff({ root, on, path, commit, status, oldPath })`,
+Screen openers: `openDiff({ root, on, path, commit, status, oldPath }, { tab, anchor, files })`
+(`files`: the list a Diff popup goes through, `diff-nav.js` `openedFrom`; none for one file),
 `openRollback({ root, on, files, checked, owner, lang })`,
 `openPush({ root, on, owner, lang })`,
 `openRestore({ root, on, owner, select, chosen, lang })`,
@@ -4714,7 +4750,9 @@ was away for more than 8 events gets `{ type: "changed" }` without a root (read
 everything again), and each menu or request it waits for since before the last lost
 event ends with null; one it began waiting for after that stays open (each wait keeps
 the newest number at the time it began).
-Events: `{ type: "changed", root, by? }` after every git write (`by`: the request's key
+Events: `{ type: "diff-moved", to, root, on, path, commit, mark }` each time a Diff popup goes to
+another file of its list (only copy `to`, which opened it, takes it, and only while it shows that
+repository, `ui.js` `movedHere`: it selects the file's row); `{ type: "changed", root, by? }` after every git write (`by`: the request's key
 when a panel ran the write for a dialog; a Rollback notice on `root` ends on any
 `changed` there but its own Rollback's, and on one without a root); `{ type: "menu", key, value }`
 (a menu's pick, or the answer to a request); `{ type: "request", to, key, until, action,
@@ -4970,7 +5008,8 @@ repositories):
 | `reread.js` | `readsShort({ fresh, moved, rowsView, view, noMerges, collapsed, searching })` → whether a read again may stop short of as far as the list was read: only a read from the top over rows of the same view, with No Merges and Collapse Linear Branches off and no live Go to Hash search; `rereadCount(depth, deepest, batch)` → how many commits the Commit list reads when read again over the same view: whole batches down to the `depth`th row, at least one, never past whole batches of `deepest` (the most git gave the list in this view; a `depth` past the rows held but within it reads to `depth`) |
 | `shared-text.js` | `SHARED_CHARS` (4000), `SHOWN_CHARS` (100000), `shareText(text, mark, max?)` (a failure's text for a shared value: a URL's credentials hidden and the text within `max`; a longer one cut to its two ends first, then hidden, `hideEnds`, and so is one hiding takes over `max`, its gap counted in git's characters), `shareAnswer(err, msg, mark, max?)` → `{ err, msg? }` (a dialog's answer: the msg's key kept, its words hidden and cut with err so all of it fits in `max`; err cut once, as it came), `shownUrl(url, mark)` (a URL given whole, a remote's: as shownText, a quote in it the URL's own), `shownText(text, mark)` and `shownNote(n, mark)` (git's words and a notification as a screen shows them: shareText within `SHOWN_CHARS`; a notification's title or body prepared already goes as its shown words), `prepared(text, inConsole, mark, t?)` → `{ text, shown, inConsole, base?, reword? }` (an error strip's failure, made once where it comes in: the words whole, as shown, and whether the Git console has them, exactly as told; with `t`, each line of the shown words that is all a host failure, `host-failure.js`, in `t`'s words, and then `base`, the shown words before that, and `reword(t)`, one function for all, the same failure in another language from `base`) |
 | `diff-colors.js` | `DARK_ROW` (0.12: a row's lightness on a dark background), `LIGHT_ROW` (0.92: on a light one), `rowColor(color, dark)` → `#rrggbb` (a Diff tab row: `color`'s hue at full saturation and that lightness; a gray stays gray; null for what isn't `#rgb`, `#rrggbb`, `#rrggbbaa` or `rgb(…)`) |
-| `diff-popup.js` | `POPUP_SIZE` (0.8: the Diff popup's share of the window's width and height), `anchorPane({ focused, panes })` → the focused pane as `panes()` lists it, or null (the pane Keep Beside splits), `popupOverlay(view, props, { anchor, lang })` → the `openOverlay` spec (a dialog, not modal, `POPUP_SIZE` each way, the props with `view`, `anchor` and `lang`), `movedProps(props)` (the props without `overlay`, `anchor` and `lang`), `diffProps(target)` → a file's Diff screen props `{ root, on, path, commit, status, oldPath }` (what openDiff and a file popup's Diff button open), `besideSplit(props, panes)` → `{ pane, direction: "right", mod, props }` with `beside` the anchor, or null once the anchor is gone, `fileName(props)` → the file's name (`""` without a path), `newTabOf(props)` → `{ view, props, name }` (`fileName`), `strayPress(press)` (a click's second press or later: a double-click's), `popupExits(host)` → `{ keepBeside, toTab, close }`, each given the click and returning whether it did anything (Keep Beside splits, passing `fileName` for the pane's name, then closes, or posts `besideFailed` and stays; Open in New Tab opens the tab then closes; `host.props` is read at the press; once one has moved or closed the popup, or for a stray press, none does anything) |
+| `diff-popup.js` | `POPUP_SIZE` (0.8: the Diff popup's share of the window's width and height), `anchorPane({ focused, panes })` → the focused pane as `panes()` lists it, or null (the pane Keep Beside splits), `popupOverlay(view, props, { anchor, lang })` → the `openOverlay` spec (a dialog, not modal, `POPUP_SIZE` each way, the props with `view`, `anchor` and `lang`), `movedProps(props)` (the props without `overlay`, `anchor`, `lang` and `files`), `diffProps(target)` → a file's Diff screen props `{ root, on, path, commit, status, oldPath }` (what openDiff and a file popup's Diff button open), `besideSplit(props, panes)` → `{ pane, direction: "right", mod, props }` with `beside` the anchor, or null once the anchor is gone, `fileName(props)` → the file's name (`""` without a path), `newTabOf(props)` → `{ view, props, name }` (`fileName`), `strayPress(press)` (a click's second press or later: a double-click's), `popupExits(host)` → `{ keepBeside, toTab, close }`, each given the click and returning whether it did anything (Keep Beside splits, passing `fileName` for the pane's name, then closes, or posts `besideFailed` and stays; Open in New Tab opens the tab then closes; `host.props` is read at the press; once one has moved or closed the popup, or for a stray press, none does anything) |
+| `diff-nav.js` | `changesOf(rows)` → `[{ from, to, line }]` (a diff's changes: the rows of the first and last added or deleted line of each run, and its line in the new file), `nextChange(changes, now, { top, fit, still }, dir)` → an index or null (from the change it is at while it is in view or nobody scrolled since, else from the first row in view), `landing(change, { top, fit })` → the first row to show, `nearestChange(changes, line)` → an index or -1, `pressEnd(armed, dir, { held, file })` → `{ armed, go }` (past the last change: say so, then go; never for a key held down), `endWords(dir, path)` → the message key and its values, `FILES_MOST` (2000: the most files a popup carries), `filesProp(base, list)` → the popup's `files` `{ by, total, first, at, list }` or null with no other file to go to (`list`: `{ total, at, target(i), by }`; each file with its path and only what differs from the one opened), `withFiles(base, list)` → the popup's props with them, `openedFrom(rows, isOpened, target, by)` → that `list` for a screen's file rows, `movedRow(rows, e, belongs)` → the row a `diff-moved` event is about, or -1, `fileProps(base, files)` → the props of the file shown, `stepFile(files, dir)` → where the next or previous file is, or null, `fileAt(files, dir)` → its path or null, `filePlace(files)` → `{ at, total }` counted from 1, `navAction(keystroke, platform)` → `"next-change"`, `"prev-change"`, `"next-file"`, `"prev-file"` or null, `navLabels(platform)` → each one's key as its tooltip writes it |
 | `diff-syntax.js` | `diffSyntax(path)` → a language's rules (by the file's `editorLanguage`; by the extension for a language that borrows another's editor syntax but reads differently, such as Swift or TOML), or null for a language without rules, `paintJob(syntax, rows)` → a Diff tab paint, or null without rules (each side of a hunk read on its own from the hunk's start; a context row gets the new side's colors), `paintSome(job, budget)` → true once every row has its colors (whole rows until `budget` characters are read), `KINDS` (`plain`, `keyword`, `string`, `comment`, `function`, `type`, `number`, `constant`), `pieceStart(n)`, `pieceKind(n)` (a row's colors: one number per piece, where it starts and its kind), `layers(text, colors, from, to)` → the columns `from`..`to` of a colored row as one text per kind (`{ kind, text }`), each from column `from` with the other kinds' characters as spaces, for drawing over each other; null when a character outside printable ASCII has another piece after it in view, `LONG_LINE` (4,000: a longer line stays one color and leaves its side as it was), `SLICE` (8,000: `paintSome`'s budget, one timer turn) |
 | `skeleton.js` | `HEIGHT` (720: the height a list fills before its column is measured), `ROOM` (24: the empty end of a bar that takes a row's rest), `LEAD` (the fixed places `slot`, `check`, `icon`, `file`, `mark`, `dot`: their width and what stands in for them), `skeletonRows(specs, { height })` → `[{ height, left, right, gap, pieces }]` (a skeleton list's rows from a screen's description of its real rows, as many as the height shows plus one; `ui.js` `skeleton` draws them), `skeletonCount(specs, height)` (that many rows without the pieces: a new height redraws only when it changes), `skeletonFills(specs)` (whether a section fills, so the height is measured), `skeletonSize(id)` (what a screen keeps for one list: the element id and the measured height), `checkSize(size)` (the size when it came from `skeletonSize` or is left out, else an error naming what it got) |
 | `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), showing, opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
@@ -5061,7 +5100,9 @@ filter or read run everywhere.
   `rollback-toggle`, `rollback-delete-added`, `rollback-group-by-directory`,
   `rollback-expand-all`, `rollback-collapse-all`. No command runs the rollback.
 - Diff tab: `diff-up`, `diff-down`, `diff-page-up`, `diff-page-down`, `diff-top`,
-  `diff-end`, `diff-left`, `diff-right`.
+  `diff-end`, `diff-left`, `diff-right`, `diff-next-change`, `diff-prev-change`, and in a popup
+  opened from a list `diff-next-file`, `diff-prev-file`. A Diff popup, a diff kept beside and every
+  Diff tab in view take them.
 - Push dialog, only for a repository with `git config --local gittools.scripted true`:
   `push-run`, `push-force`, `push-menu`, `push-next`, `push-prev`, `push-all`,
   `push-cancel`.
@@ -5137,7 +5178,8 @@ open (system-open.js), and runs `cx.open_url` for a web link on Windows.
 strokes, no fill, drawn in the text color through `svg`): `spinner`, `checkbox-all` and
 `checkbox-some` (24px viewBox: the git screens' spinner, and the Commit panel checkbox's tick
 and dash; the tick is also a menu's check mark), `beside` (16px viewBox: the Diff popup's
-Keep Beside and the file popup's `옆에 두기`, one file for both); the viewer's
+Keep Beside and the file popup's `옆에 두기`, one file for both), `previous-change`, `next-change`,
+`previous-file` and `next-file` (16px viewBox: the Diff header's arrows); the viewer's
 `new-tab.svg`, `default-app.svg`, `finder.svg` (header, 14px), `copy.svg`, `check.svg`,
 `terminal.svg` (cards, 16px), 16×16, `checkbox-check.svg` (a checked box's mark, 10×10 with a
 1.8 stroke), and `viewer-spinner.svg` (the viewer's turning arc: 16px in the viewer, 14px in
@@ -5748,6 +5790,14 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.diff.newTab` | `Open in New Tab` | `새 탭으로 열기` |
 | `dialogs.diff.besideFailed` | `Can't keep the diff beside` | `Diff를 옆에 둘 수 없습니다` |
 | `dialogs.diff.anchorGone` | `The pane that had the focus when the diff opened is closed. Open in New Tab still works.` | `Diff를 열 때 포커스가 있던 pane이 닫혔습니다. 새 탭으로는 열 수 있습니다.` |
+| `dialogs.diff.nextChange` | `Next Change ({key})` | `다음 변경 ({key})` |
+| `dialogs.diff.previousChange` | `Previous Change ({key})` | `이전 변경 ({key})` |
+| `dialogs.diff.nextFile` | `Next File ({key})` | `다음 파일 ({key})` |
+| `dialogs.diff.previousFile` | `Previous File ({key})` | `이전 파일 ({key})` |
+| `dialogs.diff.againNext` | `Press again to go to the next file: {name}` | `한 번 더 누르면 다음 파일로 갑니다: {name}` |
+| `dialogs.diff.againPrevious` | `Press again to go to the previous file: {name}` | `한 번 더 누르면 이전 파일로 갑니다: {name}` |
+| `dialogs.diff.lastChange` | `This is the last change` | `마지막 변경입니다` |
+| `dialogs.diff.firstChange` | `This is the first change` | `첫 변경입니다` |
 | `dialogs.rollback.title` | `Rollback Changes` | `변경 내용 롤백` |
 | `dialogs.rollback.run` | `Rollback` | `롤백` |
 | `dialogs.rollback.running` | `Rolling back…` | `롤백 중…` |
@@ -5947,7 +5997,9 @@ plain strings (`VIEWER_TABLES`).
   with its four rows, `pr-popup`, the PR popup with 200 pull requests in open groups, most of them teams' with long names, each with a worktree and four agents in it, one title whole with the keyboard on it and that row's menu open (no budget line unless that row and a team's header are drawn and every row drawn has its worktree), `pr-blockers`, its Blockers view with 100 failed checks, one open with 100 annotations and a log of 100 lines as long as they get, and 100 open conversations of 50 long comments each, one as long as GitHub takes, `agent-popup`, `agent-popup-today` and `agent-popup-accounts`, the Agent
   popup's three tabs at their fullest, `agent-popup-codex`, This session for a Codex session at its fullest in tokens, with the pointer on a bar of This session's chart and of Today's days, Accounts with more limits' cards than the tab is tall over `MODEL_ROWS` model rows with each agent's other and unknown ones,
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
-  `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), and `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders.
+  `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders, and `diff-popup`, `diff-popup-band` and
+  `diff-popup-long`, the Diff popup's own `render()` over a 5,000-line diff opened from a list of 6,000 files, 2,000 of them carried: a change on every other row, one change over every row, and
+  4,000-character lines scrolled to their middle (no budget line unless the change it is at is in view and the line under the diff shows where the scene has it).
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
   alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
@@ -7385,7 +7437,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (225 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (228 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -7427,6 +7479,12 @@ runs it before both steps.
    pane that had the focus, titled with the file's name, and the popup closes; with that pane focused, the Log panel
    follows the diff's repository. Show Diff again, then Esc, then again and a click
    beside it: each closes it.
+   Then open it on the first of three changed files, one with two changes far apart: `↑ ↓ ‹ › 1 / 3` stands
+   at the header's left. F7 moves the band to the next change and scrolls to it; at the last one a
+   line under the diff names the next file, and F7 again shows that file with `2 / 3`, its row selected in the
+   Commit panel. ⇧F7 there names the first file, and again goes back to its last change. Hold F7:
+   it stops at the last change. ⌃⇧→ goes straight on, and at `3 / 3` › is faint. Keep Beside
+   there: the pane holds the third file, with `↑ ↓` and no `‹ ›`.
 9. Type a message, press Commit: `git show --stat HEAD` lists exactly the two checked
    files; the other modified file is still modified; the message and checks clear.
 10. The Log panel (`cmd-shift-g`) shows the new commit on top with a ring on its dot,
