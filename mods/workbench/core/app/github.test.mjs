@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { gh, accountsOf, githubRepo, NO_GH, NO_TOKEN } from "./github.js";
+import { gh, ghWords, graphql, accountsOf, githubRepo, NO_GH, NO_TOKEN } from "./github.js";
 
 const tmp = tempDir("github-");
 
@@ -88,6 +88,23 @@ const reset = () => writeFileSync(log, "");
   writeFileSync(answer, "not json");
   assert.deepEqual(await accountsOf(exec), { failed: "gh auth status: not JSON" });
   assert.deepEqual(await accountsOf(execWith("/usr/bin:/bin")), { gone: "noGh" });
+}
+
+// Why gh failed is its first line that isn't a notice of its own (they start with "! "). With notices alone there
+// is no reason in its words, and each read has other words for that.
+{
+  const NOTICE = "! This token will expire on 2026-06-01 09:00:00 +0000 UTC\n";
+  assert.deepEqual([NOTICE + "gh: Not Found (HTTP 404)\nmore\n", "\n" + NOTICE + "! Another\n\n  no network  \n", "gh: said !\n", NOTICE, "", null].map(ghWords), ["gh: Not Found (HTTP 404)", "no network", "gh: said !", "", "", ""]);
+  const answers = (code, stderr, stdout = "") => async () => ({ code, stdout, stderr });
+  const asked = async (...answer) => { const { failed, signIn, said } = await graphql(answers(...answer), "octo-home", null, "query { viewer }"); return { failed, signIn, said }; };
+  const BAD = '{"message":"Bad credentials","status":"401"}';
+  assert.deepEqual(await asked(1, NOTICE + "no network\n"), { failed: undefined, signIn: undefined, said: "no network" });
+  assert.deepEqual(await asked(1, NOTICE), { failed: undefined, signIn: undefined, said: "gh exited 1" });
+  assert.deepEqual(await asked(1, NOTICE + "gh: Bad credentials (HTTP 401)\n", BAD), { failed: "gh: Bad credentials (HTTP 401)", signIn: true, said: undefined });
+  assert.deepEqual(await asked(1, NOTICE, BAD), { failed: "Bad credentials", signIn: true, said: undefined });
+  assert.deepEqual(await asked(NO_TOKEN, NOTICE), { failed: "gh has no token for octo-home", signIn: true, said: undefined });
+  assert.deepEqual(await accountsOf(answers(1, NOTICE + "unknown flag: --json\n")), { failed: "unknown flag: --json" });
+  assert.deepEqual(await accountsOf(answers(1, NOTICE)), { failed: "gh exited 1" });
 }
 
 console.log("ok");

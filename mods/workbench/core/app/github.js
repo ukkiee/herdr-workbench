@@ -30,6 +30,10 @@ export const FAILED_RUNS = ["failure", "timed_out", "cancelled", "action_require
 
 export const firstLine = (text) => String(text ?? "").trim().split("\n")[0].trim();
 
+// ghWords(stderr) → why gh failed: its first line there, or "". A line that starts with "! " is a notice of gh's,
+// such as when the token expires, which comes before the reason and on runs that end well too.
+export const ghWords = (stderr) => String(stderr ?? "").split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("! ")) ?? "";
+
 // githubRepo(url) → { owner, name } when the remote address is a repository on github.com, else
 // null. Takes the forms git takes: scheme://[user@]host[:port]/owner/name[.git] and the scp-like
 // [user@]host:owner/name[.git].
@@ -91,7 +95,7 @@ export async function graphql(exec, login, as, query, vars = {}) {
   const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, ...given, "-f", `query=${query}`]);
   if (r.unstarted !== undefined) return fail(r.unstarted);
   if (r.code === NO_GH) return { ...fail("gh isn't on PATH"), gone: "noGh" };
-  if (r.code === NO_TOKEN) return fail(firstLine(r.stderr) || `gh has no token for ${login}`, true);
+  if (r.code === NO_TOKEN) return fail(ghWords(r.stderr) || `gh has no token for ${login}`, true);
   // gh exits 1 for an answer that carries `errors`, and still prints all of it.
   let answer = null;
   try {
@@ -100,9 +104,9 @@ export async function graphql(exec, login, as, query, vars = {}) {
     // Told apart below: no data.
   }
   // What GitHub answers in place of data, which gh prints as it came.
-  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(firstLine(r.stderr) || answer.message, true);
+  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(ghWords(r.stderr) || answer.message, true);
   const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
-  const said = !errors.length && r.code !== 0 ? firstLine(r.stderr) || `gh exited ${r.code}` : null;
+  const said = !errors.length && r.code !== 0 ? ghWords(r.stderr) || `gh exited ${r.code}` : null;
   return { data: answer?.data, errors, said, why: errors.length ? errorWords(errors[0]) : said ?? "gh api graphql: no data" };
 }
 
@@ -117,7 +121,7 @@ export async function accountsOf(exec) {
   const r = await gh(exec, null, ["auth", "status", "--hostname", HOST, "--json", "hosts"]);
   if (r.unstarted !== undefined) return { failed: r.unstarted };
   if (r.code === NO_GH) return { gone: "noGh" };
-  if (r.code !== 0) return { failed: firstLine(r.stderr) || `gh exited ${r.code}` };
+  if (r.code !== 0) return { failed: ghWords(r.stderr) || `gh exited ${r.code}` };
   let hosts;
   try {
     hosts = JSON.parse(r.stdout)?.hosts;

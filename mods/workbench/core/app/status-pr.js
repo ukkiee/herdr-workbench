@@ -22,7 +22,7 @@
 //     repository's machine (git.js); root, the repository's root there.
 //   accounts: { [owner]: login } from earlier reads, or null.
 
-import { HOST, NO_GH, NO_TOKEN, SIGNED_OUT, FAILED_RUNS, firstLine, githubRepo, gh, accountsOf } from "./github.js";
+import { HOST, NO_GH, NO_TOKEN, SIGNED_OUT, FAILED_RUNS, firstLine, ghWords, githubRepo, gh, accountsOf } from "./github.js";
 import { readTracking } from "./git-remote.js";
 
 // Each reason the item is hidden, and its words (messages-status.js). The Settings popup shows
@@ -91,7 +91,7 @@ async function api(exec, login, path, jq) {
   }
   const limited = answer?.status === 403 && answer.headers["x-ratelimit-remaining"] === "0";
   if (answer && !limited && (answer.status === 401 || answer.status === 403 || answer.status === 404)) return { denied: true };
-  return { failed: firstLine(r.stderr) || (answer ? `HTTP ${answer.status}` : `gh exited ${r.code}`) };
+  return { failed: ghWords(r.stderr) || (answer ? `HTTP ${answer.status}` : `gh exited ${r.code}`) };
 }
 
 // The pull request to show of the branch's ones, newest first: an open one, else the newest.

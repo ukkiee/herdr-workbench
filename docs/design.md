@@ -2170,6 +2170,8 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 - **환경 변수의 토큰은 gh의 활성 계정으로 읽는다**(`accountsOf`의 `fromEnv`). `GH_TOKEN`이나 `GITHUB_TOKEN`으로만 로그인한
   계정의 토큰은 gh에 저장돼 있지 않아 `gh auth token --user`가 주지 못한다. GitHub에 닿지 못하면 gh는 그 계정의 이름을
   비워 답하는데, 이것은 로그아웃이 아니라 실패라 앞서 읽은 것을 둔다.
+- **gh가 실패한 이유는 stderr의 첫 줄이 아니라 `! `로 시작하지 않는 첫 줄이다**(`ghWords`). gh는 토큰 만료일 같은 알림을 이유보다 먼저
+  적는다. 알림뿐이면 이유가 없는 것으로 보고 종료 코드나 HTTP 상태를 적는다. gh를 부르는 읽기는 모두 이 함수를 쓴다.
 - **로그인 거절은 GitHub의 답으로 가른다**(`pr-read.js`의 `signIn`). `gh api`는 GitHub의 오류 답을 stdout에 그대로 내므로 그
   JSON의 `message`와 `status`(401)를 읽고, 토큰이 없는 것은 종료 코드로 안다. 다시 읽기만 해서는 풀리지 않는 실패라
   할 일을 먼저 적는다. 모양이 다른 답은 보통 실패다.
