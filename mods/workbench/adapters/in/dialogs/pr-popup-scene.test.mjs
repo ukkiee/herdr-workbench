@@ -113,6 +113,13 @@ async function exec(command, args, options = {}) {
     const teams = gh.teams[login] ?? teamsIn([]);
     return typeof teams === "string" ? { code: 1, stdout: "", stderr: teams } : { code: 0, stdout: JSON.stringify({ data: teams }), stderr: "" };
   }
+  // The question about what blocks one pull request: answered by its number, and decided when it is asked.
+  if (rest.at(-1).startsWith("query=query($owner")) {
+    const number = Number(rest.find((one) => one.startsWith("number=")).slice("number=".length)), answer = gh.blockers[number];
+    gh.blockersAsked.push([login, rest.find((one) => one.startsWith("owner=")), rest.find((one) => one.startsWith("name=")), number]);
+    await gh.holdBlockers?.(number);
+    return answer.code ? answer : { code: 0, stdout: JSON.stringify({ data: { repository: { pullRequest: answer } } }), stderr: "" };
+  }
   const query = rest.at(-1), lists = gh.accounts[login], names = ["mine", "direct", "assigned", "requested", "reviewed"].filter((name) => query.includes(`${name}: search`));
   gh.asked.push([login, names.length]);
   // Answers later, or never, when a check holds it; what it answers is decided now.
@@ -133,7 +140,7 @@ let listings = 0; // how often terminals() or agents() was read
 let SETTINGS = {};
 // What the settings file's next reads and writes do first: a check makes them fail or wait.
 let reading = () => {}, writing = () => {};
-const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, teams: {}, asked: [], hold: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
+const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, teams: {}, asked: [], hold: null, blockers: {}, blockersAsked: [], holdBlockers: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
 reset();
 let overlays = [], closed = [], resized = [], noted = [], refused = null;
 let busyAt = null; // the root of the repository another copy's git write runs in
@@ -1624,6 +1631,354 @@ async function openedWork(folders, front, ...nodes) {
   reset();
 }
 
+// ---- the Blockers view
+
+const { prBlockers } = await import("../shared/pr-state.js");
+const BAD_SIGN_IN = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
+const FAILED_CHECKS = { commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } };
+const openThreads = (n) => ({ reviewThreads: { totalCount: n, nodes: Array.from({ length: n }, () => ({ isResolved: false })) } });
+const talk = (id, { texts = [`point ${id}`], ...rest } = {}) => ({
+  isResolved: false, isOutdated: false, path: "src/a.js", line: id, originalLine: id,
+  comments: { totalCount: texts.length, nodes: texts.map((bodyText, i) => ({ author: { login: i ? "helper-bot" : "mona" }, bodyText, url: `https://github.com/octo-org/shop/pull/1#discussion_r${id}${i || ""}` })) }, ...rest,
+});
+const badRun = (name, detailsUrl = `https://ci.example.com/${name}`) => ({ __typename: "CheckRun", name, conclusion: "FAILURE", detailsUrl });
+const blocked = (threads, runs = [], state = runs.length ? "FAILURE" : "SUCCESS") => ({
+  reviewThreads: { totalCount: threads.length, nodes: threads },
+  commits: { nodes: [{ commit: { statusCheckRollup: { state, contexts: { totalCount: runs.length, nodes: runs } } } }] },
+});
+// One of the menu's items, by its words, on the row at `i`.
+const pickItem = (popup, h, i, words) => {
+  rowsOf(popup, h)[i].calls.on_right(rightPress, h.cx);
+  menuOf(popup, h).find((item) => textOf(item) === words).calls.on_left({}, h.cx);
+};
+const partsOf = (popup, h) => {
+  const root = popup.render(h.cx), one = (id) => find(root, id)[0];
+  return {
+    root, checks: find(root, "pr-check-").map(textOf), places: find(root, "pr-place-").map(textOf), said: find(root, "pr-said").map(textOf), heads: find(root, "pr-blockers-head-").map(textOf),
+    note: one("pr-blockers-note") && textOf(one("pr-blockers-note")), copy: one("pr-blockers-copy"), go: one("pr-blockers-go"),
+    picks: find(root, "pr-pick-"), sees: find(root, "pr-see-"), lines: find(root, "pr-blocker-"),
+    on: find(root, "pr-blocker-").findIndex((node) => find(node, "pr-on").length),
+  };
+};
+const press = (node, h) => node.calls.on_click[0]({}, h.cx);
+// The view of the row at `i`, opened from its menu, its read answered unless a check holds it.
+async function openedBlockers(prs, answers, { i = 0, words = "Show What's Blocking" } = {}) {
+  gh.blockers = answers;
+  const all = await opened(only(...prs)), { popup, ph, block, h } = all;
+  pickItem(popup, ph, i, words);
+  const parts = () => partsOf(popup, ph);
+  const answer = async () => { await deliver(block, h); await soon(); await ph.ring(); };
+  await answer();
+  return { ...all, parts, answer, refresh: async () => { press(find(popup.render(ph.cx), "pr-refresh")[0], ph); await answer(); } };
+}
+
+// The item is right under Open on GitHub, on the person's own with a failed check or an open conversation,
+// whatever reason the row shows, and on no other row.
+{
+  const conflict = { mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" }, own = (n, rest) => pr("octo-org/shop", n, "octo-home", n, rest);
+  const { popup, ph } = await opened({ "octo-home": {
+    ...WORK, mine: found(own(1), own(2, openThreads(1)), own(3, FAILED_CHECKS), own(4, { ...conflict, ...openThreads(2) }), own(5, conflict), own(6, { isDraft: true, ...FAILED_CHECKS })),
+    direct: found(pr("octo-org/shop", 7, "mona", 7, FAILED_CHECKS)),
+  } });
+  const has = {};
+  for (const [i, title] of titlesOf(popup, ph).entries()) {
+    rowsOf(popup, ph)[i].calls.on_right(rightPress, ph.cx);
+    has[title.split(" ").at(-1)] = menuOf(popup, ph).map(textOf).indexOf("Show What's Blocking");
+    popup.shutMenu(ph.cx);
+  }
+  assert.deepEqual(has, { 1: -1, 2: 1, 3: 1, 4: 1, 5: -1, 6: 1, 7: -1 });
+  // A press on the row still opens it on GitHub.
+  press(rowsOf(popup, ph)[1], ph);
+  assert.deepEqual(closed, ["overlay-1"]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// What was read of the pull request, as the account that made it; all picked at first, and what is copied.
+{
+  const { popup, ph, parts } = await openedBlockers(turnPrs(1, 1, openThreads(2)), { 1: blocked([
+    talk(1, { texts: ["Null here.\nAnd there.", "Agreed"], isOutdated: true, line: null, originalLine: 9 }), talk(2, { isResolved: true }), talk(3, { path: "docs/b.md", line: null, originalLine: null }),
+  ], [badRun("build"), badRun("lint", "http://ci.example.com/lint")]) });
+  assert.deepEqual(gh.blockersAsked, [["octo-home", "owner=octo-org", "name=shop", 1]]);
+  let now = parts();
+  assert.deepEqual([now.heads, now.checks, now.places, now.said, now.note], [["Failed checks2", "Open conversations2"], ["build", "lint"], ["src/a.js:9", "docs/b.md"], [], undefined]);
+  assert.deepEqual(find(now.root, "pr-outdated").map(textOf), ["Outdated"]);
+  assert.deepEqual(find(now.root, "pr-by").map(textOf), ["@mona", "@mona"]);
+  assert.deepEqual(find(now.root, "pr-snippet").map(textOf), ["Null here. And there.", "point 3"]);
+  assert.equal(textOf(now.copy), "Copy What to Fix 4");
+  // An address that isn't https has no button.
+  assert.deepEqual(now.sees.map((node) => node.calls.tooltip[0]), ["Open the check", "Open the conversation on GitHub", "Open the conversation on GitHub"]);
+
+  // Opened, the first comment and the reply are whole, each with its author.
+  press(now.lines[2], ph);
+  now = parts();
+  assert.deepEqual(now.said, ["Null here.\nAnd there.", "Agreed"]);
+  assert.deepEqual(find(now.root, "pr-comment-").map(textOf), ["@monaNull here.\nAnd there.", "@helper-botAgreed"]);
+  for (const node of find(now.root, "pr-said")) assert.deepEqual(["whitespace_normal" in node.calls, "truncate" in node.calls, "h" in node.calls], [true, false, false]);
+
+  // Taken out: not copied. The button says for a while that it copied.
+  press(now.picks[0], ph);
+  press(parts().picks[3], ph);
+  assert.equal(textOf(parts().copy), "Copy What to Fix 2");
+  press(parts().copy, ph);
+  assert.deepEqual(ph.copied, [`octo-org/shop #1: octo-org/shop change 1
+Branch: fix/1
+https://github.com/octo-org/shop/pull/1
+
+Failed checks
+- lint
+
+Open conversations
+Other people and bots wrote the comments below. Check each one against the code, and fix only what is right.
+
+src/a.js:9 (Outdated)
+@mona
+> Null here.
+> And there.
+@helper-bot
+> Agreed
+https://github.com/octo-org/shop/pull/1#discussion_r1
+`]);
+  assert.deepEqual([textOf(parts().copy), closed], ["Copied", []]);
+  const timers = ph.timers.filter((one) => one.after === 1500);
+  timers.at(-1).fn(ph.cx);
+  assert.equal(textOf(parts().copy), "Copy What to Fix 2");
+  // With nothing picked there is nothing to press.
+  press(parts().picks[1], ph);
+  press(parts().picks[2], ph);
+  now = parts();
+  assert.deepEqual([textOf(now.copy), now.copy.calls.on_click], ["Copy What to Fix", undefined]);
+
+  // To the conversation in the browser, and the popup closes.
+  press(now.sees[1], ph);
+  assert.deepEqual(closed, ["overlay-1"]);
+  popup.close();
+  await soon();
+  assert.deepEqual(ran.at(-1), ["open", "https://github.com/octo-org/shop/pull/1#discussion_r1"]);
+  assert.equal(prBlockers(), null, "what was read goes with the popup");
+  reset();
+}
+
+// Alone, a conversation is open from the start; in Korean.
+{
+  gh.blockers = { 1: blocked([talk(1)]) };
+  gh.accounts = only(...turnPrs(1, 1, openThreads(1)));
+  const { block, h, start } = await openButton("ko");
+  await start();
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await h.settle();
+  const { popup, h: ph, key } = openPopup(overlays[0], "ko");
+  pickItem(popup, ph, 0, "막힌 이유 보기");
+  assert.ok(textOf(view(popup.render(ph.cx))).includes("막힌 이유를 읽는 중…"));
+  await deliver(block, h);
+  let now = partsOf(popup, ph);
+  assert.deepEqual([now.heads, now.said, textOf(now.copy)], [["남은 대화1"], ["point 1"], "고칠 내용 복사 1"]);
+  // Shut by the person, a later read leaves it shut.
+  key("down"); key("left");
+  press(find(popup.render(ph.cx), "pr-refresh")[0], ph);
+  await deliver(block, h);
+  assert.deepEqual([gh.blockersAsked.length, partsOf(popup, ph).said], [2, []]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Only checks failed: they can be copied. Nothing left: said so, once all of it was read.
+{
+  const { popup, ph, parts, refresh } = await openedBlockers(turnPrs(1, 1, FAILED_CHECKS), { 1: blocked([], [badRun("build")]) });
+  assert.deepEqual([parts().heads, textOf(parts().copy)], [["Failed checks1"], "Copy What to Fix 1"]);
+  const words = () => textOf(view(popup.render(ph.cx)));
+  gh.blockers = { 1: blocked([]) };
+  await refresh();
+  assert.ok(words().includes("No failed checks or open conversations now"), words());
+  assert.equal(parts().copy.calls.on_click, undefined);
+  // GitHub left a conversation out: not none.
+  gh.blockers = { 1: blocked([null]) };
+  await refresh();
+  assert.equal(words().includes("No failed checks"), false);
+  assert.deepEqual([parts().note, parts().lines.map(textOf)], ["Only some of it was read: GitHub left some of it out", ["See all on GitHub"]]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Not read: why, and never as none. Read before, it stays under the reason.
+{
+  const { popup, ph, parts, refresh } = await openedBlockers(turnPrs(1, 1, openThreads(1)), { 1: BAD_SIGN_IN });
+  const said = "Check the sign-in of octo-home, then refresh: gh: Bad credentials (HTTP 401)", words = () => textOf(view(popup.render(ph.cx)));
+  assert.deepEqual([words().split(said).length - 1, parts().note], [1, undefined]);
+  gh.blockers = { 1: blocked([talk(1), talk(2)]) };
+  await refresh();
+  assert.deepEqual([parts().places.length, parts().note], [2, undefined]);
+  gh.missing = true;
+  await refresh();
+  assert.deepEqual([parts().places.length, parts().note], [2, translator("en")("status.prNoGh")]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Read again: what was there stays meanwhile, what was taken out stays out, and what is new is in.
+{
+  const { popup, ph, parts, answer } = await openedBlockers(turnPrs(1, 1, openThreads(2)), { 1: blocked([talk(1), talk(2)], [badRun("build")]) });
+  press(parts().picks[1], ph);
+  press(parts().picks[0], ph);
+  let free;
+  gh.blockers = { 1: blocked([talk(3), talk(1), talk(2, { texts: ["point 2", "more"] })], [badRun("build", "https://ci.example.com/again")]) };
+  gh.holdBlockers = () => new Promise((done) => { free = done; });
+  const again = () => press(find(popup.render(ph.cx), "pr-refresh")[0], ph);
+  again();
+  await answer();
+  assert.deepEqual(parts().places, ["src/a.js:1", "src/a.js:2"]);
+  // Pressed again while it goes, no other read starts.
+  again();
+  await answer();
+  assert.equal(gh.blockersAsked.length, 2);
+  free();
+  await answer();
+  const now = parts();
+  assert.deepEqual([now.places, textOf(now.copy)], [["src/a.js:3", "src/a.js:1", "src/a.js:2"], "Copy What to Fix 2"]);
+  assert.deepEqual(now.picks.map((node) => node.children.length), [0, 1, 0, 1], "the marks");
+  popup.close();
+  await soon();
+  reset();
+}
+
+// A late answer changes nothing: not of another pull request, not of an earlier look at this one, not after the
+// popup closed.
+{
+  const holds = [];
+  gh.holdBlockers = () => new Promise((done) => holds.push(done));
+  const { popup, ph, parts, answer, key } = await openedBlockers(turnPrs(1, 2, openThreads(2)), { 1: blocked([talk(1), talk(2)]), 2: blocked([talk(5), talk(6)]) });
+  const free = async (i) => { holds[i](); await answer(); };
+  key("escape");
+  pickItem(popup, ph, 1, "Show What's Blocking");
+  await answer();
+  await free(0);
+  assert.deepEqual([parts().places, holds.length], [[], 2], "the first one's isn't the second one's");
+  await free(1);
+  assert.deepEqual(parts().places, ["src/a.js:5", "src/a.js:6"]);
+  key("escape");
+  pickItem(popup, ph, 0, "Show What's Blocking");
+  await answer();
+  key("escape");
+  gh.blockers = { 1: blocked([talk(8), talk(9)]) };
+  pickItem(popup, ph, 0, "Show What's Blocking");
+  await answer();
+  await free(3);
+  await free(2);
+  assert.deepEqual(parts().places, ["src/a.js:8", "src/a.js:9"]);
+  press(find(popup.render(ph.cx), "pr-refresh")[0], ph);
+  await answer();
+  popup.close();
+  await free(4);
+  assert.equal(prBlockers(), null);
+  reset();
+}
+
+// Esc, ← on a shut line and the button go back to the list, scrolled and with the keyboard where it was; there Esc
+// closes the popup.
+{
+  const { popup, ph, key, answer, h, block } = await openedBlockers([...turnPrs(1, 40, openThreads(2))], Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, blocked([talk(1), talk(2)])])));
+  key("escape");
+  for (let i = 0; i < 25; i++) key("down");
+  popup.scrollTo(popup.scroll + 60, ph.cx);
+  const place = () => [titlesOf(popup, ph), popup.scroll, popup.at];
+  const before = place(), at = before[0].indexOf(`octo-org/shop change ${popup.at.split("/").at(-1)}`);
+  assert.ok(popup.scroll > 0 && at >= 0);
+  const backs = [() => pressEscape(popup, ph), () => key("left"), () => key("escape"), () => press(find(popup.render(ph.cx), "pr-back")[0], ph)];
+  for (const [i, back] of backs.entries()) {
+    pickItem(popup, ph, at, "Show What's Blocking");
+    await answer();
+    key("down"); key("down");
+    // The button's own read changes the list meanwhile; it is taken up on the way back.
+    clock += 60000;
+    await h.ring();
+    popup.blockers.scrollTo(30, ph.cx);
+    back();
+    assert.deepEqual([place(), closed], [before, []], String(i));
+  }
+  pressEscape(popup, ph);
+  assert.deepEqual(closed, ["by Esc"]);
+  popup.close();
+  await deliver(block, h);
+  reset();
+}
+
+// The keyboard: ↑ ↓ over the lines, Space takes out and in, Enter and → open, Enter and ← shut, ← on a shut one goes back.
+{
+  const { popup, key, parts } = await openedBlockers(turnPrs(1, 1, openThreads(2)), { 1: blocked([talk(1, { texts: ["a", "b"] }), talk(2)], [badRun("build")]) });
+  const on = () => parts().on, said = () => parts().said.length, count = () => textOf(parts().copy).split(" ").at(-1);
+  assert.equal(on(), -1);
+  key("down"); assert.equal(on(), 0);
+  key("space"); assert.equal(count(), "2");
+  key("space"); assert.equal(count(), "3");
+  key("enter"); key("right");
+  assert.deepEqual([on(), said(), closed], [0, 0, []], "a check has nothing to open");
+  key("down"); key("space"); assert.deepEqual([on(), count()], [1, "2"]);
+  key("right"); assert.equal(said(), 2);
+  key("right"); assert.equal(said(), 2);
+  key("down"); assert.equal(on(), 2);
+  key("up"); assert.equal(on(), 1);
+  key("left"); assert.equal(said(), 0);
+  key("enter"); assert.equal(said(), 2);
+  key("enter"); assert.equal(said(), 0);
+  key("up"); key("up"); assert.equal(on(), 0);
+  key("left");
+  assert.equal(popup.blockers, null);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// A comment taller than the view is measured as it is drawn, at Herdr's zoom, and the keyboard reads it to its end
+// before it goes on.
+{
+  gh.blockers = { 1: blocked([talk(1, { texts: ["long ".repeat(4000)] }), talk(2)]) };
+  const { popup, ph, key, block, h } = await opened(only(...turnPrs(1, 1, openThreads(2))), { zoom: 2 });
+  pickItem(popup, ph, 0, "Show What's Blocking");
+  await deliver(block, h);
+  const parts = () => partsOf(popup, ph);
+  key("down"); key("enter");
+  find(parts().root, "pr-comment-")[0].calls.on_size_change[0]({ width: 1240, height: 4000 }, ph.cx);
+  const total = () => popup.blockers.look().lines.reduce((sum, line) => sum + line.height, 0);
+  assert.equal(total(), 28 + 30 + 2000 + 30);
+  const seen = [];
+  for (const from = popup.blockers.at; popup.blockers.at === from && seen.length < 30; key("down")) seen.push(popup.blockers.scroll);
+  assert.ok(seen.length > 4 && seen.every((one, i) => i === 0 || one - seen[i - 1] < 390), JSON.stringify(seen));
+  assert.deepEqual([popup.blockers.at.endsWith("_r2"), popup.blockers.scroll], [true, total() - 390]);
+  // The wheel goes over it too.
+  find(popup.render(ph.cx), "pr-blockers-list")[0].calls.on_scroll_wheel[0]({ delta: { y: 500 } }, ph.cx);
+  assert.equal(popup.blockers.scroll, total() - 390 - 500);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Go to Work where the row has it: not for the current branch, nor without a worktree.
+{
+  const eight = shop("blocked", { worked: "fix/2" }), worked = join(ROOT, "worked");
+  gh.blockers = Object.fromEntries([1, 2, 3].map((n) => [n, blocked([talk(1), talk(2)])]));
+  const { popup, ph, block, h, key } = await openedWork({ a: eight, b: worked }, "a", ...turnPrs(1, 3, { ...SHOP, ...openThreads(2) }));
+  const shownGo = [];
+  for (const i of [0, 1, 2]) {
+    pickItem(popup, ph, i, "Show What's Blocking");
+    await deliver(block, h);
+    const { go } = partsOf(popup, ph);
+    shownGo.push(go && [textOf(go), go.calls.tooltip[0]]);
+    key("escape");
+  }
+  assert.deepEqual(shownGo, [undefined, ["Go to Work", "Go to Work: its terminal"], undefined]);
+  pickItem(popup, ph, 1, "Show What's Blocking");
+  await deliver(block, h);
+  press(partsOf(popup, ph).go, ph);
+  await answered(block, h);
+  assert.deepEqual([goes(), closed], [[["pane.focus", { terminal: "b" }]], ["overlay-1"]]);
+  popup.close();
+  reset();
+}
+
 // A closed popup keeps none of the pull requests: the app never frees its screen (let-go.js).
 {
   const { letGo } = await import("../logic/let-go.js");
@@ -1632,6 +1987,10 @@ async function openedWork(folders, front, ...nodes) {
   popup.close(ph.cx);
   letGo(popup);
   assert.equal(JSON.stringify([popup.looked, popup.menu, popup.placed]).includes("octo-org"), false);
+  const shown = await openedBlockers(turnPrs(1, 1, openThreads(1)), { 1: blocked([talk(1)]) }), { blockers } = shown.popup;
+  shown.popup.close(shown.ph.cx);
+  letGo(shown.popup);
+  assert.deepEqual([shown.popup.blockers, blockers.looked, blockers.placed, blockers.open.size, blockers.heights.size, prBlockers()], [null, null, null, 0, 0, null]);
   reset();
 }
 

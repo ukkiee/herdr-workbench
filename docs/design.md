@@ -68,7 +68,8 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   VCS widget과 Git 버튼 사이의 블록 `git-pr-button`, 다른 OS에서는 Commit list 툴바의 VCS widget 오른쪽에 그린다.
   읽기는 `pr-read.js`, 묶음과 이유는 `pr-list.js`, 터미널과 에이전트가 있는 저장소와 워크트리 읽기는 `worktree-places.js`, 그 가운데
   풀 리퀘스트의 것 고르기와 거기 있는 에이전트는 `pr-worktree.js`, 버튼의 얼굴과 팝업의 줄은 `pr-rows.js`, 사본들이 함께 쓰는 상태는
-  `pr-state.js`가 맡는다(4절 "PR button과 PR popup").
+  `pr-state.js`가 맡는다. 줄 메뉴의 **Blockers view** (`pr-blockers.js`)는 같은 팝업 안에서 목록 자리에 뜬다. 읽기는 `blockers-read.js`,
+  복사할 글은 `blockers.js`, 줄은 `blocker-rows.js`, 두 목록이 함께 쓰는 스크롤은 `pr-lines.js`가 맡는다(4절 "PR button과 PR popup").
 - **VCS Operations popup** (`view-vcs-ops.js`, 판단은 `vcs-ops.js`): `cmd-shift-v`가 여는, git 동작에
   1~0 번호를 단 팝업.
 - **Status bar** (`view-status-bar.js`): `workbench` 레이아웃 맨 아래 블록 `status-bar`(26px)에 창 폭 전체로 그리는 줄.
@@ -277,7 +278,7 @@ mods/workbench/
 | `adapters/in/picker` | `picker-view.js` | 경로 고르기 창 |
 | `adapters/in/panels` | `view-commit.js`, `commit-form.js`, `commit-stash-tab.js`, `view-log.js`, `log-branches.js`, `log-list.js`, `log-details.js`, `log-filters.js`, `log-pick.js`, `log-rewrite.js`, `view-files.js`, `view-vcs-widget.js`, `view-pr-button.js`, `view-log-button.js`, `view-panel-tabs.js`, `view-status-bar.js` | 레이아웃 블록의 화면: Commit panel(양식, Stash 탭), Log panel(Branch tree, Commit list, Commit details, 필터, Cherry-Pick·Revert와 히스토리 편집 처리), Files panel, VCS widget, PR button, Git button, Git panel의 탭 줄, Status bar |
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
-| `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js`, `view-pr-popup.js` |
+| `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js`, `view-pr-popup.js`(Blockers view는 `pr-blockers.js`, 두 목록의 스크롤은 `pr-lines.js`) |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js`, `pr-state.js` | `pr-state.js`: PR button과 PR popup의 사본이 함께 쓰는 읽은 값(풀 리퀘스트, 워크트리)과 고른 것. `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
 | `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-rows.js`, `status-settings-rows.js`, `agent-popup-model.js`, `pr-rows.js`, `asked-deletes.js` | 화면 쪽 순수 계산과 데이터: PR button의 얼굴과 PR popup의 줄·스크롤·메뉴 자리·고른 것, Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈), Delete Branch 대화상자가 물은 worktree 삭제를 물은 사본에 두고 번호로 꺼내기 |
 | `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
@@ -2188,6 +2189,20 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   팝업에서 이 바인딩이 창의 것보다 먼저 받는지는 [미확인: 화면].
 - **보이는 줄만 그린다**(`linesView`). 묶음 머리와 행의 높이가 다르고 제목을 펼친 행은 더 높아 `WindowedList`를 쓰지
   않는다. `tools/render-budget.mjs`의 `pr-popup`이 팀 묶음이 여럿인 행 200개와 워크트리마다 여러 에이전트로 재고, 펼친 행이 실제로 그려졌는지도 본다.
+- **막힌 이유는 새 팝업이 아니라 같은 팝업의 목록 자리에 그린다**(`PrBlockers`). Herdr는 overlay를 한 번에 하나만 둔다. 목록의 필드는
+  그대로 두므로 돌아오면 스크롤과 키보드 자리가 같고, 그 사이 읽은 목록은 돌아올 때 받아들인다. Esc는 `takeEscape`로 받아 목록으로 간다.
+- **막힌 이유도 버튼 사본이 읽고, 가장 최근에 부탁한 읽기의 답만 받는다**(`askPrBlockers`, `readPrBlockers`). 부탁마다 상태 객체를
+  새로 두고 답이 왔을 때 그 객체가 아직 상태인지 본다. 주소로 비교하면 같은 풀 리퀘스트를 나갔다 다시 연 뒤에 앞선 답이 덮는다.
+- **화면과 복사한 글은 같은 문자열을 쓴다**(`shownText`). 복사한 글은 에이전트가 따르는 지시가 되고 댓글은 누구나 쓸 수 있다. 화면에
+  보이지 않는 글자(폭 없는 글자, 방향 표시, 태그 문자)를 읽는 곳에서 지워, 사람이 보지 못한 글이 넘어가지 않게 한다. 같은 이유로 GitHub의
+  `body`가 아니라 `bodyText`를 읽는다: `body`에는 화면에 안 나오는 HTML 주석이 있다. 복사할 글은 댓글마다 `> `를 붙이고 남이 쓴 글이라는
+  안내를 앞에 둔다.
+- **뺀 것을 기억하고 고른 것은 기억하지 않는다**(`picked`). 다시 읽어 새로 온 대화가 저절로 골라진다. 대화는 첫 댓글의 주소로, 검사는
+  이름으로 잇는다: 다시 돌린 검사는 주소가 바뀐다.
+- **댓글의 높이는 그린 뒤에 잰다**(`on_size_change`, `measured`). 줄바꿈 자리를 미리 알 수 없어 처음에는 글자 폭으로 어림하고, 잰 값으로
+  바꿀 때 화면 위쪽에서 시작한 댓글이면 스크롤도 같이 옮겨 읽던 글이 움직이지 않게 한다. 화면보다 긴 댓글은 ↑ ↓가 한 쪽씩 넘긴 뒤 다음 줄로 간다.
+- **없다는 말은 온전한 답에만 한다**(`insteadOfBlockers`). 빠진 것이 있거나 한 번에 받는 수를 넘으면 "GitHub에서 모두 보기"를 둔다. GitHub의
+  합계는 실패인데 실패한 검사가 답에 없는 것도 일부만 읽은 것이다.
 - **두 버튼(작업으로 이동, `…`)의 자리는 늘 비워 둔다.** 마우스를 올릴 때 제목이 움직이지 않게 하려는 것이다. 갈 곳이 없는
   줄도 자리는 같다.
 - **브랜치 이름과 원격이 함께 맞아야 그 풀 리퀘스트의 워크트리다**(`worktreeOf`). upstream만으로 고르면

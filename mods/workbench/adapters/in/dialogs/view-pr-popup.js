@@ -9,7 +9,8 @@
 //
 // The rows are of several heights and may be hundreds, so only those in view are drawn, scrolled by
 // px (linesView). The account menu and a row's menu are drawn inside the popup: a second overlay
-// can't be placed from here (docs/herdr-mod-platform.md).
+// can't be placed from here (docs/herdr-mod-platform.md). So is the Blockers view (pr-blockers.js), which takes
+// the list's place while a row's Show What's Blocking is open: the list's fields stay as they were meanwhile.
 // props: { key, lang, owner, overlay }. The popup answers key with what the button's copy is to do,
 // or null:
 //   { argv }   open an address with that command
@@ -20,15 +21,18 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, settings, window, closeOverlay } from "herdr";
 import { systemOpen, runOpening, openFailedNotice } from "../../../core/app/system-open.js";
+import { hasBlockers } from "../../../core/domain/blockers.js";
 import { agentsIn } from "../../../core/domain/pr-worktree.js";
 import {
   PR_POPUP, HEAD_H, STRIP_H, TITLE, COLUMNS, REASON_COLORS, reasonText, ageOf, rowTip, failedText,
-  insteadOf, treeLabel, rowPlaces, prLines, linesView, lineTop, lineShown, lineNear, revealLine, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
+  insteadOf, treeLabel, rowPlaces, prLines, linesView, lineTop, lineShown, lineNear, stepLine, menuSpot, isFolded, hidePr, showPr, foldAs, pickAccount,
 } from "../logic/pr-rows.js";
 import { STATUS_ICONS, CI_ICONS, CI_COLORS, CI_WORDS, clock } from "../logic/status-face.js";
 import { menuWidth, zoomOf } from "../logic/ui-size.js";
 import { PR_READ_EVENT, PR_SAVE_EVENT, prRevision, prChoices, prModelNow, prPlaces, prAgents, prReadAt, readingAll, changePrChoices } from "../shared/pr-state.js";
 import { answerMenu, broadcast, darkLook, iconButton, menuMetrics, notice, notify, takeEscape, tip, uiGlyph } from "../shared/ui.js";
+import { PrBlockers } from "./pr-blockers.js";
+import { LineScroll, linesElement, lit } from "./pr-lines.js";
 
 // How often the popup looks whether what it shows changed, ms, and how often an age may.
 const TICK_MS = 500, MINUTE = 60000;
@@ -50,17 +54,15 @@ function bindTab(cx) {
   tabBound = true;
 }
 
-export default class PrPopup {
+export default class PrPopup extends LineScroll {
   init(p, cx) {
     this.key = p.key;
     this.owner = p.owner ?? null;
     this.overlay = p.overlay;
-    this.at = null; // the key of the line the keyboard is on (pr-rows.js prLines)
     this.whole = null; // the address of the pull request whose title is shown in full
     this.over = null; // the key of the row under the pointer
     this.menu = null; // { kind: "accounts" | "row", items, at, spot, width }
-    this.scroll = 0;
-    this.thumb = null; // the thumb held: { y, scroll, per }, from where and list px a window px of it
+    this.blockers = null; // the PrBlockers shown in the list's place
     this.answered = false;
     this.looked = null; // what the popup shows (look)
     this.stale = false; // the person changed something since `looked` was made
@@ -71,6 +73,10 @@ export default class PrPopup {
     this.handle.focus();
     cx.timer.every(TICK_MS, (cx) => {
       if (!window()?.visible || this.menu) return;
+      if (this.blockers) {
+        if (this.blockers.behind()) cx.notify();
+        return;
+      }
       this.takeAgents();
       if (this.stamp() !== this.looked?.stamp) cx.notify();
     });
@@ -112,16 +118,7 @@ export default class PrPopup {
     return { stamp: this.stamp(), now, model, many, only, folded, lines, trees: this.placed.trees, agents: this.agents, instead, failed, reading, at: prReadAt(), room: PR_POPUP.height - HEAD_H - (failed ? STRIP_H : 0) };
   }
 
-  // Other lines came in place of `before`'s: one that is gone hands the keyboard to the line now
-  // nearest its place. The keyboard's line stays in view if it was, where its place or the room
-  // changed: else the list stands as the person scrolled it, and always under a held thumb.
-  follow(before) {
-    const was = before.lines.findIndex((line) => line.key === this.at);
-    if (was < 0) return;
-    const { lines, room } = this.looked, shown = lineShown(before.lines, was, this.scroll, before.room);
-    if (this.index() < 0) this.at = lines[lineNear(lines, was)]?.key ?? null;
-    if (shown && !this.thumb && (room !== before.room || lineTop(lines, this.index()) !== lineTop(before.lines, was))) this.reveal();
-  }
+  near(lines, i) { return lineNear(lines, i); }
 
   touch(cx) { this.stale = true; cx.notify(); }
 
@@ -143,6 +140,8 @@ export default class PrPopup {
   // The app keeps a closed popup's objects (let-go.js): the list goes here.
   close() {
     this.answer(null);
+    this.blockers?.leave();
+    this.blockers = null;
     this.looked = this.menu = this.placed = null;
     this.agents = new Map();
   }
@@ -167,9 +166,19 @@ export default class PrPopup {
   goTo(row, tree) { this.leave({ go: { on: tree.on, path: tree.path, branch: row.branch, headRepo: row.headRepo } }); }
   openWorktree(row, home) { this.leave({ open: { ...home, branch: row.branch, headRepo: row.headRepo } }); }
 
-  // ---- the lines
+  // To the Blockers view of a pull request, and back to the list where it stood.
+  showBlockers(row, cx) {
+    this.over = null;
+    this.blockers = new PrBlockers(this, row);
+    cx.notify();
+  }
+  back(cx) {
+    this.blockers?.leave();
+    this.blockers = null;
+    cx.notify();
+  }
 
-  index() { return this.at === null ? -1 : this.look().lines.findIndex((line) => line.key === this.at); }
+  // ---- the lines
 
   fold(id, shut, cx) {
     // Shutting the group the keyboard is in leaves it on the group's header.
@@ -183,11 +192,6 @@ export default class PrPopup {
     if (line.kind === "pr") this.openUrl(line.row.url, cx);
     else if (line.kind === "more") this.openUrl(line.url, cx);
     else if (line.kind === "group" || line.kind === "fold") this.fold(line.id, line.open, cx);
-  }
-
-  reveal() {
-    const { lines, room } = this.look(), i = this.index();
-    if (i >= 0) this.scroll = revealLine(lines, i, linesView(lines, this.scroll, room).scroll, room);
   }
 
   step(by, cx) {
@@ -225,23 +229,6 @@ export default class PrPopup {
     this.whole = this.whole === line.row.url ? null : line.row.url;
     this.touch(cx);
     this.reveal();
-  }
-
-  scrollTo(scroll, cx) {
-    const { lines, room } = this.look(), before = this.scroll;
-    this.scroll = linesView(lines, scroll, room).scroll;
-    if (this.scroll !== before) cx.notify();
-  }
-
-  // The thumb held at the pointer. per: list px a window px of its way. Where that changed under it,
-  // as a read brought other lines, it is held anew from there; with no button down it was let go
-  // outside the list, which isn't told.
-  hold(e, per) { this.thumb = { y: e.position.y, scroll: this.scroll, per }; }
-  drag(e, per, cx) {
-    if (!this.thumb) return;
-    if (e.pressed_button !== "left") this.thumb = null;
-    else if (this.thumb.per !== per) this.hold(e, per);
-    else this.scrollTo(this.thumb.scroll + (e.position.y - this.thumb.y) * per, cx);
   }
 
   // The pointer came onto a row or left it. A leave told after another row was entered changes nothing.
@@ -297,6 +284,7 @@ export default class PrPopup {
     const hidden = line.group === "hidden";
     this.openMenu("row", [
       { label: this.t("prs.open"), run: (cx) => this.openUrl(row.url, cx) },
+      ...(hasBlockers(row) ? [{ label: this.t("prs.blockers"), run: (cx) => this.showBlockers(row, cx) }] : []),
       ...(tree && !tree.current ? [{ label: this.t("prs.go"), run: () => this.goTo(row, tree) }] : []),
       ...(home ? [{ label: this.t("prs.openWorktree"), run: () => this.openWorktree(row, home) }] : []),
       { label: this.t("prs.copyLink"), run: (cx) => cx.write_to_clipboard(row.url) },
@@ -315,8 +303,10 @@ export default class PrPopup {
   }
 
   keyDown(e, cx) {
-    const { menu } = this;
-    if (menu) {
+    const { menu, blockers } = this;
+    if (blockers) {
+      if (!blockers.keyDown(e, cx)) return;
+    } else if (menu) {
       const n = menu.items.length;
       if (e.key === "down") menu.at = (menu.at + 1) % n;
       else if (e.key === "up") menu.at = (menu.at + n - 1) % n;
@@ -340,6 +330,10 @@ export default class PrPopup {
   }
 
   render() {
+    if (this.blockers) {
+      return takeEscape(this.blockers.element(theme()).track_focus(this.handle), (cx) => this.back(cx))
+        .on_key_down((e, cx) => this.keyDown(e, cx));
+    }
     // An open menu is of a row where it stands: what was read since waits until it shut.
     if (!this.menu && this.looked?.stamp !== this.stamp()) this.stale = true;
     const looked = this.look();
@@ -386,23 +380,8 @@ function headElement(t, { model, many, only, at, reading, menu }, words, does) {
 function bodyElement(t, shown, words, does) {
   const { lines, instead, view, room } = shown;
   if (instead) return notice(instead.text, t, { busy: instead.busy, color: instead.failed ? t.ansi3 : t.muted });
-  const thumb = view.limit > 0 ? Math.max(24, (room * room) / view.total) : 0, travel = Math.max(1, room - thumb);
-  // The pointer is told of in window px, Herdr's zoom many to one of the popup's own.
-  const per = view.limit / travel / zoomOf(settings());
-  return div().id("pr-list").relative().size_full().overflow_hidden()
-    .on_scroll_wheel((e, cx) => { if (!shown.menu) does.scrollTo(does.scroll - e.delta.y, cx); })
-    // The thumb is dragged from the whole list's box, as shared/windowed-list.js drags its own.
-    .on_mouse_move((e, cx) => does.drag(e, per, cx))
-    .on_mouse_up("left", () => { does.thumb = null; })
-    .child(v_flex().absolute().top(view.top).left(0).w_full()
-      .children(lines.slice(view.from, view.to).map((line, i) => lineElement(t, line, view.from + i, shown, words, does))))
-    .when(thumb > 0, (el) => el.child(div().id("pr-thumb").absolute().right(1).w(5).rounded(3).h(thumb).top((travel * view.scroll) / view.limit).bg(t.border).hover((s) => s.bg(t.muted))
-      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); does.hold(e, per); })));
+  return linesElement("pr-list", t, { lines, view, room }, Boolean(shown.menu), does, (line, i) => lineElement(t, line, i, shown, words, does));
 }
-
-// The line the keyboard is on: the background, and over the line's left end a bar, which tells it from
-// the line under the pointer and moves none of its text.
-const lit = (el, t) => el.relative().bg(t.selected).child(div().id("pr-on").absolute().left(0).top(0).bottom(0).w(2).bg(t.accent));
 
 function lineElement(t, line, i, shown, words, does) {
   if (line.kind === "pr") return prElement(t, line, i, shown, words, does);

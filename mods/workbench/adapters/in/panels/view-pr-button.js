@@ -30,7 +30,7 @@ import { runOpening, openFailedNotice } from "../../../core/app/system-open.js";
 import { readPlaces } from "../../../core/app/worktree-places.js";
 import { spaceTerminals, judgeWork } from "../../../core/domain/pr-worktree.js";
 import { serveAction } from "../shared/serve-actions.js";
-import { PR_READ_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, prAgents, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
+import { PR_READ_EVENT, PR_BLOCKERS_EVENT, PR_SAVE_EVENT, prCopy, prModelNow, prReadDue, prUnread, readPrList, readPrPlaces, readPrBlockers, prAgents, readingAll, loadPrChoices, choicesKnown, choicesDue, savePrChoices, prUnsaved } from "../shared/pr-state.js";
 import { MOD, location, releaseWrite, takeWrite, writeBlock, tip, notify, sentence } from "../shared/ui.js";
 import { openPrWorktree } from "../dialogs/view-worktree.js";
 
@@ -124,6 +124,8 @@ export class PrButton {
     if (e.type === PR_READ_EVENT) {
       this.read(cx, true);
       this.readPlaces(cx, true);
+    } else if (e.type === PR_BLOCKERS_EVENT) {
+      each(() => cx.spawn(() => readPrBlockers()));
     } else if (e.type === PR_SAVE_EVENT) {
       this.save(cx);
       this.redraw(cx);

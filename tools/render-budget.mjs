@@ -5,7 +5,7 @@
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
 // times, the Status bar with its items for a Claude Code session, a Codex session and a Claude
 // Code session on another machine and with the faces it keeps drawn after a move of the focus, the System popup with its cells, the PR popup
-// with 200 pull requests and the Settings popup with its rows, and passes while every draw stays under LIMIT_MS.
+// with 200 pull requests and its Blockers view, and the Settings popup with its rows, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -448,6 +448,66 @@ export default class Budget extends View {
 }
 `;
 
+// The Blockers view of the PR popup with 100 failed checks and 100 conversations of 50 comments each, all open:
+// long Korean comments, some with a word that never breaks, one as long as GitHub takes. Its lines are made as a
+// conversation has just been opened, then drawn where the rows are lowest and most, and where the longest comment is.
+const prBlockersHarness = () => `import { View } from "gpui-kit";
+import { theme } from "herdr";
+import { prBlockersElement } from "./adapters/in/dialogs/pr-blockers.js";
+import { blockerLines, picked, BAR_H } from "./adapters/in/logic/blocker-rows.js";
+import { linesView, lineTop, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
+import { shownText } from "./core/domain/blockers.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const THREADS = 100, COMMENTS = 50, URL = "https://github.com/octo-org/paper/pull/46";
+const LONG = shownText("값이 비어 있을 때 저장한 목록이 사라집니다. 다시 열기 전에 확인해 주세요. ".repeat(12) + "a".repeat(600) + "가".repeat(600));
+const LONGEST = shownText(("값이 비어 있을 때 " + "x".repeat(50) + "\\n").repeat(1100));
+const read = {
+  kind: "read", moreThreads: true, moreChecks: true, partial: "HTTP 502",
+  checks: Array.from({ length: 100 }, (_, i) => ({ key: "check:" + i, name: "시험과 빌드를 돌리는 검사 ".repeat(6) + i, url: "https://ci.example.com/" + i })),
+  threads: Array.from({ length: THREADS }, (_, i) => ({
+    key: "thread:" + i, path: "packages/" + "아주-긴-폴더-이름/".repeat(6) + i + ".js", line: i, outdated: true, url: URL + "#discussion_r" + i, more: true,
+    comments: Array.from({ length: COMMENTS }, (_, k) => ({ author: "a-rather-long-login-name", text: i === 50 && k === 0 ? LONGEST : LONG })),
+  })),
+};
+const row = { url: URL, number: 46, repo: "octo-org/paper", title: "목록에서 저장한 값이 다시 열어도 남도록 고친다 ".repeat(4), branch: "fix/46" };
+const OPEN = new Set(read.threads.map((one) => one.key)), HEIGHTS = new Map();
+const linesOf = (open, tr) => blockerLines(read, { open, heights: HEIGHTS, url: URL, t: tr });
+
+export default class Budget extends View {
+  init() {
+    // All but the one just opened have been drawn, so their heights are known.
+    for (const { key } of read.threads) if (key !== "thread:50") for (let k = 0; k < COMMENTS; k++) HEIGHTS.set(k + ":" + key, 200);
+  }
+
+  render() {
+    const t = theme();
+    const tr = translator("ko");
+    const room = PR_POPUP.height - HEAD_H - STRIP_H - BAR_H;
+    const start = Date.now();
+    const lines = linesOf(OPEN, tr), picks = picked(read, new Set());
+    let worst = Date.now() - start;
+    const draw = (scroll, want) => {
+      const from = Date.now(), view = linesView(lines, scroll, room);
+      if (!want(lines.slice(view.from, view.to))) throw new Error("the lines drawn aren't the ones to measure");
+      prBlockersElement(t, {
+        row, lines, view, room, picks, instead: null, note: "일부만 읽었습니다: HTTP 502", reading: true, tree: { current: false, held: true },
+        on: lines[view.from + 1]?.key, out: new Set(), copied: false,
+      }, tr, { scroll, popup: {} });
+      return Date.now() - from;
+    };
+    const most = draw(lineTop(lines, 20), (shown) => shown.length >= 10 && shown.every((line) => line.kind === "check"));
+    const long = draw(lineTop(lines, lines.findIndex((line) => line.key === "0:thread:50")) - 60, (shown) => shown.some((line) => line.comment?.text === LONGEST));
+    const shut = linesOf(new Set(), tr);
+    const again = Date.now(), closed = linesView(shut, lineTop(shut, 110), room);
+    prBlockersElement(t, { row, lines: shut, view: closed, room, picks, instead: null, note: "HTTP 502", reading: true, tree: { current: false, held: true }, on: shut[closed.from].key, out: new Set(), copied: false }, tr, { scroll: closed.scroll, popup: {} });
+    if (shut.slice(closed.from, closed.to).filter((line) => line.kind === "thread").length < 10) throw new Error("no conversations are drawn");
+    worst += Math.max(most, long, Date.now() - again);
+    throw new Error(\`[budget] \${worst} ms, \${lines.length} items\`);
+  }
+}
+`;
+
 // The Settings popup with every Section listed, the most it can hold: every item of the table,
 // two of them off, the pull request with its longest reason line, and a note of two causes; under them
 // twelve account folders of every kind, and their note of two causes.
@@ -635,6 +695,7 @@ const HARNESSES = {
   "status-bar-held": statusHeldHarness,
   "system-popup": systemPopupHarness,
   "pr-popup": prPopupHarness,
+  "pr-blockers": prBlockersHarness,
   "agent-popup": () => agentPopupHarness("claude"),
   "agent-popup-codex": () => agentPopupHarness("codex"),
   "agent-popup-opencode": () => agentPopupHarness("opencode"),
@@ -682,7 +743,7 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "pr-popup") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "pr-popup") && measure(probe, "pr-blockers") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

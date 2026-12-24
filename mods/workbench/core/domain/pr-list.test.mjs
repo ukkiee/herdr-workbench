@@ -57,6 +57,11 @@ assert.deepEqual(PR_GROUPS, ["turn", "waiting", "draft", "team", "bot"]);
     assert.deepEqual(placed(model(keptOf(account("octo-home", { mine: list([pr(1, more)]) })))), [[where, reason, tone]], JSON.stringify(more));
   }
 }
+// How many conversations are open is on the row whatever its reason, and none on another person's, which reads none.
+{
+  const rows = model(keptOf(account("octo-home", { mine: list([pr(1, { mergeState: "DIRTY", threads: { open: 3, whole: true } }), pr(2, { threads: null })]), direct: list([other(3)]) }))).groups.flatMap((one) => one.rows);
+  assert.deepEqual(rows.map((row) => [row.number, row.threads]).sort(), [[1, 3], [2, 0], [3, 0]]);
+}
 // Unresolved conversations come before "ready", with their number.
 {
   const m = model(keptOf(account("octo-home", { mine: list([pr(1, { threads: { open: 2, whole: true } })]) })));

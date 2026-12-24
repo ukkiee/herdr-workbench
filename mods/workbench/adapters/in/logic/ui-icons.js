@@ -89,6 +89,7 @@ export const UI_ICONS = {
   "graph-options": color("icons/expui/vcs/intelliSort.svg"),
   "layout": color("icons/expui/general/layout.svg"),
   "hide-branches": color("icons/expui/general/chevronLeft.svg"),
+  "back": color("icons/expui/general/chevronLeft.svg"),
   "my-branches": color("icons/expui/general/search.svg"),
   "settings": color("icons/expui/general/moreVertical.svg"),
   "more": color("icons/expui/general/moreHorizontal.svg"),
