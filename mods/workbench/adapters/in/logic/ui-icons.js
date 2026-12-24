@@ -3,8 +3,9 @@
 // ui-icons.test.mjs. ui.js does the drawing.
 //
 // The files are the source set's bytes under icons/ui/ (see its NOTICE.md), at their path
-// in the source. Four are the mod's own line icons under icons/ and stay as they are: the
-// busy spinner, the two checkbox marks, and the Diff popup's Keep Beside.
+// in the source. The mod's own line icons sit under icons/ (`own` below) and stay as they are:
+// the busy spinner, the two checkbox marks, and a diff's Keep Beside and ways to its changes and
+// files.
 //
 // Gotchas:
 // - svg() paints a file as a mask in the text color; only image() shows its colors. A screen
@@ -60,6 +61,12 @@ export const UI_ICONS = {
   // set has no shape for a pane put beside another.
   "beside": own("beside.svg"),
   "new-tab": color("icons/expui/general/openNewTab.svg"),
+  // A diff's ways to its changes and, in the popup, to the list's files: the mod's own, as the
+  // set has no arrow up and its left and right ones keep a color of their own.
+  "previous-change": own("previous-change.svg"),
+  "next-change": own("next-change.svg"),
+  "previous-file": own("previous-file.svg"),
+  "next-file": own("next-file.svg"),
   // The Git console's tool strip: Soft-Wrap, Scroll to End and Clear All.
   "soft-wrap": color("icons/expui/general/softWrap.svg"),
   "scroll-end": color("icons/expui/general/scrollDown.svg"),

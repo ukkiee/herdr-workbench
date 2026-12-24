@@ -451,9 +451,19 @@ apps **before you delete it**: the record it gives them back from is of no use w
     pane right of that pane, **Open in New Tab** to a Diff tab; ×, Esc or a click outside
     closes it.
   - While a diff kept beside has the focus, the panels show its repository.
+  - **Next File** and **Previous File** (`‹ ›`, or `⌃⇧→` and `⌃⇧←`; Alt+Shift+→ and
+    Alt+Shift+← on Windows and Linux) go through the list you opened it from without closing
+    it, folded folders' files too, and the header says which one it is. The list's selection
+    follows. From the Files panel and the File popup it holds that one file.
 - **Diff tab**: one file's unified diff with line numbers, the same screen as the Diff
   popup and a diff kept beside. A language it has rules for shows in its syntax colors,
   and a working file's diff follows the file as it changes.
+  - **Next Change** and **Previous Change** (`↓ ↑` in the header, `F7` and `⇧F7`, or
+    `⌃⌥⇧↓` and `⌃⌥⇧↑`) go from change to change; a band at the left marks the one it is
+    at. On a Mac laptop, F7 needs `fn` unless the function keys are set as standard ones.
+  - At the last change of a Diff popup opened from a list, one more press says which file is
+    next and another goes there, to its first change; backward, to the previous file's last. A
+    key held down stops at the last change.
   - These open a Diff tab directly: a double-click in the Restore Rolled-Back Changes and
     Rebasing Commits dialogs, Show Diff in a New Tab in Commit details, Show Diff in New
     Tab in the Stash tab, and Show Changes to Parents on a merge commit (a tab per
@@ -1921,6 +1931,10 @@ no file is open.
   popup are in force (and no text is searched with Match Case on), it also matches
   `Bob`: git has one case setting for the text and the authors.
 - **Diffs are unified only**: no side-by-side view.
+- **The Diff popup goes through the list as it was when you opened it**: a file changed since
+  comes in when you open it again, and one committed meanwhile shows no difference. In a list
+  of more than 2,000 files it goes through the 2,000 around the one you opened. A pane or a
+  tab holds one file.
 - **Diff syntax colors have gaps.** A line over 4,000 characters stays one color. On a
   line with a character outside ASCII (an accented letter, Hangul, CJK, emoji…), text of
   another color after it can sit a little right of its column. A hunk that starts inside
@@ -2383,8 +2397,8 @@ no file is open.
     the muted text color.
 - **A menu's check mark** is not one of these icons: it is the Commit panel checkbox's
   tick, Workbench's own drawing, in the text color.
-- **The Diff popup's Keep Beside icon** is not from these sets either: it is Workbench's own
-  drawing, in the text color.
+- **The Diff popup's Keep Beside icon and a diff's arrows** are not from these sets either:
+  they are Workbench's own drawings, in the text color.
 - **To make them again**, run `node tools/gen-icon-theme.mjs <unpacked iconGenerator folder>`;
   the script's header says how to get that folder.
 

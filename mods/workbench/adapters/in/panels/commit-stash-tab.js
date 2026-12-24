@@ -22,9 +22,10 @@ import { readTurns } from "../logic/read-turns.js";
 import { each, spawnOrUndo } from "../logic/later.js";
 import { buildRows, folderKeys } from "../../../core/domain/tree.js";
 import { formatDateTime } from "../../../core/i18n/i18n.js";
-import { tip, uiGlyph, ICON, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, spacer, iconButton, button, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, broadcast, sentence, progressBar, writeName, readFailure, reworded } from "../shared/ui.js";
+import { tip, uiGlyph, ICON, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, spacer, iconButton, button, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, broadcast, sentence, progressBar, writeName, readFailure, reworded, movedHere } from "../shared/ui.js";
 import { sameRepo } from "../../out/lock.js";
 import { openDiff } from "../tabs/view-diff.js";
+import { openedFrom, movedRow } from "../logic/diff-nav.js";
 import { openStash, openStashConfirm } from "../dialogs/view-stash.js";
 import { openUnstash, runUnstash } from "../dialogs/view-unstash.js";
 
@@ -33,6 +34,10 @@ const stop = (_e, cx) => cx.stop_propagation();
 function statusColor(status, t) {
   return { modified: t.ansi4, renamed: t.ansi4, added: t.ansi2, deleted: t.muted, unversioned: t.ansi1 }[status] ?? t.foreground;
 }
+
+// What tells this tab's files in a Diff popup from the Commit list's: the panel's one copy opens
+// both (ui.js movedHere).
+const MARK = "stash";
 
 export default class StashTab {
   init(host) {
@@ -96,7 +101,10 @@ export default class StashTab {
 
   // A write on the panel's own repository already reads the list again with the panel's
   // read; one on another worktree (or any unseen ones, no root) changes it too.
-  event(e, cx) { if (e.type === "changed" && (!e.root || e.root !== this.repo?.root)) this.refresh(cx); }
+  event(e, cx) {
+    if (movedHere(this.host, e, this.repo) && e.mark === MARK) this.followDiff(e);
+    if (e.type === "changed" && (!e.root || e.root !== this.repo?.root)) this.refresh(cx);
+  }
 
   // Commands the panel passes on: true when taken.
   //   commit-stash: the Stash dialog. commit-unstash: the Stash tab, when there is a stash.
@@ -140,9 +148,14 @@ export default class StashTab {
     });
   }
 
-  rebuild() {
+  // The chosen stash's rows as the tree draws them, or with nothing folded.
+  rowsOf(collapsed) {
     const r = this.selected ? this.files.get(this.selected) : null;
-    this.rows = r?.ok ? buildRows(r.files, { grouped: this.grouped, compact: true, collapsed: this.collapsed }) : [];
+    return r?.ok ? buildRows(r.files, { grouped: this.grouped, compact: true, collapsed }) : [];
+  }
+
+  rebuild() {
+    this.rows = this.rowsOf(this.collapsed);
     if (this.fileAt >= this.rows.length) this.fileAt = -1;
   }
 
@@ -157,8 +170,18 @@ export default class StashTab {
   showDiff(file = this.diffFile(), { tab = false } = {}) {
     const repo = this.repo;
     if (!repo || !file) return false;
-    openDiff({ root: repo.root, on: repo.on, path: file.path, commit: file.commit, status: file.status, oldPath: file.from ?? null }, { tab });
+    const target = (file) => ({ root: repo.root, on: repo.on, path: file.path, commit: file.commit, status: file.status, oldPath: file.from ?? null, mark: MARK });
+    // A tab shows one file: no list to go through.
+    openDiff(target(file), { tab, files: tab ? null : openedFrom(this.rowsOf(new Set()), (m) => m.item === file, (m) => target(m.item), this.host.bus.id) });
     return true;
+  }
+
+  // The Diff popup opened from this stash went to another of its files.
+  followDiff(e) {
+    const at = movedRow(this.rows, e, (m) => m.item.commit === e.commit);
+    if (at < 0) return;
+    this.fileAt = at;
+    this.fileList.reveal(at, this.rows.length);
   }
 
   // ---- writes

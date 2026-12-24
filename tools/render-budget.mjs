@@ -5,7 +5,8 @@
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
 // times, the Status bar with its items for a Claude Code session, a Codex session and a Claude
 // Code session on another machine and with the faces it keeps drawn after a move of the focus, the System popup with its cells, the PR popup
-// with 200 pull requests and its Blockers view, and the Settings popup with its rows, and passes while every draw stays under LIMIT_MS.
+// with 200 pull requests and its Blockers view, the Settings popup with its rows, and the Diff popup
+// with a diff as long as it gets, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -695,7 +696,64 @@ export default class Budget extends View {
 }
 `;
 
+// The Diff popup (view-diff.js) with the most rows a diff has (git-diff.js MAX_ROWS), opened from
+// the most files a popup carries (diff-nav.js FILES_MOST) of a longer list, with 60 rows in view,
+// at the last change with the line that says the next press goes on, so every
+// way through it is worked out: "changes" has a change on every other row, "band" one change over
+// every row, so the band is on each one drawn, and "long" lines of 4,000 colored characters scrolled
+// to their middle, as many as the diff's characters allow (MAX_CHARS), then short ones. Its rows
+// come from a read's answer and its colors are worked out before the draw, as they are once the
+// paint has gone past them. It fails unless it drew the last change with its band, the files'
+// place and the line.
+const diffPopupHarness = (part) => () => `import { View } from "gpui-kit";
+import DiffView from "./adapters/in/tabs/view-diff.js";
+import { withFiles, FILES_MOST } from "./adapters/in/logic/diff-nav.js";
+import { paintSome } from "./adapters/in/logic/diff-syntax.js";
+import { MAX_ROWS, MAX_CHARS } from "./core/app/git-diff.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const PART = "${part}", TALL = 1200, LONG = 4000;
+const CODE = 'const value = read("settings", 42); // kept ';
+const long = Math.floor(MAX_CHARS / LONG) - 2;
+const kindOf = { changes: (i) => (i % 2 ? "context" : i % 4 ? "add" : "del"), band: () => "add", long: (i) => (i % 2 ? "context" : "add") }[PART];
+const ROWS = Array.from({ length: MAX_ROWS }, (_, i) => {
+  const kind = kindOf(i), n = i + 1;
+  return { kind, old: kind === "add" ? null : n, new: kind === "del" ? null : n, text: PART === "long" && i < long ? CODE.repeat(LONG / CODE.length) : CODE + i };
+});
+
+export default class Budget extends View {
+  init(_props, cx) {
+    const view = this.view = new DiffView();
+    Object.assign(view, { t: translator("ko"), lang: "ko", bus: { id: "budget" }, wait: () => () => {} });
+    const path = (i) => "packages/part-" + i + "/src/components/Widget" + i + ".js";
+    const total = FILES_MOST * 3, at = FILES_MOST;
+    const file = (i) => ({ root: "/work/app", on: "far", path: path(i), commit: "0123456789abcdef", status: "modified", oldPath: path(i + 1) });
+    view.init({ ...withFiles(file(at), { total, at, target: file, by: "opener" }), view: "diff", anchor: "p1", overlay: "o1" }, cx);
+    view.width = 1600; view.height = TALL;
+    Object.assign(view.list, { height: TALL, fit: TALL / 20 });
+    view.apply({ ok: true, binary: false, truncated: true, from: "1234567", to: "89abcde", rows: ROWS });
+    while (!view.paint.done) paintSome(view.paint);
+    if (PART === "long") { view.goTo(Math.floor(long / 2) - 2); view.left = LONG / 2; }
+    else { view.list.scrollTo(ROWS.length, ROWS.length); view.goTo(view.changes.length - 1); view.act("next-change", cx); }
+  }
+
+  render(cx) {
+    const view = this.view, said = PART !== "long";
+    const start = Date.now();
+    view.render(cx);
+    const took = Date.now() - start;
+    const at = view.changes[view.now];
+    if (view.files.list.length !== FILES_MOST || view.rows.length !== MAX_ROWS) throw new Error("the popup drew " + view.rows.length + " rows with " + view.files.list.length + " files");
+    if ((view.armed() !== null) !== said || at.to < view.list.top || at.from >= view.list.top + view.list.fit) throw new Error("the change it is at isn't drawn as the scene says");
+    throw new Error(\`[budget] \${took} ms, \${view.rows.length} items\`);
+  }
+}
+`;
+
 const HARNESSES = {
+  "diff-popup": diffPopupHarness("changes"),
+  "diff-popup-band": diffPopupHarness("band"),
+  "diff-popup-long": diffPopupHarness("long"),
   "status-bar": () => statusHarness("claude"),
   "status-bar-codex": () => statusHarness("codex"),
   "status-bar-remote": () => statusHarness("remote"),
@@ -750,7 +808,8 @@ function run() {
     writeFresh(join(probe, "budget-fixture.js"), fixture());
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
-      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "pr-popup") && measure(probe, "pr-blockers") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings");
+      && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "pr-popup") && measure(probe, "pr-blockers") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings")
+      && measure(probe, "diff-popup") && measure(probe, "diff-popup-band") && measure(probe, "diff-popup-long");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

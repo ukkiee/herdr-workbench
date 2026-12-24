@@ -23,7 +23,7 @@ import { readRefsState, readGitDir, refsChanged, resolveCommit } from "../../../
 import { factsCache } from "../logic/facts-cache.js";
 import { fetchAll, restoreBranch, trackedBranch } from "../../../core/app/git-branch.js";
 import { remoteFailure } from "../../../core/app/git-remote.js";
-import { location, peeking, watchSettled, panelFrame, toolbar, spacer, iconButton, notice, notRepository, errorStrip, noteBar, sentence, toggleLogPanel, logInFront, broadcast, scriptedRepo, takeWrite, releaseWrite, writeBlock, writeName, writingOn, readBlocked, fromRepo, gitButtonPlaced, openMenu, progressBar, TOOLBAR_PAD, TOOLBAR_GAP, ICON_BUTTON, failure, reworded, activeSpaceId, notify } from "../shared/ui.js";
+import { location, peeking, watchSettled, panelFrame, toolbar, spacer, iconButton, notice, notRepository, errorStrip, noteBar, sentence, toggleLogPanel, logInFront, broadcast, scriptedRepo, takeWrite, releaseWrite, writeBlock, writeName, writingOn, readBlocked, fromRepo, gitButtonPlaced, openMenu, progressBar, TOOLBAR_PAD, TOOLBAR_GAP, ICON_BUTTON, failure, reworded, activeSpaceId, notify, movedHere } from "../shared/ui.js";
 import { sameRepo, writeTarget } from "../../out/lock.js";
 import { serveBranch } from "../dialogs/view-branch-new.js";
 import { serveDeletedBranches } from "../dialogs/view-deleted-branches.js";
@@ -1017,6 +1017,7 @@ export default class LogView {
     if (this.drawsWidget()) { this.widget.event(e, cx); this.prs.event(e, cx); }
     if (e.type === OPTIONS_EVENT) { this.loadOptions(cx); return; }
     if (e.type === DETAILS_EVENT) { this.details.loadOptions(cx); return; }
+    if (movedHere(this, e)) { this.details.followDiff(e); return; }
     if (e.type === LOG_PATH) {
       // A move of the followed folder not taken up yet (render's catchUp runs refresh in a timer,
       // and the bus may ring first) is taken up before the request is decided: decided on the

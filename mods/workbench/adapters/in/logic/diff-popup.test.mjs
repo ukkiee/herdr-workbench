@@ -41,9 +41,9 @@ const diff = { root: "/repo", on: null, path: "src/a.js", commit: null, status: 
   assert.equal(registerTab({}, { props, focused: { pane: "p5" }, panes }), null);
 }
 
-// What moves: everything but the overlay id, the anchor and the language.
+// What moves: everything but the overlay id, the anchor, the language and the files to go through.
 {
-  const props = { ...diff, view: "diff", anchor: "p1", lang: "en", overlay: "o1" };
+  const props = { ...diff, view: "diff", anchor: "p1", lang: "en", overlay: "o1", files: { by: "c", total: 2, first: 0, at: 0, list: [{ path: "src/a.js" }, { path: "b.js" }] } };
   assert.deepEqual(movedProps(props), { ...diff, view: "diff" });
   assert.deepEqual(movedProps(null), {});
 }
@@ -187,9 +187,9 @@ function host(props, { panes = [term("p1")], refuse = null } = {}) {
 
 // A closed popup copy reads nothing and keeps nothing: main.js close empties it once
 // (letGo), and the popup closes while its first read may still run (Esc, ×, or a way out
-// that opens the new copy). So the load(cx) of each screen a Diff popup shows ("diff":
-// DiffView, "compare-diff": FileDiff, which overrides it) returns at once on a closed copy,
-// and again right after each await. Read from the source: the screens need the app.
+// that opens the new copy). So the load(cx) of the screens a Diff popup shows ("diff":
+// DiffView, "compare-diff": FileDiff, which takes it over whole) returns at once on a closed
+// copy, and again right after each await. Read from the source: the screens need the app.
 const here = dirname(fileURLToPath(import.meta.url));
 // The text of `class <name>` in a file, up to the first `}` at the start of a line.
 const classText = (text, name) => {
@@ -219,10 +219,13 @@ const closedGaps = (lines) => {
   assert.deepEqual(closedGaps(loadLines(classText(bad, "A"))), ["first line", "after: const r = await read();"]);
   assert.deepEqual(closedGaps(loadLines(classText(good, "B"))), ["first line"], "no such class: it fails");
 }
-for (const [file, name] of [["../tabs/view-diff.js", "DiffView"], ["../tabs/view-compare-files.js", "FileDiff"]]) {
-  const lines = loadLines(classText(readFileSync(join(here, file), "utf8"), name));
-  assert.ok(lines.length > 0, `${name} has its own load(cx)`);
-  assert.deepEqual(closedGaps(lines), [], `${name}.load on a closed copy`);
+{
+  const lines = loadLines(classText(readFileSync(join(here, "../tabs/view-diff.js"), "utf8"), "DiffView"));
+  assert.ok(lines.length > 0, "DiffView has its load(cx)");
+  assert.deepEqual(closedGaps(lines), [], "DiffView.load on a closed copy");
+  const compared = classText(readFileSync(join(here, "../tabs/view-compare-files.js"), "utf8"), "FileDiff");
+  assert.match(compared, /^export class FileDiff extends DiffView\b/);
+  assert.deepEqual(loadLines(compared), [], "FileDiff reads by DiffView's load");
 }
 
 console.log("ok");

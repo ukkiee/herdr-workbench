@@ -172,6 +172,17 @@ export function openCommitPanel() {
 // pane uses too; here for the git screens, which import their parts from this file.
 export { broadcast, activeSpaceId, LOG_NODE, showLogPanel, requestLogPath, requestFilesReveal };
 
+// A Diff popup went to another file of the list it was opened from (view-diff.js toFile):
+// { to, root, on, path, commit, mark }. to: the copy that opened it, the one it is for. commit:
+// the file's (null: the working file's). mark: what that copy gave the file (diff-nav.js
+// filesProp).
+export const DIFF_MOVED = "diff-moved";
+
+// movedHere(screen, e, repo) → whether event e is such a move for this screen: it opened the
+// popup and still shows that repository. What it does then is select the file's row and bring
+// it into view; a row that isn't drawn (a folded folder, another commit) leaves all as it is.
+export const movedHere = (screen, e, repo = screen.repo) => e.type === DIFF_MOVED && e.to === screen.bus.id && sameRepo({ root: e.root, on: e.on ?? null }, repo);
+
 // main.js calls this once per copy, in init: the copy's side of the bus (bus.js
 // `makeCopy`: next, stop, pump, and what openMenu and answerMenu use). Its events go to
 // the screen's `event(e, cx)`.
