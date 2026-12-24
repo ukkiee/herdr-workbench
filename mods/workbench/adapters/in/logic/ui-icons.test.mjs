@@ -57,10 +57,12 @@ function walk(dir, out = []) {
 
 // Gray in the reference screen (drawn in the text color): the tree arrows, the Branch tree
 // folder and the search field's magnifier. Every other icon from the set keeps its colors.
-// The mod's own line icons stay tinted: the spinner, the checkbox marks and Keep Beside.
+// The mod's own line icons stay tinted: the spinner, the checkbox marks, and a diff's Keep Beside
+// and arrows.
 {
   const tinted = Object.keys(UI_ICONS).filter((n) => iconDraw(n).tint).sort();
-  assert.deepEqual(tinted, ["beside", "check", "checkbox-all", "checkbox-some", "chevron-down", "chevron-right", "folder", "search", "spinner"]);
+  assert.deepEqual(tinted, ["beside", "check", "checkbox-all", "checkbox-some", "chevron-down", "chevron-right", "folder",
+    "next-change", "next-file", "previous-change", "previous-file", "search", "spinner"]);
 }
 
 // A filter button's dropdown arrow is colored in the reference screen, a tree arrow is gray:
@@ -141,14 +143,14 @@ assert.throws(() => iconDraw("no-such-icon"), /no-such-icon/);
   }
 }
 
-// Directly under icons/ sit only the mod's own line icons: the spinner, the checkbox marks and
-// the Diff popup's Keep Beside, and the side viewer's (its header buttons and its spinner).
+// Directly under icons/ sit only the mod's own line icons: the spinner, the checkbox marks,
+// a diff's Keep Beside and arrows, and the side viewer's (its header buttons and its spinner).
 {
   const own = readdirSync(join(home, OWN)).filter((f) => statSync(join(home, OWN, f)).isFile()).sort();
   assert.deepEqual(own, ["beside.svg", "check.svg", "checkbox-all.svg", "checkbox-check.svg", "checkbox-some.svg", "copy.svg", "default-app.svg",
-    "finder.svg", "new-tab.svg", "spinner.svg", "terminal.svg", "viewer-spinner.svg"]);
+    "finder.svg", "new-tab.svg", "next-change.svg", "next-file.svg", "previous-change.svg", "previous-file.svg", "spinner.svg", "terminal.svg", "viewer-spinner.svg"]);
   const fromSet = Object.keys(UI_ICONS).filter((n) => !iconDraw(n).path.startsWith(UI)).sort();
-  assert.deepEqual(fromSet, ["beside", "checkbox-all", "checkbox-some", "spinner"]);
+  assert.deepEqual(fromSet, ["beside", "checkbox-all", "checkbox-some", "next-change", "next-file", "previous-change", "previous-file", "spinner"]);
 }
 
 // The source's license and where the files came from sit next to them.

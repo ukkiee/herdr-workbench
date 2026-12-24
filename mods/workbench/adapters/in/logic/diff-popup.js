@@ -13,10 +13,11 @@ import { MOD } from "../../../core/ports/mod-name.js";
 // The popup's width and height, as a share of the window's.
 export const POPUP_SIZE = 0.8;
 
-// What only the popup's props have: the overlay id Herdr adds, the anchor and the opener's
-// language. A pane's or a tab's props are saved with it, so none of these go there: a saved
-// language would stay after the system's changed.
-const POPUP_ONLY = new Set(["overlay", "anchor", "lang"]);
+// What only the popup's props have: the overlay id Herdr adds, the anchor, the opener's
+// language and the files it goes through (diff-nav.js filesProp). A pane's or a tab's props are
+// saved with it, so none of these go there: a saved language would stay after the system's
+// changed, and a pane or a tab is one file's.
+const POPUP_ONLY = new Set(["overlay", "anchor", "lang", "files"]);
 
 const str = (v) => (typeof v === "string" && v ? v : null);
 

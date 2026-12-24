@@ -80,7 +80,7 @@ export function editorKeys(platform) {
 // Windows and Linux, as saveKey's label writes the save key.
 const MAC_MODIFIERS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
 const PC_MODIFIERS = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Win" };
-const KEY_NAMES = { escape: "Esc" };
+const KEY_NAMES = { escape: "Esc", up: "↑", down: "↓", left: "←", right: "→" };
 
 export function keyLabel(keystroke, platform) {
   const parts = String(keystroke).split("-");

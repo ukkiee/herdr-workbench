@@ -21,11 +21,12 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, spaces, theme } from "herdr";
-import { tip, ICON, uiGlyph, fileGlyph, folderGlyph, darkLook, row, toolbar, spacer, iconButton, notice, skeleton, skeletonSize, errorStrip, openMenu, openTab, openDiffPopup, broadcast, takeWrite, releaseWrite, writeBlock, appCopyId, sentence, failureOf, WindowedList, panelFrame, readFailure, shownOnce, reworded } from "../shared/ui.js";
+import { tip, ICON, uiGlyph, fileGlyph, folderGlyph, darkLook, row, toolbar, spacer, iconButton, notice, skeleton, skeletonSize, errorStrip, openMenu, openTab, openDiffPopup, broadcast, takeWrite, releaseWrite, writeBlock, appCopyId, sentence, failureOf, WindowedList, panelFrame, readFailure, shownOnce, reworded, movedHere } from "../shared/ui.js";
 import { makeGit } from "../../out/git.js";
 import { readTurns } from "../logic/read-turns.js";
 import { buildRows } from "../../../core/domain/tree.js";
 import DiffView from "./view-diff.js";
+import { withFiles, openedFrom, movedRow } from "../logic/diff-nav.js";
 import { openSpaceTab } from "../shared/space-tabs.js";
 import { workingTreeFiles, versionFiles, swapState, getFromRevision, fileParent, fileParents, parentDiffs, readFileDiff } from "../../../core/app/git-compare.js";
 import { en, ko } from "../../../core/i18n/messages-compare.js";
@@ -68,11 +69,12 @@ export function openVersionsCompare(t, { root, on = null, from, to }) {
 // One file from revision `from` to revision `to` (null: the working file); reverse: the
 // other way round. oldPath: its name in `from` when renamed since. In a Diff popup over the
 // window (diff-popup.js), as view-diff.js openDiff opens one, or with tab: true in a new tab
-// each time. name: the tab's name (default: the file's).
-export function openFileDiff({ root, on = null, path, from, to = null, oldPath = null, reverse = false, name }, { tab = false } = {}) {
+// each time. name: the tab's name (default: the file's). files: the list it was opened from, for
+// the popup to go through (view-diff.js openDiff).
+export function openFileDiff({ root, on = null, path, from, to = null, oldPath = null, reverse = false, name }, { tab = false, files = null } = {}) {
   const props = { root, on, path, from, commit: to, oldPath, reverse };
   if (tab) openTab("compare-diff", props, name ?? path.split("/").pop());
-  else openDiffPopup("compare-diff", props);
+  else openDiffPopup("compare-diff", withFiles(props, files));
 }
 
 // ---- the Log panel's items (view-log.js ACTIONS)
@@ -245,13 +247,19 @@ export default class CompareFiles {
     });
   }
 
-  build() {
+  // The rows as the list draws them, or with nothing folded.
+  rowsOf(collapsed) {
     const items = (this.files ?? []).map((f) => ({ ...f, shown: this.swapped && f.state ? swapState(f.state) : f.state }));
-    this.rows = buildRows(items, { grouped: this.grouped, compact: true, collapsed: this.collapsed });
+    return buildRows(items, { grouped: this.grouped, compact: true, collapsed });
+  }
+
+  build() {
+    this.rows = this.rowsOf(this.collapsed);
     if (this.cursor && !this.rows.some((r) => r.key === this.cursor)) this.cursor = null;
   }
 
   event(e, cx) {
+    if (movedHere(this, e)) this.followDiff(e);
     if (e.type === "changed" && this.mode !== "versions" && (!e.root || e.root === this.repo?.root)) this.load(cx);
   }
 
@@ -264,9 +272,19 @@ export default class CompareFiles {
 
   showDiff(m) {
     if (!m || m.folder || !this.repo) return;
-    const { root, on } = this.repo;
-    if (this.mode === "versions") openFileDiff({ root, on, path: m.path, from: this.from, to: this.to, oldPath: m.item.from ?? null });
-    else openFileDiff({ root, on, path: m.path, from: this.ref, reverse: this.swapped });
+    const { root, on } = this.repo, versions = this.mode === "versions";
+    const file = (m) => ({ path: m.path, oldPath: versions ? m.item.from ?? null : null });
+    const files = openedFrom(this.rowsOf(new Set()), (one) => one.key === m.key, file, this.bus.id);
+    if (versions) openFileDiff({ root, on, from: this.from, to: this.to, ...file(m) }, { files });
+    else openFileDiff({ root, on, from: this.ref, reverse: this.swapped, ...file(m) }, { files });
+  }
+
+  // The Diff popup opened from this list went to another of its files.
+  followDiff(e) {
+    const at = movedRow(this.rows, e);
+    if (at < 0) return;
+    this.cursor = this.rows[at].key;
+    this.list.reveal(at, this.rows.length);
   }
 
   // Get from Branch / Get: the cursor's file, or every file under the cursor's folder.
@@ -396,35 +414,14 @@ export default class CompareFiles {
 // ---- a file between two revisions, or a revision and the working file
 
 export class FileDiff extends DiffView {
-  init(p, cx) {
+  take(p) {
+    super.take(p);
     this.from = p.from ?? null;
     this.reverse = p.reverse === true;
-    super.init(p, cx);
   }
 
-  // As DiffView.load: a closed copy neither reads nor keeps what lands after, and so starts
-  // no read again from `again` either.
-  load(cx) {
-    if (this.closed) return;
-    if (this.loading) { this.again = true; return; }
-    if (!this.root || !this.path || !this.from) { this.result = { ok: false }; this.error = readFailure(this.t, { msg: { key: "dialogs.diff.noFileTab" } }); return; }
-    this.loading = true; this.again = false;
-    spawnOrUndo(cx, () => { this.loading = false; }, async (cx) => {
-      try {
-        const r = await readFileDiff(makeGit(exec, this.on, { wait: this.wait }), this.root, { from: this.from, to: this.commit, path: this.path, oldPath: this.oldPath, reverse: this.reverse });
-        if (this.closed) return;
-        if (r.ok || !this.result?.ok) this.apply(r);
-        this.error = r.ok || !r.err ? null : readFailure(this.t, { err: r.err });
-      } catch (error) {
-        this.error = shownOnce(String(error?.message ?? error), this.t);
-        this.result ??= { ok: false };
-      } finally {
-        this.loading = false;
-        if (this.again) this.load(cx);
-        cx.notify();
-      }
-    });
-  }
+  readable() { return super.readable() && Boolean(this.from); }
+  read(git) { return readFileDiff(git, this.root, { from: this.from, to: this.commit, path: this.path, oldPath: this.oldPath, reverse: this.reverse }); }
 
   compared() {
     const r = this.result;

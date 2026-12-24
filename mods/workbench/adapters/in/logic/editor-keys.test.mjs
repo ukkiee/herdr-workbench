@@ -95,6 +95,8 @@ test("a key is written as the save key's label writes it", () => {
   }
   assert.equal(keyLabel("shift-cmd-g", "macos"), "⇧⌘G", "macOS orders its modifiers itself");
   assert.equal(keyLabel("ctrl-shift-r", "linux"), "Ctrl+Shift+R");
+  assert.equal(keyLabel("ctrl-alt-shift-down", "macos"), "⌃⌥⇧↓", "an arrow key is written as its arrow");
+  assert.equal(keyLabel("alt-shift-right", "windows"), "Alt+Shift+→");
   assert.throws(() => keyLabel("hyper-g", "macos"), /modifier/);
 });
 
