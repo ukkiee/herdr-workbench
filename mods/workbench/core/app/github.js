@@ -16,11 +16,20 @@ const REPO = /^[A-Za-z0-9._-]+$/;
 
 // Runs gh with $1 the host and $2 the account (empty: gh's active one), the rest gh's arguments.
 // 127: no gh on PATH. 97: that account's token couldn't be read. 4 is gh's own: not signed in.
-const GH_SCRIPT = [
+const AS_ACCOUNT = [
   "command -v gh >/dev/null 2>&1 || exit 127",
   'if [ -n "$2" ]; then token=$(gh auth token --hostname "$1" --user "$2") || exit 97; GH_TOKEN=$token; export GH_TOKEN; fi',
   "shift 2",
-  'exec gh "$@"',
+];
+const GH_SCRIPT = [...AS_ACCOUNT, 'exec gh "$@"'].join("\n");
+// The same for the last `bytes` of what gh prints, after an empty line that is still there when nothing was cut.
+// A pipe ends with the exit code of its last command, so gh's own goes round it, through 3, to what `code`
+// takes; 4 is the script's own output.
+const tailScript = (bytes) => [
+  ...AS_ACCOUNT,
+  "exec 4>&1",
+  `code=$({ { echo; gh "$@" 3>&- 4>&-; echo $? >&3; } | tail -c ${bytes} >&4 3>&-; } 3>&1)`,
+  'exit "$code"',
 ].join("\n");
 export const NO_GH = 127, NO_TOKEN = 97, SIGNED_OUT = 4;
 const GH_TIMEOUT = 20000;
@@ -69,11 +78,13 @@ export function githubRepo(url) {
 // repoName(url) → githubRepo's as "owner/name", or null.
 export const repoName = (url) => { const at = githubRepo(url); return at && `${at.owner}/${at.name}`; };
 
-// gh(exec, login, args) runs gh as `login` (null: the active account) → { code, stdout, stderr },
+// gh(exec, login, args, { tail }) runs gh as `login` (null: the active account) → { code, stdout, stderr },
 // or { unstarted: detail } when the shell couldn't start.
-export async function gh(exec, login, args) {
+//   tail: only the last so many bytes of stdout, for an answer that may be longer than exec takes. It starts with an
+//   empty line when it is whole, else with what is left of the line it was cut in, maybe from the middle of a letter.
+export async function gh(exec, login, args, { tail = null } = {}) {
   try {
-    return await exec("sh", ["-c", GH_SCRIPT, "sh", HOST, login ?? "", ...args], { timeout: GH_TIMEOUT });
+    return await exec("sh", ["-c", tail === null ? GH_SCRIPT : tailScript(tail), "sh", HOST, login ?? "", ...args], { timeout: GH_TIMEOUT });
   } catch (error) {
     return { unstarted: String(error?.message ?? error) };
   }
@@ -82,29 +93,41 @@ export async function gh(exec, login, args) {
 // The words of one of a GraphQL answer's `errors`, in one line.
 export const errorWords = (error) => firstLine(error.message ?? "GraphQL error");
 
+// jsonOf(text) → the value, or null for what isn't JSON.
+export function jsonOf(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// refusal(r, login, answer) → why gh's run `r` (gh's) brought nothing to read, { failed, signIn?, gone? }, or null
+// when that is for the caller to tell. answer: what it printed, as jsonOf gives it.
+//   signIn: true when GitHub answered 401 or gh has no token of the account.
+export function refusal(r, login, answer) {
+  const fail = (detail, signIn = false) => ({ failed: firstLine(detail), ...(signIn && { signIn }) });
+  if (r.unstarted !== undefined) return fail(r.unstarted);
+  if (r.code === NO_GH) return { ...fail("gh isn't on PATH"), gone: "noGh" };
+  if (r.code === NO_TOKEN) return fail(ghWords(r.stderr) || `gh has no token for ${login}`, true);
+  // What GitHub answers in place of data, which gh prints as it came.
+  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(ghWords(r.stderr) || answer.message, true);
+  return null;
+}
+
 // graphql(exec, login, as, query, vars) → one query as an account: { data, errors, said, why } |
 // { failed, signIn?, gone? }.
 //   as: the account gh runs as, null for its active one. vars: the query's variables, texts and whole
 //   numbers, so that no name is ever read as part of the query.
 //   why: the words for an answer without what was asked. said: why gh failed without `errors`, or null.
-//   signIn: true when GitHub answered 401 or gh has no token of the account.
+//   failed, signIn, gone: refusal's.
 export async function graphql(exec, login, as, query, vars = {}) {
-  const fail = (detail, signIn = false) => ({ failed: firstLine(detail), ...(signIn && { signIn }) });
   // -f hands a value over as text, -F a number as a number.
   const given = Object.entries(vars).flatMap(([name, value]) => [Number.isInteger(value) ? "-F" : "-f", `${name}=${value}`]);
   const r = await gh(exec, as, ["api", "graphql", "--hostname", HOST, ...given, "-f", `query=${query}`]);
-  if (r.unstarted !== undefined) return fail(r.unstarted);
-  if (r.code === NO_GH) return { ...fail("gh isn't on PATH"), gone: "noGh" };
-  if (r.code === NO_TOKEN) return fail(ghWords(r.stderr) || `gh has no token for ${login}`, true);
   // gh exits 1 for an answer that carries `errors`, and still prints all of it.
-  let answer = null;
-  try {
-    answer = JSON.parse(r.stdout);
-  } catch {
-    // Told apart below: no data.
-  }
-  // What GitHub answers in place of data, which gh prints as it came.
-  if (typeof answer?.message === "string" && String(answer.status) === "401") return fail(ghWords(r.stderr) || answer.message, true);
+  const answer = jsonOf(r.stdout), refused = refusal(r, login, answer);
+  if (refused) return refused;
   const errors = Array.isArray(answer?.errors) ? answer.errors.filter(Boolean) : [];
   const said = !errors.length && r.code !== 0 ? ghWords(r.stderr) || `gh exited ${r.code}` : null;
   return { data: answer?.data, errors, said, why: errors.length ? errorWords(errors[0]) : said ?? "gh api graphql: no data" };

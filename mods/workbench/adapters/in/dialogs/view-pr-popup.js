@@ -74,6 +74,7 @@ export default class PrPopup extends LineScroll {
     cx.timer.every(TICK_MS, (cx) => {
       if (!window()?.visible || this.menu) return;
       if (this.blockers) {
+        this.blockers.askChecks();
         if (this.blockers.behind()) cx.notify();
         return;
       }

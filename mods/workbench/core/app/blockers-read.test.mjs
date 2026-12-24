@@ -49,7 +49,7 @@ const pull = (threads = list([]), contexts = list([]), state = "SUCCESS") => ({ 
 const body = (pullRequest, errors) => ({ data: { repository: { pullRequest } }, ...(errors && { errors }) });
 const ok = (...parts) => ({ stdout: JSON.stringify(body(pull(...parts))) });
 const withErrors = (pullRequest, ...messages) => ({ code: 1, stdout: JSON.stringify(body(pullRequest, messages.map((message) => ({ message })))), stderr: `gh: ${messages[0]}\n` });
-const EMPTY = { kind: "read", threads: [], checks: [], moreThreads: false, moreChecks: false, partial: null };
+const EMPTY = { kind: "read", as: "octo-work", threads: [], checks: [], moreThreads: false, moreChecks: false, partial: null };
 
 // ---- one request, as the account given, with its token out of every argument
 {
@@ -69,7 +69,8 @@ const EMPTY = { kind: "read", threads: [], checks: [], moreThreads: false, moreC
 // ---- a token in gh's environment is the active account's: gh runs as it is
 {
   const env = statusOf({ login: "octo-home", active: true, tokenSource: "GH_TOKEN" });
-  assert.equal((await read(ok(), { auth: env, tokens: {}, pr: { ...PR, login: "octo-home" } })).kind, "read");
+  const got = await read(ok(), { auth: env, tokens: {}, pr: { ...PR, login: "octo-home" } });
+  assert.deepEqual([got.kind, got.as], ["read", null], "and says so for the reads of its checks");
   assert.equal(calls().some((one) => one.args[1] === "token"), false);
 }
 
@@ -113,6 +114,14 @@ const EMPTY = { kind: "read", threads: [], checks: [], moreThreads: false, moreC
   ]);
   assert.equal(new Set(got.checks.map((one) => one.key)).size, 5, "two of one name are told apart");
   assert.deepEqual([got.threads, got.partial], [[], null]);
+  // A check run has a number to read its annotations and log by, a commit status none; only GitHub Actions' has a log.
+  const app = (slug, databaseId) => ({ databaseId, checkSuite: { app: slug && { slug } } });
+  const kinds = await read(ok(list([]), list([
+    { ...run("build", "FAILURE"), ...app("github-actions", 7001) }, { ...run("cover", "FAILURE"), ...app("coverage-app", 7002) }, { ...run("gone app", "FAILURE"), ...app(null, 7003) },
+    run("no number", "FAILURE"), { ...run("odd", "FAILURE"), ...app("github-actions", "7004/x") }, status("deploy", "ERROR"),
+  ]), "FAILURE"));
+  assert.deepEqual(kinds.checks.map(({ id, actions }) => [id, actions]), [[7001, true], [7002, false], [7003, false], [null, false], [null, true], [null, false]]);
+  assert.equal(calls().find((one) => one.args[0] === "api").args.at(-1).includes("annotations"), false, "they are read when a check is opened");
   // No checks at all isn't something unread.
   assert.deepEqual(await read(ok(list([talk(1)]), null)).then(({ checks, partial, threads }) => [checks, partial, threads.length]), [[], null, 1]);
 }

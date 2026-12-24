@@ -7,11 +7,12 @@
 //
 // Work goes on only in a copy that lives: a popup's copy runs nothing after its next await once it
 // closed. So the button's copy makes every read and every save, and the popup asks it to
-// (PR_READ_EVENT, PR_BLOCKERS_EVENT, PR_SAVE_EVENT), naming it as `owner`. Nothing here draws: the copies look at
+// (PR_READ_EVENT, PR_BLOCKERS_EVENT, PR_CHECKS_EVENT, PR_SAVE_EVENT), naming it as `owner`. Nothing here draws: the copies look at
 // prRevision on their timers.
 
 import { exec, agents, terminals } from "herdr";
 import { readBlockers } from "../../../core/app/blockers-read.js";
+import { readCheck } from "../../../core/app/check-read.js";
 import { readPrs, keepPrs, prsDue, PR_LIST_STUCK_MS } from "../../../core/app/pr-read.js";
 import { prModel, changedHidden, capHidden } from "../../../core/domain/pr-list.js";
 import { readPlaces, PLACES_TIMEOUT } from "../../../core/app/worktree-places.js";
@@ -20,9 +21,10 @@ import { readAppSettings, changeAppSetting, LEAVE } from "../../out/app-files.js
 import { NO_LIST, PR_LIST_KEY, takePrList, showChanged } from "../logic/pr-rows.js";
 
 // The bus events a popup sends the copy whose bus id is `owner`: read everything again, read what blocks the
-// pull request it shows (askPrBlockers), and save what changed.
+// pull request it shows (askPrBlockers), read why the checks opened there failed (askPrChecks), and save what changed.
 export const PR_READ_EVENT = "pr-read";
 export const PR_BLOCKERS_EVENT = "pr-blockers";
+export const PR_CHECKS_EVENT = "pr-checks";
 export const PR_SAVE_EVENT = "pr-save";
 
 // A settings read without an answer this long, ms, is given up, and after this many that brought
@@ -139,9 +141,11 @@ export async function readPrPlaces({ focus, terminals, agents }, { again = false
 }
 
 // prBlockers() → what blocks the pull request the popup shows, or null when it shows the list:
-//   { url, repo, number, login, since, read, failed }
+//   { url, repo, number, login, since, read, failed, runs }
 //   since: when the read going was asked for, ms, or null. read: the last whole or partial answer
 //   (blockers-read.js), or null before one. failed: that read's answer when a later one failed, else null.
+//   runs: { asked, going }, the failed checks opened there (prCheck), and the reading of them (readPrChecks). It is
+//   the same object until the popup leaves the pull request.
 export const prBlockers = () => state.blockers;
 // prBlockersReading(now) → whether its read is going.
 export const prBlockersReading = (now) => state.blockers !== null && state.blockers.since !== null && alive(state.blockers.since, now);
@@ -151,7 +155,7 @@ export const prBlockersReading = (now) => state.blockers !== null && state.block
 export function askPrBlockers({ url, repo, number, login }, now = Date.now()) {
   const before = state.blockers?.url === url ? state.blockers : null;
   if (before && prBlockersReading(now)) return false;
-  state.blockers = { url, repo, number, login, since: now, started: false, read: before?.read ?? null, failed: before?.failed ?? null };
+  state.blockers = { url, repo, number, login, since: now, started: false, read: before?.read ?? null, failed: before?.failed ?? null, runs: before?.runs ?? { asked: new Map(), going: null } };
   changed();
   return true;
 }
@@ -165,7 +169,54 @@ export async function readPrBlockers() {
   const answer = await readBlockers({ exec }, asked), read = answer.kind === "read";
   if (state.blockers !== asked) return;
   state.blockers = { ...asked, since: null, read: read ? answer : asked.read, failed: read ? null : answer };
+  // A check that ran again has another number: what the one before said goes, and so does its answer still to come.
+  if (read) for (const id of asked.runs.asked.keys()) if (!answer.checks.some((one) => one.id === id)) asked.runs.asked.delete(id);
   changed();
+}
+
+// prCheck(id) → what was asked of the check run of that number, or null when nothing was:
+//   { check, since, started, answer }
+//   since: when the read going was asked for, ms, or null. answer: check-read.js readCheck's, or null before one.
+export const prCheck = (id) => state.blockers?.runs.asked.get(id) ?? null;
+
+const readWhole = ({ notes, log }) => notes.ok && log.ok;
+
+// askPrChecks(checks, again, now) → whether a read of one of those checks (blockers-read.js) is to start: the button's copy
+// makes it (PR_CHECKS_EVENT, readPrChecks). A run that ended says the same for good, so one read whole isn't read
+// again, and one that couldn't be read only where again(check) is true: for what is missing of it.
+export function askPrChecks(checks, again = () => false, now = Date.now()) {
+  const asked = state.blockers?.runs.asked;
+  const due = (check) => {
+    const was = asked.get(check.id);
+    if (!was) return true;
+    return was.since === null ? again(check) && !readWhole(was.answer) : !alive(was.since, now);
+  };
+  const start = asked ? checks.filter((check) => check.id !== null && due(check)) : [];
+  for (const check of start) asked.set(check.id, { check, since: now, started: false, answer: asked.get(check.id)?.answer ?? null });
+  if (start.length) changed();
+  return start.length > 0;
+}
+
+// readPrChecks(now) → reads the checks asked for one after another: all of Herdr's mods share a limit on the commands
+// that run at once. One asked for meanwhile is read by the reading that goes. An answer is dropped once the popup
+// left the pull request or the check ran again.
+export async function readPrChecks(now = Date.now) {
+  const runs = state.blockers?.runs;
+  if (!runs || (runs.going && alive(runs.going.since, now()))) return;
+  const going = { since: now() };
+  runs.going = going;
+  const here = () => state.blockers?.runs === runs;
+  const next = () => (here() && runs.going === going ? [...runs.asked.values()].find((one) => one.since !== null && !one.started) : undefined);
+  for (let one = next(); one; one = next()) {
+    one.started = true;
+    going.since = now();
+    const { check } = one, { repo, login, read } = state.blockers;
+    const answer = await readCheck({ exec }, { repo, login, as: read.as, id: check.id, actions: check.actions }, one.answer);
+    if (!here() || runs.asked.get(check.id) !== one) continue;
+    runs.asked.set(check.id, { ...one, since: null, answer });
+    changed();
+  }
+  if (runs.going === going) runs.going = null;
 }
 
 // leavePrBlockers(): the popup went back to its list or closed, and what was read goes.

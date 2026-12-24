@@ -69,7 +69,7 @@ cmd-클릭하거나 Path picker(`cmd-o`)로 고른 파일을 대화 옆이나 �
   읽기는 `pr-read.js`, 묶음과 이유는 `pr-list.js`, 터미널과 에이전트가 있는 저장소와 워크트리 읽기는 `worktree-places.js`, 그 가운데
   풀 리퀘스트의 것 고르기와 거기 있는 에이전트는 `pr-worktree.js`, 버튼의 얼굴과 팝업의 줄은 `pr-rows.js`, 사본들이 함께 쓰는 상태는
   `pr-state.js`가 맡는다. 줄 메뉴의 **Blockers view** (`pr-blockers.js`)는 같은 팝업 안에서 목록 자리에 뜬다. 읽기는 `blockers-read.js`,
-  복사할 글은 `blockers.js`, 줄은 `blocker-rows.js`, 두 목록이 함께 쓰는 스크롤은 `pr-lines.js`가 맡는다(4절 "PR button과 PR popup").
+  펼친 검사의 주석과 로그 읽기는 `check-read.js`, 로그에서 보일 부분은 `check-log.js`, 복사할 글은 `blockers.js`, 줄은 `blocker-rows.js`, 두 목록이 함께 쓰는 스크롤은 `pr-lines.js`가 맡는다(4절 "PR button과 PR popup").
 - **VCS Operations popup** (`view-vcs-ops.js`, 판단은 `vcs-ops.js`): `cmd-shift-v`가 여는, git 동작에
   1~0 번호를 단 팝업.
 - **Status bar** (`view-status-bar.js`): `workbench` 레이아웃 맨 아래 블록 `status-bar`(26px)에 창 폭 전체로 그리는 줄.
@@ -258,6 +258,7 @@ mods/workbench/
 | `core/domain` | `tree.js`, `merge-chunks.js`, `rebase-plan.js`, `branch-order.js` | 경로 트리와 3상태 체크, 병합 덩어리, 리베이스 계획과 편집 판정, 브랜치 순서와 즐겨찾기 |
 | `core/domain` | `status-items.js`, `active-session.js`, `agent-readers.js`, `claude-models.js` | Status bar의 항목 표: 항목마다 id, Section, 처음 보임, 그리는 순서. Active session 고르기와 에이전트 종류. 기록을 읽는 에이전트마다 규칙을 두는 기록 읽기 표. Claude 모델의 짧은 이름, 컨텍스트 창과 자동 압축 지점, API 정가표 |
 | `core/domain` | `pr-worktree.js` | 풀 리퀘스트의 브랜치가 있는 워크트리와 워크트리를 만들 저장소 고르기, 워크트리에 있는 에이전트와 급한 순서, 작업으로 이동이 갈 곳 |
+| `core/domain` | `blockers.js`, `check-log.js` | 막힌 이유가 있는 풀 리퀘스트 가르기와 에이전트에게 줄 글, 실패한 검사의 로그에서 보일 줄과 보일 주석 고르기 |
 | `core/domain` | `props-order.js` | mod가 여는 pane·탭 props의 키 순서(Herdr가 재시작 뒤 주는 정렬 순서) |
 | `core/domain` | `views.js`, `document.js`, `history.js`, `links.js`, `edit-state.js`, `markdown-blocks.js`, `checkbox.js`, `editor-tabs.js`, `edit-handoff.js`, `find-query.js` | 뷰어의 규칙: 편집기 pane의 파일 탭(미리보기 탭, 남기기, 닫기 계획, 되살릴 글), 확장자에서 보기와 언어, 크기 한도, 알림과 머리줄, 뷰어 자신의 기록, 링크 누름과 감시 판단, 편집·저장 상태, 마크다운 블록, 할 일 상자 뒤집기, 찾기 막대의 규칙(선택지가 붙은 찾을 글, 맞춤, 바꿀 글, 모두 바꾸기의 토막) |
 | `core/domain` | `line-changes.js` | 줄 변경: HEAD 글과 지금 글의 바뀐 줄 범위와 그 종류, 다음·이전 변경, 줄 롤백의 편집, 줄 diff(`sameRuns`) |
@@ -267,7 +268,7 @@ mods/workbench/
 | `core/app` | `drafts.js`, `editor-start.js`, `file-probe.js`, `request.js`, `link-target.js`, `open-file.js`, `machine.js`, `path-picker.js`, `viewer-popup.js`, `viewer-tab.js`, `sent-conversation.js`, `terminal-insert.js`, `image-copies.js`, `markdown-images.js`, `svg-preview.js`, `system-open.js` | 뷰어·경로 고르기 창·링크 핸들러의 판단: 초안의 이름·내용·쓸 때·정리, 편집기 pane이 props와 되살린 탭에서 시작하는 법(옛 props 포함), 읽기 전 파일 살피기, 여는 요청과 답, 누른 링크의 갈 곳, 열기 순서, 뷰어의 기계, 경로 후보, 파일 팝업과 탭에 혼자인 편집기 pane, 보낸 대화, 셸 pane, 그림 사본, svg 미리보기, 플랫폼마다의 열기 |
 | `core/app` | `git-root.js`, `git-status.js`, `git-commit.js`, `git-rollback.js`, `git-snapshot.js`, `git-diff.js`, `git-push.js`, `git-log.js`, `git-log-filter.js`, `git-branch.js`, `git-worktree-detach.js`, `git-show.js`(`readLastCommit` 포함) | git 명령을 부르고 결과를 해석한다: 저장소 찾기, 상태, 커밋, Rollback과 그 기록, diff, push, log와 필터, 브랜치(그 브랜치를 체크아웃한 worktree 분리 포함), 커밋 보기 |
 | `core/app` | `git-operation.js`, `git-conflict.js`, `git-blocked.js`, `git-smart-stash.js`, `git-smart.js`, `git-stash.js`, `git-reset.js`, `git-rewrite.js`, `git-changes.js`, `git-remote.js`, `git-refs.js`, `git-compare.js`, `git-revision.js`, `git-worktree.js`, `worktree-setup.js`, `git-heads.js`, `git-patch.js` | Operation in progress 읽기와 merge·rebase·cherry-pick·revert의 실행·판정, 충돌 파일 쓰기, Smart operation(길을 막는 파일과 막힘을 알리는 checkout, 변경을 넣어 두는 stash와 멈춘 요청의 표식, 강제 checkout과 종류별 요청), stash, reset과 하드 전 기록, 히스토리 다시 쓰기, 파일 단위 되돌리기·체리픽, pull·업데이트, 태그·이름 변경·원격, 비교·패치·가져오기, 리비전의 파일과 하위 커밋, 새 워크트리와 그 뒤의 setup 단계, VCS widget이 보일 브랜치, 로컬 변경의 패치와 패치 적용 |
-| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `github.js`, `status-pr.js`, `pr-read.js`, `worktree-places.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `pi-guess.js`, `session-guess.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `summary-shape.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 터미널이 있는 폴더들의 저장소·원격·워크트리를 기계마다 한 번에 읽기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, Pi·omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약과 네 요약 도우미가 함께 쓰는 막대·목록·최근 1시간, 사용량 색인) |
+| `core/app` | `status-read.js`, `status-system.js`, `status-git.js`, `github.js`, `status-pr.js`, `pr-read.js`, `blockers-read.js`, `check-read.js`, `worktree-places.js`, `status-settings.js`, `status-agent.js`, `agent-accounts.js`, `claude-session.js`, `claude-limits.js`, `codex-session.js`, `pi-session.js`, `pi-guess.js`, `session-guess.js`, `opencode-session.js`, `claude-remote.js`, `node-helper.js`, `session-helper.js`, `codex-summary.js`, `pi-summary.js`, `opencode-summary.js`, `summary-shape.js`, `usage-index.js` | Status bar의 판단: 항목 상태와 다음 읽기 때, System 네 명령의 실행과 해석, VCS widget의 읽기에서 Git 항목 상태 정하기, gh로 풀 리퀘스트와 검사 읽기와 숨은 이유 가르기, 터미널이 있는 폴더들의 저장소·원격·워크트리를 기계마다 한 번에 읽기, 설정 파일 읽기의 해석과 고르기(계정 폴더 포함). Agent Section의 읽기: 계정 폴더 찾기, Claude Code 세션 기록과 한도, Codex rollout, Pi·omp 세션 기록, OpenCode 데이터베이스, 다른 기계의 Claude Code. node 도우미 실행과 Agent popup의 두 도우미(세션 요약과 네 요약 도우미가 함께 쓰는 막대·목록·최근 1시간, 사용량 색인) |
 | `core/app` | `head-file.js` | HEAD의 파일 글과 HEAD 커밋 읽기(`readHeadFile`, `readHead`, `headMoved`) |
 | `core/i18n` | `i18n.js`, `messages-*.js` | 언어 판정과 문장(`systemLang`, `translator`, `wordsOf`, `sentence`, `formatTime`, `formatDay`), 영역마다 하나인 문구 표(Git 화면의 `GIT_TABLES`, 뷰어의 `VIEWER_TABLES`) |
 | `adapters/out` | `git.js`, `git-console.js`, `clock.js`, `folder-watch.js`, `app-files.js`, `bus.js`, `lock.js`, `files-data.js`, `host-failure.js` | git 실행기(`makeGit`, `PARALLEL`, `recordWith`, `inConsole`), 콘솔 기록의 꼴과 자격 증명 가림, 사본의 git 시계, 폴더 감시와 그 취소, 앱 홈 `workbench` 폴더의 기록·설정 파일, 버스와 잠금 값, Files panel의 폴더 읽기(`sh`, Windows는 PowerShell)와 git 표시, Herdr·hc의 호스트 실패 글 읽기(`hostFailure`)와 실행기가 짓는 답 없음 글(`unanswered`) |
@@ -2205,6 +2206,23 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   바꿀 때 화면 위쪽에서 시작한 댓글이면 스크롤도 같이 옮겨 읽던 글이 움직이지 않게 한다. 화면보다 긴 댓글은 ↑ ↓가 한 쪽씩 넘긴 뒤 다음 줄로 간다.
 - **없다는 말은 온전한 답에만 한다**(`insteadOfBlockers`). 빠진 것이 있거나 한 번에 받는 수를 넘으면 "GitHub에서 모두 보기"를 둔다. GitHub의
   합계는 실패인데 실패한 검사가 답에 없는 것도 일부만 읽은 것이다.
+- **검사가 왜 실패했는지는 펼칠 때 읽는다**(`readCheck`). 주석을 처음 조회에 함께 넣으면 검사가 많은 풀 리퀘스트에서 답이 몇 초씩 늦어져,
+  처음에는 검사 번호와 GitHub Actions의 것인지만 받는다. 번호가 같은 검사의 로그는 바뀌지 않으므로 화면을 떠날 때까지 다시 읽지 않고, 다시
+  돌린 검사는 번호가 달라 새로 읽는다. 답은 번호에 붙이므로 앞선 실행의 늦은 답이 새 실행의 자리에 들어가지 않는다.
+- **여러 검사를 펼쳐도 하나씩 읽는다**(`readPrChecks`). `exec`의 동시 실행 한도를 모든 mod가 나눠 쓴다. 검사 하나의 주석과 로그는 함께 부탁한다. 읽는
+  차례(`runs`)는 화면을 연 동안 같은 객체라, 떠난 뒤 온 답은 그 객체가 지금 것인지 보고 버린다.
+- **그리기는 읽기를 부탁하지 않는다**(`askChecks`). 처음부터 펼친 검사와 다시 돌린 검사는 팝업의 0.5초 타이머가 찾아 부탁한다. 타이머는 못 읽은 것을 다시
+  부탁하지 않는다: 새로고침하거나 다시 펼칠 때만이고, 주석과 로그 가운데 못 읽은 쪽만 읽는다.
+- **로그는 셸에서 끝만 남겨 받는다**(`gh`의 `tail`). 전체는 `exec`가 넘겨주는 한도를 넘을 수 있다. 파이프의 종료 코드는 `tail`의 것이라 gh의 것을 다른
+  디스크립터로 돌려받는다: 잃으면 GitHub의 오류 답이 로그로 보인다. 출력 앞에 빈 줄을 하나 넣어, 그 줄이 남아 있으면 잘리지 않은 것으로 안다. 잘렸으면 첫 줄은 글자
+  중간에서 시작할 수 있어 버린다.
+- **로그가 없다는 것은 404로 안다**(`statusOf`). GitHub는 JSON으로, 로그를 둔 저장소는 XML로 답한다. JSON에서는 `status`를, XML이면 gh가 적은 `HTTP 404`를 읽는다. 없는
+  것은 실패가 아니라 주석만 보이는 답이다.
+- **로그는 마지막 `##[error]`에서 끝낸다**(`logPart`). 그 뒤에는 정리하는 줄만 온다. 표시는 줄의 맨 앞에 있을 때만 오류로 친다: 스크립트가 그 글자를 찍을 수
+  있다. 보일 줄만, 줄마다 앞부분만 다듬는다. 한 줄이 십만 자를 넘는 로그가 있고 엔진은 한 단계가 길면 끊는다.
+- **펼친 검사는 끝이 보이게 붙잡아 둔다**(`endShown`). 로그가 오고 높이를 잴 때마다 자리가 바뀌므로, 사람이 스크롤하거나 ↑ ↓를 누를 때까지 그릴 때마다 다시 맞춘다.
+- **화면에 보이는 검사의 글과 복사하는 글은 `checkTold` 하나에서 나온다.** 로그가 있으면 빼는 주석도 여기서 정해, 화면에 없는 주석이 복사되지 않는다. 접힌 검사는
+  보이지 않으므로 이름과 주소만 복사한다.
 - **두 버튼(작업으로 이동, `…`)의 자리는 늘 비워 둔다.** 마우스를 올릴 때 제목이 움직이지 않게 하려는 것이다. 갈 곳이 없는
   줄도 자리는 같다.
 - **브랜치 이름과 원격이 함께 맞아야 그 풀 리퀘스트의 워크트리다**(`worktreeOf`). upstream만으로 고르면
@@ -2243,7 +2261,7 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   사본도 VCS widget의 host처럼 `serve`, `setBusy`, `writeFailed`를 가진다. git이 그 저장소에서 쓰는 중이면 창은 말없이 열리지
   않으므로, 버튼 사본이 먼저 보고 이유를 알린다.
 - **가짜 Herdr 모듈로 돌려 보는 워크트리 표시.** `pr-popup-scene.test.mjs`는 진짜 임시 저장소에서 읽기 스크립트를 돌려
-  표시, 에이전트의 점, 메뉴, 이동, 실패 알림, 늦은 답을 본다. 다른 기계는 이 컴퓨터의 셸로 대신한다. 못 잡는 것: 모양, 좁은 줄에서 실제로 잘리는
+  표시, 에이전트의 점, 메뉴, 이동, 실패 알림, 늦은 답을 보고, 막힌 이유 화면과 펼친 검사, 복사한 글 전체도 본다. 다른 기계는 이 컴퓨터의 셸로 대신한다. 못 잡는 것: 모양, 좁은 줄에서 실제로 잘리는
   순서, 진짜 다른 기계의 `sh`와 git.
 
 ### Status bar

@@ -5,11 +5,14 @@
 //
 // readBlockers({ exec }, { repo, number, login }) resolves one of, and never rejects:
 //   { kind: "noGh" } | { kind: "failed", detail, signIn? }     signIn: as readPrs' (pr-read.js)
-//   { kind: "read", threads, checks, moreThreads, moreChecks, partial }
+//   { kind: "read", as, threads, checks, moreThreads, moreChecks, partial }
+//     as: the account gh ran as, null for its active one: a read of a check goes the same way (check-read.js).
 //     threads: the open conversations, [{ key, path, line, outdated, url, more, comments }]
 //       line: the original line of an outdated one; null for one on the whole file, or not known.
 //       comments: [{ author, text }], the first one and its replies. more: it has more than these.
-//     checks: the failed ones, [{ key, name, url }]
+//     checks: the failed ones, [{ key, name, url, id, actions }]
+//       id: the check run's number, another one once it ran again; null for a commit status, which has nothing
+//       more to read. actions: it is GitHub Actions', so it has a log.
 //     url: where it is on the web, or null when that isn't an https address (a thread's: GitHub's).
 //     key: the same for the same one in the next read.
 //     moreThreads, moreChecks: there are more than one answer holds, so none here isn't none.
@@ -20,9 +23,11 @@ import { HOST, FAILED_RUNS, accountsOf, errorWords, graphql } from "./github.js"
 
 const QUERY = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { " +
   "reviewThreads(first: 100) { totalCount nodes { isResolved isOutdated path line originalLine comments(first: 50) { totalCount nodes { author { login } bodyText url } } } } " +
-  "commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } " +
+  "commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes { __typename ... on CheckRun { databaseId name conclusion detailsUrl checkSuite { app { slug } } } ... on StatusContext { context state targetUrl } } } } } } } " +
   "} } }";
 
+// GitHub Actions' name among the apps that make checks.
+const ACTIONS = "github-actions";
 const FAILED_STATES = ["FAILURE", "ERROR"];
 // An address opened in the browser: https, and a host with no sign-in before it. A check's may be any service's.
 const WEB = /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:[/?#][^\s\p{Cc}]*)?$/u;
@@ -72,7 +77,7 @@ function checksOf(connection) {
     const name = shownLine(one.name ?? one.context), nth = names.get(name) ?? 0;
     names.set(name, nth + 1);
     // A check run again has another address, so its name stands for it.
-    return { key: `check:${nth}:${name}`, name, url: webUrl(one.detailsUrl ?? one.targetUrl) };
+    return { key: `check:${nth}:${name}`, name, url: webUrl(one.detailsUrl ?? one.targetUrl), id: Number.isSafeInteger(one.databaseId) ? one.databaseId : null, actions: one.checkSuite?.app?.slug === ACTIONS };
   });
   // GitHub's own sum says that one failed: none here is one that didn't come.
   const missed = !list.length && !more && FAILED_STATES.includes(rollup.state);
@@ -93,6 +98,7 @@ export async function readBlockers({ exec }, { repo, number, login }) {
   const holes = !threads || !checks || threads.holes || checks.holes;
   return {
     kind: "read",
+    as,
     threads: threads?.list ?? [],
     checks: checks?.list ?? [],
     moreThreads: threads?.more ?? false,

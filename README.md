@@ -419,12 +419,13 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - **Open as Worktree…** in the menu is there while no worktree has the branch, for a pull request
     that isn't from a fork, when a repository found that way has the branch's repository as a remote.
   - **Show What's Blocking** in the menu of your own pull request with a failed check or an open conversation shows both in the
-    popup: every failed check, and every open review conversation by file and line, with its replies. Untick what you
-    don't want fixed and press **Copy What to Fix**: a text for your agent with the pull request, its branch, the checks and the
-    comments goes to the clipboard, and nothing is sent to an agent. Other people and bots wrote those comments, so read them before you
+    popup: every failed check, and every open review conversation by file and line, with its replies. Open a check to read why it failed: its
+    annotations and the end of its log, up to the last error, 100 lines at most. A check that alone blocks is open at first. Untick what you
+    don't want fixed and press **Copy What to Fix**: a text for your agent with the pull request, its branch, the checks, the
+    annotations and logs of those that are open, and the comments goes to the clipboard, and nothing is sent to an agent. Other people and bots wrote those comments and logs, so read them before you
     hand them over; the text tells the agent to check each one too. Go to Work is there as well.
-    A button on each line opens it in the browser. Keys: ↑ ↓ move and page through a long comment, Space ticks, Enter opens and
-    shuts a conversation, → opens it, ← shuts it, Esc goes back to the list.
+    A button on each line opens it in the browser. Keys: ↑ ↓ move and page through a long comment or log, Space ticks, Enter opens and
+    shuts a conversation or a check, → opens it, ← shuts it, Esc goes back to the list.
   - Press a row to open it on GitHub. Right-click it or press … for Open on GitHub, those three, Copy Link,
     Copy Branch Name and Hide Until It Changes, which takes it off the list and the number until
     the pull request is updated, by a comment too. Hidden ones fold at the end of the list, with
@@ -1673,7 +1674,9 @@ no file is open.
     folders of those terminals and agents and the one the VCS widget follows. Go to Work runs it once
     more on the worktree's machine.
     Show What's Blocking, and Refresh there, sends one `gh api graphql` query as the account that opened the pull request: for its review
-    conversations with their comments and the checks of its last commit.
+    conversations with their comments and the checks of its last commit. Opening a failed check there sends two `gh api` GET requests as the same
+    account, one for its annotations and, for a check of GitHub Actions, one for its log, of which `tail` keeps the last 256 KB; nothing is read of a check you don't open.
+    An older `gh` that doesn't know `--allow-escape-sequences` is asked for the log once more without it.
     Opening a pull request, a conversation or a check runs `open` (macOS) or `xdg-open` (Linux).
   - The Agent popup runs Node.js with `sh -c` and `node -e`, the script passed as an argument
     (nothing is installed or left on disk), and only while the popup is open. `sh` first looks
@@ -1710,7 +1713,7 @@ no file is open.
   - `git push` when you press Push, Force Push or Push Tag.
   - `gh api` GET requests to GitHub for the Status bar's Pull request item (above); it writes
     nothing to GitHub. Pressing the item opens the pull request's page in your browser.
-  - `gh api graphql` queries to GitHub for the PR button and its popup (above), which only read.
+  - `gh api graphql` queries to GitHub for the PR button and its popup, and `gh api` GET requests for a failed check you open there (above), which only read.
   - The editor pane opens no connection of its own. A file on another machine is read and
     written through Herdr's connection to that machine. A web or mail link you click in a
     document is handed to the system: `open` on macOS, `xdg-open` on Linux, the window's own
@@ -2034,7 +2037,8 @@ no file is open.
   each and 100 reviewers of a request.
 - **Show What's Blocking reads at most 100 conversations, 50 comments in each and 100 checks** of a pull request. Past that, a line
   there opens the rest on GitHub. It shows comments as plain text, without pictures or formatting, and not the words of a review
-  that requested changes, nor a check's log.
+  that requested changes. Of a failed check it shows up to 100 annotations and, only for GitHub Actions, the last 100 lines of the log up to its last error, found in the log's last
+  256 KB, each line cut at 300 letters. The whole log is on GitHub.
 - **The PR popup finds a pull request's worktree only in a repository a space's terminal or an agent is in or
   the VCS widget follows**, and by the branch's own name: a local branch under another name isn't found. On a Windows machine none
   is, as the folders are read through `sh`.

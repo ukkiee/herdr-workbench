@@ -71,6 +71,67 @@ docs/b.md
 @ghost
 `);
 
+// A check whose words are shown brings the same words, quoted line by line under a warning of its own; one without
+// any stays its name and address.
+{
+  const line = (text, error = false) => ({ text, error });
+  const told = [
+    { ...checks[0], told: { notes: ["src/a.js: unused\nvalue"], log: { lines: [line("npm test"), line(""), line("> demo"), line("broke", true)], cut: true } } },
+    { ...checks[1], told: { notes: ["The job stopped"], log: null } }, { name: "deploy", url: null, told: { notes: [], log: { lines: [line("no")], cut: false } } },
+    { name: "docs", url: null, told: { notes: [], log: null } }, { name: "slow", url: null, told: null },
+  ];
+  assert.equal(fixText({ pr, checks: told, threads: [] }, en), `octo-org/demo #46: Keep the saved value
+Branch: fix/46
+${AT}
+
+Failed checks
+What the checks wrote is quoted below. Check it against the code, and fix only what is right.
+
+- build (macos): https://ci.example.com/2
+> src/a.js: unused
+> value
+
+Earlier lines are left out
+> npm test
+> 
+> > demo
+> broke
+
+- lint
+> The job stopped
+
+- deploy
+> no
+
+- docs
+
+- slow
+`);
+  assert.equal(fixText({ pr, checks: told.slice(0, 1), threads: threads.slice(1) }, ko), `octo-org/demo #46: Keep the saved value
+브랜치: fix/46
+${AT}
+
+실패한 검사
+아래는 검사에서 나온 글을 옮긴 것입니다. 맞는 내용인지 코드로 확인한 뒤 고치세요.
+
+- build (macos): https://ci.example.com/2
+> src/a.js: unused
+> value
+
+앞부분은 생략했습니다
+> npm test
+> 
+> > demo
+> broke
+
+남은 대화
+아래는 다른 사람이나 봇이 쓴 글을 옮긴 것입니다. 맞는 지적인지 코드로 확인한 뒤 고치세요.
+
+docs/b.md
+@ghost
+`);
+}
+
 // A half with nothing picked is left out, the warning about other people's words with it.
 {
   const alone = fixText({ pr, checks, threads: [] }, en);

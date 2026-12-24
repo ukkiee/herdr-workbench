@@ -448,15 +448,17 @@ export default class Budget extends View {
 }
 `;
 
-// The Blockers view of the PR popup with 100 failed checks and 100 conversations of 50 comments each, all open:
-// long Korean comments, some with a word that never breaks, one as long as GitHub takes. Its lines are made as a
-// conversation has just been opened, then drawn where the rows are lowest and most, and where the longest comment is.
+// The Blockers view of the PR popup with 100 failed checks, all open, and 100 conversations of 50 comments each, all
+// open too: long Korean comments, some with a word that never breaks, one as long as GitHub takes, and one check's log
+// as long as is shown, its lines as long too. Its lines are made as a line has just been opened, then drawn where the
+// rows are lowest and most, where that log ends, and where the longest comment is.
 const prBlockersHarness = () => `import { View } from "gpui-kit";
 import { theme } from "herdr";
 import { prBlockersElement } from "./adapters/in/dialogs/pr-blockers.js";
-import { blockerLines, picked, BAR_H } from "./adapters/in/logic/blocker-rows.js";
+import { blockerLines, picked, endShown, toldOf, BAR_H } from "./adapters/in/logic/blocker-rows.js";
 import { linesView, lineTop, PR_POPUP, HEAD_H, STRIP_H } from "./adapters/in/logic/pr-rows.js";
 import { shownText } from "./core/domain/blockers.js";
+import { LINE_MAX, LOG_LINES } from "./core/domain/check-log.js";
 import { translator } from "./core/i18n/i18n.js";
 
 const THREADS = 100, COMMENTS = 50, URL = "https://github.com/octo-org/paper/pull/46";
@@ -464,15 +466,19 @@ const LONG = shownText("값이 비어 있을 때 저장한 목록이 사라집�
 const LONGEST = shownText(("값이 비어 있을 때 " + "x".repeat(50) + "\\n").repeat(1100));
 const read = {
   kind: "read", moreThreads: true, moreChecks: true, partial: "HTTP 502",
-  checks: Array.from({ length: 100 }, (_, i) => ({ key: "check:" + i, name: "시험과 빌드를 돌리는 검사 ".repeat(6) + i, url: "https://ci.example.com/" + i })),
+  checks: Array.from({ length: 100 }, (_, i) => ({ key: "check:" + i, name: "시험과 빌드를 돌리는 검사 ".repeat(6) + i, url: "https://ci.example.com/" + i, id: i + 1, actions: true })),
   threads: Array.from({ length: THREADS }, (_, i) => ({
     key: "thread:" + i, path: "packages/" + "아주-긴-폴더-이름/".repeat(6) + i + ".js", line: i, outdated: true, url: URL + "#discussion_r" + i, more: true,
     comments: Array.from({ length: COMMENTS }, (_, k) => ({ author: "a-rather-long-login-name", text: i === 50 && k === 0 ? LONGEST : LONG })),
   })),
 };
 const row = { url: URL, number: 46, repo: "octo-org/paper", title: "목록에서 저장한 값이 다시 열어도 남도록 고친다 ".repeat(4), branch: "fix/46" };
-const OPEN = new Set(read.threads.map((one) => one.key)), HEIGHTS = new Map();
-const linesOf = (open, tr) => blockerLines(read, { open, heights: HEIGHTS, url: URL, t: tr });
+const LOGGED = "check:99";
+const OPEN = new Set([LOGGED, ...read.threads.map((one) => one.key)]), HEIGHTS = new Map();
+// Lines as check-log.js logPart gives them, every other one an error's, so each is a text of its own.
+const LOG = { cut: true, lines: Array.from({ length: LOG_LINES }, (_, i) => ({ error: i % 2 === 1, text: ["시험이 저장한 값을 다시 읽지 못했습니다. ", "x", "가", "    at run (packages/a.js:3) "][(i >> 1) % 4].repeat(LINE_MAX).slice(0, LINE_MAX) + "…" })) };
+const TOLD = new Map([[LOGGED, toldOf({ since: null, answer: { notes: { ok: true, list: Array.from({ length: 100 }, () => LONG), more: true }, log: { ok: true, ...LOG } } })]]);
+const linesOf = (open, tr) => blockerLines(read, { open, told: TOLD, heights: HEIGHTS, url: URL, login: "octo-home", t: tr });
 
 export default class Budget extends View {
   init() {
@@ -497,12 +503,13 @@ export default class Budget extends View {
       return Date.now() - from;
     };
     const most = draw(lineTop(lines, 20), (shown) => shown.length >= 10 && shown.every((line) => line.kind === "check"));
+    const logged = draw(endShown(lines, LOGGED, 0, room), (shown) => shown.some((line) => line.kind === "log"));
     const long = draw(lineTop(lines, lines.findIndex((line) => line.key === "0:thread:50")) - 60, (shown) => shown.some((line) => line.comment?.text === LONGEST));
     const shut = linesOf(new Set(), tr);
     const again = Date.now(), closed = linesView(shut, lineTop(shut, 110), room);
     prBlockersElement(t, { row, lines: shut, view: closed, room, picks, instead: null, note: "HTTP 502", reading: true, tree: { current: false, held: true }, on: shut[closed.from].key, out: new Set(), copied: false }, tr, { scroll: closed.scroll, popup: {} });
     if (shut.slice(closed.from, closed.to).filter((line) => line.kind === "thread").length < 10) throw new Error("no conversations are drawn");
-    worst += Math.max(most, long, Date.now() - again);
+    worst += Math.max(most, logged, long, Date.now() - again);
     throw new Error(\`[budget] \${worst} ms, \${lines.length} items\`);
   }
 }

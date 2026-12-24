@@ -120,6 +120,17 @@ async function exec(command, args, options = {}) {
     await gh.holdBlockers?.(number);
     return answer.code ? answer : { code: 0, stdout: JSON.stringify({ data: { repository: { pullRequest: answer } } }), stderr: "" };
   }
+  // One failed check's annotations or its log, by its number. A log comes after an empty line, as the end of a longer
+  // answer would without one (github.js gh's tail).
+  const path = rest.find((one) => one.startsWith("repos/"));
+  if (path) {
+    const isLog = path.endsWith("/logs"), id = Number(/\/(\d+)\//.exec(path)[1]), answer = gh.checks[id]?.[isLog ? "log" : "notes"] ?? (isLog ? "" : []);
+    gh.checksAsked.push([login, path]);
+    gh.checksGoing++;
+    gh.checksMost = Math.max(gh.checksMost, gh.checksGoing);
+    try { await gh.holdChecks?.(id, isLog); } finally { gh.checksGoing--; }
+    return answer.code ? answer : { code: 0, stdout: isLog ? `\n${answer}` : JSON.stringify(answer), stderr: "" };
+  }
   const query = rest.at(-1), lists = gh.accounts[login], names = ["mine", "direct", "assigned", "requested", "reviewed"].filter((name) => query.includes(`${name}: search`));
   gh.asked.push([login, names.length]);
   // Answers later, or never, when a check holds it; what it answers is decided now.
@@ -140,7 +151,7 @@ let listings = 0; // how often terminals() or agents() was read
 let SETTINGS = {};
 // What the settings file's next reads and writes do first: a check makes them fail or wait.
 let reading = () => {}, writing = () => {};
-const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, teams: {}, asked: [], hold: null, blockers: {}, blockersAsked: [], holdBlockers: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
+const reset = () => { gh = { missing: false, accounts: { "octo-home": HOME, "octo-work": WORK }, teams: {}, asked: [], hold: null, blockers: {}, blockersAsked: [], holdBlockers: null, checks: {}, checksAsked: [], checksGoing: 0, checksMost: 0, holdChecks: null }; SETTINGS = {}; reading = writing = () => {}; herdrNow = EMPTY; shell = async () => {}; asked = []; shells = 0; };
 reset();
 let overlays = [], closed = [], resized = [], noted = [], refused = null;
 let busyAt = null; // the root of the repository another copy's git write runs in
@@ -1633,7 +1644,7 @@ async function openedWork(folders, front, ...nodes) {
 
 // ---- the Blockers view
 
-const { prBlockers } = await import("../shared/pr-state.js");
+const { prBlockers, prCheck } = await import("../shared/pr-state.js");
 const BAD_SIGN_IN = { code: 1, stdout: '{"message":"Bad credentials","status":"401"}', stderr: "gh: Bad credentials (HTTP 401)\n" };
 const FAILED_CHECKS = { commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } };
 const openThreads = (n) => ({ reviewThreads: { totalCount: n, nodes: Array.from({ length: n }, () => ({ isResolved: false })) } });
@@ -1914,8 +1925,10 @@ https://github.com/octo-org/shop/pull/1#discussion_r1
   key("down"); assert.equal(on(), 0);
   key("space"); assert.equal(count(), "2");
   key("space"); assert.equal(count(), "3");
-  key("enter"); key("right");
-  assert.deepEqual([on(), said(), closed], [0, 0, []], "a check has nothing to open");
+  key("enter"); assert.equal(count(), "2", "with nothing to open, Enter ticks as well");
+  key("enter"); assert.equal(count(), "3");
+  key("right");
+  assert.deepEqual([on(), said(), count(), closed], [0, 0, "3", []]);
   key("down"); key("space"); assert.deepEqual([on(), count()], [1, "2"]);
   key("right"); assert.equal(said(), 2);
   key("right"); assert.equal(said(), 2);
@@ -1927,6 +1940,262 @@ https://github.com/octo-org/shop/pull/1#discussion_r1
   key("up"); key("up"); assert.equal(on(), 0);
   key("left");
   assert.equal(popup.blockers, null);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// ---- a failed check opened
+
+// A check run as the read of what blocks gives it: slug, the app that made it.
+const runOf = (name, databaseId, slug = "github-actions") => ({ ...badRun(name), databaseId, checkSuite: { app: { slug } } });
+const failedStatus = (context) => ({ __typename: "StatusContext", context, state: "FAILURE", targetUrl: null });
+const noteOf = (message, path = ".github") => ({ annotation_level: "failure", path, message });
+const logOf = (...lines) => lines.map((line) => `2026-05-20T01:02:03.1234567Z ${line}\n`).join("");
+const steps = (n) => Array.from({ length: n }, (_, i) => `step ${i + 1}`);
+const EXIT = "Process completed with exit code 1.";
+const LOGS = (n) => `repos/octo-org/shop/actions/jobs/${n}/logs`, NOTES = (n) => `repos/octo-org/shop/check-runs/${n}/annotations?per_page=100`;
+const GONE = { code: 1, stdout: "<Error><Code>BlobNotFound</Code></Error>", stderr: "gh: HTTP 404\n" };
+const DOWN = { code: 1, stdout: "", stderr: "! This token will expire on 2026-06-01\ngh: HTTP 502\n" };
+// What the view shows of the checks opened: every annotation, everything else said, and every log's texts.
+const wordsOf = (popup, h) => {
+  const root = popup.render(h.cx), all = (id) => find(root, id).map(textOf);
+  return { notes: all("pr-note-"), said: all("pr-status-"), text: all("pr-log-text"), error: all("pr-log-error"), cut: all("pr-log-cut").length };
+};
+const NOTHING = { notes: [], said: [], text: [], error: [], cut: 0 };
+// openedBlockers, with what the timer and the button's copy do after one another until nothing is left to do.
+async function openedChecks(prs, runs, { checks = {}, threads = [], ...more } = {}) {
+  gh.checks = checks;
+  const all = await openedBlockers(prs, { 1: blocked(threads, runs) }, more), { popup, ph, parts } = all;
+  const settle = async () => { for (let i = 0; i < 4; i++) await all.answer(); };
+  await settle();
+  const unfold = async (i) => { press(parts().lines[i], ph); await settle(); };
+  return { ...all, settle, unfold, words: () => wordsOf(popup, ph), logs: () => gh.checksAsked.map(([, path]) => path).filter((path) => path.endsWith("/logs")) };
+}
+
+// Opened, a check says why it failed: its annotations, then the end of its log, whose last line, the error, is in
+// view. Read only then, once, as the account of the pull request; the copy holds the same words while it is open.
+{
+  const { popup, ph, parts, unfold, words, settle, key } = await openedChecks(turnPrs(1, 1, FAILED_CHECKS), [runOf("build", 7001), runOf("lint", 7002)], { checks: {
+    7001: { notes: [noteOf(EXIT), noteOf("unused\u200b value", "src/a.js")], log: logOf(...steps(150), "\u001b[31mred\u001b[0m\u202e", `##[error]${EXIT}`, "Post job cleanup.") },
+    7002: { log: logOf("shut") },
+  } });
+  assert.deepEqual([gh.checksAsked, words(), find(parts().root, "pr-fold-").length], [[], NOTHING, 2]);
+  press(parts().lines[0], ph);
+  assert.deepEqual(words(), { ...NOTHING, said: ["Reading why it failed…"] });
+  // Not read yet, the copy has what is known.
+  press(parts().copy, ph);
+  assert.ok(ph.copied.pop().endsWith("Failed checks\n- build: https://ci.example.com/build\n- lint: https://ci.example.com/lint\n"));
+  await settle();
+  assert.deepEqual(gh.checksAsked, [["octo-home", NOTES(7001)], ["octo-home", LOGS(7001)]]);
+  const shown = [...steps(150).slice(52), "red"].join("\n");
+  assert.deepEqual(words(), { notes: [], said: [], text: [shown], error: [EXIT], cut: 1 }, "the annotation is over the view");
+  const { blockers } = popup, end = () => { const { lines } = blockers.look(), i = lines.findIndex((line) => line.kind === "log"); return lines.slice(0, i + 1).reduce((sum, line) => sum + line.height, 0); };
+  assert.equal(blockers.scroll, end() - 390, "the end of the log is at the view's end");
+  // Drawn, it turns out taller, and another time shorter than the view.
+  const size = (height) => { find(popup.render(ph.cx), "pr-log-").find((node) => node.calls.on_size_change).calls.on_size_change[0]({ width: 558, height }, ph.cx); popup.render(ph.cx); };
+  size(3000);
+  assert.equal(blockers.scroll, end() - 390);
+  size(100);
+  assert.equal(blockers.scroll, 0, "all of it fits under its line");
+  size(3000);
+  // Moved by the person, it stays where they put it.
+  blockers.scrollTo(0, ph.cx);
+  assert.deepEqual(words().notes, ["src/a.js: unused value"]);
+  blockers.scrollTo(500, ph.cx);
+  size(3200);
+  assert.ok(blockers.scroll < end() - 390, String(blockers.scroll));
+
+  press(parts().copy, ph);
+  const said = (lines) => lines.map((line) => `> ${line}`).join("\n");
+  assert.equal(ph.copied.pop(), `octo-org/shop #1: octo-org/shop change 1
+Branch: fix/1
+https://github.com/octo-org/shop/pull/1
+
+Failed checks
+What the checks wrote is quoted below. Check it against the code, and fix only what is right.
+
+- build: https://ci.example.com/build
+> src/a.js: unused value
+
+Earlier lines are left out
+${said(shown.split("\n"))}
+> ${EXIT}
+
+- lint: https://ci.example.com/lint
+`);
+  // Shut and opened again, or refreshed, it isn't read again; shut, its log isn't copied.
+  blockers.scrollTo(0, ph.cx);
+  await unfold(0);
+  assert.deepEqual(words(), NOTHING);
+  press(parts().copy, ph);
+  assert.equal(ph.copied.pop().includes("step"), false);
+  await unfold(0);
+  press(find(popup.render(ph.cx), "pr-refresh")[0], ph);
+  assert.equal(prCheck(7001).since, null);
+  await settle();
+  assert.deepEqual([gh.checksAsked.length, gh.blockersAsked.length, words().error], [2, 2, [EXIT]]);
+  // Not picked, it isn't copied though it is open.
+  blockers.scrollTo(0, ph.cx);
+  press(parts().picks[0], ph);
+  press(parts().copy, ph);
+  assert.equal(ph.copied.pop().includes("step"), false);
+
+  // The keyboard: its line is out of view over the log's end. Enter shuts it all the same, ← too, ↑ reads upward.
+  blockers.scrollTo(end() - 390, ph.cx);
+  assert.equal(parts().on, -1);
+  key("enter");
+  assert.deepEqual([words(), parts().on], [NOTHING, 0]);
+  key("right");
+  assert.deepEqual([words().error, blockers.scroll], [[EXIT], end() - 390]);
+  key("right");
+  assert.deepEqual([words().error.length, blockers.scroll], [1, end() - 390], "open already");
+  key("up");
+  assert.ok(blockers.scroll < end() - 390 && blockers.scroll > end() - 2 * 390);
+  key("left");
+  assert.deepEqual([words(), popup.blockers === blockers], [NOTHING, true]);
+  key("space"); key("space"); key("enter");
+  assert.equal(words().error.length, 1);
+  popup.close();
+  await soon();
+  assert.equal(prBlockers(), null);
+  reset();
+}
+
+// The only failed check, with nothing else that blocks, is open from the start; in Korean.
+{
+  gh.blockers = { 1: blocked([], [runOf("build", 7001)]) };
+  gh.checks = { 7001: { notes: [noteOf(EXIT)], log: logOf("npm test", "##[error]값이 다릅니다", "Post job cleanup.") } };
+  gh.accounts = only(...turnPrs(1, 1, FAILED_CHECKS));
+  const { block, h, start } = await openButton("ko");
+  await start();
+  buttonOf(block, h).calls.on_left(PRESS, h.cx);
+  await h.settle();
+  const { popup, h: ph } = openPopup(overlays[0], "ko");
+  pickItem(popup, ph, 0, "막힌 이유 보기");
+  for (let i = 0; i < 4; i++) { await deliver(block, h); await ph.ring(); }
+  assert.deepEqual(wordsOf(popup, ph), { ...NOTHING, text: ["npm test"], error: ["값이 다릅니다"] });
+  press(partsOf(popup, ph).copy, ph);
+  assert.equal(ph.copied.pop(), `octo-org/shop #1: octo-org/shop change 1
+브랜치: fix/1
+https://github.com/octo-org/shop/pull/1
+
+실패한 검사
+아래는 검사에서 나온 글을 옮긴 것입니다. 맞는 내용인지 코드로 확인한 뒤 고치세요.
+
+- build: https://ci.example.com/build
+> npm test
+> 값이 다릅니다
+`);
+  popup.close();
+  await soon();
+  reset();
+  // Not beside a conversation.
+  const two = await openedChecks(turnPrs(1, 1, FAILED_CHECKS), [runOf("build", 7001)], { threads: [talk(1)] });
+  assert.deepEqual([gh.checksAsked, two.parts().said], [[], ["point 1"]]);
+  two.popup.close();
+  await soon();
+  reset();
+}
+
+// Without a log: the annotations alone, or where to look. A commit status has nothing to open, so a press ticks it.
+{
+  const { popup, ph, parts, unfold, words, logs } = await openedChecks(turnPrs(1, 1, FAILED_CHECKS), [runOf("queued", 7001), runOf("cover", 7002, "coverage-app"), runOf("quiet", 7003, "coverage-app"), failedStatus("deploy"), runOf("blank", 7004)], { checks: {
+    7001: { notes: [noteOf("The job was not acquired by a runner"), noteOf(EXIT)], log: GONE }, 7002: { notes: [noteOf("Coverage fell")] }, 7004: { notes: [], log: GONE },
+  } });
+  assert.equal(find(parts().root, "pr-fold-").length, 4);
+  press(parts().lines[3], ph);
+  assert.deepEqual([textOf(parts().copy), gh.checksAsked], ["Copy What to Fix 4", []]);
+  await unfold(0);
+  assert.deepEqual(words(), { ...NOTHING, notes: ["The job was not acquired by a runner", EXIT], said: ["This check has no log"] });
+  await unfold(0); await unfold(1);
+  assert.deepEqual(words(), { ...NOTHING, notes: ["Coverage fell"] });
+  await unfold(1); await unfold(2);
+  assert.deepEqual(words(), { ...NOTHING, said: ["See on GitHub why it failed"] });
+  await unfold(2); await unfold(4);
+  assert.deepEqual(words(), { ...NOTHING, said: ["This check has no log", "See on GitHub why it failed"] });
+  assert.deepEqual(logs(), [LOGS(7001), LOGS(7004)]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Not read: why, and read again when it is opened again or by Refresh, but not by itself. What one of the two said stays
+// and isn't asked for again.
+{
+  const { popup, unfold, words, settle, refresh } = await openedChecks(turnPrs(1, 1, FAILED_CHECKS), [runOf("build", 7001), runOf("lint", 7002)], { checks: { 7001: { notes: DOWN, log: DOWN }, 7002: { notes: BAD_SIGN_IN, log: BAD_SIGN_IN } } });
+  await unfold(0);
+  assert.deepEqual(words(), { ...NOTHING, said: ["Couldn't read what blocks it: gh: HTTP 502"] });
+  await settle();
+  assert.equal(gh.checksAsked.length, 2);
+  await unfold(0);
+  gh.checks[7001] = { notes: [noteOf("why")], log: DOWN };
+  await unfold(0);
+  assert.deepEqual([words(), gh.checksAsked.length], [{ ...NOTHING, notes: ["why"], said: ["Couldn't read the log: gh: HTTP 502"] }, 4]);
+  gh.checks[7001] = { notes: DOWN, log: logOf("##[error]broke") };
+  let free;
+  gh.holdChecks = () => new Promise((done) => { free = done; });
+  await refresh();
+  assert.deepEqual(words(), { ...NOTHING, notes: ["why"], said: ["Reading why it failed…"] });
+  gh.holdChecks = null;
+  free();
+  await settle();
+  assert.deepEqual([words(), gh.checksAsked.slice(4)], [{ ...NOTHING, notes: ["why"], error: ["broke"] }, [["octo-home", LOGS(7001)]]]);
+  await unfold(0); await unfold(1);
+  assert.deepEqual(words().said, ["Check the sign-in of octo-home, then refresh: gh: Bad credentials (HTTP 401)"]);
+  gh.missing = true;
+  await refresh();
+  assert.deepEqual(words().said, [translator("en")("status.prNoGh")]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// Many opened one after another are read one at a time: each is two commands at most.
+{
+  const ids = [7001, 7002, 7003, 7004];
+  const { popup, ph, parts, settle, words } = await openedChecks(turnPrs(1, 1, FAILED_CHECKS), ids.map((id) => runOf(`c${id}`, id)), { checks: Object.fromEntries(ids.map((id) => [id, { log: logOf(`##[error]broke ${id}`) }])) });
+  gh.holdChecks = soon;
+  for (const i of ids.keys()) press(parts().lines[i], ph);
+  for (let i = 0; i < 6; i++) await settle();
+  popup.blockers.scrollTo(0, ph.cx);
+  assert.deepEqual([gh.checksAsked.length, gh.checksMost, words().error.length], [8, 2, 4]);
+  popup.close();
+  await soon();
+  reset();
+}
+
+// A late answer changes nothing: not of a check that ran again since, whose own is read while it stands open, nor of
+// another pull request's, nor of an earlier look at this one.
+{
+  const holds = [];
+  const { popup, ph, unfold, words, settle, refresh, key } = await openedChecks(turnPrs(1, 2, FAILED_CHECKS), [runOf("build", 7001), runOf("lint", 7002)], { checks: {
+    7001: { log: logOf("##[error]first run") }, 7003: { log: logOf("##[error]second run") }, 8001: { log: logOf("##[error]another") },
+  } });
+  const hold = () => { gh.holdChecks = () => new Promise((done) => holds.push(done)); }, free = async () => { gh.holdChecks = null; for (const done of holds.splice(0)) done(); await settle(); };
+  hold();
+  await unfold(0);
+  gh.blockers = { 1: blocked([], [runOf("build", 7003), runOf("lint", 7002)]), 2: blocked([], [runOf("build", 8001), runOf("lint", 8002)]) };
+  await refresh();
+  assert.deepEqual(words().said, ["Reading why it failed…"]);
+  await free();
+  assert.deepEqual([words().error, words().said, prCheck(7001)], [["second run"], [], null]);
+
+  key("left"); hold();
+  gh.checks[7002] = { log: logOf("##[error]lint broke") };
+  await unfold(1);
+  key("escape");
+  pickItem(popup, ph, 1, "Show What's Blocking");
+  await settle();
+  gh.holdChecks = null;
+  await unfold(0);
+  assert.deepEqual(words().error, ["another"]);
+  await free();
+  assert.deepEqual([words().error, prCheck(7002)], [["another"], null]);
+  key("escape");
+  pickItem(popup, ph, 0, "Show What's Blocking");
+  await settle();
+  assert.deepEqual([words(), prCheck(7003)], [NOTHING, null], "leaving lets go of all of it");
   popup.close();
   await soon();
   reset();
