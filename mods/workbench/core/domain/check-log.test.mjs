@@ -31,6 +31,11 @@ const errors = (part) => part.lines.filter((line) => line.error).map((line) => l
   const said = logPart(log('echo "##[error]no"', "##[error]yes", 'grep "##[error]" log', "end"));
   assert.deepEqual([texts(said).at(-1), errors(said)], ["yes", ["yes"]]);
 
+  // The runner's notes of where a step's part starts and ends aren't lines of the log.
+  const noted = logPart(log("a", "##[start-action display=Run tests [fast];id=__run_2]", ...many(98), "##[end-action id=__run_2;outcome=failure;conclusion=failure;duration_ms=12]", "##[error]broke", "end"));
+  assert.deepEqual([noted.lines.length, texts(noted)[0], texts(noted)[1], texts(noted).at(-2), noted.cut], [100, "a", "step 1", "step 98", false]);
+  assert.deepEqual(texts(logPart(log("see ##[start-action x]", "end"))), ["see ##[start-action x]", "end"]);
+
   assert.deepEqual([logPart(""), logPart("\n\n")], [{ lines: [], cut: false }, { lines: [], cut: false }]);
 }
 

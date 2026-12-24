@@ -362,7 +362,7 @@ button while it is open only closes it), `popover` background, 12.8px text:
   - An open check has under it, from 48px in: its annotations, those of failures first, each after its file's path when it is of one (one that says only
     `Process completed with exit code <n>.` is left out beside a log), then what else there is to say, then the end of its log in a 1px `border` frame, in the terminal's
     font at 11.5px on 16px lines. The log is the 100 lines that end with its last `##[error]` line, or its last 100 without one, under `Earlier lines are left out` in
-    `muted` when it has more. The time before each line, the terminal's colors, `##[error]`, `##[group]` and the like and what draws nothing are taken out, a line
+    `muted` when it has more. The time before each line, the terminal's colors, `##[error]`, `##[group]` and the like and what draws nothing are taken out, the runner's `##[start-action …]` and `##[end-action …]` lines whole, a line
     is cut at 300 letters with …, and an error's line is `ansi1`. What else: `Reading why it failed…` with the loading arc; `This check has no log`;
     `See on GitHub why it failed` with no annotation and no log; `GitHub has more annotations of this check` past 100; or, in `ansi3`, `Couldn't read the log: <reason>`,
     `Couldn't read the annotations: <reason>`, or one line for both when they failed alike.

@@ -18,10 +18,13 @@ const ERROR = "##[error]", MARK = /^##\[[a-z-]+\]/;
 // A terminal's escape sequences: colors and the like, titles and links, and the short ones.
 // oxlint-disable-next-line no-control-regex -- the escape character is what they start with
 const ESCAPES = /\u001b(?:\[[0-?]*[ -/]*(?:[@-~]|$)|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[ -/]*[0-~])/g;
+// The runner's notes of where one action's part of a step starts and ends: they have no words for people.
+const NOTED = /^##\[(?:start|end)-action /;
 const TAB = "    ";
 
 const unstamped = (line) => line.slice(STAMP.exec(line)[0].length);
 const bareOf = (rest) => rest.slice(0, RAW_MAX).replace(ESCAPES, "");
+const isNote = (line) => line.includes("-action ") && NOTED.test(bareOf(unstamped(line)));
 const isError = (line) => line.includes(ERROR) && bareOf(unstamped(line)).startsWith(ERROR);
 
 function shownLogLine(line) {
@@ -38,7 +41,7 @@ function shownLogLine(line) {
 //   a letter: that line is left out. cut: the log has lines before these.
 export function logPart(text, clipped = false) {
   const start = clipped ? text.indexOf("\n") + 1 || text.length : 0;
-  const lines = text.slice(start).split("\n");
+  const lines = text.slice(start).split("\n").filter((line) => !isNote(line));
   while (lines.length && !unstamped(lines.at(-1)).trim()) lines.pop();
   let last = lines.length - 1;
   while (last >= 0 && !isError(lines[last])) last--;
