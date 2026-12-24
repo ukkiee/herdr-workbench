@@ -30,6 +30,7 @@ import { buildRows, folderKeys, parentIndex } from "../../../core/domain/tree.js
 import { combineChanges, newestChange } from "../logic/log-select.js";
 import { oneAtATime } from "../logic/one-at-a-time.js";
 import { openDiff } from "../tabs/view-diff.js";
+import { openedFrom, movedRow } from "../logic/diff-nav.js";
 import { openBranchNew } from "../dialogs/view-branch-new.js";
 import { tip, ROW, ICON, icon, uiGlyph, fileGlyph, folderGlyph, darkLook, row, toolbar, spacer, iconButton, notice, skeleton, skeletonSize, broadcast, openMenu, WindowedList, runningText, workName, sentence } from "../shared/ui.js";
 import { formatDateTime } from "../../../core/i18n/i18n.js";
@@ -462,9 +463,9 @@ export default class LogDetails {
     if (this.text && this.textLang !== this.host.lang) this.describe();
   }
 
-  build() {
-    this.rows = buildRows(this.info?.files ?? [], { grouped: this.options.groupByDirectory, compact: true, collapsed: this.collapsed });
-  }
+  // The rows as the tree draws them, or with nothing folded.
+  rowsOf(collapsed) { return buildRows(this.info?.files ?? [], { grouped: this.options.groupByDirectory, compact: true, collapsed }); }
+  build() { this.rows = this.rowsOf(this.collapsed); }
 
   describe() {
     const c = this.commit, info = this.info?.ok ? this.info : null;
@@ -518,9 +519,24 @@ export default class LogDetails {
   showDiff(m, { tab = false } = {}) {
     const repo = this.host.repo;
     if (!repo || !this.info?.ok || !m || m.folder) return false;
-    const change = m.item.own ?? m.item;
-    openDiff({ root: repo.root, on: repo.on, path: m.path, commit: m.item.commit ?? this.info.hash, status: change.status, oldPath: change.from ?? null }, { tab });
+    const file = (m) => {
+      const change = m.item.own ?? m.item;
+      return { root: repo.root, on: repo.on, path: m.path, commit: this.commitOf(m), status: change.status, oldPath: change.from ?? null };
+    };
+    // A tab shows one file: no list to go through.
+    openDiff(file(m), { tab, files: tab ? null : openedFrom(this.rowsOf(new Set()), (one) => one.key === m.key, file, this.host.bus.id) });
     return true;
+  }
+
+  // The commit a file row is compared in: with several picked, the newest that changed it.
+  commitOf(m) { return m.item.commit ?? this.info?.hash ?? null; }
+
+  // The Diff popup opened from this tree went to another of its files (view-log.js event).
+  followDiff(e) {
+    const at = movedRow(this.rows, e, (m) => this.commitOf(m) === e.commit);
+    if (at < 0) return;
+    this.cursor = this.rows[at].key;
+    this.list.reveal(at, this.rows.length);
   }
 
   // A double click or Enter: a folder folds, a file opens its diff.

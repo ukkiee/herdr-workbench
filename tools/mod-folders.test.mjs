@@ -49,7 +49,7 @@ const tests = scripts.filter(isTest);
 // The screens' tests named for what they check across several modules, not for one module.
 const UNPAIRED_TESTS = new Set([
   "core/app/git-operation-rebase.test.mjs", "core/app/git-operation-merge.test.mjs", "core/app/git-operation-pick.test.mjs",
-  "core/app/git-rewrite-fixup.test.mjs", "adapters/in/tabs/console-view.test.mjs", "adapters/in/tabs/diff-nav-scene.test.mjs",  "adapters/in/panels/commit-move.test.mjs",
+  "core/app/git-rewrite-fixup.test.mjs", "adapters/in/tabs/console-view.test.mjs", "adapters/in/tabs/diff-nav-scene.test.mjs", "adapters/in/tabs/diff-list-scene.test.mjs",  "adapters/in/panels/commit-move.test.mjs",
   "adapters/in/panels/log-wait.test.mjs", "adapters/in/panels/vcs-widget-start.test.mjs", "adapters/in/panels/commit-press.test.mjs",
   "adapters/in/panels/status-bar-scene.test.mjs", "adapters/in/dialogs/system-popup-scene.test.mjs", "adapters/in/dialogs/agent-popup-scene.test.mjs",
   "adapters/in/dialogs/status-settings-scene.test.mjs", "adapters/in/dialogs/pr-popup-scene.test.mjs", "adapters/in/dialogs/worktree-pr-scene.test.mjs",

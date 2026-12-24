@@ -10,7 +10,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, theme } from "herdr";
-import { tip, ICON, fileGlyph, folderGlyph, darkLook, row, toolbar, spacer, iconButton, notice, skeleton, skeletonSize, errorStrip, WindowedList, panelFrame, readFailure, shownOnce, reworded } from "../shared/ui.js";
+import { tip, ICON, fileGlyph, folderGlyph, darkLook, row, toolbar, spacer, iconButton, notice, skeleton, skeletonSize, errorStrip, WindowedList, panelFrame, readFailure, shownOnce, reworded, movedHere } from "../shared/ui.js";
 import { makeGit } from "../../out/git.js";
 import { readTurns, pageAt } from "../logic/read-turns.js";
 import { readCommit } from "../../../core/app/git-show.js";
@@ -18,6 +18,7 @@ import { readUpdate } from "../../../core/app/git-remote.js";
 import { buildRows } from "../../../core/domain/tree.js";
 import { formatDateTime } from "../../../core/i18n/i18n.js";
 import { openDiff } from "./view-diff.js";
+import { openedFrom, movedRow } from "../logic/diff-nav.js";
 import { openSpaceTab } from "../shared/space-tabs.js";
 import { en, ko } from "../../../core/i18n/messages-remote.js";
 
@@ -87,6 +88,8 @@ export default class UpdateInfoTab {
     });
   }
 
+  event(e) { if (movedHere(this, e)) this.followDiff(e); }
+
   pick(hash, cx) {
     this.picked = hash;
     const turn = ++this.turn;
@@ -104,7 +107,16 @@ export default class UpdateInfoTab {
 
   openFile(m) {
     if (!m || m.folder || !this.info?.ok) return;
-    openDiff({ root: this.repo.root, on: this.repo.on, path: m.path, commit: this.info.hash, status: m.item.status, oldPath: m.item.from ?? null });
+    const file = (m) => ({ root: this.repo.root, on: this.repo.on, path: m.path, commit: this.info.hash, status: m.item.status, oldPath: m.item.from ?? null });
+    openDiff(file(m), { files: openedFrom(this.rows, (one) => one === m, file, this.bus.id) });
+  }
+
+  // The Diff popup opened from this commit's files went to another of them.
+  followDiff(e) {
+    const at = this.info?.hash === e.commit ? movedRow(this.rows, e) : -1;
+    if (at < 0) return;
+    this.cursor = this.rows[at].key;
+    this.fileList.reveal(at, this.rows.length);
   }
 
   // ---- drawing

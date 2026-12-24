@@ -36,7 +36,7 @@ import { readGitDir, stateChanged } from "../../../core/app/git-log.js";
 import { readOperation } from "../../../core/app/git-operation.js";
 import { readLastCommit } from "../../../core/app/git-show.js";
 import { buildRows, checkState, toggleIncluded, keepIncluded, folderKeys, parentIndex } from "../../../core/domain/tree.js";
-import { tip, location, peeking, watchSettled, uiGlyph, ICON, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, spacer, iconButton, checkbox, row, notice, skeleton, skeletonSize, faded, notRepository, errorStrip, noteBar, WindowedList, logPanelShown, toggleLogPanel, gitButtonPlaced, openMenu, openDialog, takeWrite, releaseWrite, writeBlock, writeName, readBlocked, copyId, progressBar, activeSpaceId, failure, readFailure, reworded } from "../shared/ui.js";
+import { tip, location, peeking, watchSettled, uiGlyph, ICON, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, spacer, iconButton, checkbox, row, notice, skeleton, skeletonSize, faded, notRepository, errorStrip, noteBar, WindowedList, logPanelShown, toggleLogPanel, gitButtonPlaced, openMenu, openDialog, takeWrite, releaseWrite, writeBlock, writeName, readBlocked, copyId, progressBar, activeSpaceId, failure, readFailure, reworded, movedHere } from "../shared/ui.js";
 import { sameRepo } from "../../out/lock.js";
 import CommitForm from "./commit-form.js";
 import { openRollback, serveRollback } from "../dialogs/view-rollback.js";
@@ -44,6 +44,7 @@ import { openRestore, serveRestore } from "../dialogs/view-restore.js";
 import { servePush } from "../dialogs/view-push.js";
 import { serveAction } from "../shared/serve-actions.js";
 import { openDiff } from "../tabs/view-diff.js";
+import { openedFrom } from "../logic/diff-nav.js";
 import StashTab from "./commit-stash-tab.js";
 import { settleSmartMark } from "../dialogs/view-smart.js";
 
@@ -629,8 +630,24 @@ export default class CommitView {
     // A Last commit group file: that commit against its parent, as Commit details opens it.
     const last = r.group === "last" ? this.last : null;
     if (r.group === "last" && !last) return false;
-    openDiff({ root: this.repo.root, on: this.repo.on, path: r.item.path, commit: last?.hash ?? null, status: r.item.status, oldPath: last ? r.item.from ?? null : null });
+    // mark: the group, as one path can be in two (a file taken out of the index and still there).
+    const file = (r) => ({ root: this.repo.root, on: this.repo.on, path: r.item.path, commit: last?.hash ?? null, status: r.item.status, oldPath: last ? r.item.from ?? null : null, mark: r.group });
+    openDiff(file(r), { files: openedFrom(this.unfolded(Boolean(last)), (one) => one.id === r.id, file, this.bus.id) });
     return true;
+  }
+
+  // The file rows a Diff popup goes through, in the order the list draws them, a folded group's
+  // and folder's too: the Last commit group's own, or the working tree's, all of them.
+  unfolded(last) {
+    const items = (group) => ((group === "last") === last ? this.items(group) : []);
+    return panelRows({ items, closed: {}, collapsed: {}, paths: this.paths, grouped: this.grouped }).filter((r) => r.kind === "file");
+  }
+
+  // The Diff popup opened from this list went to another of its files. The checks and the folds
+  // stay: a row that isn't drawn leaves the selection where it was.
+  followDiff(e) {
+    if ((e.mark === "last" ? this.last?.hash ?? null : null) !== e.commit) return;
+    this.select(this.rows.findIndex((r) => r.kind === "file" && r.group === e.mark && r.item.path === e.path));
   }
 
   canRollback() { return Boolean(this.repo && this.changes.length && !this.writeBlock()); }
@@ -713,6 +730,7 @@ export default class CommitView {
     // cmd-k or another way of opening this panel in this window (ui.js openCommitPanel).
     if (e.type === "commit-focus" && e.space === activeSpaceId()) this.handle.focus();
     if (e.type === "changed" && (!e.root || e.root === this.repo?.root)) this.refresh(cx);
+    if (movedHere(this, e)) this.followDiff(e);
     // A push another copy ran for a Push dialog failed (view-push.js): its words go here too,
     // with the link to the console when that copy said the console has it.
     if (e.type === "push-failed" && e.from !== this.bus.id && sameRepo({ root: e.root, on: e.on ?? null }, this.repo)) this.writeFailed(failure(e.text, this.t, e.inConsole === true), cx);
