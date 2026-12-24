@@ -313,6 +313,12 @@ const noToken = () => {
   scenario({ api: { active: { "repos/": LIMITED } }, status: TWO });
   assert.deepEqual(await read(tracked), { kind: "failed", detail: "gh: API rate limit exceeded (HTTP 403)" });
   assert.equal(apiCalls().length, 1);
+  // gh's own notice comes before the reason; alone it is none.
+  const NOTICE = "! This token will expire on 2026-06-01 09:00:00 +0000 UTC\n";
+  for (const [stderr, detail] of [[NOTICE + LIMITED.stderr, "gh: API rate limit exceeded (HTTP 403)"], [NOTICE, "HTTP 403"]]) {
+    scenario({ api: { active: { "repos/": { ...LIMITED, stderr } } }, status: TWO });
+    assert.deepEqual(await read(tracked), { kind: "failed", detail });
+  }
   scenario({});
   const gone = await read(join(tmp, "no-such-folder"));
   assert.equal(gone.kind, "failed");
