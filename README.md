@@ -241,8 +241,10 @@ the first run of a version that keeps it has no note yet, so it copies the file 
 Nothing else carries over, but the install names what it drops: each node of the old file
 the new one doesn't have, with the mod in it, and each top-level key. That is what Herdr took
 out of `main` in the update, which needs nothing from you, or something it can't place: a row
-or column you added, a block inside one, or anything of another mod when `installed.json`
-can't be read. If another mod's install added it, run that install again.
+or column you added, a block inside one, or anything of another mod when `installed.json` is
+missing or isn't a JSON object. If another mod's install added it, run that install again. When
+that file or a mod's folder is there but can't be looked at, the install stops and leaves
+`workbench.json` as it is.
 
 If `workbench.json` isn't
 valid JSON, the install stops without touching it: fix it, or remove it to start again

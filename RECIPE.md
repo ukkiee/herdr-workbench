@@ -3985,9 +3985,11 @@ block that shows one and whose id the new layout lacks, under the node that held
 parent is gone stays out, and so does a row or column with what it holds. `isOther` is
 `install.mjs`'s `othersMod`: the mod's folder is in `mods/`, `installed.json`, where Herdr
 records the mods it ships, doesn't name it, and it is neither of the two mods here, by the names
-they are installed under, nor one they replace. Without a record it can read, no mod is: a block Herdr took out of `main` in an update
-must stay out. `node layout.mjs` itself keeps none. The lines say to run that mod's install again (naming the mods), and that
-what Herdr's `main` no longer has needs nothing. It writes with
+they are installed under, nor one they replace. With no record, or one that isn't a JSON object,
+no mod is: a block Herdr took out of `main` in an update must stay out. When the record or a
+mod's folder can't be looked at for another reason, the install stops with the layout as it was.
+`node layout.mjs` itself keeps none. The lines say to run that mod's install again (naming the
+mods), and that what Herdr's `main` no longer has needs nothing. It writes with
 `replaceFile(fs, file, text, pid, { path })`: the text goes to a hidden file beside the real
 file (links resolved), created exclusively, with only its owner able to read it, then takes
 the real file's permissions and is renamed over it, so a failed write leaves the old file

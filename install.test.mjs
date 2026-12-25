@@ -1233,6 +1233,36 @@ test("another mod that has this one's name keeps its parts, and this one's own o
   });
 });
 
+test("a mod folder or Herdr's record that can't be looked at stops the rebuild with the layout as it was", () => {
+  for (const [op, unreadable] of [["statSync", "mods/notifier"], ["readFileSync", "installed.json"]]) {
+    withSetup((paths) => {
+      put(`${paths.home}/installed.json`, JSON.stringify(HERDR_MODS));
+      put(`${paths.home}/mods/notifier/main.js`, "its mod\n");
+      runOk(paths);
+      const theirs = JSON.stringify(withOthers(readJSON(paths.layout)));
+      put(paths.layout, theirs);
+      const failing = { ...fs, [op]: (p, ...rest) => { if (String(p) === `${paths.home}/${unreadable}`) throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" }); return fs[op](p, ...rest); } };
+      const r = run(paths, fakeHerdr(paths.home).herdr, { useFs: failing });
+      assert.equal(r.code, 1, unreadable);
+      assert.match(r.err.join("\n"), /EIO: i\/o error\. The old file is unchanged\.$/m);
+      assert.equal(fs.readFileSync(paths.layout, "utf8"), theirs);
+    });
+  }
+});
+
+test("a toast that names no folder right in mods/ is no mod's", () => {
+  for (const toast of ["", ".", "..", "notifier/icons"]) {
+    withSetup((paths) => {
+      put(`${paths.home}/installed.json`, JSON.stringify(HERDR_MODS));
+      put(`${paths.home}/mods/notifier/icons/x.svg`, "<svg/>\n");
+      runOk(paths);
+      put(paths.layout, JSON.stringify({ ...readJSON(paths.layout), toast }));
+      assert.ok(runOk(paths).err.includes("  key toast"), toast);
+      assert.equal(readJSON(paths.layout).toast, undefined, toast);
+    });
+  }
+});
+
 test("without Herdr's record of its own mods nothing is kept, and what is dropped is named", () => {
   for (const record of [null, "not JSON", "[]"]) {
     withSetup((paths) => {

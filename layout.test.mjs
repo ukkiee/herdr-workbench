@@ -491,12 +491,14 @@ assert.equal(toMainGit({}).ok, false);
 {
   const other = (name) => name === "notes" || name === "notifier";
   const block = (id, mod) => ({ id, type: "block", content: { mod } });
+  // Herdr's floating blocks have no `type`.
+  const float = (id, mod) => ({ id, content: { mod }, edge: "left", align: "center" });
   const base = toMainGit(main()).layout, old = structuredClone(base);
   old.toast = "notifier";
   old.children.push(block("watch", "notifier"));
   find(old, "panel-body").children.splice(1, 0, block("notes", "notes"));
   find(old, "work-body").children.unshift(block("first", "notes"));
-  find(old, "sheet").floating = [block("pinned", "notes"), { id: "shell", type: "block", content: { tab: "active" } }];
+  find(old, "sheet").floating = [float("pinned", "notes"), { id: "shell", type: "block", content: { tab: "active" } }];
   find(old, "work").children.push({ id: "gone", type: "row", children: [block("inside", "notes")] }, block("herdrs", "files"), { type: "block", content: { mod: "notes" } });
   const before = JSON.stringify([base, old]);
   const kept = keepOthers(base, old, other);
@@ -511,13 +513,17 @@ assert.equal(toMainGit({}).ok, false);
   assert.deepEqual(dropped(kept, old), { nodes: [{ id: "shell" }, { id: "gone" }, { id: "inside", mod: "notes" }, { id: "herdrs", mod: "files" }], keys: [] });
   assert.deepEqual(keepOthers(kept, old, other), kept, "a node that is there isn't put in twice");
   // A kept block's own floating blocks go by the same rule, once each however often it is rebuilt.
-  old.children.at(-1).floating = [block("badge", "notes"), block("herdrs-2", "files")];
+  old.children.at(-1).floating = [float("badge", "notes"), float("herdrs-2", "files")];
   let again = old;
   for (let i = 0; i < 3; i++) {
     again = keepOthers(base, again, other);
-    assert.deepEqual(find(again, "watch").floating, [block("badge", "notes")]);
+    assert.deepEqual(find(again, "watch").floating, [float("badge", "notes")]);
   }
   delete old.children.at(-1).floating;
+  // Keys are compared on main's own root, wherever among its neighbors it is.
+  const ahead = structuredClone(base);
+  ahead.children.unshift({ id: "mine", type: "row", children: [] }, block("watch", "notifier"));
+  assert.deepEqual(dropped(keepOthers(base, ahead, other), ahead), { nodes: [{ id: "mine" }], keys: [] });
   assert.deepEqual(keepOthers(base, old, () => false), base);
   for (const none of [null, [], "x"]) assert.deepEqual(keepOthers(base, none, other), base);
 }

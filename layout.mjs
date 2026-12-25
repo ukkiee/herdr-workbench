@@ -267,14 +267,15 @@ export function keepOthers(layout, old, isOther) {
   const out = structuredClone(layout);
   if (typeof old?.toast === "string" && isOther(old.toast)) out.toast = old.toast;
   const there = new Map(nodes(out).filter((node) => typeof node.id === "string").map((node) => [node.id, node]));
-  const others = (node) => node?.type === "block" && typeof node.id === "string" && typeof node.content?.mod === "string" && isOther(node.content.mod);
+  // Herdr's floating blocks have no `type`: only among `children` does it tell a block from a row.
+  const others = (node, key) => (key === "floating" || node?.type === "block") && typeof node?.id === "string" && typeof node.content?.mod === "string" && isOther(node.content.mod);
   for (const parent of nodes(old)) {
     const target = there.get(parent.id);
     if (!target) continue;
     for (const key of CHILD_KEYS) {
       if (!Array.isArray(parent[key]) || (key === "children" && !Array.isArray(target.children))) continue;
       parent[key].forEach((node, i) => {
-        if (!others(node) || there.has(node.id)) return;
+        if (!others(node, key) || there.has(node.id)) return;
         // Without its own floating blocks: each comes to this same check when the walk reaches it.
         const { floating: _floating, ...own } = node;
         const block = structuredClone(own), list = (target[key] ??= []);
@@ -308,7 +309,11 @@ export function dropped(layout, old) {
   // Keys are compared on `main`'s root with the new root's keys back on it, so a key that
   // only moved between the two isn't counted.
   // Either may hold more nodes beside the bar, which count as nodes above.
-  const whole = (root) => { const inner = root.id === STATUS_ROOT_ID ? besideBar(root)[0] : null; return inner ? putBack(root, inner) : root; };
+  const whole = (root) => {
+    if (root.id !== STATUS_ROOT_ID) return root;
+    const beside = besideBar(root), inner = beside.find((node) => find(node, "work")) ?? beside[0];
+    return inner ? putBack(root, inner) : root;
+  };
   const now = whole(layout);
   const keys = Object.keys(whole(old)).filter((key) => !(key in now) && !OWN_KEYS.includes(key));
   return { nodes: gone, keys };
