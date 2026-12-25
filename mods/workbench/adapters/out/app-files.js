@@ -4,22 +4,28 @@
 //   console.jsonl   the Git console's records (git-console.js), at most 512 KiB
 //   settings.json   app-wide settings, one JSON object: other screens read and save
 //                   their keys with appSetting / saveAppSetting
+//   read-marks.json which of the uncommitted files a person has read (read-marks.js), for every
+//                   repository of every machine, at most MARKS_BYTES
 //   usage-index.json the agents' token sums by session and day, written only by the usage
 //                   index's node helper (usage-index.js), never by the mod
 // Several copies may write at once, so every write goes through git-console.js
 // updateText: writeTextFile only replaces what the copy read, and a refused write reads
 // again, merges and writes again (three tries). A value kept per repository belongs in
-// that repository's local git config (`gittools.*`), not here.
+// that repository's local git config (`gittools.*`), not here. The Read marks are the exception:
+// there is one for each file, a write under .git wakes every folder watch of the repository, and
+// on another machine each write would be an ssh call.
 
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
 import { consoleEntry, readEntries, appendEntries, updateText } from "./git-console.js";
 import { APP_FOLDER } from "../../core/ports/mod-name.js";
 import { INDEX_FILE } from "../../core/app/usage-index.js";
+import { marksIn, changeMarks } from "../../core/domain/read-marks.js";
 
 const DIR = APP_FOLDER;
 const CONSOLE = "console.jsonl";
 const SETTINGS = "settings.json";
+const READ_MARKS = "read-marks.json";
 
 const folder = () => `${appHome()}/${DIR}`;
 const pathOf = (name) => `${folder()}/${name}`;
@@ -134,4 +140,33 @@ export async function changeAppSetting(key, change) {
   }
   if (left) return { ok: false, left: true };
   return r.ok ? { ok: true } : { ok: false, err: r.err };
+}
+
+// ---- the Read marks
+
+// readMarks({ root, on }) → { ok: true, marks } | { ok: false }: the repository's marks as a Map
+// path → mark (read-marks.js). Not ok for a file that can't be read or isn't a marks file: a
+// caller keeps what it shows.
+export async function readMarks(repo) {
+  try {
+    const marks = marksIn(await readTextFile(pathOf(READ_MARKS)), repo, Date.now());
+    return marks ? { ok: true, marks } : { ok: false };
+  } catch { return { ok: false }; }
+}
+
+// saveMarks({ root, on }, changes) → { ok, err?, msg? }: makes the changes (read-marks.js
+// changeMarks) on what the file holds as it is written, so what another copy marked meanwhile
+// stays. A file that isn't a marks file is left as it is and nothing is saved.
+export async function saveMarks(repo, changes) {
+  let broken = false;
+  const r = await updateText(fileIo(READ_MARKS), (text) => {
+    const next = changeMarks(text, repo, changes, Date.now());
+    broken = next === null;
+    return broken ? text : next;
+  });
+  if (broken) {
+    const file = pathOf(READ_MARKS);
+    return { ok: false, err: `${file} isn't a file of read marks, so it was left as it is and nothing was marked: fix or remove it.`, msg: { key: "ui.marksUnreadable", args: { file } } };
+  }
+  return r.ok ? { ok: true } : { ok: false, err: r.err, msg: { key: "ui.marksNotSaved", args: { reason: r.err } } };
 }
