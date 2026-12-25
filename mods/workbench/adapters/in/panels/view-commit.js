@@ -33,6 +33,7 @@ import { oneTimer, dwell, peekHold, each } from "../logic/later.js";
 import { moveRecent } from "../logic/recent.js";
 import { readStatus } from "../../../core/app/git-status.js";
 import { readGitDir, stateChanged, folderChanged } from "../../../core/app/git-log.js";
+import { WATCH_GAP } from "../../out/folder-watch.js";
 import { readOperation } from "../../../core/app/git-operation.js";
 import { readLastCommit } from "../../../core/app/git-show.js";
 import { buildRows, checkState, toggleIncluded, keepIncluded, folderKeys, parentIndex } from "../../../core/domain/tree.js";
@@ -62,11 +63,6 @@ const CLOSED = () => ({ changes: false, conflicts: false, unversioned: true, las
 const NO_MARKS = () => ({ states: new Map(), changes: 0, unversioned: 0 });
 const COLLAPSED = () => ({ changes: new Set(), conflicts: new Set(), unversioned: new Set(), last: new Set() });
 const POLL = 10000;
-// A working tree that keeps changing (a dev server's cache, a log, npm install) is read once
-// per WATCH_GAP while it does, not on every change (folder-watch.js gap): the same 1 s as
-// the second look after a change, so a change shows at most 1 s later than without it, and
-// a status read of a large tree, hundreds of ms, never runs back to back.
-const WATCH_GAP = 1000;
 const FIRST_LOOK = 6000; // ms after the panel starts: a first read still unanswered then is made again once
 // How many folders besides the one shown the panel keeps the last view of (see remember).
 const SEEN = 8;

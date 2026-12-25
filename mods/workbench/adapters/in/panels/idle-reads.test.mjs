@@ -7,7 +7,7 @@ import "../../../../../tools/test-env.mjs";
 import { tempDir } from "../../../../../tools/temp-dir.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -113,6 +113,7 @@ Bun.plugin({
 });
 const { default: Commit } = await import("./view-commit.js");
 const { default: Files } = await import("./view-files.js");
+const { WATCH_GAP } = await import("../../out/folder-watch.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 // ---- a screen open, with its own timers on the clock.
@@ -130,8 +131,9 @@ async function screen(Screen, props = {}) {
   const s = one.s = new Screen();
   Object.assign(s, { t: translator("en"), lang: "en", bus: { id: "copy", wait: () => new Promise(() => {}) }, locks: { holder: () => null, take: () => true, release: () => {} }, wait: () => () => {} });
   one.timers = timers;
-  one.draw = () => { one.redraws = 0; return texts.get(s.render(cx)).join("\n"); };
-  s.init(props, cx);
+  one.draw = () => { one.redraws = 0; one.text = texts.get(s.render(cx)).join("\n"); };  s.init(props, cx);
+  // Room for every row.
+  for (const list of [s.list, s.found]) if (list) { list.fit = 100; list.height = 2400; }
   open.push(one);
   await advance(0);
   one.draw();
@@ -199,6 +201,89 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Files panel", 
   for (const paths of [[`${REPO}/.git/index`], [`${REPO}/.git/objects/ab/cd`, `${REPO}/a.txt`], [`${REPO}/.git`], [REPO], []]) {
     assert.equal(await reads(...paths), true, `${what}: ${JSON.stringify(paths.map((p) => p.slice(REPO.length)))} is read`);
   }
+}
+
+// ==== The Files panel: a read that finds what is drawn draws nothing, one that finds a change does.
+{
+  repository();
+  put("src/b.txt", "b\n"); mkdirSync(join(REPO, "empty"));
+  const files = await screen(Files);
+  const names = () => files.s.rows.map((r) => r.path);
+  const poll = () => during(() => advance(10000));
+  const settled = async (what) => { const { reads, redraws } = await poll(); assert.ok(reads > 0, `${what}: the timer reads`); assert.equal(redraws, 0, `${what}: nothing changed, nothing drawn`); };
+  const change = async (what, make, check) => {
+    make();
+    const { redraws } = await poll();
+    assert.equal(redraws, 1, `${what}: drawn once`);
+    check();
+    await settled(`after ${what}`);
+  };
+  await settled("as it opened");
+  await change("a file added", () => put("new.txt", "new\n"), () => assert.ok(names().includes("new.txt")));
+  await change("a file renamed", () => renameSync(join(REPO, "new.txt"), join(REPO, "old.txt")), () => assert.deepEqual([names().includes("old.txt"), names().includes("new.txt")], [true, false]));
+  await change("a file deleted", () => rmSync(join(REPO, "old.txt")), () => assert.equal(names().includes("old.txt"), false));
+  await change("a mark gone", () => put("a.txt", "a\n"), () => assert.equal(files.s.marks.mark("a.txt"), null));
+  await change("a folder's dot", () => put("src/b.txt", "changed\n"), () => assert.equal(files.s.marks.dot("src"), true));
+  await change("a failed read", () => { refuse = () => true; }, () => assert.ok(files.s.rootError));
+  await change("the read back", () => { refuse = () => false; }, () => assert.deepEqual([files.s.rootError, names().includes("a.txt")], [null, true]));
+  // An entry another dialog made is selected by the read its event asks for.
+  put("src/made.txt", "made\n");
+  files.s.event({ type: "files-changed", on: null, folder: join(REPO, "src"), path: join(REPO, "src/made.txt") }, files.cx);
+  await advance(0);
+  assert.deepEqual([files.s.current, files.redraws], ["src/made.txt", 0]);
+  assert.match(files.text, /made\.txt/, "drawn with its folder open");
+  // A folder pressed while the timer's read runs: both land, and the frame shows the later.
+  files.s.toggle("empty", files.cx);
+  files.s.refresh(files.cx);
+  put("empty/late.txt", "late\n");
+  await advance(0);
+  await poll();
+  assert.match(files.text, /late\.txt/);
+  // Another folder: its skeleton at the next frame, its tree once read.
+  const other = realpathSync(tempDir("workbench-idle-other-"));
+  writeFileSync(join(other, "elsewhere.txt"), "");
+  SPACES = [{ ...SPACES[0], folder: other }];
+  files.draw();
+  await advance(1000);
+  assert.match(files.text, /elsewhere\.txt/);
+  assert.doesNotMatch(files.text, /made\.txt/);
+}
+// Searching, the list read again with the timer draws only what it changed.
+{
+  repository();
+  const files = await screen(Files);
+  files.s.query.set_value("txt"); files.s.query.fire("change", files.cx);
+  await advance(0);
+  assert.match(files.text, /b\.txt/);
+  await advance(10000);
+  const same = await during(() => advance(10000));
+  assert.ok(same.reads > 0);
+  assert.equal(same.redraws, 0);
+  put("src/c.txt", "c\n");
+  assert.ok((await during(() => advance(10000))).redraws > 0);
+  assert.match(files.text, /c\.txt/);
+}
+
+// ==== A folder written to all the time is read at its first change and then once a WATCH_GAP,
+// and what changed last is drawn.
+{
+  repository();
+  const files = await screen(Files);
+  await advance(2000);
+  const statuses = () => calls.filter((args) => args.includes("status")).length;
+  calls = [];
+  put("first.txt", ""); await touch(join(REPO, "first.txt"));
+  assert.equal(statuses(), 1, "the first change is read at once");
+  assert.match(files.text, /first\.txt/);
+  const step = WATCH_GAP / 10;
+  for (let i = 0; i < 30; i++) { put(`log-${i}.txt`, ""); await touch(join(REPO, `log-${i}.txt`)); await advance(step); }
+  assert.equal(statuses(), 1 + 3, "30 changes over 3 gaps");
+  await advance(WATCH_GAP);
+  assert.match(files.text, /log-29\.txt/, "the last change is drawn");
+  const after = statuses();
+  assert.ok(after <= 1 + 4);
+  await advance(3 * WATCH_GAP);
+  assert.equal(statuses(), after, "and then nothing is read");
 }
 
 console.log("idle-reads: ok");
