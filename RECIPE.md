@@ -672,7 +672,8 @@ A tab in the shown space, titled with the file name, `background`:
   `Previous Change (⇧F7)`, `Next Change (F7)`, `Previous File (⌃⇧←)`, `Next File (⌃⇧→)`
   (`Shift+F7`, `F7`, `Alt+Shift+←`, `Alt+Shift+→` on Windows and Linux). Then, for a working file only, a
   `check` toggle (24px): `selected` behind it while the version shown is marked as read, faint when
-  there is none to mark; tooltip `Mark as Read` or `Mark as Unread`. Then the file's Icon theme icon (14px), the file name semibold (up to
+  there is none to mark; tooltip `Mark as Read (V)` or
+  `Mark as Unread (V)`. Then the file's Icon theme icon (14px), the file name semibold (up to
   360px), its folder in `dim`, for a file its commit renamed `renamed from <old path>` at
   12px `dim`, what is compared at 12px `muted` (`HEAD → Working Tree`,
   `9d3f6d7 → b7aabca`, or only the right side when there is no left one), then on the
@@ -5834,8 +5835,8 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.diff.againPrevious` | `Press again to go to the previous file: {name}` | `한 번 더 누르면 이전 파일로 갑니다: {name}` |
 | `dialogs.diff.againRead` | `Press again to mark as read and go to the next file: {name}` | `한 번 더 누르면 읽음으로 표시하고 다음 파일로 갑니다: {name}` |
 | `dialogs.diff.againReadHere` | `Press again to mark as read` | `한 번 더 누르면 읽음으로 표시합니다` |
-| `dialogs.diff.markRead` | `Mark as Read` | `읽음으로 표시` |
-| `dialogs.diff.markUnread` | `Mark as Unread` | `읽음 표시 해제` |
+| `dialogs.diff.markRead` | `Mark as Read ({key})` | `읽음으로 표시 ({key})` |
+| `dialogs.diff.markUnread` | `Mark as Unread ({key})` | `읽음 표시 해제 ({key})` |
 | `dialogs.diff.lastChange` | `This is the last change` | `마지막 변경입니다` |
 | `dialogs.diff.firstChange` | `This is the first change` | `첫 변경입니다` |
 | `dialogs.rollback.title` | `Rollback Changes` | `변경 내용 롤백` |
@@ -6039,7 +6040,7 @@ plain strings (`VIEWER_TABLES`).
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
   `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders, and `diff-popup`, `diff-popup-band` and
   `diff-popup-long`, the Diff popup's own `render()` over a 5,000-line diff opened from a list of 6,000 files, 2,000 of them carried: a change on every other row, one change over every row, and
-  4,000-character lines scrolled to their middle (no budget line unless the change it is at is in view the file is drawn as read, and the line under the diff shows where the scene has it), `commit-panel` and `commit-panel-tree`, the Commit panel's own
+  4,000-character lines scrolled to their middle (no budget line unless the change it is at is in view, the file is drawn as read and the line under the diff shows where the scene has it), `commit-panel` and `commit-panel-tree`, the Commit panel's own
   `render()` over 2,000 changed files, flat and by directory, each read or changed since (no budget line unless both marks are in view).
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's

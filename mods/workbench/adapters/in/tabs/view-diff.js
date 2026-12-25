@@ -580,9 +580,9 @@ export default class DiffView {
   // The check that marks the file as read: on while the version shown is the one marked, faint
   // while there is none to mark.
   readToggle(t) {
-    const read = this.isRead();
+    const read = this.isRead(), key = navLabels(hostWindow()?.platform ?? null)["toggle-read"];
     return iconButton("diff-toggle-read", "check", t, {
-      title: this.t(read ? "dialogs.diff.markUnread" : "dialogs.diff.markRead"), active: read, disabled: !this.version(),
+      title: this.t(read ? "dialogs.diff.markUnread" : "dialogs.diff.markRead", { key }), active: read, disabled: !this.version(),
       onClick: (_e, cx) => { if (this.act("toggle-read", cx)) cx.notify(); },
     });
   }

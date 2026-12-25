@@ -214,13 +214,13 @@ for (const platform of ["macos", null]) {
   assert.equal(navAction("ctrl-shift-right", platform), "next-file");
   assert.equal(navAction("ctrl-shift-left", platform), "prev-file");
   assert.equal(navAction("alt-shift-right", platform), null);
-  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "⇧F7", "next-file": "⌃⇧→", "prev-file": "⌃⇧←" });
+  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "⇧F7", "next-file": "⌃⇧→", "prev-file": "⌃⇧←", "toggle-read": "V" });
 }
 for (const platform of ["windows", "linux"]) {
   assert.equal(navAction("alt-shift-right", platform), "next-file");
   assert.equal(navAction("alt-shift-left", platform), "prev-file");
   assert.equal(navAction("ctrl-shift-right", platform), null);
-  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "Shift+F7", "next-file": "Alt+Shift+→", "prev-file": "Alt+Shift+←" });
+  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "Shift+F7", "next-file": "Alt+Shift+→", "prev-file": "Alt+Shift+←", "toggle-read": "V" });
 }
 
 console.log("ok");

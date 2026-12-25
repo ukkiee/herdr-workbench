@@ -239,14 +239,14 @@ const labelsOf = async (one, id) => { const menu = await menuOf(one, id); if (me
   repository();
   const one = await popup(0, ["a.txt", "b.txt"]), pane = await copyOf(DiffView, { ...target("a.txt"), beside: "p1" }), tab = await copyOf(DiffView, { ...target("a.txt"), tabName: "a.txt" });
   assert.deepEqual([isOn(one), isOff(one)], [false, false]);
-  assert.equal(toggle(one).calls.tooltip[0], "Mark as Read");
+  assert.equal(toggle(one).calls.tooltip[0], "Mark as Read (V)");
   const kids = view(view(draw(one)).children[0]).children.map((c) => view(c));
   assert.equal(find(kids[0], "diff-next-file").length, 1);
   assert.equal(kids[1].calls.id[0].startsWith("diff-toggle-read"), true, "after the arrows, before the file's icon");
   assert.equal(kids[2].kind, "image");
   await press(one, "v");
   assert.deepEqual([one, pane, tab].map(isOn), [true, true, true]);
-  assert.equal(toggle(one).calls.tooltip[0], "Mark as Unread");
+  assert.equal(toggle(one).calls.tooltip[0], "Mark as Unread (V)");
   assert.deepEqual(markOf("a.txt").slice(0, 3), [git("rev-parse", "HEAD:a.txt"), git("hash-object", "a.txt"), "100644"]);
   assert.ok(Math.abs(markOf("a.txt")[3] - Date.now()) < 60000);
   await press(one, "v", { is_held: true });
@@ -342,7 +342,7 @@ const labelsOf = async (one, id) => { const menu = await menuOf(one, id); if (me
   one = await popup(0, names, { lang: "ko" });
   await toEnd(one);
   assert.equal(said(one), "한 번 더 누르면 읽음으로 표시하고 다음 파일로 갑니다: c.txt");
-  assert.equal(toggle(one).calls.tooltip[0], "읽음으로 표시");
+  assert.equal(toggle(one).calls.tooltip[0], "읽음으로 표시 (V)");
   // A pane has no list: the file is marked where it is.
   const pane = await copyOf(DiffView, target("a.txt"), { lang: "ko" });
   await toEnd(pane); assert.equal(said(pane), "한 번 더 누르면 읽음으로 표시합니다");
@@ -463,6 +463,22 @@ const labelsOf = async (one, id) => { const menu = await menuOf(one, id); if (me
   await (await menuOf(panel, "g:unversioned")).pick("Mark as Read");
   assert.ok(markOf("new.txt"));
   assert.ok(find(draw(panel), "commit-write-error").map(textOf).join("").includes("couldn't be told: 1"));
+}
+{
+  // Marks that couldn't be saved are said on the repository they were for, not on the one the
+  // panel shows by then.
+  repository();
+  const panel = await panelOf(), { screen, h } = panel;
+  const files = screen.changes.slice(0, 1), { repo } = screen;
+  mkdirSync(dirname(MARKS), { recursive: true }); writeFileSync(MARKS, "[]");
+  screen.markFiles(repo, files, true, h.cx);
+  await settle();
+  assert.ok(screen.writeError);
+  screen.writeError = null;
+  screen.markFiles(repo, files, true, h.cx);
+  screen.move("elsewhere");
+  await settle();
+  assert.equal(screen.writeError, null);
 }
 {
   // The Diff popup and another window's panel are followed; the panel shown again has its marks

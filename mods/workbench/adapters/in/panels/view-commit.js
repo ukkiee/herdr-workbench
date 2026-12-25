@@ -575,7 +575,7 @@ export default class CommitView {
       untold = files.length - changes.length;
       return changes;
     }, (r, cx) => {
-      if (!r.ok || untold) this.writeError = readFailure(this.t, r.ok ? { msg: { key: "ui.marksUntold", args: { n: untold } } } : r);
+      if ((!r.ok || untold) && sameRepo(repo, this.repo)) this.writeError = readFailure(this.t, r.ok ? { msg: { key: "ui.marksUntold", args: { n: untold } } } : r);
       this.lookMarks(cx, true);
       cx.notify();
     });

@@ -215,7 +215,7 @@ export function navAction(keystroke, platform) {
   return null;
 }
 
-// navLabels(platform) → each move's key as its button's tooltip writes it.
+// navLabels(platform) → each one's key as its button's tooltip writes it.
 export function navLabels(platform) {
-  return Object.fromEntries(Object.entries(keysOf(platform)).map(([name, keys]) => [name, keyLabel(keys[0], platform)]));
+  return Object.fromEntries(Object.entries({ ...keysOf(platform), "toggle-read": READ_KEYS }).map(([name, keys]) => [name, keyLabel(keys[0], platform)]));
 }
