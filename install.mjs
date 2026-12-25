@@ -518,6 +518,25 @@ export function namedBy(fs, home, name) {
   return found;
 }
 
+// othersMod(fs, home, own) → isOther(mod): whether `mod` is a mod the person or another install
+//   put in the app home: its folder is there with the main.js Herdr draws it from, Herdr's record of the mods it ships
+//   (installed.json) doesn't name it, and it isn't in `own`. Herdr removes the folder of a mod it
+//   ships no more, so one left there with no record is the person's. No for every mod when there
+//   is no record or it isn't a JSON object: Herdr's own mods can't be told then. Any other error,
+//   of the record or of a mod's folder, throws as fs does: a mod taken for gone would lose its place.
+function othersMod(fs, home, own) {
+  const missing = (error) => error.code === "ENOENT" || error.code === "ENOTDIR";
+  let text = "null", shipped = null;
+  try { text = fs.readFileSync(`${home}/installed.json`, "utf8"); } catch (error) { if (!missing(error)) throw error; }
+  try { shipped = JSON.parse(text); } catch {}
+  return (mod) => {
+    if (!isObject(shipped) || Object.hasOwn(shipped, mod) || own.includes(mod)) return false;
+    if (["", ".", ".."].includes(mod) || /[/\\]/.test(mod)) return false;
+    // A link counts by what it leads to: a mod being worked on is often linked in.
+    try { return fs.statSync(`${home}/mods/${mod}/main.js`).isFile(); } catch (error) { if (missing(error)) return false; throw error; }
+  };
+}
+
 // stamp(date) → the time as a folder name: 2026-12-10T09-41-07Z.
 export const stamp = (date) => date.toISOString().replace(/\.\d+Z$/, "Z").replace(/:/g, "-");
 
@@ -699,6 +718,13 @@ export function install({ fs, herdr, platform, here, home, router, pid, now = ne
     }
     log(`layouts/${LAYOUT}.json was not built by this install: copied to ${away}/${LAYOUT}.json before it is rebuilt.`);
   }
+  // Before Herdr clones: a record that can't be read leaves no half-made layout behind.
+  let isOther;
+  try { isOther = othersMod(fs, home, [names[MAIN], names[LAUNCHER], ...OLD_MODS]); }
+  catch (error) {
+    warn(`Cannot read Herdr's record of its mods: ${error.message}. ${out} is unchanged.`);
+    return 1;
+  }
   // A layout cloned here, or one with no record of this install's, gets the mod in its
   // link_handlers: Herdr adds a mod to a layout's list only the first time it sees the mod, so
   // one seen in another layout before never takes cmd-clicks in this one. One this install
@@ -714,7 +740,9 @@ export function install({ fs, herdr, platform, here, home, router, pid, now = ne
   // Side Viewer's link handler is the new mod's now, in the same place in the list.
   const renamed = { [OLD_VIEWER]: main };
   let gone;
-  try { gone = writeLayout(fs, built.layout, out, { renamed, add: cloned || origin === "unrecorded" ? [main] : [], pid }); }
+  try {
+    gone = writeLayout(fs, built.layout, out, { renamed, add: cloned || origin === "unrecorded" ? [main] : [], isOther, pid });
+  }
   catch (error) {
     warn(`Cannot write ${out}: ${error.message}. The old file is unchanged.`);
     return 1;

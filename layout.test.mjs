@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { win32 } from "node:path";
-import { toMainGit, toPortable, herdrVersion, carryOver, renameHandlers, droppedReport, dropped, writeLayout, replaceFile, writeBeside, besideOf, readMain, STATUS_BAR_ID, STATUS_ROOT_ID, LOG_ID, LOG_CHILD_ID, CONSOLE_CHILD_ID, TAB_LINE_HEIGHT, MOD, TABS_ROW_ID, BUTTON_ID, BUTTON_WIDTH, WIDGET_ID, WIDGET_WIDTH, PR_ID, PR_WIDTH, WRAP_ID } from "./layout.mjs";
+import { toMainGit, toPortable, herdrVersion, carryOver, keepOthers, renameHandlers, droppedReport, dropped, writeLayout, replaceFile, writeBeside, besideOf, readMain, STATUS_BAR_ID, STATUS_ROOT_ID, LOG_ID, LOG_CHILD_ID, CONSOLE_CHILD_ID, TAB_LINE_HEIGHT, MOD, TABS_ROW_ID, BUTTON_ID, BUTTON_WIDTH, WIDGET_ID, WIDGET_WIDTH, PR_ID, PR_WIDTH, WRAP_ID } from "./layout.mjs";
 import { gitButtonWidth } from "./mods/workbench/adapters/in/logic/ui-size.js";
 
 // The parts of Herdr's shipped `main` (0.1.19 and later) the transform touches, plus a
@@ -486,6 +486,48 @@ assert.equal(toMainGit({}).ok, false);
   assert.deepEqual(carryOver(built(), { link_handlers: ["browser", "side-viewer"] }, { renamed, add: ["workbench-2"] }).link_handlers, ["browser", "workbench-2"]);
 }
 
+// keepOthers: another mod's blocks go back where they were, under the node that held them and
+// after the neighbor they followed; what isn't a block of its own, or whose place is gone, stays out.
+{
+  const other = (name) => name === "notes" || name === "notifier";
+  const block = (id, mod) => ({ id, type: "block", content: { mod } });
+  // Herdr's floating blocks have no `type`.
+  const float = (id, mod) => ({ id, content: { mod }, edge: "left", align: "center" });
+  const base = toMainGit(main()).layout, old = structuredClone(base);
+  old.toast = "notifier";
+  old.children.push(block("watch", "notifier"));
+  find(old, "panel-body").children.splice(1, 0, block("notes", "notes"));
+  find(old, "work-body").children.unshift(block("first", "notes"));
+  find(old, "sheet").floating = [float("pinned", "notes"), { id: "shell", type: "block", content: { tab: "active" } }];
+  find(old, "work").children.push({ id: "gone", type: "row", children: [block("inside", "notes")] }, block("herdrs", "files"), { type: "block", content: { mod: "notes" } });
+  const before = JSON.stringify([base, old]);
+  const kept = keepOthers(base, old, other);
+  assert.equal(JSON.stringify([base, old]), before, "neither argument is modified");
+  assert.equal(kept.toast, "notifier");
+  const ids = (id, key = "children") => find(kept, id)[key].map((c) => c.id);
+  assert.deepEqual(kept.children.map((c) => c.id), [...base.children.map((c) => c.id), "watch"]);
+  assert.deepEqual(ids("panel-body"), find(old, "panel-body").children.map((c) => c.id));
+  assert.equal(ids("work-body")[0], "first");
+  assert.deepEqual(ids("sheet", "floating"), ["pinned"]);
+  assert.deepEqual(ids("work"), find(base, "work").children.map((c) => c.id));
+  assert.deepEqual(dropped(kept, old), { nodes: [{ id: "shell" }, { id: "gone" }, { id: "inside", mod: "notes" }, { id: "herdrs", mod: "files" }], keys: [] });
+  assert.deepEqual(keepOthers(kept, old, other), kept, "a node that is there isn't put in twice");
+  // A kept block's own floating blocks go by the same rule, once each however often it is rebuilt.
+  old.children.at(-1).floating = [float("badge", "notes"), float("herdrs-2", "files")];
+  let again = old;
+  for (let i = 0; i < 3; i++) {
+    again = keepOthers(base, again, other);
+    assert.deepEqual(find(again, "watch").floating, [float("badge", "notes")]);
+  }
+  delete old.children.at(-1).floating;
+  // Keys are compared on main's own root, wherever among its neighbors it is.
+  const ahead = structuredClone(base);
+  ahead.children.unshift({ id: "mine", type: "row", children: [] }, block("watch", "notifier"));
+  assert.deepEqual(dropped(keepOthers(base, ahead, other), ahead), { nodes: [{ id: "mine" }], keys: [] });
+  assert.deepEqual(keepOthers(base, old, () => false), base);
+  for (const none of [null, [], "x"]) assert.deepEqual(keepOthers(base, none, other), base);
+}
+
 // renameHandlers: the new name in the old one's place, order kept, a name only once (Herdr
 // may have added the new mod itself), the list itself untouched.
 {
@@ -691,6 +733,12 @@ for (const target of ["C:\\Users\\reader\\herdr\\keys.json", "\\\\server\\share\
   // Without the Git button (off macOS), its row and blocks are the build's own to leave out.
   fs.writeFileSync(to, JSON.stringify(toMainGit(main()).layout));
   assert.deepEqual(writeLayout(fs, toMainGit(main(), { button: false }).layout, to), { nodes: [], keys: [] });
+
+  // What it drops is worked out first: a file it can't walk throws with nothing written.
+  const odd = toMainGit(main()).layout;
+  odd.children.unshift({ id: "odd", type: "row", children: {} });
+  fs.writeFileSync(to, JSON.stringify(odd));
+  assert.deepEqual(writeLayout(fs, toMainGit(main()).layout, to), { nodes: [{ id: "odd" }], keys: [] });
 
   // No old file: nothing to name.
   assert.deepEqual(writeLayout(fs, toMainGit(main()).layout, `${dir}/new.json`), { nodes: [], keys: [] });
