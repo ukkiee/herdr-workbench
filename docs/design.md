@@ -794,11 +794,17 @@ Herdr의 내장 `main` 레이아웃은 구조 변경을 받지 않는다. 그래
 - **`node install.mjs`:** 지금 쓰는 Herdr(0.1.19 이상)의 `main`에서 만들고, macOS에서는 탭 바 옆에 Git 버튼과
   VCS widget을 더한다. 갤러리로 받은 파일이 있으면 그 자리에 다시 만든다. 그 자리의 파일을 읽을 수 없거나
   JSON이 아니면 아무것도 쓰지 않고 멈춘다: `link_handlers`를 옮길 수 없고, 덮어쓰면 다시 생기지 않는다.
-  옛 파일에서 옮기는 것은 `cloned_from`과 `link_handlers`뿐이고, 옛 파일에 있고 새 파일에 없는 노드 id(블록의
-  `content.mod`와 함께)와 최상위 키는 쓴 뒤 stderr로 이름을 알린다(`layout.mjs`의 `dropped`·`droppedReport`,
-  `node layout.mjs <main.json> <out.json>`도 같다). 다른 mod의 설치가 넣은 블록과 Herdr가 업데이트에서
-  `main`에서 뺀 블록은 생김새가 같아 설치가 가를 수 없고, 뒤의 것을 옮기면 Herdr가 뺀 것을 되살리므로
-  자동으로 옮기지 않는다. `toMainGit`이 스스로 빼는 것(`preview`, 버튼 없이 만들 때의 Git 버튼 줄)과 남는
+  옛 파일에서 옮기는 것은 `cloned_from`과 `link_handlers`(`carryOver`), 그리고 다른 mod의 블록과 루트의
+  `toast`다(`keepOthers`). 옮기지 않으면 설치할 때마다 그 mod가 레이아웃에서 빠지는데, mod 폴더는 남아
+  있어 멀쩡해 보인다. 다른 mod의 블록과 Herdr가 업데이트에서 `main`에서 뺀 블록은 레이아웃만 봐서는
+  생김새가 같고, 뒤의 것을 옮기면 Herdr가 뺀 것이 되살아난다. 그래서 앱 홈에서 가른다(`install.mjs`의
+  `othersMod`): `mods/`에 폴더가 있고 Herdr가 주는 mod의 기록(`installed.json`)에 없는 이름만 다른 mod다.
+  Herdr는 더 주지 않는 mod를 기록에서 빼면서 고치지 않은 폴더도 지운다. 기록을 읽을 수 없으면 아무것도 옮기지 않는다.
+  블록은 옛 부모 아래, 남아 있는 앞 이웃의 뒤에 둔다. 부모가 없어진 블록과 사람이 넣은 행·열은 둘 자리를
+  정할 수 없어 옮기지 않는다.
+  옛 파일에 있고 새 파일에 없는 노드 id(블록의
+  `content.mod`와 함께)와 최상위 키는 쓴 뒤 stderr로 이름을 알린다(`layout.mjs`의 `dropped`·`droppedReport`.
+  `node layout.mjs <main.json> <out.json>`은 앱 홈을 보지 않으므로 다른 mod의 것도 옮기지 않고 알린다). `toMainGit`이 스스로 빼는 것(`preview`, 버튼 없이 만들 때의 Git 버튼 줄)과 남는
   노드의 속성 차이는 알리지 않는다.
 - 공용판은 `node layout.mjs --portable <앱 홈>/layouts/main.json layouts/workbench.json`으로 다시
   만든다(버전은 `herdr-app --version`에서 읽는다). Herdr는 시작할 때마다 `main`을 그 버전의

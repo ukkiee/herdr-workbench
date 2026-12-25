@@ -224,7 +224,7 @@ The `workbench` layout is a copy, so it doesn't pick up changes Herdr makes to `
 install rebuilds it from your current `main`. Changes you made by hand to
 `workbench.json` are lost then, except its `link_handlers` (the mods that take
 Ctrl/Cmd-clicks on terminal links), which stay as they were but for `side-viewer`, which
-takes the mod's name. A `workbench.json` that isn't the one this install last wrote (your own
+takes the mod's name, and what other mods have there (below). A `workbench.json` that isn't the one this install last wrote (your own
 layout of that name, or the built one with changes you made by hand; changes to
 `link_handlers`, spacing and line ends don't count) is first copied to
 `workbench/old-layouts/<UTC time>/workbench.json` in the app home, and the install says so
@@ -234,11 +234,15 @@ install exits 1. The install keeps a note of what it wrote in `workbench/built-l
 the first run of a version that keeps it has no note yet, so it copies the file once. A
 `workbench.json` that is a link stays a link, and the file it links to keeps its permissions.
 
+**What another installed mod has in the layout stays**: its blocks, where they were, and the
+`"toast"` that hands it Herdr's notifications. It counts as installed while its folder is in
+`mods/` and Herdr's own `installed.json`, the list of the mods Herdr ships, doesn't name it.
+
 Nothing else carries over, but the install names what it drops: each node of the old file
-the new one doesn't have, with the mod in it, and each top-level key. It can't tell what
-another mod's install put there from what Herdr took out of `main` in the update, so it
-puts back neither. If another mod's install added it, run that install again; if Herdr's
-`main` no longer has it, there is nothing to do.
+the new one doesn't have, with the mod in it, and each top-level key. That is what Herdr took
+out of `main` in the update, which needs nothing from you, or something it can't place: a row
+or column you added, a block inside one, or anything of another mod when `installed.json`
+can't be read. If another mod's install added it, run that install again.
 
 If `workbench.json` isn't
 valid JSON, the install stops without touching it: fix it, or remove it to start again

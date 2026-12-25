@@ -1179,6 +1179,58 @@ test("parts another mod's install added are named once the rebuilt layout is wri
   });
 });
 
+// What another mod's install put in the layout stays while that mod is installed. Herdr's record
+// of the mods it ships (installed.json) tells it from a part Herdr took out of main.
+const HERDR_MODS = { files: { "main.js": "1" }, changes: { "main.js": "2" }, "sheet-tabs": { "main.js": "3" }, "old-part": { "main.js": "4" }, "layout:main": { json: "5" } };
+const withOthers = (layout) => {
+  const added = structuredClone(layout);
+  added.children.push({ id: "notifier-watch", type: "block", size: { px: 0 }, content: { mod: "notifier", props: { role: "watch" } } });
+  added.children.push({ id: "herdr-old", type: "block", content: { mod: "old-part" } });
+  added.toast = "notifier";
+  return added;
+};
+test("another installed mod's block and toast stay in the rebuilt layout, however often it is rebuilt", () => {
+  withSetup((paths) => {
+    put(`${paths.home}/installed.json`, JSON.stringify(HERDR_MODS));
+    put(`${paths.home}/mods/notifier/main.js`, "its mod\n");
+    put(`${paths.home}/mods/old-part/main.js`, "Herdr's\n");
+    runOk(paths);
+    const added = withOthers(readJSON(paths.layout));
+    put(paths.layout, JSON.stringify(added, null, 2) + "\n");
+    const r = runOk(paths);
+    assert.deepEqual(r.err, [
+      `${paths.layout} was rebuilt from main without these parts of the old file:`,
+      "  node herdr-old (mod old-part)",
+      "If another mod's install added them, run that install again (old-part). If Herdr's main no longer has them, there is nothing to do.",
+    ]);
+    const kept = readJSON(paths.layout);
+    assert.equal(kept.toast, "notifier");
+    assert.deepEqual(kept.children.map((c) => c.id), ["root", "status-bar", "notifier-watch"]);
+    assert.deepEqual(kept.children[2], added.children[2]);
+    const again = runOk(paths);
+    assert.deepEqual(again.err, []);
+    assert.equal(again.out.some((l) => l.includes("not built by this install")), false);
+    assert.deepEqual(readJSON(paths.layout), kept);
+    fs.rmSync(`${paths.home}/mods/notifier`, { recursive: true });
+    assert.deepEqual(runOk(paths).err.slice(1, 3), ["  node notifier-watch (mod notifier)", "  key toast"], "a mod that is gone leaves nothing behind");
+    assert.equal(readJSON(paths.layout).toast, undefined);
+  });
+});
+
+test("without Herdr's record of its own mods nothing is kept, and what is dropped is named", () => {
+  for (const record of [null, "not JSON", "[]"]) {
+    withSetup((paths) => {
+      if (record !== null) put(`${paths.home}/installed.json`, record);
+      put(`${paths.home}/mods/notifier/main.js`, "its mod\n");
+      runOk(paths);
+      put(paths.layout, JSON.stringify(withOthers(readJSON(paths.layout))));
+      const r = runOk(paths);
+      assert.ok(r.err.includes("  node notifier-watch (mod notifier)") && r.err.includes("  key toast"), String(record));
+      assert.equal(readJSON(paths.layout).toast, undefined);
+    });
+  }
+});
+
 test("a first install over Herdr's clone of a main with its picture, and one over carried-over fields, name nothing", () => {
   withSetup((paths) => {
     const first = runOk(paths);

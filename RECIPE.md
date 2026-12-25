@@ -3978,9 +3978,15 @@ the old file had and the new one doesn't (`writeLayout` returns `dropped(layout,
 `floating`), with the block's `content.mod`, and every key of `main`'s root (with the
 `status-root` keys put back on it, so a key that only moved up isn't counted), leaving out what
 `toMainGit` drops itself (`preview`; the Git button's row and blocks when built without
-them) and fields of nodes that stay. Nothing of that is carried over: a block another
-mod's install added looks the same as one Herdr took out of `main` in an update, which
-must stay out. The lines say to run that mod's install again (naming the mods), and that
+them) and fields of nodes that stay. The install also keeps what other mods have there
+(`keepOthers(layout, old, isOther)`): the root's `toast` when it names such a mod, and each
+block that shows one and whose id the new layout lacks, under the node that held it (among its
+`children` or `floating`) and after the nearest earlier neighbor still there. A block whose
+parent is gone stays out, and so does a row or column with what it holds. `isOther` is
+`install.mjs`'s `othersMod`: the mod's folder is in `mods/`, `installed.json`, where Herdr
+records the mods it ships, doesn't name it, and it is neither of the two mods here nor one they
+replace. Without a record it can read, no mod is: a block Herdr took out of `main` in an update
+must stay out. `node layout.mjs` itself keeps none. The lines say to run that mod's install again (naming the mods), and that
 what Herdr's `main` no longer has needs nothing. It writes with
 `replaceFile(fs, file, text, pid, { path })`: the text goes to a hidden file beside the real
 file (links resolved), created exclusively, with only its owner able to read it, then takes
@@ -4112,7 +4118,8 @@ Then it writes:
     the file's `layoutPrint` goes to `built-layout.sha256` (only when it differs, with
     `replaceFile`); a note that can't be written is a problem (`Cannot write <note>: <why>.
     The next run copies layouts/workbench.json aside before it rebuilds it.`, exit 1 at the
-    end). It names on stderr
+    end). What other installed mods have in the layout stays (`isOther`, `keepOthers`; Layout above).
+    It names on stderr
     what the old file had and the new one doesn't (`droppedReport`; the exit code stays 0),
     runs `herdr-app do layout.switch '{"name":"workbench"}'`, and stops, printing Herdr's reason,
     if Herdr says `layouts/workbench.json was not applied: <why>` among `herdr-app status`'s

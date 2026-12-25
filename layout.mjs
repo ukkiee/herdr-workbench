@@ -254,6 +254,37 @@ const nodes = (node, out = []) => {
   for (const key of CHILD_KEYS) if (Array.isArray(node[key])) for (const child of node[key]) nodes(child, out);
   return out;
 };
+
+// keepOthers(layout, old, isOther) → `layout` with what another mod's install, or the person,
+// put in the layout file `old` it replaces:
+//   - the root's `toast`, when it names such a mod.
+//   - each block that shows such a mod and whose id `layout` lacks, under the node that held it
+//     and after the nearest of its earlier neighbors still there. A block whose parent is gone
+//     stays out, and so does a row or column with what it holds.
+// isOther(mod): whether that mod is one of those. Herdr's own must not be: a block Herdr took out
+// of `main` would come back. `old`: the parsed old file, or null. Neither argument is modified.
+export function keepOthers(layout, old, isOther) {
+  const out = structuredClone(layout);
+  if (typeof old?.toast === "string" && isOther(old.toast)) out.toast = old.toast;
+  const there = new Map(nodes(out).filter((node) => typeof node.id === "string").map((node) => [node.id, node]));
+  const others = (node) => node?.type === "block" && typeof node.id === "string" && typeof node.content?.mod === "string" && isOther(node.content.mod);
+  for (const parent of nodes(old)) {
+    const target = there.get(parent.id);
+    if (!target) continue;
+    for (const key of CHILD_KEYS) {
+      if (!Array.isArray(parent[key]) || (key === "children" && !Array.isArray(target.children))) continue;
+      parent[key].forEach((node, i) => {
+        if (!others(node) || there.has(node.id)) return;
+        const block = structuredClone(node), list = (target[key] ??= []);
+        const before = parent[key].slice(0, i).map((c) => list.findIndex((n) => n.id !== undefined && n.id === c?.id)).filter((at) => at >= 0).at(-1) ?? -1;
+        list.splice(before + 1, 0, block);
+        there.set(block.id, block);
+      });
+    }
+  }
+  return out;
+}
+
 // What `toMainGit` leaves out itself: the picture of `main`, and the Git button's row and
 // blocks when it builds without them (`button: false`).
 const OWN_KEYS = ["preview"];
@@ -264,8 +295,7 @@ const OWN_IDS = [TABS_ROW_ID, WIDGET_ID, PR_ID, BUTTON_ID];
 // the tree, whose id `layout` has nowhere, in the order of `old`, with the block's
 // `content.mod` when it has one. keys: the top-level keys `layout` lacks. Neither counts
 // what `toMainGit` leaves out itself, and a node that stays counts as kept whatever its
-// fields. A rebuild can't carry these over: a block another mod's install added and one
-// Herdr took out of `main` in an update look the same, and the second must stay out.
+// fields.
 // `old`: the parsed old file, or null.
 export function dropped(layout, old) {
   if (!old || typeof old !== "object" || Array.isArray(old)) return { nodes: [], keys: [] };
@@ -275,10 +305,10 @@ export function dropped(layout, old) {
     .map(({ id, content }) => (typeof content?.mod === "string" ? { id, mod: content.mod } : { id }));
   // Keys are compared on `main`'s root with the new root's keys back on it, so a key that
   // only moved between the two isn't counted.
-  // An old file may hold more nodes beside the bar, which count as nodes above.
-  const inner = old.id === STATUS_ROOT_ID ? besideBar(old)[0] : null;
-  const now = unwrap(layout), before = inner ? putBack(old, inner) : old;
-  const keys = Object.keys(before).filter((key) => !(key in now) && !OWN_KEYS.includes(key));
+  // Either may hold more nodes beside the bar, which count as nodes above.
+  const whole = (root) => { const inner = root.id === STATUS_ROOT_ID ? besideBar(root)[0] : null; return inner ? putBack(root, inner) : root; };
+  const now = whole(layout);
+  const keys = Object.keys(whole(old)).filter((key) => !(key in now) && !OWN_KEYS.includes(key));
   return { nodes: gone, keys };
 }
 
@@ -307,13 +337,13 @@ export function readMain(fs, from, { button = true, mod = MOD } = {}) {
   return r.ok ? r : fail(`${from} is not shaped like the Herdr main layout this was built for: ${r.error}.`);
 }
 
-// writeLayout(fs, layout, to, { renamed, add, pid }) → `dropped`: writes `layout` to the file `to`
+// writeLayout(fs, layout, to, { renamed, add, isOther, pid }) → `dropped`: writes `layout` to the file `to`
 // whole (`replaceFile`, so a link stays a link), with what the file it replaces carries over
-// (`carryOver`, which renames the link handlers in `renamed` and adds those in `add`), and
-// returns what that file held and the written one doesn't. Throws as fs does. A file at `to`
+// (`carryOver`, which renames the link handlers in `renamed` and adds those in `add`, and
+// `keepOthers` for the mods `isOther` says yes to, none by default), and returns what that file held and the written one doesn't. Throws as fs does. A file at `to`
 // that can't be read or isn't JSON throws before anything is written: its `link_handlers`
 // can't be carried over, and once replaced they would never come back.
-export function writeLayout(fs, layout, to, { renamed = {}, add = [], pid = process.pid } = {}) {
+export function writeLayout(fs, layout, to, { renamed = {}, add = [], isOther = () => false, pid = process.pid } = {}) {
   let text = null;
   try { text = fs.readFileSync(to, "utf8"); }
   catch (error) { if (error?.code !== "ENOENT") throw error; }
@@ -322,7 +352,7 @@ export function writeLayout(fs, layout, to, { renamed = {}, add = [], pid = proc
     try { old = JSON.parse(text); }
     catch (error) { throw new Error(`it isn't JSON (${error.message}), and rebuilding it would lose its link_handlers: fix it, or remove it to start again from a copy of main`); }
   }
-  const next = carryOver(layout, old, { renamed, add });
+  const next = keepOthers(carryOver(layout, old, { renamed, add }), old, isOther);
   replaceFile(fs, to, JSON.stringify(next, null, 2) + "\n", pid);
   return dropped(next, old);
 }
