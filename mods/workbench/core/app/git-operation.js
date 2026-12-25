@@ -43,7 +43,7 @@ const refuse = (err, msg, extra = {}) => ({ ok: false, code: -1, out: "", err, m
 
 const NONE = { kind: null, branch: null, target: null, rebasing: null, current: null, step: null, sequence: false, message: "", conflicts: [], staged: [], canContinue: false, canSkip: false };
 
-// readOperation(git, root, { status }?) → { ok, err, msg?, kind, head, branch, target, rebasing,
+// readOperation(git, root, { status, ongoing }?) → { ok, err, msg?, kind, head, branch, target, rebasing,
 //   current, step, sequence, message, conflicts, staged, canContinue, canSkip }
 //   kind: "merge" | "rebase" | "cherry-pick" | "revert", or null when nothing is in progress.
 //     A stash pop or apply that conflicted leaves no operation: kind null with conflicts.
@@ -63,8 +63,18 @@ const NONE = { kind: null, branch: null, target: null, rebasing: null, current: 
 //     person resolved): Continue commits them all.
 //   canContinue: in progress and no conflict left. canSkip: a rebase, or a sequence.
 //   status: a readStatus result read just before, so the panel asks git once for both.
+//   ongoing: true asks only what is in progress, for a screen that shows nothing else of the
+//     answer (the VCS widget, every POLL): the state files are read first, and with no operation
+//     git status, which goes through the whole work tree, isn't run. The answer then has kind
+//     null, head null whatever HEAD is on, and conflicts empty also after a stash pop that
+//     conflicted: a screen that shows either reads without it. With an operation in progress the
+//     answer is the whole one.
 //   Reads only (git.read): nothing under .git is written.
-export async function readOperation(git, root, { status } = {}) {
+export async function readOperation(git, root, { status, ongoing = false } = {}) {
+  const early = ongoing ? await readStateFiles(git, root) : null;
+  if (early?.ok && !kindOf(early.read)) return { ok: true, err: "", ...NONE, head: null, branch: branchOf(early.read) };
+  // git never ran or never answered: asking it again would only wait as long once more.
+  if (early?.code === -1) return { ...failed(early), ...NONE, head: null };
   const st = status ?? await readStatus(git, root);
   if (!st.ok) return { ...failed(st), ...NONE, head: null };
   const conflicts = [], staged = [];
@@ -72,22 +82,12 @@ export async function readOperation(git, root, { status } = {}) {
     if (change.status === "conflict") conflicts.push({ path: change.path, xy: change.xy, ours: SIDE[change.xy[0]] ?? "modified", theirs: SIDE[change.xy[1]] ?? "modified" });
     else if (change.xy && change.xy[0] !== ".") staged.push(change.path);
   }
-  const files = await readStateFiles(git, root);
+  const files = early?.ok ? early : await readStateFiles(git, root);
   if (!files.ok) return { ...failed(files), ...NONE, head: st.head };
   const has = (name) => files.read.has(name);
-  const first = (name) => files.read.get(name)?.[0]?.trim() ?? "";
-  const rebase = has("rebase-merge/head-name") ? "rebase-merge" : has("rebase-apply/onto") ? "rebase-apply" : null;
-  const todo = (files.read.get("sequencer/todo") ?? []).find((line) => line.trim() && !line.startsWith("#")) ?? "";
-  const kind = rebase ? "rebase"
-    : has("REVERT_HEAD") ? "revert"
-    : has("CHERRY_PICK_HEAD") ? "cherry-pick"
-    : has("MERGE_HEAD") ? "merge"
-    // A sequence stopped between two commits (its own commit made by hand) is still on.
-    : /^(p|pick)\s/.test(todo) ? "cherry-pick"
-    : /^revert\s/.test(todo) ? "revert"
-    : null;
-  const ref = /^ref: refs\/heads\/(.+)$/.exec(first("HEAD"));
-  const base = { ok: true, err: "", ...NONE, head: st.head, branch: ref ? ref[1] : null, conflicts };
+  const first = (name) => firstLineOf(files.read, name);
+  const rebase = rebaseFolder(files.read), kind = kindOf(files.read);
+  const base = { ok: true, err: "", ...NONE, head: st.head, branch: branchOf(files.read), conflicts };
   if (!kind) return base;
   const currentHash = first({ rebase: "REBASE_HEAD", revert: "REVERT_HEAD", "cherry-pick": "CHERRY_PICK_HEAD", merge: "MERGE_HEAD" }[kind]) || null;
   const targetHash = kind === "merge" ? currentHash : rebase ? first(`${rebase}/onto`) || null : null;
@@ -110,6 +110,22 @@ export async function readOperation(git, root, { status } = {}) {
     canContinue: conflicts.length === 0,
     canSkip: kind === "rebase" || sequence,
   };
+}
+
+// What the state files say (read: readStateFiles' Map).
+const firstLineOf = (read, name) => read.get(name)?.[0]?.trim() ?? "";
+const rebaseFolder = (read) => (read.has("rebase-merge/head-name") ? "rebase-merge" : read.has("rebase-apply/onto") ? "rebase-apply" : null);
+const branchOf = (read) => /^ref: refs\/heads\/(.+)$/.exec(firstLineOf(read, "HEAD"))?.[1] ?? null;
+function kindOf(read) {
+  const todo = (read.get("sequencer/todo") ?? []).find((line) => line.trim() && !line.startsWith("#")) ?? "";
+  return rebaseFolder(read) ? "rebase"
+    : read.has("REVERT_HEAD") ? "revert"
+    : read.has("CHERRY_PICK_HEAD") ? "cherry-pick"
+    : read.has("MERGE_HEAD") ? "merge"
+    // A sequence stopped between two commits (its own commit made by hand) is still on.
+    : /^(p|pick)\s/.test(todo) ? "cherry-pick"
+    : /^revert\s/.test(todo) ? "revert"
+    : null;
 }
 
 // The state files that exist, read in two git calls: { ok, read: Map(name → [line]) },

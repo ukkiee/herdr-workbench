@@ -171,6 +171,22 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
   await read();
   assert.deepEqual(widgetFace(widget.heads, widget.op), { kind: "detached", name: raw(["rev-parse", "HEAD"]).slice(0, 7) });
   assert.deepEqual(tagReads(), [], "a HEAD detached at a tag shows its commit without reading the tags");
+
+  // git status, which goes through the whole work tree, only with an operation in progress.
+  const statusReads = () => asked.filter((args) => args.includes("status")).length;
+  assert.equal(statusReads(), 0, "nothing in progress: no git status");
+  raw(["checkout", "-q", "main"]);
+  raw(["checkout", "-q", "-b", "side"]);
+  writeFileSync(join(repo, "a.txt"), "side\n");
+  raw(["commit", "-q", "-am", "side"]);
+  raw(["checkout", "-q", "main"]);
+  writeFileSync(join(repo, "a.txt"), "main\n");
+  raw(["commit", "-q", "-am", "main"]);
+  assert.throws(() => raw(["merge", "-q", "side"]));
+  await read();
+  const face = widgetFace(widget.heads, widget.op);
+  assert.deepEqual([face.kind, face.next.run], ["progress", "conflicts"]);
+  assert.equal(statusReads(), 1);
 }
 
 // The folder's repository goes, and the widget lets the folder go (leave) and reads it again: the

@@ -175,7 +175,7 @@ export class VcsWidget {
           repo = this.repo?.root === top.root ? this.repo : { git, root: top.root, on };
         }
         // No tags: the widget shows none (widgetFace), and the popup reads its own.
-        const [heads, op, prefs] = await Promise.all([readHeads(repo.git, repo.root, { tags: false }), readOperation(repo.git, repo.root), readFavorites(repo.git, repo.root)]);
+        const [heads, op, prefs] = await Promise.all([readHeads(repo.git, repo.root, { tags: false }), readOperation(repo.git, repo.root, { ongoing: true }), readFavorites(repo.git, repo.root)]);
         if (context !== this.context || !this.reads.use(turn)) return;
         this.repo = repo;
         this.heads = heads;

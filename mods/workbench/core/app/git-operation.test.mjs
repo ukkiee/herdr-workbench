@@ -8,6 +8,8 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, realpath
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
 import { readOperation, continueOperation, abortOperation, skipOperation, operationName } from "./git-operation.js";
+import { readHeads, widgetFace } from "./git-heads.js";
+import { gitStates } from "./status-git.js";
 import { translator } from "../i18n/i18n.js";
 
 // The person's own git settings (an editor, gpgSign, hooks path) stay out of every repository here.
@@ -180,6 +182,55 @@ git checkout -q a`);
   assert.equal(r.kind, null);
   assert.deepEqual(r.conflicts, [UU]);
   assert.deepEqual([r.canContinue, r.canSkip], [false, false]);
+}
+
+// For the VCS widget (ongoing: true) the operation alone: with none in progress git status isn't
+// run, and what the widget and its popup make of the answer is what the whole read gives. In
+// progress, the answer is the whole read's.
+{
+  const cases = {
+    clean: "true",
+    changed: "echo more >> g.txt && echo new > new.txt",
+    merge: "git merge side",
+    "merge resolved": "git merge side; echo done > f.txt; git add f.txt",
+    "cherry-pick": "git cherry-pick side~1",
+    revert: "printf 'two\\n' > f.txt && git commit -q -am two && git revert --no-edit HEAD~1",
+    rebase: "git checkout -q side && git rebase main",
+    "rebase --apply": "git checkout -q side && git rebase --apply main",
+    // Stopped, then its own commit made by hand: a sequence with no CHERRY_PICK_HEAD.
+    "between cherry-picks": "git cherry-pick side~1 side; echo done > f.txt; git add f.txt; git commit -q -m s1",
+    detached: "git checkout -q --detach",
+    unstash: "printf 'mine\\n' > f.txt && git stash -q && git checkout -q side && git stash pop",
+    "no commits": "git checkout -q --orphan empty && git rm -rfq .",
+  };
+  const kinds = {};
+  for (const [what, cmd] of Object.entries(cases)) {
+    const repo = init(`ongoing-${what.replaceAll(" ", "-")}`);
+    start(repo, cmd);
+    const calls = [];
+    const counted = makeGit((program, args, options) => { calls.push(args); return exec(program, args, options); }, null);
+    const whole = await quietly(repo), ongoing = await readOperation(counted, repo, { ongoing: true });
+    const asked = calls.filter((args) => args.includes("status")).length;
+    kinds[what] = ongoing.kind;
+    if (whole.kind) assert.deepEqual(ongoing, whole, what);
+    assert.equal(asked, whole.kind ? 1 : 0, `${what}: git status`);
+    if (!whole.kind) assert.equal(calls.length, 2, `${what}: the state files alone`);
+    assert.deepEqual([ongoing.ok, ongoing.kind, ongoing.branch], [true, whole.kind, whole.branch], what);
+    const heads = await readHeads(git, repo, { tags: false });
+    assert.deepEqual(widgetFace(heads, ongoing), widgetFace(heads, whole), `${what}: the widget`);
+    assert.deepEqual(gitStates(heads, ongoing, null), gitStates(heads, whole, null), `${what}: the Status bar`);
+  }
+  assert.deepEqual(kinds, {
+    clean: null, changed: null, merge: "merge", "merge resolved": "merge", "cherry-pick": "cherry-pick", revert: "revert", rebase: "rebase", "rebase --apply": "rebase",
+    "between cherry-picks": "cherry-pick", detached: null, unstash: null, "no commits": null,
+  });
+  // State files that can't be read leave the whole read's order: status first, its failure told.
+  const down = await readOperation(makeGit((_program, args) => Promise.resolve({ code: 128, stdout: "", stderr: args.includes("status") ? "status failed" : "rev-parse failed" }), null), "/repo", { ongoing: true });
+  assert.deepEqual([down.ok, down.kind, down.err], [false, null, "status failed"]);
+  // A git that never ran is asked once.
+  let runs = 0;
+  const away = await readOperation(makeGit(() => { runs++; return Promise.reject(new Error("machine vps is unreachable")); }, "vps"), "/repo", { ongoing: true });
+  assert.deepEqual([away.ok, away.kind, away.err, runs], [false, null, "machine vps is unreachable", 1]);
 }
 
 // A linked worktree has its own operation: a merge there shows there, not in the main one.

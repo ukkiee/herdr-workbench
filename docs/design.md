@@ -2140,6 +2140,12 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   (`git-heads.js`의 `widgetFace`가 무엇을 보일지 정한다). 최근 브랜치는 HEAD reflog의
   `checkout: moving from X to Y`에서 최대 5개, 지금 있는 로컬 브랜치만이다. 팝업은 380×520 고정이고
   거르면 항목만 준다.
+- **위젯은 진행 중인 작업이 있을 때만 `git status`를 돌린다**(`git-operation.js` `readOperation`의
+  `ongoing`). `git status`는 작업 트리 전체를 훑어 파일이 많을수록 비싸고, 위젯은 충돌 파일을 작업이
+  진행 중일 때만 쓴다(`widgetFace`, 팝업에 넘기는 `ongoing(op)`). 그래서 상태 파일을 먼저 읽고 아무것도
+  없으면 거기서 끝낸다: 파일 20,000개 저장소에서 진행 중 작업 읽기 한 번의 CPU가 약 230 ms에서 약 15 ms다.
+  그 답의 `conflicts`는 충돌한 stash 풀기 뒤에도 비어 있고 `head`는 null이라, 그 둘을 쓰는 화면은 이
+  선택지 없이 읽는다. Status bar의 Git Section도 같은 위젯이라 같다.
 - **앱을 켤 때의 "폴더 없음"은 답이 아니다.** 앱을 켠 직후에는 Herdr가 이 컴퓨터의 레이아웃을 다 읽을
   때까지 `spaces()`가 비어 따를 폴더가 없다([플랫폼](herdr-mod-platform.md)). 위젯 블록이 그것을 "폴더
   없음"의 답으로 받으면 빈 위젯을 그려 블록이 4px로 접히고, 폴더가 온 뒤의 스켈레톤 막대는 그 4px에 그려져
