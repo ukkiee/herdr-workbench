@@ -537,6 +537,20 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Lo
     assert.deepEqual([names(one).length, marked(one)], [2, true]);
   }
 
+  // Closed before the marks came: the closed copy holds none of them.
+  {
+    const { letGo } = await import("../logic/let-go.js");
+    repository();
+    const gate = slow();
+    const one = await screen(Files);
+    await advance(MARKS_WAIT);
+    assert.ok(one.s.marking);
+    one.s.close(one.cx);
+    letGo(one.s);
+    await gate.answer();
+    assert.equal(one.s.marking, null);
+  }
+
   // git fails: the folder stays, with no marks.
   {
     repository();
@@ -610,10 +624,13 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Lo
   // A right-click before the marks: what needs git is listed off, and on once git says so. The
   // panel's folder is inside the repository, so Copy Relative Path isn't known before then either.
   // A press opens the file, which says nothing of git.
-  for (const [what, name, fails, on, copied] of [
+  for (const [what, name, fails, on, copied, after = MARKS_WAIT] of [
     ["a changed file", "b.txt", false, [true, true, true], "src/b.txt"],
     ["a file as committed", "c.txt", false, [false, true, true], "src/c.txt"],
-    ["git failing", "b.txt", true, [false, false, true], "b.txt"],
+    // Only the status fails: the repository, and so the path from its root, is known.
+    ["git failing", "b.txt", true, [false, true, true], "src/b.txt"],
+    // Before the tree is drawn: a search's result can be right-clicked then.
+    ["a result before the tree", "b.txt", false, [true, true, true], "src/b.txt", MARKS_WAIT - 1],
   ]) {
     repository();
     put("src/c.txt", "c\n"); git("add", "src/c.txt"); git("commit", "-qm", "two", "src/c.txt");
@@ -621,7 +638,7 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Lo
     SPACES = [{ ...SPACES[0], folder: join(REPO, "src") }];
     const gate = slow();
     const one = await screen(Files);
-    await advance(MARKS_WAIT);
+    await advance(after);
     one.s.showPopup({ root: one.s.root, on: null, path: name }, false);
     assert.deepEqual([overlays.at(-1).props.git, overlays.at(-1).props.diff], [null, null]);
     one.s.rowMenu(name, false, one.cx);

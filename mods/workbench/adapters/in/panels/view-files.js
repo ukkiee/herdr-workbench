@@ -98,6 +98,13 @@ function statusColor(mark, t) {
 // 5000 → "5,000": the runtime has no Intl.
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
+// What readMarks says of the folder, indexed once for the tree and for every menu opened while
+// it was read: { ok, repo, lookup } (lookup null when git failed).
+async function readLookup(root, on) {
+  const m = await readMarks(exec, root, { on });
+  return { ok: m.ok, repo: m.repo, lookup: m.ok ? markLookup(m.marks) : null };
+}
+
 const folderName = (path) => String(path ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
 
 export default class FilesView {
@@ -169,8 +176,8 @@ export default class FilesView {
     this.open = new Set();
     this.pending = new Set(); // folders being read after a press
     this.marks = NO_LOOKUP; this.prefix = ""; this.repoRoot = null;
-    // The marks still being read (files-data.js readMarks' promise) while the tree is drawn
-    // without them, else null: whether the folder is in a repository isn't known yet.
+    // The first look's marks while they are read (readLookup's promise), else null: whether the
+    // folder is in a repository isn't known yet.
     this.marking = null;
     this.rows = []; this.current = null;
     // A path the name dialog made or a reveal asked for (event), selected once a read shows it
@@ -310,14 +317,16 @@ export default class FilesView {
           read.set(path, r);
           if (r.ok) loaded.set(path, r.entries);
         }
-        const marks = readMarks(exec, root, { on });
+        const marks = readLookup(root, on);
+        // Before anything is drawn too: a search's results may be in already, with their menus.
+        if (first) this.marking = marks;
         let waiting = true, landed = false;
         // Slow marks: the folders are drawn without them. A path to select waits for the whole
         // read, and so does everything when the host refuses the timer.
         if (first) try {
           cx.timer.after(MARKS_WAIT, (cx) => {
             if (!waiting || this.context !== context || this.want) return;
-            landed = true; this.read = true; this.marking = marks;
+            landed = true; this.read = true;
             this.land(read, failures);
             if (!sameShown(this.drawn, shownOf(this))) cx.notify();
           });
@@ -327,7 +336,9 @@ export default class FilesView {
         if (this.context !== context) return;
         // A failed git read keeps the marks it had and says nothing: the Commit panel
         // shows git's errors, and a machine without git would get one every 10 s.
-        if (m.ok) { this.marks = markLookup(m.marks); this.prefix = m.repo?.prefix ?? ""; this.repoRoot = m.repo?.root ?? null; }
+        // The repository is known all the same when only its status failed.
+        if (m.ok) this.marks = m.lookup;
+        if (m.ok || m.repo) { this.prefix = m.repo?.prefix ?? ""; this.repoRoot = m.repo?.root ?? null; }
         // Landed once: a folder or the error strip closed since stays closed.
         if (!landed) this.land(read, failures);
         if (wanted && this.want === wanted) { this.want = null; this.revealGone(wanted); }
@@ -379,6 +390,10 @@ export default class FilesView {
     this.watching = null;
     mine?.handle?.stop();
   }
+
+  // The copy goes (main.js close, then letGo, which leaves a promise as it is): the marks a slow
+  // git still brings would stay with the closed copy.
+  close() { this.marking = null; }
 
   // Opens a closed folder (reading it if it isn't yet) or closes an open one. Closing
   // drops what was read inside it, which frees its share of the total.
@@ -701,9 +716,9 @@ export default class FilesView {
     if (marking) {
       cx.spawn(async () => {
         const m = await marking.catch(() => ({ ok: false }));
-        const repo = m.ok ? m.repo : null, prefix = repo?.prefix ?? "";
+        const repo = m.repo ?? null, prefix = repo?.prefix ?? "";
         target.relative = `${prefix}${path}`; target.repo = repo?.root ?? null;
-        if (repo && !folder) target.diff = diffTarget({ repoRoot: repo.root, prefix, on: target.on, path, mark: markLookup(m.marks).mark(path) });
+        if (m.ok && repo && !folder) target.diff = diffTarget({ repoRoot: repo.root, prefix, on: target.on, path, mark: m.lookup.mark(path) });
         // An open menu drops no row: what the file turns out not to have stays listed, off.
         known.diff = target.diff ? true : null; known.repo = repo ? true : null; known.relative = true;
         menu.settle(known);
