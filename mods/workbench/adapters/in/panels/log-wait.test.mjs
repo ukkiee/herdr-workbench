@@ -2827,6 +2827,240 @@ console.log(JSON.stringify(out));
   assert.equal(log.facts.get(key("b"), log.refs), read, "read at the moved state: kept");
 }
 
+// The Commit list read again (refs moved) in a repository slow for its tags: the rows without
+// tags show first, only where they take nothing from what the person sees or uses.
+{
+  const { default: LogList } = await import("./log-list.js");
+  const { readOptions } = await import("../logic/log-options.js");
+  const { keepPicked } = await import("../logic/log-select.js");
+  const { makeGit } = await import("../../out/git.js");
+  const repo = join(realpathSync(tempDir("git-tools-log-lead-")), "repo");
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  const T = 1700000000;
+  const commits = (list) => {
+    const text = list.map(({ ref, msg, at, from }) => `commit ${ref}\ncommitter T <t@t> ${at} +0000\ndata ${msg.length}\n${msg}\n${from ? `from ${from}\n` : ""}\n`).join("");
+    const r = spawnSync("git", ["fast-import", "--quiet", "--force"], { cwd: repo, env: gitEnv, input: text, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const at = (rev) => git(repo, "rev-parse", `${rev}^{commit}`).stdout.trim();
+  // main's 40 commits; a commit only the tag "lonely" reaches, 34 rows down; "v1" and "v2" on main.
+  const SUBJECTS = Array.from({ length: 40 }, (_, i) => `c${i}`);
+  let onTop = 0;
+  const push = () => { onTop++; commits([{ ref: "refs/heads/main", msg: `new${onTop}`, at: T + 6000 + onTop * 60, from: "refs/heads/main^0" }]); return `new${onTop}`; };
+  const begin = () => {
+    commits(SUBJECTS.map((msg, i) => ({ ref: "refs/heads/main", msg, at: T + i * 60 }))); // each on the one before, the first on none
+    commits([{ ref: "refs/tags/lonely", msg: "lonely", at: T + 5 * 60 + 30, from: at("main~35") }]);
+    git(repo, "update-ref", "refs/tags/v1", at("main~5")); git(repo, "update-ref", "refs/tags/v2", at("main~3"));
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
+    onTop = 0;
+  };
+  const realNow = Date.now;
+  let now = 0;
+  Date.now = () => 1_800_000_000_000 + now;
+  const pause = (ms = 1) => new Promise((done) => setTimeout(done, ms));
+
+  // A list drawing ten rows. Each git log waits for answer(kind, ms, fail): it took ms, and
+  // gives what git said when it was asked, or fails. kinds(): those asked and not answered.
+  const open = () => {
+    const real = makeGit(realExec, null), waiting = [], failures = [];
+    const read = async (root, args) => {
+      const answer = await real.read(root, args);
+      if (args[0] !== "log") return answer;
+      const one = { kind: args.includes("--decorate-refs-exclude=refs/tags/*") ? "bare" : "full", since: now };
+      waiting.push(one);
+      return new Promise((done) => { one.done = (fail) => done(fail ? { ok: false, err: "fatal: refused", out: "" } : answer); });
+    };
+    const l = new LogList();
+    const host = {
+      repo: { git: { ...real, read }, root: repo, on: null, folder: repo }, branch: null, filterArgs: [], options: readOptions({}),
+      picks: { picked: new Set(), anchor: null, lead: null }, frame: { empty: false }, listWidth: 800, t: translator("en"), lang: "en",
+      me: null, isPicked: () => false, redraw() {}, errorMark: 0, fail(text) { failures.push(text); host.errorMark++; },
+      keepPicks() { const row = (hash) => l.index.get(hash); host.picks = keepPicked(host.picks, (hash) => row(hash) !== undefined, row); },
+    };
+    const runs = new Proxy({}, { get: (_t, k) => (k === "spawn" ? (fn) => { fn(runs); } : cx[k]) });
+    l.init(host, runs);
+    l.list.fit = 10; l.list.height = 240;
+    const asked = async (n) => { for (let i = 0; i < 2000 && waiting.length < n; i++) await pause(); await pause(20); return waiting.map((one) => one.kind).sort(); };
+    const answer = async (kind, ms, fail = false) => {
+      const i = waiting.findIndex((one) => one.kind === kind), [one] = waiting.splice(i, 1);
+      now = Math.max(now, one.since + ms);
+      one.done(fail);
+      await pause(2);
+    };
+    return { l, host, failures, asked, answer, reload: () => l.reload(runs) };
+  };
+  const subjects = (l) => l.rows.map((m) => m.commit.subject);
+  const tagsOf = (l, subject) => l.rows.find((m) => m.commit.subject === subject).commit.refs.filter((r) => r.kind === "tag").map((r) => r.name);
+  const pickIn = (s, ...hashes) => { s.host.picks = { picked: new Set(hashes), anchor: hashes[0], lead: hashes[0] }; };
+  // Looked at once: git took `bare` ms without the tags and `full` ms with them.
+  const looked = async ({ bare = 50, full = 1000 } = {}) => {
+    begin();
+    const s = open();
+    s.reload();
+    assert.deepEqual(await s.asked(2), ["bare", "full"], "a first look");
+    await s.answer("bare", bare); await s.answer("full", full);
+    assert.deepEqual([s.l.rows.length, subjects(s.l).slice(0, 2), subjects(s.l)[34]], [41, ["c39", "c38"], "lonely"]);
+    return s;
+  };
+  const BEFORE_ROWS = [...SUBJECTS].reverse().toSpliced(34, 0, "lonely");
+
+  try {
+    // Shown first without the tags, their labels carried over; then whole.
+    {
+      const s = await looked(), { l } = s;
+      pickIn(s, at("main~2"));
+      const top = push();
+      git(repo, "update-ref", "-d", "refs/tags/v2");
+      s.reload();
+      assert.deepEqual(await s.asked(2), ["bare", "full"], "read without the tags too");
+      assert.deepEqual(subjects(l), BEFORE_ROWS, "nothing moves before an answer");
+      await s.answer("bare", 50);
+      assert.deepEqual(subjects(l), [top, ...[...SUBJECTS].reverse()], "the new commit shows");
+      assert.deepEqual([tagsOf(l, "c34"), tagsOf(l, "c36")], [["v1"], ["v2"]], "labels stay, a deleted tag's too until the full read");
+      assert.equal(l.loading, true);
+      assert.deepEqual([...s.host.picks.picked], [at("main~3")], "the pick stays");
+      assert.deepEqual(l.keep().commits.map((c) => c.subject), BEFORE_ROWS, "left now, the rows read in full are kept");
+      await s.answer("full", 1000);
+      assert.deepEqual(subjects(l), [top, ...BEFORE_ROWS]);
+      assert.deepEqual([tagsOf(l, "c34"), tagsOf(l, "c36"), l.loading, l.whole], [["v1"], [], false, null]);
+      assert.deepEqual(l.keep().commits.map((c) => c.subject), [top, ...BEFORE_ROWS]);
+      // Come back to later, the repository is still known to be slow.
+      const back = open();
+      back.l.restore(l.keep());
+      push();
+      back.reload();
+      assert.deepEqual(await back.asked(2), ["bare", "full"], "a view kept knows how long its reads took");
+    }
+
+    // Scrolled over the rows shown first: the commit on top stays on top.
+    {
+      const s = await looked(), { l } = s;
+      push();
+      s.reload();
+      await s.asked(2); await s.answer("bare", 50);
+      l.list.top = 38;
+      const top = subjects(l)[38];
+      await s.answer("full", 1000);
+      assert.deepEqual([subjects(l)[l.list.top], l.list.top], [top, 39]);
+    }
+
+    // The full read first: the other answer is dropped.
+    {
+      const s = await looked(), { l } = s;
+      const top = push();
+      s.reload();
+      await s.asked(2);
+      await s.answer("full", 1000); await s.answer("bare", 1100);
+      assert.deepEqual([subjects(l), l.previewed, l.whole], [[top, ...BEFORE_ROWS], false, null]);
+    }
+
+    // The full read fails: the rows read in full before come back, with the error, and a pick only
+    // the rows shown meanwhile had goes.
+    {
+      const s = await looked(), { l } = s;
+      push();
+      s.reload();
+      await s.asked(2); await s.answer("bare", 50);
+      pickIn(s, at("main"), at("main~1"));
+      await s.answer("full", 1000, true);
+      assert.deepEqual([subjects(l), s.failures, l.previewed, l.whole], [BEFORE_ROWS, ["fatal: refused"], false, null]);
+      assert.deepEqual([...s.host.picks.picked], [at("main~1")]);
+      s.reload();
+      assert.deepEqual(await s.asked(1), ["full"], "after a failure, the full read alone");
+    }
+    // It fails with nothing shown first: what is picked is left alone.
+    {
+      const s = await looked({ full: 300 }), { l } = s;
+      s.reload();
+      await s.asked(1);
+      pickIn(s, "f".repeat(40));
+      await s.answer("full", 1000, true);
+      assert.deepEqual([subjects(l), s.host.picks.picked.size], [BEFORE_ROWS, 1]);
+    }
+    // Another view asked for meanwhile, whose read fails: as without the rows shown first.
+    {
+      const s = await looked(), { l } = s;
+      push();
+      s.reload();
+      await s.asked(2); await s.answer("bare", 50);
+      s.host.branch = "main";
+      s.reload();
+      assert.deepEqual(await s.asked(3), ["bare", "full", "full"]);
+      await s.answer("full", 1000); // the one given up
+      assert.equal(subjects(l)[0], "new1");
+      await s.answer("full", 1000, true);
+      await s.answer("bare", 2000);
+      assert.deepEqual([subjects(l), l.whole], [BEFORE_ROWS, null]);
+    }
+
+    // A repository that isn't slow, or not for its tags, runs no other git log than the full one.
+    for (const [what, cost] of [["300 ms", { full: 300 }], ["slow with no tags read either", { full: 1000, bare: 500 }]]) {
+      const s = await looked(cost);
+      push();
+      s.reload();
+      assert.deepEqual(await s.asked(1), ["full"], what);
+      await s.answer("full", 200);
+      assert.deepEqual(subjects(s.l), ["new1", ...BEFORE_ROWS]);
+      // Another repository's times say nothing here.
+      s.l.cost = { full: 1000, bare: 50 };
+      s.host.repo = { ...s.host.repo, on: "elsewhere" };
+      s.reload();
+      assert.equal(s.l.quicker(), false);
+    }
+
+    // Each thing that would be taken from the person: set before the read, only the full read is
+    // made; set while git answers, the rows without tags are dropped.
+    const cases = {
+      scrolled: (s) => { s.l.list.top = 1; },
+      "past the first batch": (s) => { s.l.seen = 1001; },
+      "a Go to Hash search": (s) => { s.l.seeking.add({ live: () => true }); },
+      "linear branches folded": (s) => { s.l.setCollapsed(true, cx); },
+      "Non-Picked Commits": (s) => { s.l.notPicked = { key: "k", hashes: new Set() }; },
+      "a next batch that failed": (s) => { s.l.stalled = { err: "", top: 0, mark: null }; },
+      "an anchor not in the list": (s) => { s.host.picks = { picked: new Set(), anchor: "f".repeat(40), lead: null }; },
+    };
+    // Known only from the answer: the commit isn't in it.
+    const lacking = {
+      "a pick only a tag reaches": (s) => pickIn(s, at("lonely")),
+      "an anchor only a tag reaches": (s) => { s.host.picks = { picked: new Set(), anchor: at("lonely"), lead: null }; },
+      "a row drawn only a tag reaches": (s) => { s.l.list.fit = 60; s.l.list.height = 60 * 24; },
+    };
+    for (const [what, set] of Object.entries({ ...cases, "a next batch being read": (s) => { s.l.loading = true; } })) {
+      const s = await looked();
+      push();
+      set(s);
+      s.reload();
+      assert.deepEqual(await s.asked(1), ["full"], `${what}: the full read alone`);
+    }
+    for (const [what, set] of Object.entries({ ...cases, ...lacking })) {
+      const s = await looked();
+      push();
+      s.reload();
+      await s.asked(2);
+      set(s);
+      const held = s.l.rows;
+      await s.answer("bare", 50);
+      assert.equal(s.l.rows, held, `${what}: the rows stay`);
+      assert.equal(s.l.whole, null, what);
+    }
+    // Read again before the first of two is done: the first's answers are dropped, and the second
+    // reads in full alone.
+    {
+      const s = await looked(), { l } = s;
+      push();
+      s.reload();
+      await s.asked(2);
+      s.reload();
+      assert.deepEqual(await s.asked(3), ["bare", "full", "full"]);
+      await s.answer("bare", 50); await s.answer("full", 1000);
+      assert.deepEqual(subjects(l), BEFORE_ROWS);
+      await s.answer("full", 1000);
+      assert.deepEqual(subjects(l), ["new1", ...BEFORE_ROWS]);
+    }
+  } finally { Date.now = realNow; }
+}
+
 // A closed Log panel holds no facts and no Branch tree rows: both live in closures, which
 // letGo can't empty (main.js close calls the screen's close, then letGo).
 {

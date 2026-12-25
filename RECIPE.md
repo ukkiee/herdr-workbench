@@ -2521,9 +2521,16 @@ write, a dialog or a button. A window Herdr tells nothing of counts as showing.
     that was scrolled, the commit on top stays on top if it is among the commits the
     full read brought (1,000, or as many as the list held before), else the list stays
     at the same row number; a list at its top stays at the top; a selected commit that
-    is not among them is no longer selected. A list already
-    on screen is read in full only.
-    When that read fails, the rows read stay, git's words go in the error strip, and the
+    is not among them is no longer selected.
+  - A list already on screen is read in full only, but where that is slow for its tags: the
+    last full read here took over 300 ms and the one without tags less than half of that. Then
+    both are read again, and the rows without tags show first if nobody loses anything by it:
+    the list is at its top with one batch read, no search for a hash, next batch, fold,
+    Non-Picked Commits or error is in play, and the answer holds every commit drawn or picked
+    (looked at when the read starts and again when it answers). The tag labels shown stay on
+    their commits, a deleted or moved tag's too, until the full read lands. When the full read
+    fails, the rows read in full before come back, with git's words in the error strip.
+  - When the next 1,000 can't be read, the rows read stay, git's words go in the error strip, and the
     next poll or the next scroll down reads that batch again (at the last row too, where
     the list can't move: each wheel step down is one more try, never two at once). A
     hash search that needs those commits reads it as well. Once it reads, by any of
@@ -6365,10 +6372,13 @@ plain strings (`VIEWER_TABLES`).
 - A preview stands in only until its own full read lands: `LogList.awaited` holds that
   turn and the full read clears it. The `loading` flag can't say this, since reading
   the next batch sets it again, and a late preview would then replace the full rows
-  under a batch counted from them. No node test covers the order of answers (the list
-  is a screen): change `preview`, `fetch` and `reload` together.
-- The preview read of the Commit list (`readLog` with `tags: false`) is only for the
-  first look. It lacks the commits that only tags reach, so nothing is counted or read on
+  under a batch counted from them. `LogList.leading` is the same for the preview of a list read
+  again, apart from `awaited` because a panel left meanwhile still keeps that list (`keep`).
+  `log-wait.test.mjs` covers the order of answers of a list read again, not of a first look:
+  change `preview`, `fetch` and `reload` together.
+- The preview read of the Commit list (`readLog` with `tags: false`) is for the first look,
+  and for a read again only where `leads` and `quicker` hold: anywhere else it would take
+  something from the person, or cost a small repository a `git log` for nothing. It lacks the commits that only tags reach, so nothing is counted or read on
   from it (`--skip` on the full list would land elsewhere), and an empty preview shows
   nothing: the full read decides between `No commits yet` and commits that hang on tags.
   Measured on a repository with 29,686 tags: 1,078 ms in full, 142 ms without tags.
@@ -7731,7 +7741,9 @@ pre-push 20 s, reference-transaction 12 s, each made to fail when a check says s
     without tag labels while Refresh still spins, then the tag labels appear and the
     commit that only a tag reaches is in the list. The Branch tree's Tags group counts
     30,000 and scrolls to the last tag; typing in its filter, folding Tags and opening
-    the VCS widget popup never put up `This view could not be re-rendered`.
+    the VCS widget popup never put up `This view could not be re-rendered`. Commit from a
+    terminal with the list at its top: the commit shows while Refresh still spins, and no tag
+    label blinks. Scrolled down a little first, the list changes once, as Refresh stops.
 65. Check out a commit (Checkout Revision): the Commit panel shows
     `HEAD is detached: a commit made here is on no branch. Create a branch to keep it.`
     above the message box; check out a branch and the line is gone.
