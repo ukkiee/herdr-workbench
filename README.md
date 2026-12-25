@@ -323,6 +323,10 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - Amend, Commit and Push…, Rollback…, Restore Rolled-Back Changes…, Show Diff. With
     Amend on, the files of the last commit show at the bottom.
   - A **Stash** tab beside **Commit** lists your stashes while there are any.
+  - A file you marked as read has a faint check at the end of its row, and a dot once it has
+    changed since. A group says how many of its files are read. Right-click a file, a folder
+    or a group for **Mark as Read** and **Mark as Unread**; what is checked for the commit stays
+    as it is. Once you commit what you read, a later change to the file is unread again.
   - During a merge, rebase, cherry-pick or revert it shows what is in progress and the
     conflicted files with **Resolve**, and the commit button goes on with the operation.
 - **Files panel** (Files button)
@@ -464,6 +468,10 @@ apps **before you delete it**: the record it gives them back from is of no use w
   - At the last change of a Diff popup opened from a list, one more press says which file is
     next and another goes there, to its first change; backward, to the previous file's last. A
     key held down stops at the last change.
+  - **Mark as Read** (the check in the header, or `v`) marks a file not committed yet as read
+    at the version shown, and turns off when the file changes. At the last change, one more
+    `F7` says so and another marks the file and goes to the next unread one. A diff cut short
+    is marked only with the check or the key.
   - These open a Diff tab directly: a double-click in the Restore Rolled-Back Changes and
     Rebasing Commits dialogs, Show Diff in a New Tab in Commit details, Show Diff in New
     Tab in the Stash tab, and Show Changes to Parents on a merge commit (a tab per
@@ -1829,6 +1837,10 @@ no file is open.
     left as it is and settings aren't saved until you fix or remove it. If only its `statusItems`
     isn't an object of item names, or its `accountFolders` isn't an object, the Status bar settings
     say so and that key's choices aren't saved until you fix or remove it; the file is left as it is.
+  - In the same folder, `read-marks.json` (512 KiB at most, the oldest marks going first): the
+    files you marked as read, each with its repository's folder and machine, its path, the hashes
+    of what you read, its mode and when. A mark goes 30 days after you made it. If the file isn't
+    one Workbench wrote, it is left as it is and no mark is saved until you fix or remove it.
   - In the same folder, `usage-index.json`, the usage index, written only by the Agent popup's
     node helper (to a temporary name, then renamed): per session and local day its tokens and
     list-price amount, per agent, local day and model its tokens, with the session's project folder and account (an account folder's

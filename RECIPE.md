@@ -148,6 +148,11 @@ card around it has both. Top to bottom:
     14px place where the checkbox would be, and are drawn like the other groups' (flat or
     grouped, Icon theme icons, status colors); a renamed file is `ansi4`, with the
     tooltip `<path> (renamed from <old>)`.
+  - **Read marks**, at the right end of a file's row in a 14px place that only a marked file
+    has: a 12px `check` in `dim` for one that is read, a 6px `accent` dot with the tooltip
+    `Changed since you read it` for one that changed since. The name keeps its status color. A
+    group with read files says so after its count, `15 files · 3 read` (changed ones don't
+    count). None in the Last commit group.
 - **Commit form**, line above it, 8px padding, 6px gaps:
   - An **Amend** checkbox and the word `Amend` (`dim` and with a tooltip when it can't
     be used: `No commits to amend yet`, or why no write can start, as below).
@@ -665,7 +670,9 @@ A tab in the shown space, titled with the file name, `background`:
   and, in a Diff popup opened from a list of two files or more, `‹ ›` to the previous and the
   next file with `3 / 15` (12px `muted`, thousands grouped) after them; tooltips
   `Previous Change (⇧F7)`, `Next Change (F7)`, `Previous File (⌃⇧←)`, `Next File (⌃⇧→)`
-  (`Shift+F7`, `F7`, `Alt+Shift+←`, `Alt+Shift+→` on Windows and Linux). Then the file's Icon theme icon (14px), the file name semibold (up to
+  (`Shift+F7`, `F7`, `Alt+Shift+←`, `Alt+Shift+→` on Windows and Linux). Then, for a working file only, a
+  `check` toggle (24px): `selected` behind it while the version shown is marked as read, faint when
+  there is none to mark; tooltip `Mark as Read` or `Mark as Unread`. Then the file's Icon theme icon (14px), the file name semibold (up to
   360px), its folder in `dim`, for a file its commit renamed `renamed from <old path>` at
   12px `dim`, what is compared at 12px `muted` (`HEAD → Working Tree`,
   `9d3f6d7 → b7aabca`, or only the right side when there is no left one), then on the
@@ -693,7 +700,9 @@ A tab in the shown space, titled with the file name, `background`:
   instead, each a little right of its column (about 0.65 px per piece). No side-by-side view.
 - The change it is at has a 3px band in `accent` at the left end of each of its rows.
 - After a press that found no more changes that way, a 26px line under the rows, `raised` with a
-  line over it, 12px: `Press again to go to the next file: b.js` (`previous` for ↑), or
+  line over it, 12px: `Press again to go to the next file: b.js` (`previous` for ↑);
+  for a working file not read yet `Press again to mark as read and go to the next file: b.js`, or
+  `Press again to mark as read` with no file to go to; or
   `This is the last change` / `This is the first change` where there is no file to go to. The rows give it its
   height, and the change it is at stays in view.
 - States: the skeleton (in a popup moved to another file, nothing for the first 150 ms), `Binary file`, `Contents are identical`, `Empty file`,
@@ -923,7 +932,7 @@ said), wider to fit the longest label (and the check slot), up to 560px.
 
 | where | items |
 |---|---|
-| Commit panel, a row | `Show Diff` (files only), `Rollback…` (rows in Changes only) |
+| Commit panel, a row | `Show Diff` (files only), `Mark as Read` (a file, folder or group with a file that isn't), `Mark as Unread` (one with a file marked, changed since or not), `Rollback…` (rows in Changes only); the Last commit group has only the first |
 | Commit panel, View Options | `Group By: Directory` (ticked while on) |
 | Branch tree, another local branch (300px) | `Checkout`, `New Branch from '<name>'…`, `Checkout and Rebase onto '<current>'`, `Checkout and Update`, line, `Compare with '<current>'`, `Show Diff with Working Tree`, line, `Rebase '<current>' onto '<name>'`, `Merge '<name>' into '<current>'`, line, `New Worktree from '<name>'…`, line, `Update`, `Push…`, line, `Rename…`, `Delete` |
 | Branch tree, the current branch | `New Branch from '<name>'…`, line, `Show Diff with Working Tree`, line, `New Worktree from '<name>'…`, line, `Update`, `Push…`, `Tracked Branch '<upstream>'` (a second menu), line, `Rename…` (a detached HEAD has no Tracked Branch and no Rename…) |
@@ -2581,6 +2590,21 @@ layout is told the same as a peek, so the screens hold then too.
   3 lines of context, or not at all when the whole change is in view. After you scrolled the marked
   change out of view, the next press goes on from what is in view. When a working file is read
   again with other lines, the change nearest the same line number is marked and the scroll stays.
+- **Marking as read**, on a working file's diff in all three places (none on a commit's or a comparison of
+  two revisions): the header's check, `v`, or `ㅍ` on the same key of the Korean layout. The mark is of
+  the version whose lines are shown (both sides' hashes and the mode, `git-diff.js` `version`), so a
+  file changed between the read and the press is not read but changed. It goes off when the diff is
+  read again as another version and on again when the file is put back. Off for a submodule, an
+  untracked repository, and a file with no difference. A key held down marks nothing.
+- **Past the last change** of a file not read yet, ↓ or F7 says it will mark it, and the next press
+  marks it and goes to the first file after it in the list that isn't read (a changed one counts as
+  not read), else to the next one; at the list's end, or in a pane or a tab, it stays. It goes where
+  the line said. A read file, a diff cut short, ⇧F7 and the file keys mark nothing.
+- **Read marks in the Commit panel** follow every copy (`read-marks` on the bus) and each status read.
+  Its menu marks the files under the row, folded ones too, as they are at the press; how many
+  couldn't be told (a submodule, a file nobody may read) is said in the write strip. A mark committed as it was
+  read is over: the file's next change is unread. The marks stay through a stash and back, a branch
+  change, a restart; they go 30 days after they were made. Included never changes with them.
 - **From file to file**, in the popup only: ‹ and › or ⌃⇧← and ⌃⇧→ (Alt+Shift+← and
   Alt+Shift+→ on Windows and Linux) go through the list the popup was opened from, in its order,
   the files in folded folders too, and stop at its ends. The Commit panel's list is Merge
@@ -2835,7 +2859,7 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
 - **Remembered.** Update Project's method (the dialog opens every time), the Pull dialog's branch
   per repository, Drop Commits' Don't ask again, the graph and view options, Commit
   details' View Options, the Branch tree's settings, the console's Soft-Wrap, which Status items show and the account folders added and removed are app-wide (`workbench/settings.json`); favorites are in the
-  repository's config. A `settings.json` that isn't one JSON object is left as it is, and
+  repository's config; the Read marks are in `read-marks.json` beside the settings. A `settings.json` that isn't one JSON object is left as it is, and
   saving a setting fails with `ui.settingsUnreadable` until it is fixed or removed.
 - **A remote that asks for a password** fails at once with `If the remote asks for a
   password or passphrase, set up a credential helper or an SSH agent: there is nowhere
@@ -4254,7 +4278,7 @@ out adapters (`makeGit`, the locks, the bus) directly; an out adapter never impo
 screen. A file's name is unique across the folders, so the rest of this brief names files
 alone. Every `*.test.mjs` sits beside the module it tests; one that reads several
 files sits with them (`commit-move`, `commit-press`, `log-wait`, `vcs-widget-start`, `status-bar-scene` in `adapters/in/panels/`;
-`console-view`, `diff-nav-scene`, `diff-list-scene` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene`, `pr-popup-scene`, `worktree-pr-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
+`console-view`, `diff-nav-scene`, `diff-list-scene`, `read-marks-scene` in `adapters/in/tabs/`; `push-shown`, `remotes-shown`, `system-popup-scene`, `status-settings-scene`, `pr-popup-scene`, `worktree-pr-scene` in `adapters/in/dialogs/`; `failure-fields`, `failure-words`, `first-reads`, `screen-fields`, `tab-storage`, `ui-ids` in
 `adapters/in/shared/`).
 
 ```text
@@ -4300,7 +4324,8 @@ mods/workbench/
       picker/               picker-view.js (the path picker)
       shared/               ui.js, serve-actions.js, space-tabs.js, code-rows.js (the git
                             screens'); notice-view.js (the viewer's and the picker's);
-                            pr-state.js (what the PR button's and the popup's copies share)
+                            pr-state.js (what the PR button's and the popup's copies share);
+                            read-state.js (the Read marks a screen shows)
       logic/                the screens' pure modules and data (graph, read-turns, later,
                             icon-theme, icon-theme-data, files-tree, file-edit, ui-size, recent,
                             entry-screen, find, find-turns, rendered-find, markdown-chunks, diff-nav,
@@ -4752,7 +4777,9 @@ event ends with null; one it began waiting for after that stays open (each wait 
 the newest number at the time it began).
 Events: `{ type: "diff-moved", to, root, on, path, commit, mark }` each time a Diff popup goes to
 another file of its list (only copy `to`, which opened it, takes it, and only while it shows that
-repository, `ui.js` `movedHere`: it selects the file's row); `{ type: "changed", root, by? }` after every git write (`by`: the request's key
+repository, `ui.js` `movedHere`: it selects the file's row); `{ type: "read-marks", root, on, by }`
+after a copy (`by`) marked files as read or took marks away (`read-state.js`: the Commit panels and
+Diffs of that repository read the marks again); `{ type: "changed", root, by? }` after every git write (`by`: the request's key
 when a panel ran the write for a dialog; a Rollback notice on `root` ends on any
 `changed` there but its own Rollback's, and on one without a root); `{ type: "menu", key, value }`
 (a menu's pick, or the answer to a request); `{ type: "request", to, key, until, action,
@@ -4896,10 +4923,12 @@ repositories):
 | `one-at-a-time.js` | `oneAtATime(run)` → `ask(arg)` (at most one `run` going; a newer ask replaces a waiting one, which resolves undefined without running: Commit details' branch walks while arrowing through the log) |
 | `let-go.js` | `letGo(screen)` (a closing copy empties its screen: each field that holds data gets an empty value of its kind, `""` for a string over 1,000 characters, `[]` for an array, a new Map or Set, and for a plain object a copy with its own fields emptied the same way, one level deep; the screen's parts, the objects whose `host` it is, are emptied the same way; numbers, flags, functions and objects of a class stay) |
 | `git-status.js` | `readStatus` |
+| `file-versions.js` | `WITH_VERSIONS`, `PLAIN_NAMES` (what a diff is asked with to say its files' hashes and modes), `splitRaw(out)` → `{ files: [{ path, version }], patch }`, `readVersions(git, root, files)` → a Map of the working files' versions now, by `fileKey`: one diff against HEAD for the tracked files, one command for the others, nothing written |
+| `read-marks.js` | `MARK_MS` (30 days), `MARKS_BYTES` (512 KiB), `AS_HEAD` (a listed file with no difference from HEAD), `fileKey({ status, path })`, `sameVersion(a, b)`, `markable(version)`, `committed(mark, now)`, `readState(mark, now)` → `"read"`, `"changed"` or null, `judge(files, marks, versions, before)` → `{ states, done }` (each listed file's state, and the marks committed), `countRead(files, states)`, `marksIn(text, repo, now)` (the marks file's marks of one repository, null for a text that isn't one), `changeMarks(text, repo, changes, now)` → the file's next text |
 | `git-commit.js` | `commit`, `lastMessage`, `headIsPushed` |
 | `git-rollback.js` | `rollback` (→ `{ ok, code, out, err, msg?, snapshot, skipped: [{ path, reason, msg }] }`; `snapshot`: the Rollback snapshot's hash or null), `wordRollback(t, r)` (`r.msg` with its list of reasons worded again in `t`'s language), `rollbackAnswer(t, r)` (what a panel serves for Rollback: `r` with its `msg` worded in `t` and `changed`, the list whole for the shared value to cut once), `rollbackNotice(files, r)` (→ `{ snapshot, n }` for the Rollback notice, or null when no snapshot was recorded or every file was skipped) |
 | `git-snapshot.js` | `SNAPSHOTS` (`"refs/git-tools/rollback"`), `LIST_LIMIT` (50), `ACTIONS` (`["Rollback", "Reset", "Checkout"]`: the write a snapshot was taken before, its message's first word), `record(git, root, paths, copy)` → `{ ok, code, out, err, snapshot }` (only Rollback calls it), `listSnapshots(git, root)` → `{ ok, code, err, snapshots: [{ hash, time, files: [{ path, status }] }] }` (newest first, `status` `modified` / `added` / `deleted`), `restore(git, root, { snapshot, paths, copy })` → `{ ok, code, out, err, msg?, restored: [path], skipped: [{ path, reason, msg }], stagingSkipped: [{ path, reason, msg }], changed }` (`stagingSkipped`: restored paths whose staging stayed as it is now; `changed`: anything on disk changed, also when git failed partway), `applySnapshot(git, root, { snapshot, copy })` (a snapshot made on another HEAD put back whole and 3-way, the way `git stash apply --index` applies a stash; conflicts left for the Conflicts dialog; changed files HEAD no longer has are written as the snapshot had them instead, in `revived`), `reasonList(skipped, word?)`, `wordRestore(t, r)` (r.msg with the skipped reasons, the staging reasons and a worded cause in t's language) |
-| `git-diff.js` | `MAX_ROWS` (5000), `MAX_CHARS` (400000), `parseDiff`, `readDiff` (`oldPath`: a renamed file's path before its commit), `touchesDiff(changed, root, path)` (whether watched changes can change a working file's diff) |
+| `git-diff.js` | `MAX_ROWS` (5000), `MAX_CHARS` (400000), `parseDiff`, `readDiff` (`oldPath`: a renamed file's path before its commit; `version`: which version of a working file the rows are of), `touchesDiff(changed, root, path)` (whether watched changes can change a working file's diff) |
 | `git-push.js` | `PROTECTED` (`["main", "master"]`), `readPushPlan`, `readPushFiles`, `push` |
 | `git-log.js` | `readLog`, `readRefsState`, `readGitDir(git, root, { own })` (the common git folder, or with `own` the checkout's own), `refsChanged`, `stateChanged(dir, paths)` (a ref, HEAD, an operation's state files or the index moved), `resolveCommit`, `shortenMiddle`, `labelRefs`, `formatCommitTime`, `readNotPicked(git, root, branch)` → `{ ok, err, notPicked: [hash] }` (the branch's commits whose change HEAD has no copy of, `git cherry`'s "+") |
 | `git-branch.js` | `readBranches` (each local branch's `upstream` and `gone`; git's failure when git can't say which branch or commit HEAD is on), `headBranch(git, root)` → `{ ok, code, out, err, branch }` (the full ref cut, so a tag of the same name doesn't make it `heads/<name>`; `branch` null only on `symbolic-ref -q`'s exit 1, a detached HEAD; any other failure as it came, with no `branch`), `headCommit(git, root, options?)` → `{ ok, code, out, err, hash }` (`options`: the runner's, as `{ env: ASK_IN_C }`; `hash` null only on `rev-parse --verify --quiet`'s exit 1, a repository without commits; any other failure as it came, with no `hash`), `trackedBranch(b)` (its upstream, null when gone), `readTags(git, root)` → `{ ok, code, out, err, tags: [name] }`, `readFavorites(git, root)`, `setFavorite(git, root, ref, on)` (the `gittools.favorite` and `gittools.unfavorite` marks), `readMyBranches(git, root)` → `{ ok, code, out, err, email, mine }` (`mine`: branches holding a commit by `user.email`), `checkout` (git's failure as it came when git can't say whether the local branch is there), `hasRef(git, root, ref)` → `{ ok, code, out, err, found }` (`found` false only on rev-parse's exit 1; any other failure as it came, with no `found`), `isAncestor(git, root, a, b)` → `{ ok, code, out, err, is }` (whether `a` is in `b`'s history; `is` false only on `merge-base --is-ancestor`'s exit 1; any other failure as it came, with no `is`; every such question in the git modules goes through it), `localNameOf(git, root, name)` → `{ ok, code, out, err, local }` (the local branch a remote branch's checkout ends on, `local` null when no remote fits; git's failure as it came when the remotes can't be read), `checkoutRevision`, `checkBranchName`, `createBranch`, `fetchAll`, `remoteRepo(git, root, remote)` → `{ ok, code, out, err, repo }` (the `owner/name` on github.com its address names now, null for one elsewhere; git's failure as it came, code 2 for a remote that isn't defined), `fetchBranch(git, root, { remote, branch, repo })` (that branch alone into `refs/remotes/<remote>/<branch>`, with `--refmap=` so the remote's own refspecs move no local branch and `--no-tags` so no tag comes with it; with `repo`, a remote whose address isn't that repository now is refused before git fetches, `worktree.remoteMoved`; a remote that isn't defined or a name no branch can have is refused before git fetches, `log.notRemoteBranch`; after a failed fetch `ls-remote --exit-code`'s exit 2 means the remote has no such branch: `absent: true`, `worktree.branchGone`; any other failure as it came), `deleteBranch` (git's failure as it came when git can't say whether the branch or HEAD is there; refuses a branch checked out in another worktree before recording, `branches.checkedOutElsewhere`; records the branch first and deletes nothing when that fails; a branch it removed comes back as `deleted: { name, hash, upstream }`, `upstream` `{ remote, merge }` or null, read before `branch -D`; `at`: count from that commit, refuse before recording when the branch is elsewhere, and delete with `update-ref -d refs/heads/<name> <at>` then `config --remove-section branch.<name>`, a section left only a warning in `err`; a failed delete reads the branch again: gone, it is ok with `deleted` like any other, and when that can't be read either the failure has `changed: true` and `deleted`), `unmergedCount(git, root, name, from?)` → `{ ok, n }` (the commits only the branch has, or only `from` has, which `deleteBranch` asks about), `restoreBranch(git, root, { name, hash, upstream })`, `readDeletedBranches(git, root)` → `{ ok, err, branches: [{ name, hash, subject, time, upstream, restorable, reason, msg? }] }` (newest first, at most 50), `restoreBranches(git, root, branches)` → `{ ok, code, out, err, msg?, restored: [{ name, hash }], skipped: [{ name, hash, reason, msg? }], untracked: [{ name, hash, err }] }` (`untracked`: restored branches whose upstream config failed, with git's words) |
@@ -5009,7 +5038,7 @@ repositories):
 | `shared-text.js` | `SHARED_CHARS` (4000), `SHOWN_CHARS` (100000), `shareText(text, mark, max?)` (a failure's text for a shared value: a URL's credentials hidden and the text within `max`; a longer one cut to its two ends first, then hidden, `hideEnds`, and so is one hiding takes over `max`, its gap counted in git's characters), `shareAnswer(err, msg, mark, max?)` → `{ err, msg? }` (a dialog's answer: the msg's key kept, its words hidden and cut with err so all of it fits in `max`; err cut once, as it came), `shownUrl(url, mark)` (a URL given whole, a remote's: as shownText, a quote in it the URL's own), `shownText(text, mark)` and `shownNote(n, mark)` (git's words and a notification as a screen shows them: shareText within `SHOWN_CHARS`; a notification's title or body prepared already goes as its shown words), `prepared(text, inConsole, mark, t?)` → `{ text, shown, inConsole, base?, reword? }` (an error strip's failure, made once where it comes in: the words whole, as shown, and whether the Git console has them, exactly as told; with `t`, each line of the shown words that is all a host failure, `host-failure.js`, in `t`'s words, and then `base`, the shown words before that, and `reword(t)`, one function for all, the same failure in another language from `base`) |
 | `diff-colors.js` | `DARK_ROW` (0.12: a row's lightness on a dark background), `LIGHT_ROW` (0.92: on a light one), `rowColor(color, dark)` → `#rrggbb` (a Diff tab row: `color`'s hue at full saturation and that lightness; a gray stays gray; null for what isn't `#rgb`, `#rrggbb`, `#rrggbbaa` or `rgb(…)`) |
 | `diff-popup.js` | `POPUP_SIZE` (0.8: the Diff popup's share of the window's width and height), `anchorPane({ focused, panes })` → the focused pane as `panes()` lists it, or null (the pane Keep Beside splits), `popupOverlay(view, props, { anchor, lang })` → the `openOverlay` spec (a dialog, not modal, `POPUP_SIZE` each way, the props with `view`, `anchor` and `lang`), `movedProps(props)` (the props without `overlay`, `anchor`, `lang` and `files`), `diffProps(target)` → a file's Diff screen props `{ root, on, path, commit, status, oldPath }` (what openDiff and a file popup's Diff button open), `besideSplit(props, panes)` → `{ pane, direction: "right", mod, props }` with `beside` the anchor, or null once the anchor is gone, `fileName(props)` → the file's name (`""` without a path), `newTabOf(props)` → `{ view, props, name }` (`fileName`), `strayPress(press)` (a click's second press or later: a double-click's), `popupExits(host)` → `{ keepBeside, toTab, close }`, each given the click and returning whether it did anything (Keep Beside splits, passing `fileName` for the pane's name, then closes, or posts `besideFailed` and stays; Open in New Tab opens the tab then closes; `host.props` is read at the press; once one has moved or closed the popup, or for a stray press, none does anything) |
-| `diff-nav.js` | `changesOf(rows)` → `[{ from, to, line }]` (a diff's changes: the rows of the first and last added or deleted line of each run, and its line in the new file), `nextChange(changes, now, { top, fit, still }, dir)` → an index or null (from the change it is at while it is in view or nobody scrolled since, else from the first row in view), `landing(change, { top, fit })` → the first row to show, `nearestChange(changes, line)` → an index or -1, `pressEnd(armed, dir, { held, file })` → `{ armed, go }` (past the last change: say so, then go; never for a key held down), `endWords(dir, path)` → the message key and its values, `FILES_MOST` (2000: the most files a popup carries), `filesProp(base, list)` → the popup's `files` `{ by, total, first, at, list }` or null with no other file to go to (`list`: `{ total, at, target(i), by }`; each file with its path and only what differs from the one opened), `withFiles(base, list)` → the popup's props with them, `openedFrom(rows, isOpened, target, by)` → that `list` for a screen's file rows, `movedRow(rows, e, belongs)` → the row a `diff-moved` event is about, or -1, `fileProps(base, files)` → the props of the file shown, `stepFile(files, dir)` → where the next or previous file is, or null, `fileAt(files, dir)` → its path or null, `filePlace(files)` → `{ at, total }` counted from 1, `navAction(keystroke, platform)` → `"next-change"`, `"prev-change"`, `"next-file"`, `"prev-file"` or null, `navLabels(platform)` → each one's key as its tooltip writes it |
+| `diff-nav.js` | `changesOf(rows)` → `[{ from, to, line }]` (a diff's changes: the rows of the first and last added or deleted line of each run, and its line in the new file), `nextChange(changes, now, { top, fit, still }, dir)` → an index or null (from the change it is at while it is in view or nobody scrolled since, else from the first row in view), `landing(change, { top, fit })` → the first row to show, `nearestChange(changes, line)` → an index or -1, `pressEnd(armed, dir, { held, file })` → `{ armed, go }` (past the last change: say so, then go; never for a key held down), `endWords(dir, path, marks)` → the message key and its values, `FILES_MOST` (2000: the most files a popup carries), `filesProp(base, list)` → the popup's `files` `{ by, total, first, at, list }` or null with no other file to go to (`list`: `{ total, at, target(i), by }`; each file with its path and only what differs from the one opened), `withFiles(base, list)` → the popup's props with them, `openedFrom(rows, isOpened, target, by)` → that `list` for a screen's file rows, `movedRow(rows, e, belongs)` → the row a `diff-moved` event is about, or -1, `fileProps(base, files)` → the props of the file shown, `workingFiles(base, files)` → the list's files that are no commit's, `stepFile(files, dir)` → where the next or previous file is, or null, `nextUnread(files, isRead)` → where the first unread file after this one is, else the next, or null, `filePlace(files)` → `{ at, total }` counted from 1, `navAction(keystroke, platform)` → `"next-change"`, `"prev-change"`, `"next-file"`, `"prev-file"`, `"toggle-read"` or null, `navLabels(platform)` → each one's key as its tooltip writes it |
 | `diff-syntax.js` | `diffSyntax(path)` → a language's rules (by the file's `editorLanguage`; by the extension for a language that borrows another's editor syntax but reads differently, such as Swift or TOML), or null for a language without rules, `paintJob(syntax, rows)` → a Diff tab paint, or null without rules (each side of a hunk read on its own from the hunk's start; a context row gets the new side's colors), `paintSome(job, budget)` → true once every row has its colors (whole rows until `budget` characters are read), `KINDS` (`plain`, `keyword`, `string`, `comment`, `function`, `type`, `number`, `constant`), `pieceStart(n)`, `pieceKind(n)` (a row's colors: one number per piece, where it starts and its kind), `layers(text, colors, from, to)` → the columns `from`..`to` of a colored row as one text per kind (`{ kind, text }`), each from column `from` with the other kinds' characters as spaces, for drawing over each other; null when a character outside printable ASCII has another piece after it in view, `LONG_LINE` (4,000: a longer line stays one color and leaves its side as it was), `SLICE` (8,000: `paintSome`'s budget, one timer turn) |
 | `skeleton.js` | `HEIGHT` (720: the height a list fills before its column is measured), `ROOM` (24: the empty end of a bar that takes a row's rest), `LEAD` (the fixed places `slot`, `check`, `icon`, `file`, `mark`, `dot`: their width and what stands in for them), `skeletonRows(specs, { height })` → `[{ height, left, right, gap, pieces }]` (a skeleton list's rows from a screen's description of its real rows, as many as the height shows plus one; `ui.js` `skeleton` draws them), `skeletonCount(specs, height)` (that many rows without the pieces: a new height redraws only when it changes), `skeletonFills(specs)` (whether a section fills, so the height is measured), `skeletonSize(id)` (what a screen keeps for one list: the element id and the measured height), `checkSize(size)` (the size when it came from `skeletonSize` or is left out, else an error naming what it got) |
 | `popup-press.js` | `SAME_PRESS` (200 ms: a press this soon after the popup's answer is the press that closed it), `popupPress({ now })` → `{ opened, closed(shown), showing, opens }` (whether a press on the control that opened a popup opens it or only closes it; a popup whose answer never comes costs one press) |
@@ -5100,7 +5129,7 @@ filter or read run everywhere.
   `rollback-toggle`, `rollback-delete-added`, `rollback-group-by-directory`,
   `rollback-expand-all`, `rollback-collapse-all`. No command runs the rollback.
 - Diff tab: `diff-up`, `diff-down`, `diff-page-up`, `diff-page-down`, `diff-top`,
-  `diff-end`, `diff-left`, `diff-right`, `diff-next-change`, `diff-prev-change`, and in a popup
+  `diff-end`, `diff-left`, `diff-right`, `diff-next-change`, `diff-prev-change`, `diff-toggle-read` (a working file), and in a popup
   opened from a list `diff-next-file`, `diff-prev-file`. A Diff popup, a diff kept beside and every
   Diff tab in view take them.
 - Push dialog, only for a repository with `git config --local gittools.scripted true`:
@@ -5139,7 +5168,7 @@ filter or read run everywhere.
 Apply Patch's patch file, the viewer's shown file, the mod's `extensions.json`,
 the opener's `request.json` and `answer-<id>`, the viewer's `request.json`, handoff file and svg preview,
 New Worktree's Herdr `settings.json` and `plugins.json`, and the app
-home's `console.jsonl` and `settings.json`),
+home's `console.jsonl`, `settings.json` and `read-marks.json`),
 `writeTextFile` (the editor pane's save and drafts, and the copy a save on another machine hands `hc`),
 `appHome`,
 `openOverlay` (with `at` for the Push dialog's ▾ menu), `closeOverlay`, the app action
@@ -5530,6 +5559,9 @@ plain strings (`VIEWER_TABLES`).
 | `ui.cantServe` | `This screen can't run that git operation.` | `이 화면은 그 git 작업을 실행할 수 없습니다.` |
 | `ui.noScreen` | `Workbench has no screen called "{view}".` | `Workbench에 "{view}" 화면이 없습니다.` |
 | `ui.settingsUnreadable` | `{file} isn't one JSON object, so it was left as it is: fix or remove it to save settings again.` | `{file} 파일이 JSON 객체 하나가 아니어서 그대로 두었습니다. 설정을 다시 저장하려면 이 파일을 고치거나 지우세요.` |
+| `ui.marksUnreadable` | `{file} isn't a file of read marks, so it was left as it is and nothing was marked: fix or remove it.` | `{file} 파일이 읽음 표시를 담은 파일이 아니어서 그대로 두었고, 표시는 저장하지 않았습니다. 이 파일을 고치거나 지우세요.` |
+| `ui.marksNotSaved` | `The read mark wasn't saved: {reason}` | `읽음 표시를 저장하지 못했습니다: {reason}` |
+| `ui.marksUntold` | `Files not marked as read, as their content couldn't be told: {n}` | `내용을 확인할 수 없어 읽음으로 표시하지 못한 파일: {n}개` |
 | `ui.dismiss` | `Dismiss` | `닫기` |
 | `ui.close` | `Close` | `닫기` |
 
@@ -5544,6 +5576,10 @@ plain strings (`VIEWER_TABLES`).
 | `commit.refresh` | `Refresh` | `새로고침` |
 | `commit.rollback` | `Rollback…` | `롤백…` |
 | `commit.showDiff` | `Show Diff` | `Diff 표시` |
+| `commit.markRead` | `Mark as Read` | `읽음으로 표시` |
+| `commit.markUnread` | `Mark as Unread` | `읽음 표시 해제` |
+| `commit.changedSinceRead` | `Changed since you read it` | `읽은 뒤 바뀜` |
+| `commit.read` | `{n} read` | `{n}개 읽음` |
 | `commit.viewOptions` | `View Options` | `보기 옵션` |
 | `commit.groupByDirectory` | `Group By: Directory` | `그룹화 기준: 디렉터리` |
 | `commit.expandAll` | `Expand All` | `모두 펼치기` |
@@ -5796,6 +5832,10 @@ plain strings (`VIEWER_TABLES`).
 | `dialogs.diff.previousFile` | `Previous File ({key})` | `이전 파일 ({key})` |
 | `dialogs.diff.againNext` | `Press again to go to the next file: {name}` | `한 번 더 누르면 다음 파일로 갑니다: {name}` |
 | `dialogs.diff.againPrevious` | `Press again to go to the previous file: {name}` | `한 번 더 누르면 이전 파일로 갑니다: {name}` |
+| `dialogs.diff.againRead` | `Press again to mark as read and go to the next file: {name}` | `한 번 더 누르면 읽음으로 표시하고 다음 파일로 갑니다: {name}` |
+| `dialogs.diff.againReadHere` | `Press again to mark as read` | `한 번 더 누르면 읽음으로 표시합니다` |
+| `dialogs.diff.markRead` | `Mark as Read` | `읽음으로 표시` |
+| `dialogs.diff.markUnread` | `Mark as Unread` | `읽음 표시 해제` |
 | `dialogs.diff.lastChange` | `This is the last change` | `마지막 변경입니다` |
 | `dialogs.diff.firstChange` | `This is the first change` | `첫 변경입니다` |
 | `dialogs.rollback.title` | `Rollback Changes` | `변경 내용 롤백` |
@@ -5999,7 +6039,8 @@ plain strings (`VIEWER_TABLES`).
   `agent-popup-skeleton-session`, `agent-popup-skeleton-today` and
   `agent-popup-skeleton-accounts`, each tab's faint blocks alone (a render() draws one tab; a model that answers anything but that tab's skeleton prints no budget line, so the run fails), `status-settings`, the Settings popup with every Section listed, all fourteen items, and twelve account folders, and `diff-popup`, `diff-popup-band` and
   `diff-popup-long`, the Diff popup's own `render()` over a 5,000-line diff opened from a list of 6,000 files, 2,000 of them carried: a change on every other row, one change over every row, and
-  4,000-character lines scrolled to their middle (no budget line unless the change it is at is in view and the line under the diff shows where the scene has it).
+  4,000-character lines scrolled to their middle (no budget line unless the change it is at is in view the file is drawn as read, and the line under the diff shows where the scene has it), `commit-panel` and `commit-panel-tree`, the Commit panel's own
+  `render()` over 2,000 changed files, flat and by directory, each read or changed since (no budget line unless both marks are in view).
   `mod-folders.test.mjs`, the folder rules (Mod above) and the launcher's;
   `viewer-modules.mjs`, the viewer's modules, for the tests whose rules are the viewer's
   alone; `docs.test.mjs`, the facts this file copies from the code. `temp-dir.mjs`, `tempDir(prefix)`:
@@ -6212,7 +6253,7 @@ plain strings (`VIEWER_TABLES`).
   (per tab, the conversation that last sent its viewers a file), `workbench.openings`
   (the editor panes' openings, latest last) and `workbench.editors` (the open editor panes'
   keys, each with the run it started in), `localStorage`, and the app home's `workbench/` folder:
-  `console.jsonl` (at most 512 KiB), `settings.json`, and a `git-tools-result.XXXXXXXX`
+  `console.jsonl` (at most 512 KiB), `settings.json`, `read-marks.json` (`MARKS_BYTES` at most), and a `git-tools-result.XXXXXXXX`
   file (mode 0600) while a merge result is saved or a clipboard patch is applied, removed
   after. Installed under another name, the mod writes that name in place of `workbench` in
   those keys but the three `git-tools.` ones, and keeps its files in
@@ -6221,7 +6262,7 @@ plain strings (`VIEWER_TABLES`).
   panel's menus (its file URLs only).
   The usage index's helper writes `workbench/usage-index.json` in the app home, in node; the mod
   never writes it.
-  Besides its own files in the app home (`console.jsonl` and `settings.json`), the mod
+  Besides its own files in the app home (`console.jsonl`, `settings.json` and `read-marks.json`), the mod
   reads a file directly only for the File tab's file, the Status bar's Claude Code `sessions/<pid>.json`, the
   Conflicts dialog's working-tree file, Apply Patch's patch file, the viewer's shown file,
   the mod's `extensions.json`, the opener's `request.json` and `answer-<id>`,
@@ -7437,7 +7478,7 @@ Each line is one check: do what it says, see what follows.
 **Offline**
 
 1. Run `bun layout.test.mjs` and `bun install.test.mjs` at the root, `bun <file>` for
-   every `*.test.mjs` in `mods/workbench` (228 files) and `mods/workbench-commit`
+   every `*.test.mjs` in `mods/workbench` (231 files) and `mods/workbench-commit`
    (`pick-main.test.mjs`), `bun tools/gen-icon-theme.test.mjs`, `bun tools/mod-folders.test.mjs`,
    `bun tools/viewer-modules.test.mjs`,
    `bun tools/test-env.test.mjs`, `bun tools/temp-dir.test.mjs` and `bun tools/docs.test.mjs` (one that imports `node:test`
@@ -7485,6 +7526,11 @@ runs it before both steps.
    Commit panel. ⇧F7 there names the first file, and again goes back to its last change. Hold F7:
    it stops at the last change. ⌃⇧→ goes straight on, and at `3 / 3` › is faint. Keep Beside
    there: the pane holds the third file, with `↑ ↓` and no `‹ ›`.
+   Press `v` in it: the check in its header is lit and the file's row in the Commit panel ends in a faint
+   check, `1 read` after the count of Changes. Change the file: within about 2 s the check is off and
+   the row ends in an `accent` dot. Put it back: read again. Open the first file and press F7 past its last
+   change: the line says it will be marked as read and names the next unread file, and F7 again does both.
+   Type `v` there with the Korean input source on: it marks the file too. Right-click Changes → Mark as Read, then Mark as Unread.
 9. Type a message, press Commit: `git show --stat HEAD` lists exactly the two checked
    files; the other modified file is still modified; the message and checks clear.
 10. The Log panel (`cmd-shift-g`) shows the new commit on top with a ring on its dot,

@@ -172,7 +172,7 @@ const flat = (text) => text.replace(/\s+/g, " ").trim();
 // (what is left of a list once READERS' words are taken out is only its frame).
 {
   const READERS = {
-    "app-files.js": "`console.jsonl` and `settings.json`",
+    "app-files.js": "`console.jsonl`, `settings.json` and `read-marks.json`",
     "file-access.js": "the viewer's shown file",
     "listed-extensions.js": "the mod's `extensions.json`",
     "open-beside.js": "the opener's `request.json` and `answer-<id>`",
