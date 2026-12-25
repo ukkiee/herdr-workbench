@@ -9,7 +9,7 @@
 //   oldPath: for a file the commit renamed, the path it had in the first parent
 //   (git-show.js `from`): the file is compared with that one, so a rename without a
 //   change has no rows. Ignored for a working file.
-//   → { ok, err, binary, truncated, from, to, rows }
+//   → { ok, err, binary, truncated, from, to, rows, version }
 //   from / to: what is compared, for the header: "HEAD" and "Working Tree", or two short
 //   hashes. `from` is "" when that side doesn't exist (an unversioned file, a repository
 //   or a commit with nothing before it).
@@ -17,8 +17,13 @@
 //   old/new line numbers (null where a side has none). "note" is git's own remark inside a
 //   hunk ("No newline at end of file"). Stops at MAX_ROWS rows or MAX_CHARS characters and
 //   sets truncated. A binary file has no rows and binary: true.
+//   version: for a working file, which version of it the rows are of (read-marks.js), told by the
+//   same git command: the file can have changed again by the time anyone asks. null for a
+//   commit's file, one that doesn't differ from HEAD, and one it can't be told of.
 
 import { headCommit } from "./git-branch.js";
+import { markable } from "../domain/read-marks.js";
+import { splitRaw, WITH_VERSIONS, PLAIN_NAMES } from "./file-versions.js";
 
 export const MAX_ROWS = 5000;
 export const MAX_CHARS = 400000;
@@ -80,9 +85,17 @@ export function parseDiff(out) {
 
 // err: git's own words; without any, ours (with msg, i18n.js).
 const failed = (err, from = "", to = "", msg = { key: "dialogs.diff.unreadable", args: {} }) => ({
-  ok: false, err: err || "git could not read the diff.", ...(err ? {} : { msg }), binary: false, truncated: false, from, to, rows: [],
+  ok: false, err: err || "git could not read the diff.", ...(err ? {} : { msg }), binary: false, truncated: false, from, to, rows: [], version: null,
 });
-const done = (out, from, to) => ({ ok: true, err: "", ...parseDiff(out), from, to });
+const done = (out, from, to, version = null) => ({ ok: true, err: "", ...parseDiff(out), from, to, version });
+
+// A working file's diff made WITH_VERSIONS. Another file's version is none of this one's: a file
+// that took a folder's place is asked about by the name the folder's files start with.
+function doneWorking(out, from, to, path) {
+  const { files, patch } = splitRaw(out);
+  const version = files.length === 1 && files[0].path === path ? files[0].version : null;
+  return done(patch, from, to, markable(version) ? version : null);
+}
 
 async function readWorking(git, root, path, status) {
   const to = "Working Tree";
@@ -90,8 +103,8 @@ async function readWorking(git, root, path, status) {
   // `diff --no-index` answers 1 when the two sides differ, which is the expected answer.
   // It also answers 1 for a file it can't open, but then it prints no diff.
   const allAdded = async () => {
-    const r = await git.read(root, ["diff", "--no-index", ...PLAIN, "--", "/dev/null", path]);
-    return r.code === 0 || (r.code === 1 && r.out) ? done(r.out, "", to) : failed(r.err, "", to);
+    const r = await git.read(root, [...PLAIN_NAMES, "diff", "--no-index", ...PLAIN, ...WITH_VERSIONS, "--", "/dev/null", path]);
+    return r.code === 0 || (r.code === 1 && r.out) ? doneWorking(r.out, "", to, path) : failed(r.err, "", to);
   };
   // The hint comes from a list that may be older than the index: a file committed since
   // is compared with HEAD like any other.
@@ -100,7 +113,7 @@ async function readWorking(git, root, path, status) {
     if (known.code < 0) return failed(known.err, "", to);
     if (!known.out.trim()) return allAdded();
   }
-  const r = await git.read(root, [LITERAL, "diff", ...PLAIN, "HEAD", "--", path]);
+  const r = await git.read(root, [...PLAIN_NAMES, LITERAL, "diff", ...PLAIN, ...WITH_VERSIONS, "HEAD", "--", path]);
   if (!r.ok) {
     // A repository without a commit has no HEAD to compare with. Asked instead of read
     // from git's message, which is translated on some machines.
@@ -112,7 +125,7 @@ async function readWorking(git, root, path, status) {
     const others = await git.read(root, [LITERAL, "ls-files", "--others", "--", path]);
     if (others.ok && others.out.trim()) return allAdded();
   }
-  return done(r.out, "HEAD", to);
+  return doneWorking(r.out, "HEAD", to, path);
 }
 
 async function readCommitted(git, root, path, commit, oldPath) {
