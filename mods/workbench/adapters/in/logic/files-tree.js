@@ -292,11 +292,12 @@ export function focusTarget({ keysAt, shown }) {
 // rowFacts: file-menus.js facts for a tree row, a search result, or the empty space below the
 // rows (the panel's folder, folder true).
 //   on: the space's machine, null for this computer. platform: the window's. diff: the file has a
-//   git mark Show Diff can show. beside: a pane has the focus to open beside (diff-popup.js
-//   anchorPane). repo: the panel's folder is in a git repository. clipboard: the file clipboard
+//   git mark Show Diff can show, null while the marks are read. beside: a pane has the focus to open beside (diff-popup.js
+//   anchorPane). repo: the panel's folder is in a git repository, null
+//   while that is read. relative: null while the path from the repository's root is. clipboard: the file clipboard
 //   holds files (file-clipboard.js readFiles), null while it is read.
-export function rowFacts({ on = null, platform = null, folder = false, diff = false, beside = false, repo = false, clipboard = null } = {}) {
-  return { remote: Boolean(on), platform, folder, diff: !folder && diff, beside: !folder && beside, repo, clipboard };
+export function rowFacts({ on = null, platform = null, folder = false, diff = false, beside = false, repo = false, relative = true, clipboard = null } = {}) {
+  return { remote: Boolean(on), platform, folder, diff: !folder && diff, beside: !folder && beside, repo, relative, clipboard };
 }
 
 // changedAt: what the panel showing `root` on `on` does with a bus event, or null when it is not

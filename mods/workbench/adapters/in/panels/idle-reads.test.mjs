@@ -91,7 +91,7 @@ function watchFolder(dir) {
 }
 const under = (dir, path) => path === dir || path.startsWith(`${dir}/`);
 let WINDOW = { platform: "macos", visible: true, active: true };
-let SPACES = [], FOCUSED = null;
+let SPACES = [], FOCUSED = null, overlays = [];
 const shared = new Map();
 const FAKES = {
   "gpui-kit": { div: element, svg: element, image: element, list: element, View: class {} },
@@ -100,7 +100,7 @@ const FAKES = {
     exec, watchFolder, window: () => WINDOW, theme: () => new Proxy({}, { get: () => "#808080" }), settings: () => ({}), props: () => ({}),
     panes: () => [], focused: () => FOCUSED, spaces: () => SPACES, layout: () => null, machines: () => [],
     shared: (key) => shared.get(key) ?? null, setShared: (key, value) => { shared.set(key, value); },
-    localStorage: { getItem: () => null, setItem: () => {} }, notify: () => {}, openOverlay: () => "overlay", closeOverlay: () => {}, run: () => {}, nextCommand: () => null,
+    localStorage: { getItem: () => null, setItem: () => {} }, notify: () => {}, openOverlay: (o) => { overlays.push(o); return "overlay"; }, closeOverlay: () => {}, run: () => {}, nextCommand: () => null,
     appHome: () => HOME, readTextFile: async () => null, writeTextFile: async () => {},
   },
 };
@@ -134,11 +134,11 @@ async function screen(Screen, props = {}) {
   const timers = new Set(), one = { redraws: 0 };
   const timer = (ms, fn, every) => { if (refuseTimers(ms)) throw new Error("exceeded the per-runtime outstanding host task limit of 1024"); const t = { due: clock + ms, ms, fn, every }; timers.add(t); return { cancel: () => timers.delete(t) }; };
   const cx = one.cx = new Proxy({}, {
-    get: (_t, k) => (k === "spawn" ? (fn) => { fn(cx); return ANY; } : k === "notify" ? () => { one.redraws++; }
+    get: (_t, k) => (k === "spawn" ? (fn) => { fn(cx); return ANY; } : k === "notify" ? () => { one.redraws++; } : k === "write_to_clipboard" ? (text) => { one.copied = text; }
       : k === "timer" ? { after: (ms, fn) => timer(ms, fn, false), every: (ms, fn) => timer(ms, fn, true) } : k === "then" ? undefined : ANY),
   });
   const s = one.s = new Screen();
-  Object.assign(s, { t: translator("en"), lang: "en", bus: { id: "copy", wait: () => new Promise(() => {}) }, locks: { holder: () => null, take: () => true, release: () => {} }, wait: () => () => {} });
+  Object.assign(s, { t: translator("en"), lang: "en", bus: { id: "copy", wait: () => new Promise((resolve) => { one.answer = resolve; }) }, locks: { holder: () => null, take: () => true, release: () => {} }, wait: () => () => {} });
   one.timers = timers;
   one.draw = () => { one.redraws = 0; one.text = texts.get(s.render(cx)).join("\n"); };  s.init(props, cx);
   // Room for every row.
@@ -470,6 +470,172 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Lo
     one.draw();
     await advance(0);
     assert.equal(shown(one.s), C, `${what}: read once it closes`);
+  }
+}
+
+// ==== The Files panel's first look at a folder waits MARKS_WAIT ms for git's marks, then draws the
+// folder without them; the marks color it when they come.
+{
+  const { MARKS_WAIT } = await import("./view-files.js");
+  const marked = (one) => one.text.split("\n").includes("M");
+  // git status answers when told to, for the folders `which` names.
+  const slow = (which = () => true) => {
+    const gate = {};
+    const answers = new Promise((done) => { gate.answer = async () => { done(); await advance(0); }; });
+    held = (args, folder) => (args.includes("status") && which(folder) ? answers : null);
+    return gate;
+  };
+  const names = (one) => one.s.rows.map((r) => r.path);
+  const states = () => { const rows = shared.get([...shared.keys()].find((k) => k.endsWith("menu-rows")))?.states; return rows && Object.fromEntries(overlays.at(-1).props.items.map((it, i) => [it.value, !rows[i].disabled])); };
+  const opened = () => Object.fromEntries(overlays.at(-1).props.items.map((it) => [it.value, !it.disabled]));
+  const gitItems = (on) => [on.diff, on.history, on.relative];
+
+  // Slow marks: files first, then their colors, and two draws in all.
+  {
+    repository();
+    const gate = slow();
+    const one = await screen(Files);
+    await advance(MARKS_WAIT - 1);
+    assert.deepEqual(names(one), [], "still waiting for both");
+    drawn = 0;
+    await advance(1);
+    assert.deepEqual([names(one), one.text.includes("a.txt"), marked(one), drawn], [["src", "a.txt"], true, false, 1], "the folder without its marks");
+    await gate.answer();
+    assert.deepEqual([names(one), marked(one), drawn], [["src", "a.txt"], true, 2], "then the marks");
+    // Read again, the marks shown stay until the new ones are in.
+    const again = slow();
+    await advance(10000);
+    assert.equal(one.s.loading, true);
+    await advance(MARKS_WAIT * 2);
+    assert.deepEqual([marked(one), drawn], [true, 2], "a reread draws nothing without its marks");
+    await again.answer();
+    assert.deepEqual([marked(one), drawn], [true, 2]);
+  }
+
+  // Marks in time: one draw, colors and all.
+  {
+    repository();
+    const gate = slow();
+    const one = await screen(Files);
+    drawn = 0;
+    await advance(MARKS_WAIT - 1);
+    await gate.answer();
+    assert.deepEqual([names(one).length, marked(one), drawn], [2, true, 1]);
+    await advance(MARKS_WAIT);
+    assert.equal(drawn, 1, "and none after it");
+  }
+
+  // No timer from the host: both together, as they come.
+  {
+    repository();
+    const gate = slow();
+    refuseTimers = (ms) => ms === MARKS_WAIT;
+    const one = await screen(Files);
+    await advance(MARKS_WAIT * 5);
+    assert.deepEqual(names(one), []);
+    await gate.answer();
+    assert.deepEqual([names(one).length, marked(one)], [2, true]);
+  }
+
+  // git fails: the folder stays, with no marks.
+  {
+    repository();
+    const gate = slow();
+    const one = await screen(Files);
+    await advance(MARKS_WAIT);
+    refuse = (args) => args.includes("status");
+    await gate.answer();
+    assert.deepEqual([names(one).length, marked(one), one.s.error, one.s.loading], [2, false, null, false]);
+  }
+
+  // Moved on before the marks came: they don't reach the next folder, and the folder left, never
+  // read whole, starts again from its skeleton.
+  {
+    repository();
+    const left = REPO;
+    repository();
+    put("a.txt", "a\n");
+    const next = REPO, go = async (one, folder) => { SPACES = [{ ...SPACES[0], folder }]; one.draw(); await advance(0); };
+    SPACES = [{ ...SPACES[0], folder: left }];
+    const gate = slow((folder) => folder === left);
+    const one = await screen(Files);
+    await advance(MARKS_WAIT);
+    assert.equal(names(one).length, 2);
+    await go(one, next);
+    assert.deepEqual([one.s.root, one.s.repoRoot, marked(one)], [next, next, false]);
+    await gate.answer();
+    assert.deepEqual([one.s.root, one.s.repoRoot, marked(one)], [next, next, false], "the late marks are dropped");
+    await advance(1000);
+    slow((folder) => folder === left);
+    await go(one, left);
+    assert.deepEqual([one.s.root, names(one)], [left, []]);
+  }
+
+  // A path to select, the name dialog's or a reveal's, is selected with the whole read.
+  {
+    repository();
+    const gate = slow();
+    const one = await screen(Files);
+    one.s.want = "a.txt";
+    await advance(MARKS_WAIT);
+    assert.deepEqual(names(one), []);
+    await gate.answer();
+    assert.deepEqual([names(one).length, one.s.current], [2, "a.txt"]);
+  }
+
+  // An unfolded folder that can't be read: its error, closed before the marks come, stays closed.
+  {
+    repository();
+    const [dir, folder] = [REPO, join(REPO, "src")];
+    const one = await screen(Files);
+    put("lib/d.txt", "d\n");
+    one.s.toggle("src", one.cx);
+    await advance(1000);
+    SPACES = [{ ...SPACES[0], folder }]; one.draw(); await advance(1000);
+    one.s.seen.clear(); // as after many folders since: its unfolded folders are kept, its tree isn't
+    const gate = slow();
+    refuse = (args) => args.includes(folder) || args.includes(join(dir, "lib"));
+    SPACES = [{ ...SPACES[0], folder: dir }]; one.draw(); await advance(MARKS_WAIT);
+    assert.deepEqual([names(one), Boolean(one.s.error)], [["lib", "src", "a.txt"], true]);
+    one.s.closeError(one.cx);
+    // Another one, unfolded meanwhile, fails too: its error isn't taken off by the marks.
+    one.s.toggle("lib", one.cx);
+    await advance(0);
+    const error = one.s.error;
+    assert.ok(error);
+    await gate.answer();
+    assert.deepEqual([one.s.error, marked(one)], [error, true]);
+  }
+
+  // A right-click before the marks: what needs git is listed off, and on once git says so. The
+  // panel's folder is inside the repository, so Copy Relative Path isn't known before then either.
+  // A press opens the file, which says nothing of git.
+  for (const [what, name, fails, on, copied] of [
+    ["a changed file", "b.txt", false, [true, true, true], "src/b.txt"],
+    ["a file as committed", "c.txt", false, [false, true, true], "src/c.txt"],
+    ["git failing", "b.txt", true, [false, false, true], "b.txt"],
+  ]) {
+    repository();
+    put("src/c.txt", "c\n"); git("add", "src/c.txt"); git("commit", "-qm", "two", "src/c.txt");
+    put("src/b.txt", "changed\n");
+    SPACES = [{ ...SPACES[0], folder: join(REPO, "src") }];
+    const gate = slow();
+    const one = await screen(Files);
+    await advance(MARKS_WAIT);
+    one.s.showPopup({ root: one.s.root, on: null, path: name }, false);
+    assert.deepEqual([overlays.at(-1).props.git, overlays.at(-1).props.diff], [null, null]);
+    one.s.rowMenu(name, false, one.cx);
+    await advance(0);
+    assert.deepEqual(gitItems(opened()), [false, false, false], `${what}: off while git is read`);
+    refuse = (args) => fails && args.includes("status");
+    await gate.answer();
+    assert.deepEqual(gitItems(states()), on, `${what}: as git says`);
+    one.answer("relative");
+    await advance(0);
+    assert.equal(one.copied, copied, what);
+    // Asked again, the menu opens with what is known.
+    one.s.rowMenu(name, false, one.cx);
+    assert.deepEqual(gitItems(opened()).map(Boolean), on, `${what}: the next menu`);
   }
 }
 

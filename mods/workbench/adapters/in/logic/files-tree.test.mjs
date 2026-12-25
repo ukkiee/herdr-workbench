@@ -382,9 +382,12 @@ const entries = new Map([
   // A row's facts: another machine's space is remote, this computer's not; a folder opens nothing
   // and has no git mark of its own to compare.
   assert.deepEqual(rowFacts({ on: "devbox", platform: "macos", diff: true, beside: true, repo: true }),
-    { remote: true, platform: "macos", folder: false, diff: true, beside: true, repo: true, clipboard: null });
+    { remote: true, platform: "macos", folder: false, diff: true, beside: true, repo: true, relative: true, clipboard: null });
   assert.deepEqual(rowFacts({ on: null, platform: "linux", folder: true, diff: true, beside: true, repo: true }),
-    { remote: false, platform: "linux", folder: true, diff: false, beside: false, repo: true, clipboard: null });
+    { remote: false, platform: "linux", folder: true, diff: false, beside: false, repo: true, relative: true, clipboard: null });
+  // Not read yet stays not read: neither known to be there nor known to be missing.
+  const unread = rowFacts({ platform: "macos", diff: null, repo: null, relative: null });
+  assert.deepEqual([unread.diff, unread.repo, unread.relative], [null, null, null]);
   assert.equal(rowFacts({ platform: "macos", clipboard: true }).clipboard, true);
   assert.equal(rowFacts({ platform: "macos", clipboard: false }).clipboard, false);
 }

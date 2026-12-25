@@ -82,6 +82,10 @@ const POLL = 10000;
 // back (see remember).
 const SEEN = 8;
 const NO_LOOKUP = markLookup({});
+// ms: how long the first look at a folder waits for its git marks once its folders are read. A
+// repository that answers sooner is drawn once, its colors with it, so they don't blink in late;
+// one that takes seconds shows its files meanwhile (refresh).
+export const MARKS_WAIT = 100;
 // The picks whose failure is a notification, with its title.
 const NOTIFIED = { history: "files.showHistory", copy: "files.copy", paste: "files.paste" };
 
@@ -165,6 +169,9 @@ export default class FilesView {
     this.open = new Set();
     this.pending = new Set(); // folders being read after a press
     this.marks = NO_LOOKUP; this.prefix = ""; this.repoRoot = null;
+    // The marks still being read (files-data.js readMarks' promise) while the tree is drawn
+    // without them, else null: whether the folder is in a repository isn't known yet.
+    this.marking = null;
     this.rows = []; this.current = null;
     // A path the name dialog made or a reveal asked for (event), selected once a read shows it
     // (rebuild); `revealing` while it is a reveal's, told as gone when the read lacks it. The
@@ -233,9 +240,10 @@ export default class FilesView {
   // What the tree shows of the folder left, so coming back draws it at once instead of the
   // loading skeleton; the read that follows puts it right. Only the SEEN newest folders:
   // the open folders of every folder stay in `saved`. → what to keep
-  // (enter puts it in `seen`, recent.js moveRecent), or null.
+  // (enter puts it in `seen`, recent.js moveRecent), or null. A tree still without its marks isn't
+  // kept: back on it, it would show as one outside a repository.
   remember() {
-    if (!this.context || !this.read || !this.root || this.gone || this.rootError || !this.folders.size) return null;
+    if (!this.context || !this.read || this.marking || !this.root || this.gone || this.rootError || !this.folders.size) return null;
     return { folders: this.folders, marks: this.marks, prefix: this.prefix, repoRoot: this.repoRoot, top: this.list.top };
   }
 
@@ -288,6 +296,8 @@ export default class FilesView {
       // A path wanted before this read began is given up once it is drawn: it may be past the
       // folder's limit, or gone again. One wanted meanwhile waits for the read after.
       const wanted = this.want;
+      // Nothing of this folder is drawn yet: no marks to keep showing either.
+      const first = !this.read;
       try {
         const read = new Map(), loaded = new Map(), failures = [];
         for (const path of ["", ...this.open]) {
@@ -300,25 +310,31 @@ export default class FilesView {
           read.set(path, r);
           if (r.ok) loaded.set(path, r.entries);
         }
-        const m = await readMarks(exec, root, { on });
+        const marks = readMarks(exec, root, { on });
+        let waiting = true, landed = false;
+        // Slow marks: the folders are drawn without them. A path to select waits for the whole
+        // read, and so does everything when the host refuses the timer.
+        if (first) try {
+          cx.timer.after(MARKS_WAIT, (cx) => {
+            if (!waiting || this.context !== context || this.want) return;
+            landed = true; this.read = true; this.marking = marks;
+            this.land(read, failures);
+            if (!sameShown(this.drawn, shownOf(this))) cx.notify();
+          });
+        } catch { /* drawn once the marks are in */ }
+        const m = await marks;
+        waiting = false;
         if (this.context !== context) return;
-        this.gone = false; this.rootError = null;
-        // Folders a press read while this ran keep that read, and folders closed meanwhile
-        // go: taken from this.folders as it is now, after the last wait.
-        this.folders = keepPressed(read, this.folders, this.open);
         // A failed git read keeps the marks it had and says nothing: the Commit panel
         // shows git's errors, and a machine without git would get one every 10 s.
         if (m.ok) { this.marks = markLookup(m.marks); this.prefix = m.repo?.prefix ?? ""; this.repoRoot = m.repo?.root ?? null; }
-        const strip = stripFailure(failures, this.closedFailures);
-        this.closedFailures = strip.closed;
-        this.errorFailure = strip.show;
-        this.error = strip.show?.error ?? null;
-        this.rebuild();
+        // Landed once: a folder or the error strip closed since stays closed.
+        if (!landed) this.land(read, failures);
         if (wanted && this.want === wanted) { this.want = null; this.revealGone(wanted); }
         this.watch(cx);
       } finally {
         if (this.context === context) {
-          this.loading = false; this.read = true;
+          this.loading = false; this.read = true; this.marking = null;
           // The read that waited, refused, still leaves this one drawn: the next refresh reads.
           if (this.again) each(() => this.refresh(cx));
         }
@@ -327,6 +343,19 @@ export default class FilesView {
       }
     });
     return true;
+  }
+
+  // A read's folders go in the tree, and the first of its failures in the error strip.
+  land(read, failures) {
+    this.gone = false; this.rootError = null;
+    // Folders a press read while this ran keep that read, and folders closed meanwhile
+    // go: taken from this.folders as it is now, after the last wait.
+    this.folders = keepPressed(read, this.folders, this.open);
+    const strip = stripFailure(failures, this.closedFailures);
+    this.closedFailures = strip.closed;
+    this.errorFailure = strip.show;
+    this.error = strip.show?.error ?? null;
+    this.rebuild();
   }
 
   // Only this computer's folders can be watched. Reads write nothing under .git, so a
@@ -516,7 +545,8 @@ export default class FilesView {
     });
   }
 
-  // The File popup of `file`, read only, with Show Diff for a file with a git mark. A file of a
+  // The File popup of `file`, read only, with Show Diff for a file with a git mark (one opened
+  // before the marks are read has none). A file of a
   // machine no listed space is on (its space left the list while the panel showed it) opens
   // nowhere, as this computer's file of that path would show instead, and a notification says
   // the machine can't be reached.
@@ -633,14 +663,16 @@ export default class FilesView {
   // The menu of a tree row or a result (`path` from the root), or with path "" that of the
   // space below the rows: the panel's folder. The target and what each pick reaches are fixed
   // before it opens, so a pick made after the panel moved to another folder still acts on
-  // this row.
+  // this row. While the marks are read (marking), what needs them is listed off, and turned on
+  // when they say so.
   rowMenu(path, folder, cx) {
     if (!this.root) return;
     const background = path === "";
     const diff = folder ? null : this.diffFor(path);
-    const platform = hostWindow()?.platform ?? null;
-    const place = { on: this.on, platform, folder, diff: Boolean(diff), beside: canOpenBeside(), repo: Boolean(this.repoRoot) };
-    const menu = liveMenu(({ clipboard = null }) => labeled(menuItems(background ? "background" : "row", rowFacts({ ...place, clipboard }), FILE_ACTIONS), this.t));
+    const platform = hostWindow()?.platform ?? null, marking = this.marking;
+    const git = marking ? { diff: null, repo: null, relative: null } : { diff: Boolean(diff), repo: Boolean(this.repoRoot) };
+    const place = { on: this.on, platform, folder, beside: canOpenBeside(), ...git };
+    const menu = liveMenu((read) => labeled(menuItems(background ? "background" : "row", rowFacts({ ...place, ...read }), FILE_ACTIONS), this.t));
     const items = menu.rows();
     if (!items.length) return;
     const pastes = items.some((it) => it.value === "paste");
@@ -658,14 +690,27 @@ export default class FilesView {
       logPath: (request) => requestLogPath(request),
       announce: (e) => broadcast(e),
     };
+    const known = {}; // the facts read so far: each settle hands the menu all of them
     if (pastes) {
       cx.spawn(async () => {
         const held = await readFiles(exec);
-        menu.settle({ clipboard: held.ok });
+        known.clipboard = held.ok;
+        menu.settle(known);
+      });
+    }
+    if (marking) {
+      cx.spawn(async () => {
+        const m = await marking.catch(() => ({ ok: false }));
+        const repo = m.ok ? m.repo : null, prefix = repo?.prefix ?? "";
+        target.relative = `${prefix}${path}`; target.repo = repo?.root ?? null;
+        if (repo && !folder) target.diff = diffTarget({ repoRoot: repo.root, prefix, on: target.on, path, mark: markLookup(m.marks).mark(path) });
+        // An open menu drops no row: what the file turns out not to have stays listed, off.
+        known.diff = target.diff ? true : null; known.repo = repo ? true : null; known.relative = true;
+        menu.settle(known);
       });
     }
     cx.spawn(async (cx) => {
-      const picked = await openMenu(this.bus, items, { lang: this.lang, ...(pastes ? { live: menu.open } : {}) });
+      const picked = await openMenu(this.bus, items, { lang: this.lang, ...(pastes || marking ? { live: menu.open } : {}) });
       // The menu had the keyboard: it comes back to the tree as soon as the menu answers, not
       // only when Herdr's "focus" for the closed popup comes (command), which puts it there too.
       this.takeKeys();
