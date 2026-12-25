@@ -519,7 +519,7 @@ export function namedBy(fs, home, name) {
 }
 
 // othersMod(fs, home, own) → isOther(mod): whether `mod` is a mod the person or another install
-//   put in the app home: its folder is there, Herdr's record of the mods it ships
+//   put in the app home: its folder is there with the main.js Herdr draws it from, Herdr's record of the mods it ships
 //   (installed.json) doesn't name it, and it isn't in `own`. Herdr removes the folder of a mod it
 //   ships no more, so one left there with no record is the person's. No for every mod when there
 //   is no record or it isn't a JSON object: Herdr's own mods can't be told then. Any other error,
@@ -533,7 +533,7 @@ function othersMod(fs, home, own) {
     if (!isObject(shipped) || Object.hasOwn(shipped, mod) || own.includes(mod)) return false;
     if (["", ".", ".."].includes(mod) || /[/\\]/.test(mod)) return false;
     // A link counts by what it leads to: a mod being worked on is often linked in.
-    try { return fs.statSync(`${home}/mods/${mod}`).isDirectory(); } catch (error) { if (missing(error)) return false; throw error; }
+    try { return fs.statSync(`${home}/mods/${mod}/main.js`).isFile(); } catch (error) { if (missing(error)) return false; throw error; }
   };
 }
 
@@ -718,6 +718,13 @@ export function install({ fs, herdr, platform, here, home, router, pid, now = ne
     }
     log(`layouts/${LAYOUT}.json was not built by this install: copied to ${away}/${LAYOUT}.json before it is rebuilt.`);
   }
+  // Before Herdr clones: a record that can't be read leaves no half-made layout behind.
+  let isOther;
+  try { isOther = othersMod(fs, home, [names[MAIN], names[LAUNCHER], ...OLD_MODS]); }
+  catch (error) {
+    warn(`Cannot read Herdr's record of its mods: ${error.message}. ${out} is unchanged.`);
+    return 1;
+  }
   // A layout cloned here, or one with no record of this install's, gets the mod in its
   // link_handlers: Herdr adds a mod to a layout's list only the first time it sees the mod, so
   // one seen in another layout before never takes cmd-clicks in this one. One this install
@@ -734,7 +741,6 @@ export function install({ fs, herdr, platform, here, home, router, pid, now = ne
   const renamed = { [OLD_VIEWER]: main };
   let gone;
   try {
-    const isOther = othersMod(fs, home, [names[MAIN], names[LAUNCHER], ...OLD_MODS]);
     gone = writeLayout(fs, built.layout, out, { renamed, add: cloned || origin === "unrecorded" ? [main] : [], isOther, pid });
   }
   catch (error) {

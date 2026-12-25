@@ -734,6 +734,12 @@ for (const target of ["C:\\Users\\reader\\herdr\\keys.json", "\\\\server\\share\
   fs.writeFileSync(to, JSON.stringify(toMainGit(main()).layout));
   assert.deepEqual(writeLayout(fs, toMainGit(main(), { button: false }).layout, to), { nodes: [], keys: [] });
 
+  // What it drops is worked out first: a file it can't walk throws with nothing written.
+  const odd = toMainGit(main()).layout;
+  odd.children.unshift({ id: "odd", type: "row", children: {} });
+  fs.writeFileSync(to, JSON.stringify(odd));
+  assert.deepEqual(writeLayout(fs, toMainGit(main()).layout, to), { nodes: [{ id: "odd" }], keys: [] });
+
   // No old file: nothing to name.
   assert.deepEqual(writeLayout(fs, toMainGit(main()).layout, `${dir}/new.json`), { nodes: [], keys: [] });
 }

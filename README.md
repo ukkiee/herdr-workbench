@@ -235,8 +235,8 @@ the first run of a version that keeps it has no note yet, so it copies the file 
 `workbench.json` that is a link stays a link, and the file it links to keeps its permissions.
 
 **What another installed mod has in the layout stays**: its blocks, where they were, and the
-`"toast"` that hands it Herdr's notifications. It counts as installed while its folder is in
-`mods/` and Herdr's own `installed.json`, the list of the mods Herdr ships, doesn't name it.
+`"toast"` that hands it Herdr's notifications. It counts as installed while its folder,
+with a `main.js`, is in `mods/` and Herdr's own `installed.json`, the list of the mods Herdr ships, doesn't name it.
 
 Nothing else carries over, but the install names what it drops: each node of the old file
 the new one doesn't have, with the mod in it, and each top-level key. That is what Herdr took

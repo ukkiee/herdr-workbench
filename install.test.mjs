@@ -1234,7 +1234,7 @@ test("another mod that has this one's name keeps its parts, and this one's own o
 });
 
 test("a mod folder or Herdr's record that can't be looked at stops the rebuild with the layout as it was", () => {
-  for (const [op, unreadable] of [["statSync", "mods/notifier"], ["readFileSync", "installed.json"]]) {
+  for (const [op, unreadable] of [["statSync", "mods/notifier/main.js"], ["readFileSync", "installed.json"]]) {
     withSetup((paths) => {
       put(`${paths.home}/installed.json`, JSON.stringify(HERDR_MODS));
       put(`${paths.home}/mods/notifier/main.js`, "its mod\n");
@@ -1244,17 +1244,28 @@ test("a mod folder or Herdr's record that can't be looked at stops the rebuild w
       const failing = { ...fs, [op]: (p, ...rest) => { if (String(p) === `${paths.home}/${unreadable}`) throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" }); return fs[op](p, ...rest); } };
       const r = run(paths, fakeHerdr(paths.home).herdr, { useFs: failing });
       assert.equal(r.code, 1, unreadable);
-      assert.match(r.err.join("\n"), /EIO: i\/o error\. The old file is unchanged\.$/m);
+      assert.match(r.err.join("\n"), /EIO: i\/o error\. .* is unchanged\.$/m);
       assert.equal(fs.readFileSync(paths.layout, "utf8"), theirs);
     });
   }
 });
 
-test("a toast that names no folder right in mods/ is no mod's", () => {
-  for (const toast of ["", ".", "..", "notifier/icons"]) {
+test("Herdr's record that can't be read stops a first install before Herdr clones a layout", () => {
+  withSetup((paths) => {
+    const failing = { ...fs, readFileSync: (p, ...rest) => { if (String(p).endsWith("/installed.json")) throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" }); return fs.readFileSync(p, ...rest); } };
+    const fake = fakeHerdr(paths.home);
+    assert.equal(run(paths, fake.herdr, { useFs: failing }).code, 1);
+    assert.equal(fake.calls.some((c) => c.includes("layout.")), false);
+    assert.equal(fs.existsSync(paths.layout), false);
+  });
+});
+
+test("a toast that names no mod with a view right in mods/ doesn't stay", () => {
+  for (const toast of ["", ".", "..", "notifier/icons", "notifier"]) {
     withSetup((paths) => {
       put(`${paths.home}/installed.json`, JSON.stringify(HERDR_MODS));
-      put(`${paths.home}/mods/notifier/icons/x.svg`, "<svg/>\n");
+      put(`${paths.home}/mods/notifier/icons/main.js`, "not a mod\n");
+      put(`${paths.home}/mods/main.js`, "not a mod\n");
       runOk(paths);
       put(paths.layout, JSON.stringify({ ...readJSON(paths.layout), toast }));
       assert.ok(runOk(paths).err.includes("  key toast"), toast);

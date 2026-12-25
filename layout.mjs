@@ -311,7 +311,7 @@ export function dropped(layout, old) {
   // Either may hold more nodes beside the bar, which count as nodes above.
   const whole = (root) => {
     if (root.id !== STATUS_ROOT_ID) return root;
-    const beside = besideBar(root), inner = beside.find((node) => find(node, "work")) ?? beside[0];
+    const beside = besideBar(root), inner = beside.find((node) => nodes(node).some(({ id }) => id === "work")) ?? beside[0];
     return inner ? putBack(root, inner) : root;
   };
   const now = whole(layout);
@@ -360,8 +360,10 @@ export function writeLayout(fs, layout, to, { renamed = {}, add = [], isOther = 
     catch (error) { throw new Error(`it isn't JSON (${error.message}), and rebuilding it would lose its link_handlers: fix it, or remove it to start again from a copy of main`); }
   }
   const next = keepOthers(carryOver(layout, old, { renamed, add }), old, isOther);
+  // Worked out first, so whatever throws here leaves the file as it was.
+  const gone = dropped(next, old);
   replaceFile(fs, to, JSON.stringify(next, null, 2) + "\n", pid);
-  return dropped(next, old);
+  return gone;
 }
 
 // replaceFile(fs, file, text, pid, { path }): writes `text` over the file at `file` (the

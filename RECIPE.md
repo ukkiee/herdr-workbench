@@ -3983,7 +3983,7 @@ them) and fields of nodes that stay. The install also keeps what other mods have
 block that shows one and whose id the new layout lacks, under the node that held it (among its
 `children` or `floating`) and after the nearest earlier neighbor still there. A block whose
 parent is gone stays out, and so does a row or column with what it holds. `isOther` is
-`install.mjs`'s `othersMod`: the mod's folder is in `mods/`, `installed.json`, where Herdr
+`install.mjs`'s `othersMod`: `mods/<mod>/main.js` is there, `installed.json`, where Herdr
 records the mods it ships, doesn't name it, and it is neither of the two mods here, by the names
 they are installed under, nor one they replace. With no record, or one that isn't a JSON object,
 no mod is: a block Herdr took out of `main` in an update must stay out. When the record or a
