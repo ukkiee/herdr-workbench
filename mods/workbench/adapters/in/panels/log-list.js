@@ -386,6 +386,13 @@ export default class LogList {
         count = all; r = null;
         r = await read(count);
       }
+      // Over a preview of a list read again: the commits only tags reach take rows here, so one
+      // picked or scrolled to near the preview's end may lie past this answer. Read once more, a
+      // batch further, rather than lose it.
+      if (this.whole && fresh && turn === this.turn && r.ok && (r.read ?? r.commits.length) >= count && this.misses(r)) {
+        count += BATCH; r = null;
+        r = await read(count);
+      }
       if (turn !== this.turn) return null;
       this.loading = false; this.read = true; this.pending = null;
       // The full read is here (or failed): a preview that lands after it is void, also
@@ -432,14 +439,14 @@ export default class LogList {
   // again: over rows of this view, where leads() holds. They keep their tag labels: one
   // deleted or moved since stays where it was until the full read lands.
   preview(turn, moved, cx, again = false) {
-    const { host } = this, repo = host.repo, view = this.view, key = this.key;
+    const { host } = this, repo = host.repo, view = this.view;
     cx.spawn(async (cx) => {
       const from = Date.now();
       const r = await readLog(repo.git, repo.root, { count: BATCH, branch: host.branch, extra: host.filterArgs, tags: false, ...readArgs(host.options) });
       // Void when the full read landed first or a newer reload began (`awaited` is this
       // turn only until then; `loading` won't do, a next batch sets it again).
       // An empty answer may only mean every commit hangs on a tag: the full read says.
-      if (r.ok && key === this.key) this.cost = { ...this.cost, bare: Date.now() - from };
+      if (r.ok && turn === this.turn) this.cost = { ...this.cost, bare: Date.now() - from };
       if ((again ? this.leading : this.awaited) !== turn || !r.ok || !r.commits.length) return;
       if (again) {
         // Looked at again: the person may have scrolled, picked or searched while git answered.
@@ -516,8 +523,8 @@ export default class LogList {
       if (!r) return;
       if (!r.ok) {
         this.failed = r.err; host.fail(r.err, cx); this.failedMark = host.errorMark;
-        // One picked from a preview's rows may be none of those put back.
-        if (r.back && host.picks.picked.size) host.keepPicks(cx);
+        // One picked, or left as the anchor, from a preview's rows may be none of those put back.
+        if (r.back && (host.picks.picked.size || host.picks.anchor != null)) host.keepPicks(cx);
       }
       else {
         // The read works again: its own old error goes, anyone else's stays, even in the

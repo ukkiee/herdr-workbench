@@ -2969,6 +2969,17 @@ console.log(JSON.stringify(out));
       s.reload();
       assert.deepEqual(await s.asked(1), ["full"], "after a failure, the full read alone");
     }
+    // An anchor alone, on a row that goes with them, goes too: left, it would keep every later
+    // read from showing its rows first.
+    {
+      const s = await looked();
+      push();
+      s.reload();
+      await s.asked(2); await s.answer("bare", 50);
+      s.host.picks = { picked: new Set(), anchor: at("main"), lead: null };
+      await s.answer("full", 1000, true);
+      assert.equal(s.host.picks.anchor, null);
+    }
     // It fails with nothing shown first: what is picked is left alone.
     {
       const s = await looked({ full: 300 }), { l } = s;
@@ -2992,6 +3003,42 @@ console.log(JSON.stringify(out));
       await s.answer("full", 1000, true);
       await s.answer("bare", 2000);
       assert.deepEqual([subjects(l), l.whole], [BEFORE_ROWS, null]);
+    }
+
+    // The time a view given up took is no measure of this one's.
+    {
+      const s = await looked(), { l } = s;
+      push();
+      s.reload();
+      await s.asked(2);
+      s.host.branch = "main";
+      s.reload();
+      await s.asked(4);
+      await s.answer("bare", 6000);
+      assert.equal(l.cost.bare, 50);
+    }
+    // More commits than a batch, some only a tag reaches: one picked and scrolled to near the end
+    // of the rows shown first lies past the full read's first batch, which is read further.
+    {
+      begin();
+      commits(Array.from({ length: 1100 }, (_, i) => ({ ref: "refs/heads/main", msg: `m${i}`, at: T + 10000 + i * 60, ...(i ? {} : { from: "refs/heads/main^0" }) })));
+      commits(Array.from({ length: 100 }, (_, i) => ({ ref: "refs/tags/side", msg: `s${i}`, at: T + 10030 + (500 + i) * 60, ...(i ? {} : { from: at("main~700") }) })));
+      const s = open(), { l } = s;
+      s.reload();
+      await s.asked(2); await s.answer("bare", 50); await s.answer("full", 1000);
+      assert.deepEqual([l.rows.length, subjects(l).includes("s0")], [1000, true]);
+      onTop = 100; push(); // later than all of them
+      s.reload();
+      await s.asked(2); await s.answer("bare", 50);
+      const picked = l.rows[980].commit;
+      assert.ok(picked.subject.startsWith("m"));
+      pickIn(s, picked.hash); l.list.top = 975;
+      const top = l.rows[975].commit.hash;
+      await s.answer("full", 1000);
+      assert.deepEqual(await s.asked(1), ["full"], "read further");
+      await s.answer("full", 1000);
+      assert.deepEqual([[...s.host.picks.picked], l.rows[l.list.top].commit.hash, l.whole], [[picked.hash], top, null]);
+      git(repo, "update-ref", "-d", "refs/tags/side");
     }
 
     // A repository that isn't slow, or not for its tags, runs no other git log than the full one.
