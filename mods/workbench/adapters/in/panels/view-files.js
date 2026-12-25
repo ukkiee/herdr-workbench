@@ -66,6 +66,7 @@ import { openBeside } from "../../out/open-beside.js";
 import { paneRecords } from "../../out/pane-records.js";
 import { openTargetOf } from "../../../core/app/path-picker.js";
 import { editorSpace } from "../../../core/app/open-file.js";
+import { folderChanged } from "../../../core/app/git-log.js";
 import { besideSplit, popupFailedNotice } from "../../../core/app/viewer-popup.js";
 import { moveRecent } from "../logic/recent.js";
 import { joinPath } from "../logic/file-edit.js";
@@ -323,7 +324,7 @@ export default class FilesView {
     // The folder can't be watched (too large on Linux, gone): the timer still reads, and
     // the next read tries again.
     const failed = () => { if (live()) this.unwatch(); };
-    mine.handle = watchSettled(mine.root, { live, settle: 0, wake: (cx) => this.refresh(cx), failed }, cx);
+    mine.handle = watchSettled(mine.root, { live, settle: 0, wakes: (paths) => folderChanged(mine.root, paths), wake: (cx) => this.refresh(cx), failed }, cx);
   }
 
   unwatch() {

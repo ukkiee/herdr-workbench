@@ -6,7 +6,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync, realpathSync, readdirSync, statSync } from "node:fs";
 import assert from "node:assert/strict";
 import { makeGit } from "../../adapters/out/git.js";
-import { readLog, readNotPicked, readRefsState, readGitDir, refsChanged, stateChanged, resolveCommit, labelRefs, shortenMiddle, formatCommitTime } from "./git-log.js";
+import { readLog, readNotPicked, readRefsState, readGitDir, refsChanged, stateChanged, folderChanged, resolveCommit, labelRefs, shortenMiddle, formatCommitTime } from "./git-log.js";
 
 const tmp = realpathSync(tempDir("git-tools-log-"));
 // Same shape as herdr's exec: resolves with { code, stdout, stderr }, rejects when it can't start.
@@ -390,6 +390,27 @@ const all = await readLog(git, repo);
   assert.equal(stateChanged(dir, [dir]), true);
   assert.equal(stateChanged(dir, [`${dir}/objects/ab/cdef`, `${dir}/index.lock`, `${dir}/MERGE_HEAD.lock`, `${dir}/COMMIT_EDITMSG`]), false);
   assert.equal(stateChanged(dir, []), false);
+  // Under a folder a panel lists the files of: only a batch wholly inside its own .git, with
+  // nothing there to see, is passed over.
+  const quiet = [`${dir}/objects/ab/cdef`, `${dir}/index.lock`, `${dir}/fsmonitor--daemon/cookies/1`, `${dir}/COMMIT_EDITMSG`, `${dir}/info/exclude`, `${dir}/config`];
+  const root = dir.slice(0, -"/.git".length);
+  assert.equal(folderChanged(root, quiet), false);
+  for (const [what, paths] of Object.entries({
+    "an empty batch": [],
+    "the folder itself": [...quiet, root],
+    "its .git itself (a linked worktree's is a file)": [...quiet, dir],
+    "a file beside": [...quiet, `${root}/a.txt`],
+    "a name that only starts like .git": [`${root}/.gitignore`],
+    "a repository inside": [`${root}/vendor/.git/objects/ab/cdef`],
+    "a path outside, as when the folder's own path is a link": ["/elsewhere/.git/objects/ab/cdef"],
+    "HEAD": [...quiet, `${dir}/HEAD`],
+    "a ref": [...quiet, `${dir}/refs/heads/main`],
+    "the index": [...quiet, `${dir}/index`],
+    "an operation's state": [...quiet, `${dir}/rebase-merge/done`],
+    "refs kept as a reftable": [...quiet, `${dir}/reftable/0x01-0x02.ref`],
+  })) assert.equal(folderChanged(root, paths), true, what);
+  // A folder inside the repository holds no .git: everything under it is seen.
+  assert.equal(folderChanged(`${root}/src`, [`${root}/src/a.txt`]), true);
 }
 
 // What a terminal's git leaves changed under the git folder, as a watch reports it,
@@ -436,12 +457,15 @@ const all = await readLog(git, repo);
   const merge = changedBy(() => { try { g(["merge", "feature"]); } catch { /* stops on the conflict */ } });
   assert.ok(merge.includes(`${gitDir}/MERGE_HEAD`), merge.join("\n"));
   assert.equal(stateChanged(gitDir, merge), true);
+  assert.equal(folderChanged(dir, merge), true);
   g(["merge", "--abort"]);
   const detach = changedBy(() => g(["checkout", "-q", "--detach", "HEAD~1"]));
   assert.equal(stateChanged(gitDir, detach), true);
+  assert.equal(folderChanged(dir, detach), true);
   assert.equal(refsChanged(gitDir, detach), true);
   const reset = changedBy(() => g(["checkout", "-q", "-B", "main", "feature"]));
   assert.equal(stateChanged(gitDir, reset), true);
+  assert.equal(folderChanged(dir, reset), true);
   assert.equal(refsChanged(gitDir, reset), true);
 }
 

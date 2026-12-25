@@ -361,7 +361,7 @@ mods/workbench/
   `sentence(t, …)`. 문구 표와 `i18n.js`는 herdr를 모르는 순수 코드라 core에 있어도 의존 방향이 깨지지 않는다.
 - **테스트는 모듈 옆에 있다.** `x.test.mjs`는 `x.js`와 같은 폴더다. 여러 파일을 보는 테스트는 그것이 보는
   쪽에 둔다: 패널 소스를 읽거나 돌리는 `commit-move.test.mjs`·`commit-press.test.mjs`·`vcs-widget-start.test.mjs`와
-  Log panel을 그려 보는 `log-wait.test.mjs`는 `adapters/in/panels`, Git console을 돌려 보는 `console-view.test.mjs`는
+  Log panel을 그려 보는 `log-wait.test.mjs`, 늘 열려 있는 네 화면이 저절로 다시 읽는 때를 보는 `idle-reads.test.mjs`는 `adapters/in/panels`, Git console을 돌려 보는 `console-view.test.mjs`는
   `adapters/in/tabs`, Push dialog와 Git Remotes를 그려 보는 `push-shown.test.mjs`·`remotes-shown.test.mjs`와 New Worktree dialog를 그려 보는 `worktree-pr-scene.test.mjs`는 `adapters/in/dialogs`,
   `ui.js`의 실패 준비를 가짜 Herdr 모듈로 돌려 보는 `failure-words.test.mjs`와
   화면 전체를 훑는 `failure-fields.test.mjs`·`first-reads.test.mjs`·`screen-fields.test.mjs`·`tab-storage.test.mjs`·`ui-ids.test.mjs`는
@@ -2133,7 +2133,8 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   동작의 상태 파일·index가 바뀔 때(이 컴퓨터만, `git-log.js`의 `stateChanged`), 보이는 동안 10초마다 읽는다.
   터미널의 `git merge`·`checkout`은 파일을 여럿 쓰는데 감시는 첫 파일에 깨어나고, 다음 감시를 걸기 전에
   쓰인 나머지는 놓칠 수 있다. 그래서 감시로 깬 화면(Commit panel, Log panel, 위젯)은 곧바로 읽고 1초 뒤에
-  한 번 더 읽는다(`folder-watch.js`의 `watchSettled`). Commit panel의 작업 트리 감시는 그 사이에 또 깨면
+  한 번 더 읽는다(`folder-watch.js`의 `watchSettled`). Commit panel의 작업 트리 감시는 `.git` 안의
+  상관없는 변경에는 깨지 않고(`folderChanged`, 아래 Files panel), 그 사이에 또 깨면
   1초가 지나기를 기다려 한 번에 읽는다(`gap`): dev 서버 캐시나 로그처럼 계속 바뀌는 폴더가 바뀔 때마다 git 다섯
   번을 부르지 않게 하고, 변경이 보이는 것은 많아야 1초 늦어진다. 그 패널의 읽기는 마지막 그림과 같은 것을 읽으면
   다시 그리기를 청하지 않는다(`commit-shown.js`)
@@ -3385,7 +3386,12 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 - **git 읽기 실패는 보이지 않는다.** 지난 표시를 그대로 둔다. git의 오류는 Commit panel이
   보이고, git이 없는 기계에서 10초마다 오류가 뜨지 않게 하기 위해서다. 폴더 읽기 실패만 보인다.
 - **읽기는 `.git` 아래를 고치지 않는다**(`READ`). 감시가 자기 읽기에 다시 깨지 않게 하기
-  위해서다. 감시(이 컴퓨터만)와 10초 타이머로 다시 읽고, 패널이 가려진 동안에도 읽는다. peek 밑에서만
+  위해서다. 남이 `.git` 안에 쓴 것도 보이는 것이 움직이지 않았으면 깨지 않는다(`git-log.js`의
+  `folderChanged`, Commit panel의 저장소 폴더 감시와 같은 규칙): git의 fsmonitor daemon은 `git status`가
+  돌 때마다 거기에 파일을 만들고, 오브젝트와 잠금 파일은 늘 쓰인다. 바뀐 경로가 모두 그 폴더의 `.git/`
+  아래이고 HEAD·ref·index·진행 중 동작의 상태 파일이 하나도 없을 때만 지나친다. 빈 목록, 폴더나 `.git`
+  자체, 밖의 경로, 이름으로 가를 수 없는 `reftable/`은 바뀐 것으로 친다. `.git/info/exclude`나 config를
+  고친 것은 10초 타이머가 읽는다. 감시(이 컴퓨터만)와 10초 타이머로 다시 읽고, 패널이 가려진 동안에도 읽는다. peek 밑에서만
   미뤘다가 닫힌 뒤 한 번 읽는다(위 "패널이 따르는 저장소").
 - **찾기 목록은 찾기를 시작할 때 읽는다**(찾는 중 폴더가 바뀌면 다시). 찾는 동안 새로고침(감시,
   10초 타이머)이 오면 마지막 목록이 들어온 지 10초가 지났을 때만 다시 읽고, 새 목록이 올 때까지
@@ -4264,6 +4270,8 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   불러올 수 있는 모듈은 진짜로, 나머지(`herdr`, `gpui-*`, `ui.js`, 대화상자)는 부르면 던지는 대역으로 준다.
   앱을 켤 때 폴더 없이 레이아웃 읽기가 끝나면 다음 `render`의 `catchUp`이 타이머에서 결론 내고 주기 읽기
   없이 다시 그리기를 청하는지 본다.
+- **저절로 도는 읽기를 세는 네 화면.** `idle-reads.test.mjs`는 같은 가짜 모듈에 가짜 시계·폴더 감시·창을 더해,
+  임시 저장소에서 진짜 git을 돌리며 화면이 스스로 다시 읽는 때와 다시 그리기를 청하는 때를 센다.
 - **가짜 Herdr 모듈로 그려 보는 Log panel.** `log-wait.test.mjs`는 bun의 모듈 플러그인으로
   `gpui-kit`·`gpui-base`·`herdr` 자리에 어떤 호출이든 받는 가짜를 넣고 진짜 Log panel을 만들어, 첫
   찾기의 답이 오기 전, git에 닿지 못한 찾기 뒤, 저장소가 아닌 폴더에서 그린다(Log tab도). 가짜 요소는
@@ -4414,7 +4422,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `diff-nav-scene.test.mjs`, `diff-list-scene.test.mjs`, `read-marks-scene.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, New Worktree dialog의 `worktree-pr-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `idle-reads.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `diff-nav-scene.test.mjs`, `diff-list-scene.test.mjs`, `read-marks-scene.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, New Worktree dialog의 `worktree-pr-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node

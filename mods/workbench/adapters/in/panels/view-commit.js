@@ -32,7 +32,7 @@ import { includedCache } from "../logic/commit-included.js";
 import { oneTimer, dwell, peekHold, each } from "../logic/later.js";
 import { moveRecent } from "../logic/recent.js";
 import { readStatus } from "../../../core/app/git-status.js";
-import { readGitDir, stateChanged } from "../../../core/app/git-log.js";
+import { readGitDir, stateChanged, folderChanged } from "../../../core/app/git-log.js";
 import { readOperation } from "../../../core/app/git-operation.js";
 import { readLastCommit } from "../../../core/app/git-show.js";
 import { buildRows, checkState, toggleIncluded, keepIncluded, folderKeys, parentIndex } from "../../../core/domain/tree.js";
@@ -522,7 +522,7 @@ export default class CommitView {
     const live = () => this.watching === mine;
     // Watched again by the next read: the root and its git folder go together.
     const failed = () => { if (live()) this.unwatch(); };
-    mine.stops.push(watchSettled(mine.root, { live, gap: WATCH_GAP, wake: (cx) => this.refresh(cx), failed }, cx));
+    mine.stops.push(watchSettled(mine.root, { live, gap: WATCH_GAP, wakes: (paths) => folderChanged(mine.root, paths), wake: (cx) => this.refresh(cx), failed }, cx));
     // A task the host refuses costs the watches only, not what refresh reads right after
     // (the Stash tab): like a folder that can't be watched.
     try {

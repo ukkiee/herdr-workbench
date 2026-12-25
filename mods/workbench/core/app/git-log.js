@@ -172,6 +172,19 @@ export function stateChanged(dir, paths) {
     (/\/([A-Z_]+_HEAD|index)$/.test(path) || /\/(rebase-merge|rebase-apply|sequencer)(\/|$)/.test(path)));
 }
 
+// folderChanged(root, paths) → whether a batch of changed paths under a folder a panel lists the
+// files of (the Commit panel's repository, the Files panel's folder) can have changed what it
+// shows. False only when every one is under the folder's own .git/ and none of them is there to
+// see (stateChanged): git's fsmonitor daemon and other programs write there all the time. A
+// batch that is empty or holds the folder or its .git itself means "anything may have changed",
+// and so does a linked worktree's .git, a file. What git keeps its refs in under reftable/ tells
+// by no name which of them moved. An edit of .git/info/exclude or the config isn't seen here:
+// the panel's timer reads it.
+export function folderChanged(root, paths) {
+  const inside = `${root}/.git/`;
+  return !paths.length || paths.some((path) => !path.startsWith(inside) || path.startsWith(`${inside}reftable/`)) || stateChanged(`${root}/.git`, paths);
+}
+
 // resolveCommit(git, root, text) → { ok, err, hash }: the full hash of the commit a
 // (short) hash or ref names; ok: false and hash: null when there is none.
 export async function resolveCommit(git, root, text) {
