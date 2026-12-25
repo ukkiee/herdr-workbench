@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { SHOWN, shownOf } from "./files-shown.js";
 import { sameShown } from "./commit-shown.js";
 import { markLookup, rankSearch, visibleRows } from "./files-tree.js";
+import { letGo } from "./let-go.js";
 
 // A panel showing a folder of `n` files and one open folder, five rows in view.
 const list = (top = 0) => ({ top, drawn: (count) => Math.max(0, Math.min(count - top, 5)) });
@@ -59,6 +60,14 @@ for (const [what, now] of Object.entries({
 })) assert.equal(sameShown(found(), found(now)), false, what);
 assert.equal(sameShown(found(), found({ rows: [] })), true, "the tree isn't drawn while searching");
 
+// A closed panel keeps none of the rows it drew (let-go.js empties one level of a plain object).
+for (const last of [drawn, found()]) {
+  assert.ok(JSON.stringify(last).includes("f0001.txt"));
+  const closed = { drawn: last };
+  letGo(closed);
+  assert.equal(JSON.stringify(closed).includes(".txt"), false, "rows held by a closed panel");
+}
+
 // Only what is in view is asked for: as many marks for 5,000 rows as for 20.
 const asked = (n) => {
   let marks = 0;
@@ -70,7 +79,7 @@ const asked = (n) => {
 assert.equal(asked(5000), asked(20));
 
 const here = dirname(fileURLToPath(import.meta.url));
-const panelText = readFileSync(join(here, "../panels/view-files.js"), "utf8").split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
+const panelText = readFileSync(join(here, "../panels/view-files.js"), "utf8").replaceAll("\r\n", "\n").split("\n").filter((line) => !/^\s*\/\//.test(line)).join("\n");
 
 // The body of the class method `name(` at two spaces' indent, up to the next `  }` there,
 // or of a method written on one line.

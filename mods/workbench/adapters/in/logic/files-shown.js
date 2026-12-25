@@ -19,14 +19,15 @@ function inView(list, items, of) {
 
 // shownOf(panel) → the values drawn now: the SHOWN fields, and the tree's rows in view, or while
 // searching the results' and what the notes under them tell. A row still being read has no mark.
+// The rows are a field of its own: a closed panel lets go of one level (let-go.js).
 export function shownOf(panel) {
   const { marks, listed, ranked } = panel, shown = { searching: panel.searching() };
   for (const key of SHOWN) shown[key] = panel[key];
   if (shown.searching) {
     shown.listed = listed && { ok: listed.ok, limited: listed.limited };
-    shown.found = ranked && { limited: ranked.limited, ...inView(panel.found, ranked.items, (it) => [it, marks.mark(it.path)]) };
+    if (ranked) Object.assign(shown, { cut: ranked.limited }, inView(panel.found, ranked.items, (it) => [it, marks.mark(it.path)]));
   } else {
-    shown.tree = inView(panel.list, panel.rows, (r) => (r.loading ? [r] : [r, marks.mark(r.path), r.folder && marks.dot(r.path)]));
+    Object.assign(shown, inView(panel.list, panel.rows, (r) => (r.loading ? [r] : [r, marks.mark(r.path), r.folder && marks.dot(r.path)])));
   }
   return shown;
 }
