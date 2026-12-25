@@ -510,6 +510,14 @@ assert.equal(toMainGit({}).ok, false);
   assert.deepEqual(ids("work"), find(base, "work").children.map((c) => c.id));
   assert.deepEqual(dropped(kept, old), { nodes: [{ id: "shell" }, { id: "gone" }, { id: "inside", mod: "notes" }, { id: "herdrs", mod: "files" }], keys: [] });
   assert.deepEqual(keepOthers(kept, old, other), kept, "a node that is there isn't put in twice");
+  // A kept block's own floating blocks go by the same rule, once each however often it is rebuilt.
+  old.children.at(-1).floating = [block("badge", "notes"), block("herdrs-2", "files")];
+  let again = old;
+  for (let i = 0; i < 3; i++) {
+    again = keepOthers(base, again, other);
+    assert.deepEqual(find(again, "watch").floating, [block("badge", "notes")]);
+  }
+  delete old.children.at(-1).floating;
   assert.deepEqual(keepOthers(base, old, () => false), base);
   for (const none of [null, [], "x"]) assert.deepEqual(keepOthers(base, none, other), base);
 }

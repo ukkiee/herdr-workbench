@@ -275,7 +275,9 @@ export function keepOthers(layout, old, isOther) {
       if (!Array.isArray(parent[key]) || (key === "children" && !Array.isArray(target.children))) continue;
       parent[key].forEach((node, i) => {
         if (!others(node) || there.has(node.id)) return;
-        const block = structuredClone(node), list = (target[key] ??= []);
+        // Without its own floating blocks: each comes to this same check when the walk reaches it.
+        const { floating: _floating, ...own } = node;
+        const block = structuredClone(own), list = (target[key] ??= []);
         const before = parent[key].slice(0, i).map((c) => list.findIndex((n) => n.id !== undefined && n.id === c?.id)).filter((at) => at >= 0).at(-1) ?? -1;
         list.splice(before + 1, 0, block);
         there.set(block.id, block);

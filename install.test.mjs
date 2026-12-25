@@ -1217,6 +1217,22 @@ test("another installed mod's block and toast stay in the rebuilt layout, howeve
   });
 });
 
+test("another mod that has this one's name keeps its parts, and this one's own old blocks don't stay", () => {
+  withSetup((paths) => {
+    put(`${paths.home}/installed.json`, JSON.stringify(HERDR_MODS));
+    put(`${paths.home}/mods/workbench/main.js`, "someone else's mod\n");
+    runOk(paths);
+    const added = readJSON(paths.layout);
+    added.children.push({ id: "theirs", type: "block", content: { mod: "workbench" } }, { id: "ours-before", type: "block", content: { mod: "workbench-2" } });
+    added.toast = "workbench";
+    put(paths.layout, JSON.stringify(added));
+    assert.deepEqual(runOk(paths).err.slice(1, -1), ["  node ours-before (mod workbench-2)"]);
+    const kept = readJSON(paths.layout);
+    assert.equal(kept.toast, "workbench");
+    assert.deepEqual(kept.children.map((c) => c.id), ["root", "status-bar", "theirs"]);
+  });
+});
+
 test("without Herdr's record of its own mods nothing is kept, and what is dropped is named", () => {
   for (const record of [null, "not JSON", "[]"]) {
     withSetup((paths) => {

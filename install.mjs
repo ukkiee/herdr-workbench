@@ -728,7 +728,7 @@ export function install({ fs, herdr, platform, here, home, router, pid, now = ne
   }
   // Side Viewer's link handler is the new mod's now, in the same place in the list.
   const renamed = { [OLD_VIEWER]: main };
-  const isOther = othersMod(fs, home, [MAIN, LAUNCHER, names[MAIN], names[LAUNCHER], ...OLD_MODS]);
+  const isOther = othersMod(fs, home, [names[MAIN], names[LAUNCHER], ...OLD_MODS]);
   let gone;
   try { gone = writeLayout(fs, built.layout, out, { renamed, add: cloned || origin === "unrecorded" ? [main] : [], isOther, pid }); }
   catch (error) {
