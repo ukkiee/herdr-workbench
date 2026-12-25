@@ -66,7 +66,7 @@ async function exec(cmd, args = [], { cwd } = {}) {
   } finally { running--; }
 }
 // The commands that read the versions of files with a mark (file-versions.js).
-const versionReads = () => calls.filter((args) => args.includes("core.bigFileThreshold=1") || args.includes("workbench-versions"));
+const versionReads = () => calls.filter((args) => args.includes("core.bigFileThreshold=1") || args.includes("gittools-versions"));
 
 // ---- Herdr
 

@@ -97,7 +97,7 @@ const UNTRACKED = [
   'for p; do if [ ! -L "$p" ] && [ -f "$p" ] && [ -r "$p" ]; then printf "%s\\n" "$p"; fi; done | git hash-object --stdin-paths;',
   "}; f",
 ].join(" ");
-const NAME = "workbench-versions";
+const NAME = "gittools-versions";
 
 // A name that one line of hash-object's stdin can't hold as it is.
 const odd = (path) => path.startsWith('"') || path.includes("\n");
