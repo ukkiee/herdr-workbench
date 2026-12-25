@@ -336,9 +336,9 @@ export default class FilesView {
         if (this.context !== context) return;
         // A failed git read keeps the marks it had and says nothing: the Commit panel
         // shows git's errors, and a machine without git would get one every 10 s.
-        // The repository is known all the same when only its status failed.
+        // The first look learns the repository all the same when only its status failed.
         if (m.ok) this.marks = m.lookup;
-        if (m.ok || m.repo) { this.prefix = m.repo?.prefix ?? ""; this.repoRoot = m.repo?.root ?? null; }
+        if (m.ok || (first && m.repo)) { this.prefix = m.repo?.prefix ?? ""; this.repoRoot = m.repo?.root ?? null; }
         // Landed once: a folder or the error strip closed since stays closed.
         if (!landed) this.land(read, failures);
         if (wanted && this.want === wanted) { this.want = null; this.revealGone(wanted); }

@@ -3017,8 +3017,8 @@ console.log(JSON.stringify(out));
       await s.answer("bare", 6000);
       assert.equal(l.cost.bare, 50);
     }
-    // More commits than a batch, some only a tag reaches: one picked and scrolled to near the end
-    // of the rows shown first lies past the full read's first batch, which is read further.
+    // More commits than a batch, many of them only a tag reaches: the rows shown first end where
+    // the full read's will, so one picked and scrolled to at their end is there in both.
     {
       begin();
       commits(Array.from({ length: 1100 }, (_, i) => ({ ref: "refs/heads/main", msg: `m${i}`, at: T + 10000 + i * 60, ...(i ? {} : { from: "refs/heads/main^0" }) })));
@@ -3027,17 +3027,15 @@ console.log(JSON.stringify(out));
       s.reload();
       await s.asked(2); await s.answer("bare", 50); await s.answer("full", 1000);
       assert.deepEqual([l.rows.length, subjects(l).includes("s0")], [1000, true]);
-      onTop = 100; push(); // later than all of them
+      onTop = 100; push(); push(); // later than all of them
       s.reload();
       await s.asked(2); await s.answer("bare", 50);
-      const picked = l.rows[980].commit;
-      assert.ok(picked.subject.startsWith("m"));
-      pickIn(s, picked.hash); l.list.top = 975;
-      const top = l.rows[975].commit.hash;
+      assert.equal(l.rows.length, 900, "a batch less the 100 only the tag reaches");
+      const last = l.rows.at(-1).commit;
+      pickIn(s, last.hash); l.list.top = 890;
+      const top = l.rows[890].commit.hash;
       await s.answer("full", 1000);
-      assert.deepEqual(await s.asked(1), ["full"], "read further");
-      await s.answer("full", 1000);
-      assert.deepEqual([[...s.host.picks.picked], l.rows[l.list.top].commit.hash, l.whole], [[picked.hash], top, null]);
+      assert.deepEqual([[...s.host.picks.picked], l.rows.at(-1).commit.hash, l.rows[l.list.top].commit.hash, l.whole], [[last.hash], last.hash, top, null]);
       git(repo, "update-ref", "-d", "refs/tags/side");
     }
 
@@ -3061,6 +3059,7 @@ console.log(JSON.stringify(out));
     const cases = {
       scrolled: (s) => { s.l.list.top = 1; },
       "past the first batch": (s) => { s.l.seen = 1001; },
+      "merges read and not shown": (s) => { s.l.seen++; },
       "a Go to Hash search": (s) => { s.l.seeking.add({ live: () => true }); },
       "linear branches folded": (s) => { s.l.setCollapsed(true, cx); },
       "Non-Picked Commits": (s) => { s.l.notPicked = { key: "k", hashes: new Set() }; },

@@ -105,6 +105,22 @@ const STRIP = 3; // the sideways scroll strip under the graph part
 // A row's long edge cut when it has none: shared, never changed.
 const NONE = Object.freeze([]);
 
+// Of a read without tags, the commits the full read's one batch will hold too, given `held`, the
+// batch read in full before: commits only tags reach take rows there, so the last ones here may
+// lie past it, and one picked or scrolled to would be lost. Each commit held keeps its row but for
+// the new ones above it; past the last one held nothing is known.
+function lasting(commits, held) {
+  const rows = new Map(held.map((c, i) => [c.hash, i]));
+  let added = 0, end = 0;
+  for (const [i, c] of commits.entries()) {
+    const row = rows.get(c.hash);
+    if (row === undefined) added++;
+    else if (row + added < BATCH) end = i + 1;
+    else break;
+  }
+  return commits.slice(0, end);
+}
+
 // The commits of a read without tags, with the tag labels the commits held now have.
 function withTags(commits, held) {
   const tags = new Map();
@@ -386,13 +402,6 @@ export default class LogList {
         count = all; r = null;
         r = await read(count);
       }
-      // Over a preview of a list read again: the commits only tags reach take rows here, so one
-      // picked or scrolled to near the preview's end may lie past this answer. Read once more, a
-      // batch further, rather than lose it.
-      if (this.whole && fresh && turn === this.turn && r.ok && (r.read ?? r.commits.length) >= count && this.misses(r)) {
-        count += BATCH; r = null;
-        r = await read(count);
-      }
       if (turn !== this.turn) return null;
       this.loading = false; this.read = true; this.pending = null;
       // The full read is here (or failed): a preview that lands after it is void, also
@@ -450,9 +459,10 @@ export default class LogList {
       if ((again ? this.leading : this.awaited) !== turn || !r.ok || !r.commits.length) return;
       if (again) {
         // Looked at again: the person may have scrolled, picked or searched while git answered.
-        if (!this.leads() || this.misses(r)) return;
-        const { commits, seen, through } = this;
-        this.add({ ...r, commits: withTags(r.commits, commits) }, true);
+        if (!this.leads()) return;
+        const { commits, seen, through } = this, sure = lasting(r.commits, commits);
+        if (this.misses({ commits: sure })) return;
+        this.add({ ...r, commits: withTags(sure, commits) }, true);
         this.whole = { commits, seen, through };
       } else {
         if (this.rowsView !== view) this.deepest = 0;
@@ -471,13 +481,14 @@ export default class LogList {
   quicker() { return this.cost.full > SLOW && this.cost.bare < this.cost.full / 2; }
 
   // Whether a preview may take the place of the rows held, read in full: only where nobody
-  // loses anything by it. The list is at its top with one batch read, nothing folds or dims
-  // rows by what is read, no search reads on, no failure is shown, and every pick is a row.
+  // loses anything by it. The list is at its top with one batch read, each row one commit git
+  // gave (lasting counts on it), nothing folds or dims rows by what is read, no search reads on,
+  // no failure is shown, and every pick is a row.
   // The answer must hold the picks and the rows drawn too (misses): a commit only a tag
   // reaches would go and come back.
   leads() {
     const { picks } = this.host;
-    return this.rows.length > 0 && this.rowsView === this.view && this.list.top === 0 && this.seen <= BATCH
+    return this.rows.length > 0 && this.rowsView === this.view && this.list.top === 0 && this.seen <= BATCH && this.seen === this.commits.length
       && !this.whole && !this.collapsed && !this.notPicked && !this.failed && !this.stalled && !this.searching()
       && [...picks.picked, picks.anchor].every((hash) => hash == null || this.index.has(hash));
   }

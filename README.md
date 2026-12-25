@@ -486,7 +486,8 @@ apps **before you delete it**: the record it gives them back from is of no use w
   (see [The file popup](#the-file-popup)). It follows the file and, from the Files panel, its
   git status as they change.
   - Show Diff (a changed file; it comes and goes with the change) opens its Diff popup
-    instead, and goes while a link in the popup shows another file; **Keep Beside** and
+    instead, and goes while a link in the popup shows another file. A file opened before the
+    Files panel shows its colors has none: open it again once they show; **Keep Beside** and
     **Open in New Tab** move the file to an editor pane; ×, Esc or a click outside closes it.
   - A file of a machine whose space Herdr no longer lists opens nowhere, with a notification
     that the machine can't be reached.

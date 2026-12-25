@@ -58,6 +58,8 @@ let running = 0, calls = [], folders = [], refuse = () => false, held = () => nu
 async function exec(cmd, args = [], { cwd } = {}) {
   // The Log panel's PR button asks GitHub through a script that runs gh: never from a test.
   if (cmd !== "git" && args.some((arg) => /\bgh\b/.test(arg))) return { code: 127, stdout: "", stderr: "" };
+  // Nor the clipboard, which a file menu asks for Paste.
+  if (cmd.endsWith("osascript")) return { code: 1, stdout: "", stderr: "" };
   // The folder read: git runs in it, the script that lists one is given it.
   const folder = cwd ?? args.find((arg) => arg.startsWith("/"));
   running++; calls.push(args); folders.push(folder);
