@@ -421,6 +421,8 @@ export class FileDiff extends DiffView {
   }
 
   readable() { return super.readable() && Boolean(this.from); }
+  // A Read mark is of what isn't committed, compared with HEAD.
+  marks() { return false; }
   read(git) { return readFileDiff(git, this.root, { from: this.from, to: this.commit, path: this.path, oldPath: this.oldPath, reverse: this.reverse }); }
 
   compared() {

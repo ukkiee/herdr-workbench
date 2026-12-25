@@ -1,8 +1,8 @@
 // node diff-nav.test.mjs: moving through a diff's changes and an opener's files (no app, no git).
 import assert from "node:assert/strict";
 import {
-  changesOf, nextChange, landing, nearestChange, pressEnd, endWords, filesProp, fileAt, stepFile, fileProps, filePlace,
-  navAction, navLabels, FILES_MOST,
+  changesOf, nextChange, landing, nearestChange, pressEnd, endWords, filesProp, workingFiles, stepFile, fileProps, filePlace,
+  nextUnread, navAction, navLabels, FILES_MOST,
 } from "./diff-nav.js";
 import { parseDiff } from "../../../core/app/git-diff.js";
 
@@ -110,6 +110,24 @@ for (const dir of [1, -1]) assert.equal(nextChange([], -1, { top: 0, fit: 30 }, 
 assert.deepEqual(endWords(1, "src/b.js"), ["dialogs.diff.againNext", { name: "b.js" }]);
 assert.deepEqual(endWords(-1, "a.js"), ["dialogs.diff.againPrevious", { name: "a.js" }]);
 assert.deepEqual(endWords(1, null), ["dialogs.diff.lastChange", {}]);
+assert.deepEqual(endWords(1, "src/b.js", true), ["dialogs.diff.againRead", { name: "b.js" }]);
+assert.deepEqual(endWords(1, null, true), ["dialogs.diff.againReadHere", {}]);
+{
+  // A list's working files: not a commit's, whichever of the two the file opened is.
+  const list = [{ path: "a" }, { path: "b", status: "unversioned", commit: null }, { path: "c", commit: "abc" }];
+  assert.deepEqual(workingFiles({ commit: null }, { list }), [{ path: "a", status: null }, { path: "b", status: "unversioned" }]);
+  assert.deepEqual(workingFiles({ commit: "abc" }, { list }), [{ path: "b", status: "unversioned" }]);
+  assert.deepEqual(workingFiles(null, null), []);
+}
+{
+  // On to the first unread file after this one, past the read ones; the next one when all are
+  // read; nowhere at the end, and never back to one before.
+  const files = (at, ...list) => ({ at, list: list.map((path) => ({ path })) }), read = (...paths) => (f) => paths.includes(f.path);
+  assert.equal(nextUnread(files(0, "a", "b", "c", "d"), read("b", "c")), 3);
+  assert.equal(nextUnread(files(1, "a", "b", "c", "d"), read("c", "d")), 2);
+  assert.equal(nextUnread(files(3, "a", "b", "c", "d"), read()), null);
+  assert.equal(nextUnread(null, read()), null);
+}
 assert.deepEqual(endWords(-1, null), ["dialogs.diff.firstChange", {}]);
 
 // ---- the opener's files
@@ -142,9 +160,6 @@ const listOf = (targets, at, by = "copy-1") => ({ total: targets.length, at, tar
   assert.equal(stepFile({ ...files, at: 2 }, 1), null);
   assert.equal(stepFile({ ...files, at: 0 }, -1), null);
   assert.equal(stepFile(null, 1), null);
-  assert.equal(fileAt(files, 1), "c.js");
-  assert.equal(fileAt({ ...files, at: 2 }, 1), null);
-  assert.equal(fileAt(null, -1), null);
 }
 {
   // A comparison: its revisions are the list's, said once.
@@ -192,19 +207,20 @@ for (const platform of ["macos", "windows", "linux", null]) {
   assert.equal(navAction("ctrl-alt-shift-down", platform), "next-change");
   assert.equal(navAction("ctrl-alt-shift-up", platform), "prev-change");
   assert.equal(navAction("down", platform), null);
+  assert.deepEqual(["v", "ㅍ", "cmd-v", "shift-v"].map((key) => navAction(key, platform)), ["toggle-read", "toggle-read", null, null]);
   assert.equal(navAction("constructor", platform), null);
 }
 for (const platform of ["macos", null]) {
   assert.equal(navAction("ctrl-shift-right", platform), "next-file");
   assert.equal(navAction("ctrl-shift-left", platform), "prev-file");
   assert.equal(navAction("alt-shift-right", platform), null);
-  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "⇧F7", "next-file": "⌃⇧→", "prev-file": "⌃⇧←" });
+  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "⇧F7", "next-file": "⌃⇧→", "prev-file": "⌃⇧←", "toggle-read": "V" });
 }
 for (const platform of ["windows", "linux"]) {
   assert.equal(navAction("alt-shift-right", platform), "next-file");
   assert.equal(navAction("alt-shift-left", platform), "prev-file");
   assert.equal(navAction("ctrl-shift-right", platform), null);
-  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "Shift+F7", "next-file": "Alt+Shift+→", "prev-file": "Alt+Shift+←" });
+  assert.deepEqual(navLabels(platform), { "next-change": "F7", "prev-change": "Shift+F7", "next-file": "Alt+Shift+→", "prev-file": "Alt+Shift+←", "toggle-read": "V" });
 }
 
 console.log("ok");

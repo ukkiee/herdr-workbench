@@ -156,6 +156,14 @@ _Avoid_: untracked, 새 파일
 체크박스가 켜져 다음 커밋에 들어갈 파일의 상태. git의 스테이징 상태와 무관하다.
 _Avoid_: staged, 선택됨
 
+**Read** (읽음):
+아직 커밋하지 않은 파일의 지금 내용을 사람이 읽었다고 표시한 상태. 표시할 때 화면에 보인 Diff의 두 쪽 내용과 파일 모드에 붙고, 이 컴퓨터에만 남는다. 다음 커밋에 넣는 Included와 무관하다.
+_Avoid_: viewed, 확인함, 검토 완료
+
+**Changed since read** (읽은 뒤 바뀜):
+읽음으로 표시한 뒤 HEAD 쪽 내용, 작업 파일의 내용, 파일 모드 가운데 하나라도 달라진 파일의 상태. 읽은 내용으로 돌아오면 다시 Read이고, 읽은 내용이 커밋되면 표시가 없어진다.
+_Avoid_: 안 읽음(표시한 적이 없는 파일), modified
+
 **Rollback**:
 추적 파일의 커밋하지 않은 변경을 버리고 HEAD의 내용으로 되돌리는 동작. 커밋을 거꾸로 하는 Revert Commit, 브랜치를 옮기는 Reset과 다르다.
 _Avoid_: revert, discard, reset

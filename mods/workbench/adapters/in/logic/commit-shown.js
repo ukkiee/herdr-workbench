@@ -11,7 +11,7 @@
 export const SHOWN = Object.freeze([
   "repo", "notRepo", "missing", "folder", "error", "writeError", "note", "op", "last",
   "changes", "unversioned", "hasHead", "detached", "locked", "paths", "picked", "grouped",
-  "rows", "at", "selected", "read", "waiting",
+  "rows", "at", "selected", "read", "waiting", "marks",
 ]);
 
 // shownOf(panel) → the values drawn now: the SHOWN fields as they are, and whether a read

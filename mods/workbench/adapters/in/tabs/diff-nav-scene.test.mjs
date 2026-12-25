@@ -80,6 +80,7 @@ async function exec(cmd, args = [], { cwd } = {}) {
 // ---- Herdr
 
 let platform = "macos", overlays = [], did = [], watches = [];
+const kept = new Map(); // the files the mod keeps for itself, by path
 const shared = new Map();
 const COLORS = new Proxy({}, { get: (_t, k) => String(k) });
 const FAKES = {
@@ -92,6 +93,7 @@ const FAKES = {
     localStorage: { getItem: () => null, setItem: () => {} }, notify: () => {},
     openOverlay: (spec) => { overlays.push(spec); return "overlay-" + overlays.length; }, closeOverlay: (id) => { did.push(["close", id]); },
     run: (name, args) => { did.push([name, args]); },
+    appHome: () => join(REPO, ".git"), readTextFile: async (path) => kept.get(path) ?? null, writeTextFile: async (path, text) => { kept.set(path, text); },
     watchFolder: (dir) => {
       const one = { dir, live: true };
       watches.push(one);
@@ -308,10 +310,10 @@ for (const [lang, last, first] of [["en", "This is the last change", "This is th
   const one = await open(target("a.txt"));
   press(one, "end"); press(one, "f7");
   assert.deepEqual(band(one), CHANGES[4]);
-  assert.equal(off(one, "diff-next-change"), true);
+  assert.equal(off(one, "diff-next-change"), false, "there is the file to mark as read");
   assert.equal(off(one, "diff-prev-change"), false);
   press(one, "f7");
-  assert.equal(said(one), "This is the last change");
+  assert.equal(said(one), "Press again to mark as read");
   assert.deepEqual(band(one), CHANGES[4]);
   // Scrolling takes it away: the wheel, the arrow keys, also where the list can't move.
   find(draw(one), "diff-rows")[0].calls.on_scroll_wheel[0]({ delta: { x: 0, y: 40 } }, one.h.cx);
@@ -339,6 +341,7 @@ const tipOf = (one, id) => button(one, id).calls.tooltip[0];
 // e.txt.
 const LIST = [target("a.txt"), target("b.txt", { commit: SECOND }), target("c.bin"), target("d.txt"), target("e.txt")];
 const popupAt = async (at, options, list = LIST) => {
+  kept.clear();
   openDiff(list[at], { files: { total: list.length, at, target: (i) => ({ ...list[i], mark: "changes" }), by: "opener" } });
   return openPopup(options);
 };
@@ -387,7 +390,7 @@ const moves = () => { const out = []; for (const value of shared.values()) for (
   assert.deepEqual(band(one), CHANGES[4]);
   assert.equal(off(one, "diff-next-change"), false, "there is a file to go on to");
   press(one, "f7");
-  assert.equal(said(one), "Press again to go to the next file: b.txt");
+  assert.equal(said(one), "Press again to mark as read and go to the next file: b.txt");
   assert.equal(nameOf(one), "a.txt");
   // Something else in between: it counts from the start.
   for (const other of ["up", "shift-f7", "left"]) {
@@ -405,7 +408,7 @@ const moves = () => { const out = []; for (const value of shared.values()) for (
   assert.deepEqual(band(one), [4, 5]);
   press(one, "f7"); press(one, "f7"); await one.h.settle();
   assert.equal(nameOf(one), "c.bin");
-  press(one, "f7"); assert.equal(said(one), "Press again to go to the next file: d.txt");
+  press(one, "f7"); assert.equal(said(one), "Press again to mark as read and go to the next file: d.txt");
   press(one, "shift-f7"); assert.equal(said(one), "Press again to go to the previous file: b.txt", "the other way starts over");
   press(one, "shift-f7"); await one.h.settle();
   assert.equal(nameOf(one), "b.txt");

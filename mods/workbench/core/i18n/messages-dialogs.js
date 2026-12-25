@@ -77,6 +77,10 @@ export const en = {
   "dialogs.diff.previousFile": "Previous File ({key})",
   "dialogs.diff.againNext": "Press again to go to the next file: {name}",
   "dialogs.diff.againPrevious": "Press again to go to the previous file: {name}",
+  "dialogs.diff.againRead": "Press again to mark as read and go to the next file: {name}",
+  "dialogs.diff.againReadHere": "Press again to mark as read",
+  "dialogs.diff.markRead": "Mark as Read ({key})",
+  "dialogs.diff.markUnread": "Mark as Unread ({key})",
   "dialogs.diff.lastChange": "This is the last change",
   "dialogs.diff.firstChange": "This is the first change",
 
@@ -187,6 +191,10 @@ export const ko = {
   "dialogs.diff.previousFile": "이전 파일 ({key})",
   "dialogs.diff.againNext": "한 번 더 누르면 다음 파일로 갑니다: {name}",
   "dialogs.diff.againPrevious": "한 번 더 누르면 이전 파일로 갑니다: {name}",
+  "dialogs.diff.againRead": "한 번 더 누르면 읽음으로 표시하고 다음 파일로 갑니다: {name}",
+  "dialogs.diff.againReadHere": "한 번 더 누르면 읽음으로 표시합니다",
+  "dialogs.diff.markRead": "읽음으로 표시 ({key})",
+  "dialogs.diff.markUnread": "읽음 표시 해제 ({key})",
   "dialogs.diff.lastChange": "마지막 변경입니다",
   "dialogs.diff.firstChange": "첫 변경입니다",
 

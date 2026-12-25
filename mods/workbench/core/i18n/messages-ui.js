@@ -23,6 +23,9 @@ export const en = {
   "ui.cantServe": "This screen can't run that git operation.",
   "ui.noScreen": "Workbench has no screen called \"{view}\".",
   "ui.settingsUnreadable": "{file} isn't one JSON object, so it was left as it is: fix or remove it to save settings again.",
+  "ui.marksUnreadable": "{file} isn't a file of read marks, so it was left as it is and nothing was marked: fix or remove it.",
+  "ui.marksNotSaved": "The read mark wasn't saved: {reason}",
+  "ui.marksUntold": "Files not marked as read, as their content couldn't be told: {n}",
   "ui.dismiss": "Dismiss",
   "ui.close": "Close",
 };
@@ -50,6 +53,9 @@ export const ko = {
   "ui.cantServe": "이 화면은 그 git 작업을 실행할 수 없습니다.",
   "ui.noScreen": "Workbench에 \"{view}\" 화면이 없습니다.",
   "ui.settingsUnreadable": "{file} 파일이 JSON 객체 하나가 아니어서 그대로 두었습니다. 설정을 다시 저장하려면 이 파일을 고치거나 지우세요.",
+  "ui.marksUnreadable": "{file} 파일이 읽음 표시를 담은 파일이 아니어서 그대로 두었고, 표시는 저장하지 않았습니다. 이 파일을 고치거나 지우세요.",
+  "ui.marksNotSaved": "읽음 표시를 저장하지 못했습니다: {reason}",
+  "ui.marksUntold": "내용을 확인할 수 없어 읽음으로 표시하지 못한 파일: {n}개",
   "ui.dismiss": "닫기",
   "ui.close": "닫기",
 };

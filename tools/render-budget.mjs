@@ -5,8 +5,9 @@
 // rows, one long row at its left and right ends and rows of tabs scrolled right, each a few
 // times, the Status bar with its items for a Claude Code session, a Codex session and a Claude
 // Code session on another machine and with the faces it keeps drawn after a move of the focus, the System popup with its cells, the PR popup
-// with 200 pull requests and its Blockers view, the Settings popup with its rows, and the Diff popup
-// with a diff as long as it gets, and passes while every draw stays under LIMIT_MS.
+// with 200 pull requests and its Blockers view, the Settings popup with its rows, the Diff popup
+// with a diff as long as it gets, and the Commit panel with 2,000 files marked as read or changed
+// since, and passes while every draw stays under LIMIT_MS.
 //   bun tools/render-budget.mjs [mod-dir]      (node works too)
 // mod-dir defaults to mods/workbench; pass another copy to measure it instead.
 // LIMIT_MS (default 25) is the most one draw may take. Needs herdr-app on PATH.
@@ -697,7 +698,8 @@ export default class Budget extends View {
 `;
 
 // The Diff popup (view-diff.js) with the most rows a diff has (git-diff.js MAX_ROWS), opened from
-// the most files a popup carries (diff-nav.js FILES_MOST) of a longer list, with 60 rows in view,
+// the most files a popup carries (diff-nav.js FILES_MOST) of a longer list, all of them marked as
+// read, with 60 rows in view,
 // at the last change with the line that says the next press goes on, so every
 // way through it is worked out: "changes" has a change on every other row, "band" one change over
 // every row, so the band is on each one drawn, and "long" lines of 4,000 colored characters scrolled
@@ -709,6 +711,7 @@ const diffPopupHarness = (part) => () => `import { View } from "gpui-kit";
 import DiffView from "./adapters/in/tabs/view-diff.js";
 import { withFiles, FILES_MOST } from "./adapters/in/logic/diff-nav.js";
 import { paintSome } from "./adapters/in/logic/diff-syntax.js";
+import { fileKey } from "./core/domain/read-marks.js";
 import { MAX_ROWS, MAX_CHARS } from "./core/app/git-diff.js";
 import { translator } from "./core/i18n/i18n.js";
 
@@ -727,11 +730,13 @@ export default class Budget extends View {
     Object.assign(view, { t: translator("ko"), lang: "ko", bus: { id: "budget" }, wait: () => () => {} });
     const path = (i) => "packages/part-" + i + "/src/components/Widget" + i + ".js";
     const total = FILES_MOST * 3, at = FILES_MOST;
-    const file = (i) => ({ root: "/work/app", on: "far", path: path(i), commit: "0123456789abcdef", status: "modified", oldPath: path(i + 1) });
+    const file = (i) => ({ root: "/work/app", on: "far", path: path(i), commit: null, status: "modified", oldPath: null });
     view.init({ ...withFiles(file(at), { total, at, target: file, by: "opener" }), view: "diff", anchor: "p1", overlay: "o1" }, cx);
     view.width = 1600; view.height = TALL;
     Object.assign(view.list, { height: TALL, fit: TALL / 20 });
-    view.apply({ ok: true, binary: false, truncated: true, from: "1234567", to: "89abcde", rows: ROWS });
+    const version = { head: "a".repeat(40), headMode: "100644", work: "b".repeat(40), mode: "100644" };
+    view.marked = { marks: new Map(view.files.list.map((f) => [f.path, { ...version, at: 1 }])), states: new Map(view.files.list.map((f) => [fileKey(f), "read"])) };
+    view.apply({ ok: true, binary: false, truncated: true, from: "HEAD", to: "Working Tree", rows: ROWS, version });
     while (!view.paint.done) paintSome(view.paint);
     if (PART === "long") { view.goTo(Math.floor(long / 2) - 2); view.left = LONG / 2; }
     else { view.list.scrollTo(ROWS.length, ROWS.length); view.goTo(view.changes.length - 1); view.act("next-change", cx); }
@@ -743,6 +748,7 @@ export default class Budget extends View {
     view.render(cx);
     const took = Date.now() - start;
     const at = view.changes[view.now];
+    if (!view.isRead()) throw new Error("the file shown isn't drawn as read");
     if (view.files.list.length !== FILES_MOST || view.rows.length !== MAX_ROWS) throw new Error("the popup drew " + view.rows.length + " rows with " + view.files.list.length + " files");
     if ((view.armed() !== null) !== said || at.to < view.list.top || at.from >= view.list.top + view.list.fit) throw new Error("the change it is at isn't drawn as the scene says");
     throw new Error(\`[budget] \${took} ms, \${view.rows.length} items\`);
@@ -750,7 +756,50 @@ export default class Budget extends View {
 }
 `;
 
+// The Commit panel (view-commit.js) with 2,000 changed files, as a flat list and as a tree, each
+// one marked as read or changed since it was, scrolled to its middle with 60 rows in view. The
+// icons of the files in view are looked up before the draw: they are remembered by path
+// (icon-theme.js), so the draw measured is any but the first of those files. It fails unless the rows in view have both marks and the group its count.
+const commitPanelHarness = (grouped) => () => `import { View } from "gpui-kit";
+import CommitView from "./adapters/in/panels/view-commit.js";
+import { fileGlyph } from "./adapters/in/shared/ui.js";
+import { countRead, fileKey } from "./core/domain/read-marks.js";
+import { translator } from "./core/i18n/i18n.js";
+
+const TOTAL = 2000, TALL = 1440;
+const FILES = Array.from({ length: TOTAL }, (_, i) => ({ path: "packages/part-" + (i % 40) + "/src/components/Widget" + i + ".js", status: i % 9 ? "modified" : "deleted", xy: ".M" }));
+
+export default class Budget extends View {
+  init(_props, cx) {
+    const view = this.view = new CommitView();
+    Object.assign(view, { t: translator("ko"), lang: "ko", bus: { id: "budget" }, wait: () => () => {}, locks: { holder: () => null, take: () => true, release: () => {} } });
+    view.init({ folder: "/work/app", on: "far" }, cx);
+    view.context = view.contextKey(); view.read = true; view.grouped = ${grouped};
+    view.repo = { git: {}, root: "/work/app", on: "far", folder: "/work/app" };
+    view.apply({ hasHead: true, detached: false, changes: FILES, unversioned: [] });
+    const states = new Map(FILES.map((f, i) => [fileKey(f), i % 2 ? "read" : "changed"]));
+    view.marks = { states, changes: countRead(FILES, states), unversioned: 0 };
+    const fit = 60;
+    Object.assign(view.list, { height: TALL, fit });
+    view.list.scrollTo(TOTAL / 2, view.rows.length);
+    for (const r of view.rows.slice(view.list.top, view.list.top + fit + 1)) if (r.kind === "file") fileGlyph(r.path);
+  }
+
+  render(cx) {
+    const view = this.view;
+    const start = Date.now();
+    view.render(cx);
+    const took = Date.now() - start;
+    const drawn = view.rows.slice(view.list.top, view.list.top + view.list.fit).filter((r) => r.kind === "file").map((r) => view.marks.states.get(fileKey(r.item)));
+    if (drawn.length < 40 || !drawn.includes("read") || !drawn.includes("changed") || view.marks.changes !== TOTAL / 2) throw new Error("the panel drew " + drawn.length + " marked files");
+    throw new Error(\`[budget] \${took} ms, \${view.rows.length} items\`);
+  }
+}
+`;
+
 const HARNESSES = {
+  "commit-panel": commitPanelHarness(false),
+  "commit-panel-tree": commitPanelHarness(true),
   "diff-popup": diffPopupHarness("changes"),
   "diff-popup-band": diffPopupHarness("band"),
   "diff-popup-long": diffPopupHarness("long"),
@@ -809,7 +858,8 @@ function run() {
     return measure(probe, "column") && measure(probe, "chunk") && measure(probe, "tabs") && measure(probe, "rows")
       && measure(probe, "change-rows") && measure(probe, "long-row") && measure(probe, "long-row-right") && measure(probe, "tab-rows")
       && measure(probe, "status-bar") && measure(probe, "status-bar-codex") && measure(probe, "status-bar-remote") && measure(probe, "status-bar-held") && measure(probe, "system-popup") && measure(probe, "pr-popup") && measure(probe, "pr-blockers") && measure(probe, "agent-popup") && measure(probe, "agent-popup-codex") && measure(probe, "agent-popup-opencode") && measure(probe, "agent-popup-pi") && measure(probe, "agent-popup-today") && measure(probe, "agent-popup-accounts") && measure(probe, "agent-popup-skeleton-session") && measure(probe, "agent-popup-skeleton-today") && measure(probe, "agent-popup-skeleton-accounts") && measure(probe, "status-settings")
-      && measure(probe, "diff-popup") && measure(probe, "diff-popup-band") && measure(probe, "diff-popup-long");
+      && measure(probe, "diff-popup") && measure(probe, "diff-popup-band") && measure(probe, "diff-popup-long")
+      && measure(probe, "commit-panel") && measure(probe, "commit-panel-tree");
   } catch (error) {
     if (error.code === "ENOENT" && error.path === "herdr-app") console.error("herdr-app is not on PATH");
     else console.error(error);

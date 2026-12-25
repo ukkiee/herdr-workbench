@@ -90,14 +90,15 @@ export function nearestChange(changes, line) {
 // is none that way. The first says that one more goes to the next file, and the next one goes.
 //   armed: the way the last press said so (1, -1), or null once something else moved the diff.
 //   held: a key held down repeats itself: it never goes, or holding it to the last change would
-//   run on through the files. file: there is a file that way.
+//   run on through the files. file: there is a file that way, or this one to mark as read.
 export function pressEnd(armed, dir, { held, file }) {
   return armed === dir && file && !held ? { armed: null, go: true } : { armed: dir, go: false };
 }
 
-// endWords(dir, path) → [message key, args]: what the line under the diff says after such a
-// press. path: the file the next press goes to, or null.
-export function endWords(dir, path) {
+// endWords(dir, path, marks) → [message key, args]: what the line under the diff says after such
+// a press. path: the file the next press goes to, or null. marks: it marks this one as read first.
+export function endWords(dir, path, marks = false) {
+  if (marks) return path ? ["dialogs.diff.againRead", { name: path.split("/").pop() }] : ["dialogs.diff.againReadHere", {}];
   if (path) return [dir > 0 ? "dialogs.diff.againNext" : "dialogs.diff.againPrevious", { name: path.split("/").pop() }];
   return [dir > 0 ? "dialogs.diff.lastChange" : "dialogs.diff.firstChange", {}];
 }
@@ -167,6 +168,10 @@ export function fileProps(base, files) {
   return { ...props, ...own };
 }
 
+// workingFiles(base, files) → the list's files that are the working tree's, as { path, status }.
+export const workingFiles = (base, files) => (files?.list ?? [])
+  .filter((file) => ("commit" in file ? file.commit : base?.commit ?? null) === null).map(({ path, status = null }) => ({ path, status }));
+
 // stepFile(files, dir) → where the next (1) or the previous (-1) file is in files.list, null at
 // the end of the list: it doesn't turn round.
 export function stepFile(files, dir) {
@@ -174,8 +179,13 @@ export function stepFile(files, dir) {
   return files?.list[at] ? at : null;
 }
 
-// The path of that file, or null.
-export const fileAt = (files, dir) => files?.list[stepFile(files, dir) ?? -1]?.path ?? null;
+// nextUnread(files, isRead) → where the press that marks the file shown as read goes on to: the
+// first file after it that isn't read (isRead(file): an entry of files.list), the next one when
+// all of them are, null at the end of the list.
+export function nextUnread(files, isRead) {
+  for (let i = (files?.at ?? 0) + 1; i < (files?.list.length ?? 0); i++) if (!isRead(files.list[i])) return i;
+  return stepFile(files, 1);
+}
 
 // filePlace(files) → { at, total }: which file of the whole list is shown, counted from 1.
 export const filePlace = (files) => ({ at: files.first + files.at + 1, total: files.total });
@@ -192,14 +202,20 @@ const FILE_KEYS = {
 };
 const keysOf = (platform) => ({ ...CHANGE_KEYS, ...FILE_KEYS[saveKey(platform).keystroke.startsWith("cmd-") ? "mac" : "other"] });
 
-// navAction(keystroke, platform) → "next-change", "prev-change", "next-file", "prev-file" or null.
+// Marks the file shown as read, or takes that back. ㅍ is the letter on the same key of the Korean
+// layout: which of the two Herdr hands on while Korean is typed isn't written down anywhere.
+const READ_KEYS = ["v", "ㅍ"];
+
+// navAction(keystroke, platform) → "next-change", "prev-change", "next-file", "prev-file",
+// "toggle-read" or null.
 //   platform: the window's (window().platform).
 export function navAction(keystroke, platform) {
+  if (READ_KEYS.includes(keystroke)) return "toggle-read";
   for (const [name, keys] of Object.entries(keysOf(platform))) if (keys.includes(keystroke)) return name;
   return null;
 }
 
-// navLabels(platform) → each move's key as its button's tooltip writes it.
+// navLabels(platform) → each one's key as its button's tooltip writes it.
 export function navLabels(platform) {
-  return Object.fromEntries(Object.entries(keysOf(platform)).map(([name, keys]) => [name, keyLabel(keys[0], platform)]));
+  return Object.fromEntries(Object.entries({ ...keysOf(platform), "toggle-read": READ_KEYS }).map(([name, keys]) => [name, keyLabel(keys[0], platform)]));
 }

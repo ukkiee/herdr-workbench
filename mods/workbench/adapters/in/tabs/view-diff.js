@@ -27,7 +27,11 @@
 // Commands (`git-tools.<name>`, for keys and scripts; the same as the keys while the tab
 // has the keyboard): refresh, diff-up, diff-down, diff-page-up, diff-page-down, diff-top,
 // diff-end, diff-left, diff-right, diff-next-change, diff-prev-change, diff-next-file,
-// diff-prev-file.
+// diff-prev-file, diff-toggle-read.
+//
+// A working file can be marked as read (read-marks.js), by the check in the header, by a key, or
+// by the press past its last change. What is marked is the version of the file whose lines are
+// shown, and the check is on while they are the lines of the version marked.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -36,9 +40,12 @@ import { openTab, openDiffPopup, splitPane, close, broadcast, DIFF_MOVED, watchS
 import { oneTimer, spawnOrUndo, each } from "../logic/later.js";
 import { readTurns } from "../logic/read-turns.js";
 import { popupExits, strayPress, diffProps } from "../logic/diff-popup.js";
-import { changesOf, nextChange, landing, nearestChange, pressEnd, endWords, withFiles, fileProps, stepFile, fileAt, filePlace, navAction, navLabels } from "../logic/diff-nav.js";
+import { changesOf, nextChange, landing, nearestChange, pressEnd, endWords, withFiles, fileProps, workingFiles, stepFile, nextUnread, filePlace, navAction, navLabels } from "../logic/diff-nav.js";
 import { makeGit } from "../../out/git.js";
 import { readDiff, touchesDiff, MAX_ROWS, MAX_CHARS } from "../../../core/app/git-diff.js";
+import { fileKey, readState, sameVersion } from "../../../core/domain/read-marks.js";
+import { markKeeper, marksHere } from "../shared/read-state.js";
+import { same } from "../logic/commit-shown.js";
 import { rowColor } from "../logic/diff-colors.js";
 import { diffSyntax, paintJob, paintSome, KINDS, layers } from "../logic/diff-syntax.js";
 import { LINE, SIZE, CHAR, STEP, SCROLL_KEYS, SYNTAX, expandTabs, stacked, painted } from "../shared/code-rows.js";
@@ -119,6 +126,12 @@ export default class DiffView {
     this.base = this.overlay ? own : null;
     this.opened = this.base;
     this.exits = null;
+    // The Read marks of the repository, and which of the list's files are read (read-state.js).
+    // The words of a mark that wasn't saved, apart from the read's (error), which the next read
+    // clears.
+    this.keeper = markKeeper(this.bus.id);
+    this.marked = { marks: new Map(), states: new Map() };
+    this.markError = null;
     this.take(own);
     this.empty();
     // The popup's Keep Beside and Open in New Tab close it in the same click that opens
@@ -166,17 +179,21 @@ export default class DiffView {
     this.changes = []; this.now = -1; this.placed = this.list.moves;
     this.arrive = 0; // where a file moved to opens: its first change (1), its last (-1)
     this.blank = false; // the body is empty while the file is read
-    // The last press found no change that way (diff-nav.js pressEnd): { dir, moves }, moves
-    // the list's count then. Null, or a list moved since: nothing is said.
+    // The last press found no change that way (diff-nav.js pressEnd): { dir, moves, to, marks },
+    // moves the list's count then, to where in the files the next press goes (null: nowhere),
+    // marks whether it marks this file as read first. Null, or a list moved since: nothing is
+    // said.
     this.end = null;
   }
 
   // To the next file (1) or the one before (-1) of the list the popup was opened from, at its
   // first change, or with `last` at its last. Everything of the file left goes here, once; its
   // read may go on, and lands on nothing.
-  toFile(dir, cx, last = false) {
-    const at = this.closed ? null : stepFile(this.files, dir);
-    if (at === null) return false;
+  toFile(dir, cx, last = false) { return this.goFile(stepFile(this.files, dir), cx, last); }
+
+  // To the file `at` in the list.
+  goFile(at, cx, last = false) {
+    if (this.closed || at === null) return false;
     this.files = { ...this.files, at };
     this.opened = fileProps(this.base, this.files);
     this.take(this.opened);
@@ -196,7 +213,7 @@ export default class DiffView {
   // ---- reading
 
   // The language changed (main.js): a failure the tab worded is worded again (ui.js reworded).
-  spoke() { this.error = reworded(this.error, this.t); }
+  spoke() { this.error = reworded(this.error, this.t); this.markError = reworded(this.markError, this.t); }
 
   // Whether the props say what to read, and the read (git-diff.js's answer). A screen of another
   // comparison has its own of these two; load is the same for all.
@@ -216,6 +233,7 @@ export default class DiffView {
     const turn = this.reads.ask();
     if (turn === null) return;
     file.reading = true; file.again = false;
+    each(() => this.lookMarks(cx));
     const over = () => { this.reads.end(turn); file.reading = false; };
     spawnOrUndo(cx, over, async (cx) => {
       try {
@@ -295,7 +313,51 @@ export default class DiffView {
     this.watch(cx);
   }
 
-  close() { this.closed = true; this.unwatch(); }
+  close() { this.closed = true; this.unwatch(); this.keeper.close(); }
+
+  // ---- the Read marks
+
+  // Whether this screen's files can be marked: a commit's never change.
+  marks() { return !this.commit; }
+
+  // The version shown, or null when there is none to mark.
+  version() { return this.marks() && this.result?.ok ? this.result.version ?? null : null; }
+
+  isRead() { return readState(this.marked.marks.get(this.path), this.version()) === "read"; }
+
+  // Reads the marks again, and which of the list's files are still as they were read.
+  lookMarks(cx, soon = false) {
+    if (this.closed || !this.marks()) return;
+    const ask = () => ({ git: makeGit(exec, this.on, { wait: this.wait }), repo: { root: this.root, on: this.on }, files: workingFiles(this.base, this.files), before: this.marked.states });
+    this.keeper.read(cx, ask, (marked, cx) => {
+      if (same(marked, this.marked)) return;
+      this.marked = marked;
+      cx.notify();
+    }, { soon });
+  }
+
+  // Marks the file as read at the version shown, or takes its mark away. Shown at once, and taken
+  // back when it couldn't be saved.
+  setRead(read, cx) {
+    const version = this.version();
+    if (!version) return false;
+    const { path } = this, was = this.marked, key = fileKey(this);
+    const marks = new Map(was.marks), states = new Map(was.states);
+    if (read) { marks.set(path, { head: version.head, work: version.work, mode: version.mode, at: Date.now() }); states.set(key, "read"); }
+    else { marks.delete(path); states.delete(key); }
+    this.marked = { marks, states };
+    this.markError = null;
+    this.keeper.save(cx, { root: this.root, on: this.on }, () => [{ path, version: read ? version : null }], (r, cx) => {
+      if (!r.ok) { this.marked = was; this.markError = readFailure(this.t, r); }
+      this.lookMarks(cx, true);
+      cx.notify();
+    });
+    return true;
+  }
+
+  // Whether the press past the last change marks the file: not one read already, nor one whose
+  // end isn't shown.
+  endMarks() { return this.version() !== null && !this.result.truncated && !this.isRead(); }
 
   // The Diff popup's ways out (diff-popup.js), right of Refresh: Keep Beside only with an
   // anchor, Open in New Tab, ×.
@@ -313,6 +375,9 @@ export default class DiffView {
 
   // Everything render needs is worked out here, once per read.
   apply(r) {
+    // What was said of the next press was said of the version shown then, also where no line
+    // tells the two apart (a binary file, a new mode).
+    if (!sameVersion(this.result?.version ?? null, r.version ?? null)) this.end = null;
     this.result = r;
     const before = this.rows;
     let adds = 0, dels = 0, last = 1, widest = 0, olds = false, news = false;
@@ -387,7 +452,8 @@ export default class DiffView {
   unsay() { const was = this.armed() !== null; this.end = null; return was; }
 
   // To the next change (1) or the one before (-1). Past the last one, a line under the diff says
-  // that one more press goes to the next file, and that press goes there.
+  // that one more press goes to the next file, and that press goes there. On the way forward it
+  // marks this file as read first, and goes to the next one that isn't.
   toChange(dir, cx, held = false) {
     if (!this.result) return false;
     const next = nextChange(this.changes, this.now, this.sight(), dir);
@@ -396,9 +462,17 @@ export default class DiffView {
       this.goTo(next);
       return true;
     }
-    const { armed, go } = pressEnd(this.armed(), dir, { held, file: stepFile(this.files, dir) !== null });
-    if (go) return this.toFile(dir, cx, dir < 0);
-    this.end = { dir: armed, moves: this.list.moves };
+    const marks = dir > 0 && this.endMarks();
+    const to = marks ? nextUnread(this.files, (file) => this.marked.states.get(fileKey(file)) === "read") : stepFile(this.files, dir);
+    const { armed, go } = pressEnd(this.armed(), dir, { held, file: marks || to !== null });
+    if (go) {
+      // Where the line said, whatever was marked or read since it did.
+      const end = this.end;
+      this.end = null;
+      if (end.marks && marks) this.setRead(true, cx);
+      return this.goFile(end.to, cx, dir < 0) || end.marks;
+    }
+    this.end = { dir: armed, moves: this.list.moves, to, marks };
     return true;
   }
 
@@ -410,6 +484,11 @@ export default class DiffView {
     if (name === "prev-change") return this.toChange(-1, cx, held);
     if (name === "next-file") return !held && this.toFile(1, cx);
     if (name === "prev-file") return !held && this.toFile(-1, cx);
+    if (name === "toggle-read") {
+      if (held || !this.setRead(!this.isRead(), cx)) return false;
+      this.end = null;
+      return true;
+    }
     const said = this.unsay();
     return this.scroll(name) || said;
   }
@@ -437,6 +516,7 @@ export default class DiffView {
   // is. A commit's own diff never changes.
   event(e, cx) {
     if (e.type === "changed" && !this.commit && (!e.root || e.root === this.root)) this.load(cx);
+    if (marksHere(this, e, this)) this.lookMarks(cx, true);
   }
 
   // ---- drawing
@@ -481,11 +561,11 @@ export default class DiffView {
 
   // The header's ways through the diff, and in a popup opened from a list its files' and which
   // of them this is. One that goes nowhere is faint; at the last change the arrow goes on while
-  // there is a next file.
+  // there is a next file, or this one to mark as read.
   navButtons(t) {
     const keys = navLabels(hostWindow()?.platform ?? null);
     const go = (name) => (_e, cx) => { if (this.act(name, cx)) cx.notify(); };
-    const step = (dir) => Boolean(this.result) && (nextChange(this.changes, this.now, this.sight(), dir) !== null || stepFile(this.files, dir) !== null);
+    const step = (dir) => Boolean(this.result) && (nextChange(this.changes, this.now, this.sight(), dir) !== null || stepFile(this.files, dir) !== null || (dir > 0 && this.endMarks()));
     const way = (name, glyph, word, on) => iconButton(`diff-${name}`, glyph, t, { title: this.t(word, { key: keys[name] }), disabled: !on, onClick: go(name) });
     const place = this.files ? filePlace(this.files) : null;
     return h_flex().flex_none().gap(2).items_center()
@@ -495,6 +575,16 @@ export default class DiffView {
         .child(way("prev-file", "previous-file", "dialogs.diff.previousFile", stepFile(this.files, -1) !== null))
         .child(way("next-file", "next-file", "dialogs.diff.nextFile", stepFile(this.files, 1) !== null))
         .child(div().flex_none().px(4).text_size(12).text_color(t.muted).child(place ? `${count(place.at)} / ${count(place.total)}` : "")));
+  }
+
+  // The check that marks the file as read: on while the version shown is the one marked, faint
+  // while there is none to mark.
+  readToggle(t) {
+    const read = this.isRead(), key = navLabels(hostWindow()?.platform ?? null)["toggle-read"];
+    return iconButton("diff-toggle-read", "check", t, {
+      title: this.t(read ? "dialogs.diff.markUnread" : "dialogs.diff.markRead", { key }), active: read, disabled: !this.version(),
+      onClick: (_e, cx) => { if (this.act("toggle-read", cx)) cx.notify(); },
+    });
   }
 
   // The line under the diff takes its height from it, and may leave the change it speaks of
@@ -543,6 +633,7 @@ export default class DiffView {
       })
       .child(h_flex().h(34).flex_none().w_full().min_w(0).px(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(this.navButtons(t))
+        .when(this.marks(), (el) => el.child(this.readToggle(t)))
         .child(fileGlyph(this.path, { dark: darkLook() }))
         .child(div().flex_none().max_w(360).truncate().font_semibold().child(name))
         .when(Boolean(folder), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).child(folder)))
@@ -575,7 +666,8 @@ export default class DiffView {
         .child(body))
       .when(armed !== null, (el) => el.child(h_flex().id("diff-end").flex_none().w_full().h(SAID).px(10).items_center()
         .border_t(1).border_color(t.border).bg(t.raised).text_size(12)
-        .child(div().min_w(0).truncate().child(this.t(...endWords(armed ?? 1, fileAt(this.files, armed ?? 1)))))))
-      .when(Boolean(this.error), (el) => el.child(errorStrip("diff-error", this.error ?? "", t, r?.ok ? (_e, cx) => { this.error = null; cx.notify(); } : null)));
+        .child(div().min_w(0).truncate().child(this.t(...endWords(armed ?? 1, this.files?.list[this.end?.to ?? -1]?.path ?? null, this.end?.marks))))))
+      .when(Boolean(this.error), (el) => el.child(errorStrip("diff-error", this.error ?? "", t, r?.ok ? (_e, cx) => { this.error = null; cx.notify(); } : null)))
+      .when(Boolean(this.markError), (el) => el.child(errorStrip("diff-error-mark", this.markError ?? "", t, (_e, cx) => { this.markError = null; cx.notify(); })));
   }
 }

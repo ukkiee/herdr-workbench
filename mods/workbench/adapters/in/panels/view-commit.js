@@ -27,7 +27,7 @@ import { exec, theme } from "herdr";
 import { makeGit } from "../../out/git.js";
 import { repoRoot } from "../../../core/app/git-root.js";
 import { readTurns } from "../logic/read-turns.js";
-import { shownOf, sameShown } from "../logic/commit-shown.js";
+import { shownOf, sameShown, same } from "../logic/commit-shown.js";
 import { includedCache } from "../logic/commit-included.js";
 import { oneTimer, dwell, peekHold, each } from "../logic/later.js";
 import { moveRecent } from "../logic/recent.js";
@@ -46,6 +46,9 @@ import { serveAction } from "../shared/serve-actions.js";
 import { openDiff } from "../tabs/view-diff.js";
 import { openedFrom } from "../logic/diff-nav.js";
 import StashTab from "./commit-stash-tab.js";
+import { readVersions } from "../../../core/app/file-versions.js";
+import { countRead, fileKey, markable } from "../../../core/domain/read-marks.js";
+import { markKeeper, marksHere } from "../shared/read-state.js";
 import { settleSmartMark } from "../dialogs/view-smart.js";
 
 // The groups' names are worded when drawn (groupName): rows outlive a change of language.
@@ -54,6 +57,9 @@ const GROUPS = [{ id: "changes" }, { id: "unversioned" }, { id: "last" }];
 // Folding as a folder starts: Unversioned Files folded, the others open. "conflicts" is
 // the Merge Conflicts node inside Changes: the files in conflict, above the other changes.
 const CLOSED = () => ({ changes: false, conflicts: false, unversioned: true, last: false });
+// The Read marks as shown: which files are read or changed since (read-marks.js judge), and how
+// many of each group are read.
+const NO_MARKS = () => ({ states: new Map(), changes: 0, unversioned: 0 });
 const COLLAPSED = () => ({ changes: new Set(), conflicts: new Set(), unversioned: new Set(), last: new Set() });
 const POLL = 10000;
 // A working tree that keeps changing (a dev server's cache, a log, npm install) is read once
@@ -146,6 +152,8 @@ export default class CommitView {
     this.op = null;
     // What the operation staged, while one is in progress: always Included, can't be unchecked.
     this.locked = new Set();
+    this.marks = NO_MARKS();
+    this.keeper = markKeeper(this.bus.id);
     // The Included paths. Not `this.included`: that name is the method the form calls,
     // and a field of the same name would hide it.
     this.picked = new Set();
@@ -406,7 +414,7 @@ export default class CommitView {
         }
         else this.error = readFailure(this.t, status);
         this.watch(cx);
-        this.stashTab.refresh(cx, true);
+        each(() => this.stashTab.refresh(cx, true), () => { if (status.ok) this.lookMarks(cx); });
       } finally {
         // Read once an answer shows, or the newest read is over; what waited for that runs.
         const newest = this.reads.end(turn);
@@ -433,6 +441,7 @@ export default class CommitView {
   // would open for a moment.
   move(context) {
     this.reads.drop(); this.again = false;
+    this.keeper.drop();
     const left = this.context, kept = this.remember();
     // Before the first move nothing is held: the panel's first look reads at once.
     this.parted = left !== undefined;
@@ -440,6 +449,7 @@ export default class CommitView {
     // A write's failure belongs to the repository it ran on, like a read's.
     this.error = null; this.writeError = null; this.note = null; this.notRepo = false; this.missing = false; this.read = false;
     this.picked = new Set(); this.selected = null; this.last = null; this.op = null;
+    this.marks = NO_MARKS();
     this.closed = CLOSED();
     this.collapsed = COLLAPSED();
     this.apply({ hasHead: false, changes: [], unversioned: [] });
@@ -461,7 +471,7 @@ export default class CommitView {
     return {
       repo: this.repo, op: this.op, status: { hasHead: this.hasHead, detached: this.detached, changes: this.changes, unversioned: this.unversioned },
       picked: this.picked, selected: at >= 0 ? this.selected : null, closed: this.closed, collapsed: this.collapsed, top: this.list.top,
-      paths: this.paths, rows: end < this.rows.length ? this.rows.slice(0, end) : this.rows, at,
+      marks: this.marks, paths: this.paths, rows: end < this.rows.length ? this.rows.slice(0, end) : this.rows, at,
     };
   }
 
@@ -474,6 +484,7 @@ export default class CommitView {
     this.op = was.op ?? null;
     this.take(was.status);
     this.picked = was.picked; this.selected = was.selected; this.at = was.at;
+    this.marks = was.marks;
     this.closed = was.closed; this.collapsed = was.collapsed;
     this.paths = was.paths; this.rows = was.rows; this.checks.clear();
     this.list.top = was.top;
@@ -528,6 +539,46 @@ export default class CommitView {
     const mine = this.watching;
     this.watching = null;
     for (const watch of mine?.stops.splice(0) ?? []) watch.stop();
+  }
+
+  close() { this.keeper.close(); }
+
+  // ---- the Read marks
+
+  // Reads which of the files listed are read, after each status and when another copy marked some.
+  lookMarks(cx, soon = false) {
+    const ask = () => this.repo && { git: this.repo.git, repo: this.repo, files: [...this.changes, ...this.unversioned], before: this.marks.states };
+    this.keeper.read(cx, ask, ({ states }, cx, asked) => {
+      if (asked.repo !== this.repo) return;
+      const marks = { states, changes: countRead(this.changes, states), unversioned: countRead(this.unversioned, states) };
+      if (same(marks, this.marks)) return;
+      this.marks = marks;
+      cx.notify();
+    }, { soon });
+  }
+
+  // The files under a row, folded ones too: none of the Last commit group's.
+  filesUnder(r) {
+    if (r.group === "last") return [];
+    const paths = new Set(r.paths);
+    return this[r.group === "unversioned" ? "unversioned" : "changes"].filter((f) => paths.has(f.path));
+  }
+
+  // Marks files as read as they are now, or takes their marks away. repo: the one they were
+  // listed in.
+  markFiles(repo, files, read, cx) {
+    let untold = 0;
+    this.keeper.save(cx, repo, async () => {
+      if (!read) return files.map(({ path }) => ({ path, version: null }));
+      const versions = await readVersions(repo.git, repo.root, files);
+      const changes = files.map((f) => ({ path: f.path, version: versions.get(fileKey(f)) })).filter(({ version }) => markable(version));
+      untold = files.length - changes.length;
+      return changes;
+    }, (r, cx) => {
+      if ((!r.ok || untold) && sameRepo(repo, this.repo)) this.writeError = readFailure(this.t, r.ok ? { msg: { key: "ui.marksUntold", args: { n: untold } } } : r);
+      this.lookMarks(cx, true);
+      cx.notify();
+    });
   }
 
   // ---- rows
@@ -673,12 +724,19 @@ export default class CommitView {
   rowMenu(r, cx) {
     const items = [];
     if (r.kind === "file") items.push({ label: this.t("commit.showDiff"), value: "diff" });
+    // Each only where it changes something: a folder can hold both.
+    const { repo } = this, files = repo ? this.filesUnder(r) : [], { states } = this.marks;
+    const marked = files.filter((f) => states.has(fileKey(f)));
+    if (countRead(files, states) < files.length) items.push({ label: this.t("commit.markRead"), value: "read" });
+    if (marked.length) items.push({ label: this.t("commit.markUnread"), value: "unread" });
     // Unversioned Files have nothing to roll back to. Files in conflict are Changes too.
     if (r.group === "changes" || r.group === "conflicts") items.push({ label: this.t("commit.rollback"), value: "rollback", disabled: !this.canRollback(), title: this.writeBlock() ?? undefined });
     if (!items.length) return;
     cx.spawn(async (cx) => {
       const picked = await openMenu(this.bus, items, { lang: this.lang });
       if (picked === "diff") this.showDiff(r);
+      else if (picked === "read") this.markFiles(repo, files, true, cx);
+      else if (picked === "unread") this.markFiles(repo, marked, false, cx);
       else if (picked === "rollback") this.rollback(r);
       cx.notify();
     });
@@ -731,6 +789,7 @@ export default class CommitView {
     if (e.type === "commit-focus" && e.space === activeSpaceId()) this.handle.focus();
     if (e.type === "changed" && (!e.root || e.root === this.repo?.root)) this.refresh(cx);
     if (movedHere(this, e)) this.followDiff(e);
+    if (marksHere(this, e, this.repo) && !this.holdRead(cx)) this.lookMarks(cx, true);
     // A push another copy ran for a Push dialog failed (view-push.js): its words go here too,
     // with the link to the console when that copy said the console has it.
     if (e.type === "push-failed" && e.from !== this.bus.id && sameRepo({ root: e.root, on: e.on ?? null }, this.repo)) this.writeFailed(failure(e.text, this.t, e.inConsole === true), cx);
@@ -744,6 +803,16 @@ export default class CommitView {
   }
 
   // ---- drawing
+
+  // The end of a file's row: a faint check for one that is read, a dot for one changed since.
+  // An unread one's name gets the room.
+  readMark(r, t) {
+    const state = r.group === "last" ? undefined : this.marks.states.get(fileKey(r.item));
+    if (!state) return null;
+    const place = div().id(`commit-${state}-${r.id}`).size(14).flex_none().flex().items_center().justify_center();
+    return state === "read" ? place.text_color(t.dim).child(uiGlyph("check", { size: 12 }))
+      : tip(place, this.t("commit.changedSinceRead"), `commit-changed-${r.id}`).child(div().size(6).rounded(3).bg(t.accent));
+  }
 
   renderRow(i, t) {
     const r = this.rows[i], folds = r.kind !== "file";
@@ -795,10 +864,10 @@ export default class CommitView {
         .child(div().flex_none().text_size(12).text_color(t.dim).child(count));
     }
     if (r.kind === "group") {
-      const name = r.group === "changes" ? this.t("commit.changes") : this.t("commit.unversioned");
+      const name = r.group === "changes" ? this.t("commit.changes") : this.t("commit.unversioned"), read = this.marks[r.group];
       return el
         .child(div().flex_none().max_w("70%").truncate().font_semibold().child(name))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(count));
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(read ? `${count} · ${this.t("commit.read", { n: read })}` : count));
     }
     if (r.kind === "folder") {
       return el
@@ -812,13 +881,14 @@ export default class CommitView {
       .when(status === "deleted", (el) => el.line_through())
       .when(status === "conflict", (el) => el.font_semibold())
       .child(r.name);
-    const from = status === "renamed" ? r.item.from : null;
+    const from = status === "renamed" ? r.item.from : null, mark = this.readMark(r, t);
     return el.when(Boolean(from), (el) => tip(el, this.t("log.renamedFrom", { path: r.path, from })))
       .child(fileGlyph(r.path, { dark: this.dark }))
       // A name alone takes the rest of the row and is cut there; next to its folder it
       // keeps its own width up to 70% so both stay readable at the panel's 280px.
       .child(where ? name.flex_none().max_w("70%") : name.flex_1().min_w(0))
-      .when(Boolean(where), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(where)));
+      .when(Boolean(where), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(where)))
+      .when(Boolean(mark), (el) => el.child(mark));
   }
 
   render(cx) {
