@@ -12,6 +12,12 @@
 // so a wake is read at once and once more this long after.
 export const SETTLE = 1000;
 
+// A folder that keeps changing (a dev server's cache, a log, npm install) is read by the panels
+// that watch the whole of it once per WATCH_GAP while it does, not on every change (gap below):
+// the same 1 s as the second look after a change, so a change shows at most 1 s later than
+// without it, and a read of a large folder, hundreds of ms, never runs back to back.
+export const WATCH_GAP = 1000;
+
 // watchSettled(watchFolder, dir, { live, wakes, wake, failed, settle, gap }, cx) → { stop() }:
 // calls wake(cx) after each change under `dir` for which wakes(paths) holds (default: any),
 // then once more `settle` ms later (default SETTLE; 0: no second look), until stop() or

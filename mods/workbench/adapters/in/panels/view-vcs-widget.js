@@ -26,6 +26,11 @@
 //                                 (default), or "widget-look" from firstLook: a host that
 //                                 times the widget's first look (the block) answers it with
 //                                 firstLook once the peek is over
+//   holdAway(cx)? → bool          true when a read the widget makes on its own (idleRefresh) is
+//                                 not to be made now: nobody can see the window; the host makes
+//                                 it once someone can (later.js awayHold). A host without it
+//                                 holds those in holdRead (the Status bar) or not at all
+//   widgetReads()?                a read of the widget starts: none put off before it is owed
 // and the host's copy serves the dialogs the widget opens with it as owner: New Branch,
 // Delete Branch (view-branch-new.js serveBranch) and Push (view-push.js servePush).
 //
@@ -41,7 +46,7 @@ import { exec, theme, run } from "herdr";
 import { makeGit } from "../../out/git.js";
 import { repoRoot } from "../../../core/app/git-root.js";
 import { readTurns } from "../logic/read-turns.js";
-import { oneTimer, dwell, peekHold, each, spawnOrUndo } from "../logic/later.js";
+import { oneTimer, dwell, peekHold, awayHold, each, spawnOrUndo } from "../logic/later.js";
 import { popupPress } from "../logic/popup-press.js";
 import { readHeads, widgetFace, faceOf } from "../../../core/app/git-heads.js";
 import { moveRecent } from "../logic/recent.js";
@@ -50,7 +55,7 @@ import { readOperation, continueOperation, abortOperation, skipOperation, operat
 import { checkout, deleteBranch, readFavorites } from "../../../core/app/git-branch.js";
 import { pressSpot, widgetBlockWidth, widgetWidth, TAB_BAND } from "../logic/ui-size.js";
 import { openConflicts, openConflictsIfStopped } from "../dialogs/view-conflicts.js";
-import { location, peeking, watchSettled, uiGlyph, iconButton, darkLook, skeleton, broadcast, openCommitPanel, openMenu, takeWrite, releaseWrite, writeBlock, readBlocked, sentence, notify } from "../shared/ui.js";
+import { location, peeking, unseen, watchSettled, uiGlyph, iconButton, darkLook, skeleton, broadcast, openCommitPanel, openMenu, takeWrite, releaseWrite, writeBlock, readBlocked, sentence, notify } from "../shared/ui.js";
 import { writeTarget } from "../../out/lock.js";
 import { openPush, servePush } from "../dialogs/view-push.js";
 import { openBranchNew, askDelete, serveBranch } from "../dialogs/view-branch-new.js";
@@ -129,6 +134,13 @@ export class VcsWidget {
     cx?.notify();
   }
 
+  // The timer's read and the watch's, which the host may put off (holdAway). A folder not read
+  // yet, or a read that waited for a write, is not put off.
+  idleRefresh(cx) {
+    const due = !this.read || this.recalled || this.pending || this.contextKey() !== this.context || this.stay.late() || this.waiting;
+    if (due || !this.host.holdAway?.(cx)) this.refresh(cx);
+  }
+
   refresh(cx) {
     const { folder, on, loading } = this.host.where(), context = this.contextKey();
     // A change that lands while this folder is read is read once that read ends. Another
@@ -157,6 +169,7 @@ export class VcsWidget {
     if (this.repo && readBlocked(this.host, this.repo)) { this.waiting = true; return; }
     this.waiting = false;
     const turn = this.reads.start(), asked = ++this.asked;
+    if (!this.once) this.host.widgetReads?.();
     cx.spawn(async (cx) => {
       try {
         // A recalled folder is asked for its repository again: it may hold another one now.
@@ -175,7 +188,7 @@ export class VcsWidget {
           repo = this.repo?.root === top.root ? this.repo : { git, root: top.root, on };
         }
         // No tags: the widget shows none (widgetFace), and the popup reads its own.
-        const [heads, op, prefs] = await Promise.all([readHeads(repo.git, repo.root, { tags: false }), readOperation(repo.git, repo.root), readFavorites(repo.git, repo.root)]);
+        const [heads, op, prefs] = await Promise.all([readHeads(repo.git, repo.root, { tags: false }), readOperation(repo.git, repo.root, { ongoing: true }), readFavorites(repo.git, repo.root)]);
         if (context !== this.context || !this.reads.use(turn)) return;
         this.repo = repo;
         this.heads = heads;
@@ -240,7 +253,7 @@ export class VcsWidget {
       cx.spawn(async (cx) => {
         const where = await readGitDir(repo.git, repo.root);
         if (!where.ok || !live()) return;
-        this.watcher = watchSettled(where.dir, { live, wakes: (paths) => stateChanged(where.dir, paths), wake: (cx) => this.refresh(cx) }, cx);
+        this.watcher = watchSettled(where.dir, { live, wakes: (paths) => stateChanged(where.dir, paths), wake: (cx) => this.idleRefresh(cx) }, cx);
       });
     } catch { this.watching = null; }
   }
@@ -480,7 +493,9 @@ export class VcsWidget {
 export class WidgetHost {
   // From the screen's init. quiet() → true while the widget is not to read (default: under a
   // peek): its reads wait (holdRead) and are made once quiet() turns false (later.js peekHold).
-  hostWidget(cx, { quiet = peeking } = {}) {
+  // away() → true while only the reads the widget makes on its own wait (holdAway); a screen
+  // whose quiet() covers those gives none.
+  hostWidget(cx, { quiet = peeking, away = null } = {}) {
     this.busy = null; // the work of this copy's git write (ui.js takeWrite)
     this.held = null;
     // The widget's read held back waits: a first look then stands for it when it reads.
@@ -488,6 +503,7 @@ export class WidgetHost {
       if (asks.has("widget-look") && this.widget.firstLook(cx)) return;
       if (asks.has("widget")) this.widget.refresh(cx);
     });
+    this.away = away && awayHold(away, (cx) => this.widget.refresh(cx));
     this.widget = new VcsWidget();
     this.widget.init(this, { who: "vcs.widget" });
     // From a timer, not from init: see VcsWidget.firstLook. The widget's catchUp (render) sets
@@ -496,7 +512,7 @@ export class WidgetHost {
     this.startTimers(cx, [
       (cx) => cx.timer.after(0, (cx) => { if (this.widget.contextKey() !== this.widget.context) this.widget.refresh(cx); }),
       (cx) => cx.timer.after(FIRST_LOOK, (cx) => this.widget.firstLook(cx)),
-      (cx) => cx.timer.every(POLL, (cx) => this.widget.refresh(cx)),
+      (cx) => cx.timer.every(POLL, (cx) => this.widget.idleRefresh(cx)),
     ]);
   }
 
@@ -520,6 +536,8 @@ export class WidgetHost {
   get repo() { return this.widget?.repo ?? null; }
   where() { return location(); }
   holdRead(cx, ask = "widget") { return this.peek.hold(cx, ask); }
+  holdAway(cx) { return Boolean(this.away?.hold(cx)); }
+  widgetReads() { this.away?.read(); }
 
   setBusy(work, cx, repo = this.repo) {
     let ok = true;
@@ -544,7 +562,7 @@ export class WidgetHost {
 // The block left of the Git button (the Workbench layout on macOS).
 export default class VcsWidgetBlock extends WidgetHost {
   init(_p, cx) {
-    this.hostWidget(cx);
+    this.hostWidget(cx, { away: unseen });
   }
 
   // The block is the window's top right corner, so its popup keeps inside the block's right

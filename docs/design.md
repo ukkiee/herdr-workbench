@@ -282,7 +282,7 @@ mods/workbench/
 | `adapters/in/tabs` | `view-diff.js`, `view-console.js`, `view-compare-files.js`, `view-compare-branches.js`, `view-file.js`, `view-revision-tree.js`, `view-history-tab.js`, `view-update-info.js`, `view-icon-sheet.js` | 탭 화면: Diff tab, Git console(Git panel의 탭 블록이기도 하다), 비교 탭, Revision file tab, 리비전의 저장소 보기, 기록, Update Info tab, Icon sheet |
 | `adapters/in/dialogs` | 나머지 `view-*.js` | 대화상자와 팝업. 팝업은 `view-menu.js`, `view-vcs-popup.js`, `view-vcs-ops.js`, `view-go-to-hash.js`, `view-checkout-ref.js`, `view-system-popup.js`, `view-status-settings.js`, `view-agent-popup.js`, `view-pr-popup.js`(Blockers view는 `pr-blockers.js`, 두 목록의 스크롤은 `pr-lines.js`) |
 | `adapters/in/shared` | `ui.js`, `serve-actions.js`, `space-tabs.js`, `code-rows.js`, `notice-view.js`, `pr-state.js`, `read-state.js` | `read-state.js`: Diff 화면과 Commit panel이 읽음 표시를 읽고 저장하고 알리는 길. `pr-state.js`: PR button과 PR popup의 사본이 함께 쓰는 읽은 값(풀 리퀘스트, 워크트리)과 고른 것. `notice-view.js`: 뷰어와 경로 고르기 창의 알림 칸과 도는 표시. `code-rows.js`: 파일 팝업과 큰 미리보기의 줄(번호와 구문 색, 보이는 줄만, 찾기 결과의 칠과 눈금)과 Diff 화면이 함께 쓰는 줄 부품. `ui.js`: 저장소 찾기, 행·버튼·체크박스, 보이는 행만 그리는 `WindowedList`, 창과 메뉴 열기, 툴팁(`tip`), Progress bar, 로딩 스켈레톤(`skeleton`), `uiGlyph`·`iconButton`, 쓰기 잠금과 창 요청의 화면 쪽, Workbench 탭의 저장소 기록, 실패 띠의 "콘솔에서 보기". 창이 패널에 요청하는 쓰기의 표(`SERVE_ACTIONS`), 종류마다 하나인 space 탭 |
-| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `diff-nav.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-rows.js`, `status-settings-rows.js`, `agent-popup-model.js`, `pr-rows.js`, `asked-deletes.js` | 화면 쪽 순수 계산과 데이터: PR button의 얼굴과 PR popup의 줄·스크롤·메뉴 자리·고른 것, Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, Diff의 변경 사이와 Diff popup의 파일 사이 이동(변경 찾기, 다음과 이전, 끝에서 한 번 더 누르기, 넘길 목록, 키), 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈), Delete Branch 대화상자가 물은 worktree 삭제를 물은 사본에 두고 번호로 꺼내기 |
+| `adapters/in/logic` | `graph.js`, `read-turns.js`, `later.js`, `one-at-a-time.js`, `icon-theme.js`, `icon-theme-data.js`, `files-tree.js`, `file-edit.js`, `editor-keys.js`, `editor-language.js`, `conflicts-model.js`, `merge-revisions-model.js`, `log-menus.js`, `log-frame.js`, `log-select.js`, `log-options.js`, `vcs-ops.js`, `ui-icons.js`, `pick-notes.js`, `ui-size.js`, `focus-repo.js`, `let-go.js`, `skeleton.js`, `recent.js`, `reread.js`, `popup-press.js`, `hand-over.js`, `diff-colors.js`, `diff-syntax.js`, `facts-cache.js`, `diff-popup.js`, `diff-nav.js`, `shared-text.js`, `git-panel.js`, `console-wrap.js`, `commit-shown.js`, `files-shown.js`, `commit-included.js`, `entry-screen.js`, `find.js`, `find-turns.js`, `rendered-find.js`, `rendered-text.js`, `html-entities.js`, `markdown-chunks.js`, `code-blocks.js`, `image-box.js`, `picker-size.js`, `status-face.js`, `status-held.js`, `system-rows.js`, `status-settings-rows.js`, `agent-popup-model.js`, `pr-rows.js`, `asked-deletes.js` | 화면 쪽 순수 계산과 데이터: PR button의 얼굴과 PR popup의 줄·스크롤·메뉴 자리·고른 것, Status bar 항목의 모양(글자, 미터, 경고색, 흐림, 툴팁)과 포커스를 옮긴 뒤 그릴 기억한 얼굴, System popup의 칸, Settings popup의 줄과 계정 폴더 목록, Agent popup의 탭과 탭마다 보일 것, 사본이 뷰어인지(`isViewer`)와 Commit panel을 여는 view 이름, 뷰어의 찾기(결과 사이 걸음·눈금·개수 문구, 렌더링의 결과와 칠, 타이머 차례로 나눠 찾기와 끊긴 차례의 감시), 렌더링 글과 HTML 개체, 마크다운 조각과 그 기억, 코드 블록 카드의 줄, 그림 크기, 경로 고르기 창의 크기, 그리고 Git 화면의 그래프 배치, 되풀이하는 읽기의 차례, 타이머·작업으로 미룬 일과 머문 폴더 판정, 짧은 기다림, 한 번에 하나만 도는 느린 읽기, 아이콘 고르기와 생성한 아이콘 규칙, Files panel의 줄·표시·찾기 순위·키·누름·메뉴, 파일 보기가 글을 보는 법과 저장 판단(자르기, 읽기 전용, 줄 끝, 충돌), 편집기 pane의 키 바인딩, 편집기의 구문 색, 두 충돌 창이 보일 것과 켜질 것, Log panel의 메뉴·툴바 표, Log panel이 저장소를 찾는 동안 그릴 칸과 옮김이 보이는 저장소 안인지, 여러 커밋 고르기, 그래프·표시 옵션 값, VCS Operations popup의 항목과 Branches…가 쓸 위젯, UI icon 대응, Cherry-Pick·Revert 결과의 알림, 메뉴 너비·팝업 자리·창이 자리를 채우는지·위젯 블록 폭, 패널이 따를 저장소와 탭 기록, 닫히는 화면이 쥔 데이터 비우기, 로딩 스켈레톤의 행과 조각 자리, 떠난 폴더의 기억(최근 N개)과 Commit list의 첫 묶음, Commit list를 다시 읽을 개수, 팝업을 닫은 누름과 여는 누름 가르기, 여는 쪽이 읽은 것을 팝업에 넘기기, Diff tab의 행 색과 구문 색, 커밋 메뉴가 읽은 편집 사실의 기억, Diff popup과 파일 팝업의 여는 값과 나가는 길, Diff의 변경 사이와 Diff popup의 파일 사이 이동(변경 찾기, 다음과 이전, 끝에서 한 번 더 누르기, 넘길 목록, 키), 공유 값에 싣는 실패 글(자격 증명 가림과 4,000자 자르기)과 화면에 보이는 git 글의 자격 증명 가림, Git panel의 꼴과 앞에 있는 탭·여는 길, 콘솔 소프트 랩의 줄 자르기, Commit panel과 Files panel의 읽기가 그린 것을 바꿨는지와 포함한 파일·잠긴 행(그것이 기대는 필드가 바뀔 때만 다시 셈), Delete Branch 대화상자가 물은 worktree 삭제를 물은 사본에 두고 번호로 꺼내기 |
 | `adapters/in/logic` | `change-marks.js`, `change-colors.js` | 변경 눈금의 자리(구간 묶기, 종류 우선, 그리는 줄로 범위 자르기)와 종류마다의 테마 색 |
 
 저장소 루트에는 레이아웃 변환 `layout.mjs`, 설치 `install.mjs`, 키 `keys.json`, 린트 설정
@@ -361,7 +361,7 @@ mods/workbench/
   `sentence(t, …)`. 문구 표와 `i18n.js`는 herdr를 모르는 순수 코드라 core에 있어도 의존 방향이 깨지지 않는다.
 - **테스트는 모듈 옆에 있다.** `x.test.mjs`는 `x.js`와 같은 폴더다. 여러 파일을 보는 테스트는 그것이 보는
   쪽에 둔다: 패널 소스를 읽거나 돌리는 `commit-move.test.mjs`·`commit-press.test.mjs`·`vcs-widget-start.test.mjs`와
-  Log panel을 그려 보는 `log-wait.test.mjs`는 `adapters/in/panels`, Git console을 돌려 보는 `console-view.test.mjs`는
+  Log panel을 그려 보는 `log-wait.test.mjs`, 늘 열려 있는 네 화면이 저절로 다시 읽는 때를 보는 `idle-reads.test.mjs`는 `adapters/in/panels`, Git console을 돌려 보는 `console-view.test.mjs`는
   `adapters/in/tabs`, Push dialog와 Git Remotes를 그려 보는 `push-shown.test.mjs`·`remotes-shown.test.mjs`와 New Worktree dialog를 그려 보는 `worktree-pr-scene.test.mjs`는 `adapters/in/dialogs`,
   `ui.js`의 실패 준비를 가짜 Herdr 모듈로 돌려 보는 `failure-words.test.mjs`와
   화면 전체를 훑는 `failure-fields.test.mjs`·`first-reads.test.mjs`·`screen-fields.test.mjs`·`tab-storage.test.mjs`·`ui-ids.test.mjs`는
@@ -610,6 +610,16 @@ mods/workbench/
     Diff tab과 비교 탭은 그대로 둔다: 그려진 뒤에만 다시 읽어(아래 "가려진 탭은 읽지 않는다") peek
     밑에서는 열린 직후의 한 번 남짓만 읽는다. 그 한 번까지 막으려면 그 탭들이 그릴 때마다 `focused()`를
     읽어야 하고, 그러면 포커스가 바뀔 때마다 다시 그려진다(Herdr는 바뀐 값을 읽은 사본만 다시 그린다).
+  - **창이 보이지 않으면 저절로 도는 읽기를 쉰다.** 최소화하거나 숨긴 창, 다른 창에 다 덮인 창, 다른 Space의 창,
+    잠든 화면의 창은 볼 사람이 없다(`ui.js` `unseen`: `window()`의 `visible`이 거짓일 때만. 값이 없으면 보이는
+    것으로 친다). 그동안 Commit panel, Files panel, Log panel과 그 도구 줄 위젯, 탭 줄 VCS widget의 10초
+    타이머와 폴더 감시는 읽지 않고, 다시 보이면 1초 안에 한 번 읽는다(`later.js` `awayHold`, 각 화면의
+    `idleRefresh`·`idlePoll`). 미루는 것은 그 둘이 부르는 읽기뿐이다: 첫 읽기, 옮긴 폴더의 첫 읽기, 명령, 쓰기
+    뒤의 `changed`, 대화상자와 단추가 부르는 읽기는 창이 보이지 않아도 그대로 한다. 스크립트는 보이지 않는
+    창에도 명령을 보내고 그 답을 기다린다. 아직 끝나지 않은 첫 읽기와 쓰기가 끝나기를 기다리던 읽기는
+    타이머가 불러도 미루지 않는다. peek과 겹치면 두 미룸이 따로 돌고, 먼저 시작한 읽기가 다른 쪽이 미룬 것을
+    지워(`read`) 한 번만 읽는다. Status bar의 Git Section은 제 `quiet`가, PR button은 제 틱이 창을 보므로 여기에
+    들지 않는다: 확인을 미뤄도 Log panel은 PR button에 틱을 준다.
 - **떠난 폴더의 화면 기억**: Commit panel, Log panel, VCS widget, Files panel은 다른 폴더로 옮길 때
   떠나는 폴더에서 보이던 것을 기억하고, 다시 오면 그것을 스켈레톤 없이 바로 보인 뒤 이어지는 읽기로
   바로잡는다. 스켈레톤은 처음 가는 폴더(또는 기억에서 밀려난 폴더)에서만 보인다. 규칙:
@@ -2130,16 +2140,24 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 ### VCS widget과 VCS Operations popup
 
 - 위젯은 시작할 때, 따라가는 폴더가 바뀔 때, 그 저장소의 `changed`, git 폴더에서 ref·HEAD·진행 중
-  동작의 상태 파일·index가 바뀔 때(이 컴퓨터만, `git-log.js`의 `stateChanged`), 보이는 동안 10초마다 읽는다.
+  동작의 상태 파일·index가 바뀔 때(이 컴퓨터만, `git-log.js`의 `stateChanged`), 보이는 동안 10초마다 읽는다
+  (창이 보이지 않으면 뒤의 둘은 쉰다: 위 "패널이 따르는 저장소").
   터미널의 `git merge`·`checkout`은 파일을 여럿 쓰는데 감시는 첫 파일에 깨어나고, 다음 감시를 걸기 전에
   쓰인 나머지는 놓칠 수 있다. 그래서 감시로 깬 화면(Commit panel, Log panel, 위젯)은 곧바로 읽고 1초 뒤에
-  한 번 더 읽는다(`folder-watch.js`의 `watchSettled`). Commit panel의 작업 트리 감시는 그 사이에 또 깨면
+  한 번 더 읽는다(`folder-watch.js`의 `watchSettled`). Commit panel의 작업 트리 감시는 `.git` 안의
+  상관없는 변경에는 깨지 않고(`folderChanged`, 아래 Files panel), 그 사이에 또 깨면
   1초가 지나기를 기다려 한 번에 읽는다(`gap`): dev 서버 캐시나 로그처럼 계속 바뀌는 폴더가 바뀔 때마다 git 다섯
   번을 부르지 않게 하고, 변경이 보이는 것은 많아야 1초 늦어진다. 그 패널의 읽기는 마지막 그림과 같은 것을 읽으면
   다시 그리기를 청하지 않는다(`commit-shown.js`)
   (`git-heads.js`의 `widgetFace`가 무엇을 보일지 정한다). 최근 브랜치는 HEAD reflog의
   `checkout: moving from X to Y`에서 최대 5개, 지금 있는 로컬 브랜치만이다. 팝업은 380×520 고정이고
   거르면 항목만 준다.
+- **위젯은 진행 중인 작업이 있을 때만 `git status`를 돌린다**(`git-operation.js` `readOperation`의
+  `ongoing`). `git status`는 작업 트리 전체를 훑어 파일이 많을수록 비싸고, 위젯은 충돌 파일을 작업이
+  진행 중일 때만 쓴다(`widgetFace`, 팝업에 넘기는 `ongoing(op)`). 그래서 상태 파일을 먼저 읽고 아무것도
+  없으면 거기서 끝낸다: 파일 20,000개 저장소에서 진행 중 작업 읽기 한 번의 CPU가 약 230 ms에서 약 15 ms다.
+  그 답의 `conflicts`는 충돌한 stash 풀기 뒤에도 비어 있고 `head`는 null이라, 그 둘을 쓰는 화면은 이
+  선택지 없이 읽는다. Status bar의 Git Section도 같은 위젯이라 같다.
 - **앱을 켤 때의 "폴더 없음"은 답이 아니다.** 앱을 켠 직후에는 Herdr가 이 컴퓨터의 레이아웃을 다 읽을
   때까지 `spaces()`가 비어 따를 폴더가 없다([플랫폼](herdr-mod-platform.md)). 위젯 블록이 그것을 "폴더
   없음"의 답으로 받으면 빈 위젯을 그려 블록이 4px로 접히고, 폴더가 온 뒤의 스켈레톤 막대는 그 4px에 그려져
@@ -3154,15 +3172,19 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
   화면의 행이 어느 보기의 것인지(`rowsView`)를 마지막으로 요청한 보기(`view`)와 따로 들어, 다른 보기를
   요청한 읽기가 아직 오지 않았을 때 그 보기를 다시 읽으면 옛 보기의 행으로 깊이를 재지 않는다.
   No Merges, Collapse Linear Branches, 다른 보기는 목록을 읽었던 깊이까지 읽는다.
-- **ref 상태는 태그를 짧은 해시로만 든다**(`git-log.js`의 `readRefsState`). 10초 확인과 감시가 깨운
-  확인은 이 상태가 지난번과 다를 때만 목록을 다시 읽는다. 브랜치·원격 브랜치·그 밖의 ref는 해시와
-  이름을 모두 읽고, 태그는 `%(objectname:short=4)`(그 객체만의 가장 짧은 해시)만 이름 순서로 읽는다.
-  ref 32,090개(태그 30,315) 저장소에서 확인 한 번의 출력이 2,193 KB에서 336 KB로 줄고, 패널이 쥐는 상태도
-  앱의 엔진에서 2.15 MB에서 0.33 MB다. 서로 다른 객체는 짧은 해시가 같지 않아 태그의 추가·삭제·이동은
-  그대로 보인다. 이름만 바뀐 태그는 놓칠 수 있다(7절). 대신 git이 짧은 해시를 고르느라 그 확인이 약 25 ms
-  더 걸린다. 메뉴의 편집 사실(`readEditFacts`)은 HEAD·브랜치·원격 브랜치만 보고 태그를 보지 않아, 이
-  상태를 열쇠로 쓰는 기억이 약해지지 않는다. Branch 필터의 이름 목록은 `refs/heads`와 `refs/remotes`만
-  읽는다.
+- **ref 상태는 모든 ref의 요약값 하나다**(`git-log.js`의 `readRefsState`). 10초 확인과 감시가 깨운
+  확인은 이 상태가 지난번과 다를 때만 목록을 다시 읽는다. `for-each-ref`가 낸 모든 ref의 해시·이름·HEAD
+  표시를 `git hash-object --stdin`(`-w` 없이)에 넣어 해시만 받고, 분리된 HEAD가 옮겨 간 것은 ref에
+  안 나와 `rev-parse HEAD`를 함께 읽는다. 상태는 같은지 견주고 메뉴의 편집 사실(`facts-cache.js`)을 찾는
+  열쇠로만 쓰므로 목록 자체는 필요 없다: ref 32,090개 저장소의 목록은 2 MB가 넘고, 10초마다 받아 다음
+  확인까지 쥐게 된다. 태그의 이름을 빼고 짧은 해시(`%(objectname:short=4)`)만 받으면 출력은 줄지만, git이
+  태그마다 겹치지 않는 길이를 pack마다 찾아야 해서 pack이 많은 ref 40,866개 저장소에서 5.2초가 걸렸다
+  (요약값은 44 ms).
+  파이프는 git alias로 돌려 git이 가져오는 셸에서, git이 도는 기계에서 돈다. 파이프의 종료 코드는 마지막
+  명령의 것이라 `for-each-ref`의 코드를 따로 꺼내 돌려준다: 그러지 않으면 읽지 못한 저장소가 ref 없는
+  저장소로 보인다. 답이 해시가 아니면(셸이 없는 자리) 목록을 한 번 읽어 그것을 상태로 쓴다. 이때만 태그를
+  짧은 해시로 받는다(7절).
+  Branch 필터의 이름 목록은 `refs/heads`와 `refs/remotes`만 읽는다.
 - 저장소, 브랜치 한정, 필터가 바뀐 첫 화면은 두 번 읽는다. 태그를 뺀 읽기를 먼저 보이고 전체
   읽기로 바꾼다. 태그가 아주 많은 저장소에서 전체 읽기는 느리기 때문이다. 다음 묶음은 전체 읽기
   뒤에만 이어 읽는다.
@@ -3375,8 +3397,20 @@ Herdr 플러그인 중 `worktree.created`를 받는 것을 Herdr 터미널판이
 - **git 읽기 실패는 보이지 않는다.** 지난 표시를 그대로 둔다. git의 오류는 Commit panel이
   보이고, git이 없는 기계에서 10초마다 오류가 뜨지 않게 하기 위해서다. 폴더 읽기 실패만 보인다.
 - **읽기는 `.git` 아래를 고치지 않는다**(`READ`). 감시가 자기 읽기에 다시 깨지 않게 하기
-  위해서다. 감시(이 컴퓨터만)와 10초 타이머로 다시 읽고, 패널이 가려진 동안에도 읽는다. peek 밑에서만
-  미뤘다가 닫힌 뒤 한 번 읽는다(위 "패널이 따르는 저장소").
+  위해서다. 남이 `.git` 안에 쓴 것도 보이는 것이 움직이지 않았으면 깨지 않는다(`git-log.js`의
+  `folderChanged`, Commit panel의 저장소 폴더 감시와 같은 규칙): git의 fsmonitor daemon은 `git status`가
+  돌 때마다 거기에 파일을 만들고, 오브젝트와 잠금 파일은 늘 쓰인다. 바뀐 경로가 모두 그 폴더의 `.git/`
+  아래이고 HEAD·ref·index·진행 중 동작의 상태 파일이 하나도 없을 때만 지나친다. 빈 목록, 폴더나 `.git`
+  자체, 밖의 경로, 이름으로 가를 수 없는 `reftable/`은 바뀐 것으로 친다. `.git/info/exclude`나 config를
+  고친 것은 10초 타이머가 읽는다. 감시(이 컴퓨터만)와 10초 타이머로 다시 읽고, 패널이 가려진 동안에도 읽는다. 쉬는 것은
+  peek 밑과 창이 보이지 않을 때뿐이고, 끝나면 한 번 읽는다(위 "패널이 따르는 저장소").
+- **계속 바뀌는 폴더는 1초에 한 번 읽고, 바뀐 것이 없으면 다시 그리지 않는다.** 감시의 첫 변경은 곧바로
+  읽고, 그 뒤 1초 안의 변경은 1초가 끝날 때 한 번에 읽는다(`folder-watch.js`의 `WATCH_GAP`, Commit panel과
+  같은 값). 1초 뒤의 두 번째 확인은 없다(`settle: 0`): 감시는 깨자마자 다시 듣고, 읽는 동안의 변경은 그
+  읽기 뒤에 이어 읽는다. 읽기가 끝나면 마지막 그림과 견주어(`files-shown.js`의 `shownOf`) 같으면 다시
+  그리기를 청하지 않는다: 다시 그리기는 창 전체다. 견주는 것은 화면에 든 줄과 그 줄의 git 표시·점, 전체 줄
+  수, 스크롤 자리, 오류와 안내다. 읽은 항목 전체를 견주면 폴더가 클수록 비싸 그리기보다 더 들 수 있다: JIT
+  없는 엔진에서 5,000줄 전체가 2.4 ms, 화면에 든 41줄이 0.04 ms였다. 누른 폴더의 읽기는 늘 그린다.
 - **찾기 목록은 찾기를 시작할 때 읽는다**(찾는 중 폴더가 바뀌면 다시). 찾는 동안 새로고침(감시,
   10초 타이머)이 오면 마지막 목록이 들어온 지 10초가 지났을 때만 다시 읽고, 새 목록이 올 때까지
   옛 결과를 그대로 보인다. 다시 읽기가 실패하면 옛 목록을 둔다. 저장소 밖의 20,000개 훑기를 감시
@@ -4254,6 +4288,9 @@ Herdr는 mod를 QuickJS로 돌린다. JIT가 없고, 한 호출이 너무 오래
   불러올 수 있는 모듈은 진짜로, 나머지(`herdr`, `gpui-*`, `ui.js`, 대화상자)는 부르면 던지는 대역으로 준다.
   앱을 켤 때 폴더 없이 레이아웃 읽기가 끝나면 다음 `render`의 `catchUp`이 타이머에서 결론 내고 주기 읽기
   없이 다시 그리기를 청하는지 본다.
+- **저절로 도는 읽기를 세는 네 화면.** `idle-reads.test.mjs`는 같은 가짜 모듈에 가짜 시계·폴더 감시·창을 더해,
+  임시 저장소에서 진짜 git을 돌리며 화면이 스스로 다시 읽는 때와 다시 그리기를 청하는 때를 센다. gh를 부르는
+  스크립트는 돌리지 않는다.
 - **가짜 Herdr 모듈로 그려 보는 Log panel.** `log-wait.test.mjs`는 bun의 모듈 플러그인으로
   `gpui-kit`·`gpui-base`·`herdr` 자리에 어떤 호출이든 받는 가짜를 넣고 진짜 Log panel을 만들어, 첫
   찾기의 답이 오기 전, git에 닿지 못한 찾기 뒤, 저장소가 아닌 폴더에서 그린다(Log tab도). 가짜 요소는
@@ -4404,7 +4441,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
 항목을 적은 뒤 치운다), `mods/` 아래 mod 폴더마다 `herdr-app check`가 통과하고, 렌더 예산
 (`tools/render-budget.mjs`)이 통과한다(그 명령이 없으면 두 Herdr 단계를 skip으로 적는다). `bun run check`는 그 앞에 린트
 (`bun run lint`)를 돌린다. 테스트는 node 내장 모듈(`node:assert/strict` 등)만 쓰므로 bun과 node 어느
-쪽으로도 돈다. `log-wait.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `diff-nav-scene.test.mjs`, `diff-list-scene.test.mjs`, `read-marks-scene.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, New Worktree dialog의 `worktree-pr-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
+쪽으로도 돈다. `log-wait.test.mjs`, `idle-reads.test.mjs`, `ui-serve.test.mjs`, `console-view.test.mjs`, `diff-nav-scene.test.mjs`, `diff-list-scene.test.mjs`, `read-marks-scene.test.mjs`, `push-shown.test.mjs`, `remotes-shown.test.mjs`, `ui-menus.test.mjs`와 PR button과 PR popup의 `pr-popup-scene.test.mjs`, New Worktree dialog의 `worktree-pr-scene.test.mjs`, Status bar의 네 장면(`status-bar-scene.test.mjs`, `system-popup-scene.test.mjs`, `status-settings-scene.test.mjs`, `agent-popup-scene.test.mjs`)만 bun의 모듈 플러그인을 써서 node에서는 `skip: …`을 찍고 건너뛴다. CI(macOS)는 `bun run check`로 린트와 전체 검사를 돌린 뒤, 설치 쪽 테스트(`layout.test.mjs`,
 `install.test.mjs`)를 node로 한 번 더 돌린다. 사용자는 bun 없이 node로 설치하기 때문이다.
 
 **느린 엔진의 예산:** `icon-theme.test.mjs`가 테스트를 돌린 런타임과 상관없이 JIT를 끈 node
@@ -4428,6 +4465,8 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   확인하지 않았다.
 - Status bar는 `workbench` 레이아웃에만 있다([ADR 0013](adr/0013-status-bar-lives-in-the-workbench-mod-and-layout.md)). System Section은 macOS에서만 읽고, 다른 OS의
   Status bar는 Agent Section, Git Section과 설정 단추만 그린다. Agent Section을 macOS가 아닌 Herdr 창에서 돌려 보지는 않았다.
+- 보이지 않던 창이 다시 보인 첫 1초 남짓은 그동안 바뀐 것이 네 화면에 아직 없다(3절 "창이 보이지 않으면 저절로 도는
+  읽기를 쉰다").
 - Git Section과 VCS widget(macOS의 블록, 다른 OS의 Log panel 툴바)은 같은 저장소를 각자 읽어, 둘이 함께 보이는 동안
   같은 git 읽기가 `POLL`마다 두 번 돈다. Herdr가 동시에 돌리는 `exec` 16개를 Git 화면과 나눠 쓰는데, 그 한도 근처에서
   잰 적은 없다.
@@ -4593,7 +4632,7 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   그 이동을 먼저 맡을 수 있고 그때 `render`의 타이머는 할 일이 없으므로, 첫 읽기 타이머가 다시 그린다.
   `first-reads.test.mjs`가 소스에서 `init`에서 읽는(`refresh`나 `this.load`를 부르는) 패널이 타이머의 콜백
   안에서만 읽고 그중 하나가 0 ms인지 본다(타이머 호출의 인자 자리에서 부른 읽기는 곧바로 읽는 것으로 친다).
-  peek이 닫힌 뒤 도는 `peekHold`의 콜백(둘째 인자)도 나중에 도는 것으로 친다. 다른
+  peek이 닫히거나 창이 다시 보인 뒤 도는 `peekHold`·`awayHold`의 콜백(둘째 인자)도 나중에 도는 것으로 친다. 다른
   이름의 읽기와 부품이 자기 `init`에서 띄우는 읽기는 보지 않는다. 한 누름이 다른 팝업을
   닫으며 VCS widget 팝업을 여는 경우도 같은 틈이라, 이 팝업은 첫 읽기를 타이머(`cx.timer.after(0)`)에서
   시작하고 6초 뒤에도 한 번도 읽지 못했으면 한 번 다시 읽는다. 자기 팝업이 열린 채 위젯을 누르면 팝업을
@@ -4641,11 +4680,10 @@ SIGKILL은 막지 못한다. 돌려주는 경로는 `mkdtempSync`의 것 그대�
   칸별 스켈레톤이 된다. 그 그림 위의 Log panel 쓰기 단추와 메뉴는 저장소가 없을 때처럼 아무것도 쓰지
   않는다.
 
-- Log panel은 태그의 이름이 바뀐 것을 다음 ref 변화나 Refresh까지 보지 못할 수 있다. ref 상태의 태그는
-  이름 순서의 짧은 해시뿐이라(Log의 읽기와 필터), 두 읽기 사이에 태그 하나를 같은 커밋에 다른 이름으로
-  다시 만들고 옛 이름을 지워 이웃 태그 사이 자리가 그대로면 상태가 같다. 태그 하나를 지우고 다른 태그를
-  같은 자리에 같은 커밋으로 만들 때도 같다. 감시가 있는 이 컴퓨터도 감시는 확인을 깨울 뿐이라 같다
-  (`git-log.test.mjs`가 이 경우를 드러낸다). 추가·삭제·이동은 놓치지 않는다.
+- git이 셸을 찾지 못하는 자리에서는 Log panel이 태그의 이름이 바뀐 것을 다음 ref 변화나 Refresh까지 보지
+  못할 수 있다. 그때 대신 읽는 목록의 태그는 이름 순서의 짧은 해시뿐이라(Log의 읽기와 필터), 두 읽기 사이에
+  태그 하나를 같은 커밋에 다른 이름으로 다시 만들고 옛 이름을 지워 이웃 태그 사이 자리가 그대로면 상태가
+  같다. 추가·삭제·이동은 놓치지 않는다.
 
 - 다시 불러오기와 닫힌 화면의 껍데기는 힙을 돌려주지 않는다(5절). 다시 불러올 때는 옛 사본의 `close`가
   불리지 않아 비울 기회가 없다. 그래서 오래 켜 둔 앱은 설치를 거듭하거나 큰

@@ -104,21 +104,40 @@ export async function readNotPicked(git, root, branch) {
   return { ok: true, err: "", notPicked };
 }
 
-const REFS_STATE_FORMAT = "--format=%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(objectname:short=4)%(else)%(objectname) %(refname) %(HEAD)%(end)";
+// Every ref on a line of its own, summed up as the one hash git gives the list: tens of
+// thousands of refs are megabytes to hand over, read every poll and held between polls. An
+// alias, so that it runs in the shell git brings along, on the machine git runs on. A pipe ends
+// with the exit code of its last command, so for-each-ref's own goes round it, through 3, to
+// `code`; 4 is the alias's own output. Nothing is written: hash-object has no -w.
+const REFS_SUMMARY = [
+  "!f() {",
+  '{ code=$({ { git for-each-ref "--format=%(objectname) %(refname) %(HEAD)" 3>&- 4>&-; echo $? >&3; } | git hash-object --stdin >&4 3>&- 4>&-; } 3>&1); } 4>&1;',
+  'return "$code";',
+  "}; f",
+].join(" ");
+const REFS_NAME = "gittools-refs";
+const HASH = /^[0-9a-f]{40,64}$/;
+// The list itself, for a git that finds no shell to run the alias in. A tag is only its
+// object's shortest unique hash there, in name order, as the names are most of the list: a tag
+// renamed can then go unseen, and git takes seconds to find the hashes where it has many packs.
+const REFS_LIST = "--format=%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(objectname:short=4)%(else)%(objectname) %(refname) %(HEAD)%(end)";
+
+async function readRefs(git, root) {
+  const r = await git.read(root, ["-c", `alias.${REFS_NAME}=${REFS_SUMMARY}`, REFS_NAME]);
+  // -1: git never ran, or never answered.
+  if (r.code === -1 || (r.ok && HASH.test(r.out.trim()))) return r;
+  return git.read(root, ["for-each-ref", REFS_LIST]);
+}
 
 // readRefsState(git, root) → { ok, err, state }
 //   One string that changes whenever a branch, a remote branch, a tag or HEAD moves
-//   (commit, checkout, fetch, branch or tag created, deleted or moved). The Log panel
+//   (commit, checkout, fetch, branch or tag created, renamed, deleted or moved). The Log panel
 //   compares it to know when to read the list again, instead of reading on every change
-//   under .git.
-//   A tag is only its object's shortest unique hash, in name order: with tens of thousands
-//   of tags their names are most of the output (2.1 MB of 2.2 MB for 30,000 tags), read
-//   every poll and held between polls. No two objects share that hash, so adding, deleting
-//   or moving a tag still changes the state; renaming one, or deleting one and adding
-//   another, can leave the hashes in the same order and go unseen (git-log.test.mjs).
+//   under .git, and keeps the commit menus' facts by it; nothing reads it for what it says.
+//   HEAD's commit is asked apart: no ref tells where a detached HEAD is.
 export async function readRefsState(git, root) {
   const [refs, head] = await Promise.all([
-    git.read(root, ["for-each-ref", REFS_STATE_FORMAT]),
+    readRefs(git, root),
     git.read(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
   ]);
   if (!refs.ok) return { ok: false, err: refs.err, state: "" };
@@ -151,6 +170,21 @@ export function refsChanged(dir, paths) {
 export function stateChanged(dir, paths) {
   return refsChanged(dir, paths) || paths.some((path) => !path.endsWith(".lock") &&
     (/\/([A-Z_]+_HEAD|index)$/.test(path) || /\/(rebase-merge|rebase-apply|sequencer)(\/|$)/.test(path)));
+}
+
+// folderChanged(root, paths) → whether a batch of changed paths under a folder a panel lists the
+// files of (the Commit panel's repository, the Files panel's folder) can have changed what it
+// shows. False only when every one is under the folder's own .git/ and none of them is there to
+// see (stateChanged): git's fsmonitor daemon and other programs write there all the time. A
+// batch that is empty or holds the folder or its .git itself means "anything may have changed",
+// and so does a linked worktree's .git, a file. What git keeps its refs in under reftable/ tells
+// by no name which of them moved. An edit of .git/info/exclude or the config isn't seen here:
+// the panel's timer reads it.
+export function folderChanged(root, paths) {
+  const inside = `${root}/.git/`;
+  return !paths.length || paths.some((path) => !path.startsWith(inside) || path.startsWith(`${inside}reftable/`))
+    // Without the folder's own path, where a folder called refs or sequencer would tell of git's.
+    || stateChanged("/.git", paths.map((path) => path.slice(root.length)));
 }
 
 // resolveCommit(git, root, text) → { ok, err, hash }: the full hash of the commit a

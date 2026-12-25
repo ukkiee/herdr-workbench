@@ -29,14 +29,15 @@ import { repoRoot } from "../../../core/app/git-root.js";
 import { readTurns } from "../logic/read-turns.js";
 import { shownOf, sameShown, same } from "../logic/commit-shown.js";
 import { includedCache } from "../logic/commit-included.js";
-import { oneTimer, dwell, peekHold, each } from "../logic/later.js";
+import { oneTimer, dwell, peekHold, awayHold, each } from "../logic/later.js";
 import { moveRecent } from "../logic/recent.js";
 import { readStatus } from "../../../core/app/git-status.js";
-import { readGitDir, stateChanged } from "../../../core/app/git-log.js";
+import { readGitDir, stateChanged, folderChanged } from "../../../core/app/git-log.js";
+import { WATCH_GAP } from "../../out/folder-watch.js";
 import { readOperation } from "../../../core/app/git-operation.js";
 import { readLastCommit } from "../../../core/app/git-show.js";
 import { buildRows, checkState, toggleIncluded, keepIncluded, folderKeys, parentIndex } from "../../../core/domain/tree.js";
-import { tip, location, peeking, watchSettled, uiGlyph, ICON, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, spacer, iconButton, checkbox, row, notice, skeleton, skeletonSize, faded, notRepository, errorStrip, noteBar, WindowedList, logPanelShown, toggleLogPanel, gitButtonPlaced, openMenu, openDialog, takeWrite, releaseWrite, writeBlock, writeName, readBlocked, copyId, progressBar, activeSpaceId, failure, readFailure, reworded, movedHere } from "../shared/ui.js";
+import { tip, location, peeking, unseen, watchSettled, uiGlyph, ICON, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, spacer, iconButton, checkbox, row, notice, skeleton, skeletonSize, faded, notRepository, errorStrip, noteBar, WindowedList, logPanelShown, toggleLogPanel, gitButtonPlaced, openMenu, openDialog, takeWrite, releaseWrite, writeBlock, writeName, readBlocked, copyId, progressBar, activeSpaceId, failure, readFailure, reworded, movedHere } from "../shared/ui.js";
 import { sameRepo } from "../../out/lock.js";
 import CommitForm from "./commit-form.js";
 import { openRollback, serveRollback } from "../dialogs/view-rollback.js";
@@ -62,11 +63,6 @@ const CLOSED = () => ({ changes: false, conflicts: false, unversioned: true, las
 const NO_MARKS = () => ({ states: new Map(), changes: 0, unversioned: 0 });
 const COLLAPSED = () => ({ changes: new Set(), conflicts: new Set(), unversioned: new Set(), last: new Set() });
 const POLL = 10000;
-// A working tree that keeps changing (a dev server's cache, a log, npm install) is read once
-// per WATCH_GAP while it does, not on every change (folder-watch.js gap): the same 1 s as
-// the second look after a change, so a change shows at most 1 s later than without it, and
-// a status read of a large tree, hundreds of ms, never runs back to back.
-const WATCH_GAP = 1000;
 const FIRST_LOOK = 6000; // ms after the panel starts: a first read still unanswered then is made again once
 // How many folders besides the one shown the panel keeps the last view of (see remember).
 const SEEN = 8;
@@ -178,6 +174,7 @@ export default class CommitView {
     this.parted = false; // a move was taken up and no refresh ran since (see move)
     this.stay = dwell(); // a folder moved to is read once it has stayed DWELL ms (refresh)
     this.peek = peekHold(peeking, (cx, asks) => this.afterPeek(cx, asks)); // a read under a peek waits for it to close (holdRead)
+    this.away = awayHold(unseen, (cx) => this.refresh(cx)); // what the timer and the watches leave unread (idleRefresh)
     this.watching = null; // the watches of the shown root: { root, stops } (watch)
     this.drawn = null; // what the last frame drew, for a read to compare (render)
     this.list = new WindowedList("commit-files");
@@ -192,7 +189,7 @@ export default class CommitView {
     cx.timer.after(0, (cx) => this.refresh(cx));
     cx.timer.after(FIRST_LOOK, (cx) => this.firstLook(cx));
     // The watch can miss things (a remote space has none at all), so the timer stays on.
-    cx.timer.every(POLL, (cx) => this.refresh(cx));
+    cx.timer.every(POLL, (cx) => this.idleRefresh(cx));
   }
 
   // A read started straight from init, when the Workbench layout is switched back to, has
@@ -321,6 +318,14 @@ export default class CommitView {
 
   // ---- reading
 
+  // The timer's read and the watches': put off while nobody can see the window, and made once
+  // someone can (ui.js unseen). A folder not read yet, or a read that waited for a write, is not
+  // put off.
+  idleRefresh(cx) {
+    const due = !(this.read || this.notRepo) || this.parted || this.contextKey() !== this.context || this.stay.late() || this.waiting;
+    if (due || !this.away.hold(cx)) this.refresh(cx);
+  }
+
   refresh(cx) {
     const { folder, on } = this.where(), context = this.contextKey();
     // Another folder is taken up before asking whether reads wait: a write on the
@@ -345,6 +350,7 @@ export default class CommitView {
     if (this.holdRead(cx) || !folder || this.stay.hold(cx, (cx) => this.refresh(cx))) return;
     const turn = this.reads.start();
     this.again = false;
+    this.away.read();
     let held = false, used = false;
     cx.spawn(async (cx) => {
       try {
@@ -522,14 +528,14 @@ export default class CommitView {
     const live = () => this.watching === mine;
     // Watched again by the next read: the root and its git folder go together.
     const failed = () => { if (live()) this.unwatch(); };
-    mine.stops.push(watchSettled(mine.root, { live, gap: WATCH_GAP, wake: (cx) => this.refresh(cx), failed }, cx));
+    mine.stops.push(watchSettled(mine.root, { live, gap: WATCH_GAP, wakes: (paths) => folderChanged(mine.root, paths), wake: (cx) => this.idleRefresh(cx), failed }, cx));
     // A task the host refuses costs the watches only, not what refresh reads right after
     // (the Stash tab): like a folder that can't be watched.
     try {
       cx.spawn(async (cx) => {
         const where = await readGitDir(repo.git, repo.root, { own: true });
         if (!where.ok || !live() || where.dir.startsWith(`${mine.root}/`)) return;
-        mine.stops.push(watchSettled(where.dir, { live, wakes: (paths) => stateChanged(where.dir, paths), wake: (cx) => this.refresh(cx) }, cx));
+        mine.stops.push(watchSettled(where.dir, { live, wakes: (paths) => stateChanged(where.dir, paths), wake: (cx) => this.idleRefresh(cx) }, cx));
       });
     } catch { failed(); }
   }

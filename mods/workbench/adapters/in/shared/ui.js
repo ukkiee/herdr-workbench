@@ -6,7 +6,7 @@
 
 import { div, svg, image, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Textarea, Scrollbar } from "gpui-base";
-import { spaces, panes, focused, machines, layout, openOverlay, closeOverlay, run, shared, setShared, settings, theme, watchFolder, notify as herdrNotify } from "herdr";
+import { spaces, panes, focused, machines, layout, openOverlay, closeOverlay, run, shared, setShared, settings, theme, watchFolder, notify as herdrNotify, window as hostWindow } from "herdr";
 import { makeCopy } from "../../out/bus.js";
 import { BUS_SLOTS, broadcast, activeSpaceId, LOG_NODE, showLogPanel, requestLogPath, requestFilesReveal } from "./panel-requests.js";
 import { makeLocks, BEAT, sameRepo, repoName } from "../../out/lock.js";
@@ -120,6 +120,11 @@ export function location() {
 // Whether Herdr's peek is open over the window (focus-repo.js peekOpen): the screens put
 // their reads off meanwhile (later.js peekHold).
 export const peeking = () => peekOpen({ focused: focused(), layout });
+
+// Whether nobody can see the window: minimized, hidden, wholly covered, on another Space, or its
+// display asleep. The panels put off what they read on their own meanwhile (later.js awayHold).
+// A window Herdr doesn't tell of (null) counts as seen.
+export const unseen = () => hostWindow()?.visible === false;
 
 // ---- watching a folder (this computer only)
 
