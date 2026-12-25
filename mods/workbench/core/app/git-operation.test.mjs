@@ -224,6 +224,12 @@ git checkout -q a`);
     clean: null, changed: null, merge: "merge", "merge resolved": "merge", "cherry-pick": "cherry-pick", revert: "revert", rebase: "rebase", "rebase --apply": "rebase",
     "between cherry-picks": "cherry-pick", detached: null, unstash: null, "no commits": null,
   });
+  // Ended while git status ran (aborted in a terminal): over, not the merge the first look found.
+  const ended = init("ongoing-ended");
+  start(ended, "git merge side");
+  const aborting = makeGit((program, args, options) => { if (args.includes("status")) sh(ended, "git merge --abort"); return exec(program, args, options); }, null);
+  const after = await readOperation(aborting, ended, { ongoing: true });
+  assert.deepEqual([after.ok, after.kind, after.canContinue], [true, null, false]);
   // State files that can't be read leave the whole read's order: status first, its failure told.
   const down = await readOperation(makeGit((_program, args) => Promise.resolve({ code: 128, stdout: "", stderr: args.includes("status") ? "status failed" : "rev-parse failed" }), null), "/repo", { ongoing: true });
   assert.deepEqual([down.ok, down.kind, down.err], [false, null, "status failed"]);

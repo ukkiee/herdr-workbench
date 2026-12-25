@@ -887,9 +887,10 @@ export default class LogView {
   // The timer's poll and the watch's: put off while nobody can see the window, and made once
   // someone can (afterAway). What is still being found or read for the first time, or waited for
   // a write to end (stale), is not put off, and the PR button, which rests by itself, gets its
-  // tick as from a poll.
+  // tick as from a poll. A move no frame has taken up yet is no reason to poll: a poll reads the
+  // repository shown, the one left.
   idlePoll(cx) {
-    const due = !this.read || this.contextKey() !== this.context || this.stay.late() || this.finding.stuck() || (this.stale && this.shown())
+    const due = !this.read || this.stay.late() || this.finding.stuck() || (this.stale && this.shown())
       || Boolean(this.repo && !(this.confirmed && this.list.read && this.branches.read));
     if (due || !this.pollReads() || !this.away.hold(cx, "poll")) { this.poll(cx); return; }
     if (this.drawsWidget() && this.shown() && !peeking()) each(() => this.prs.tick(cx));

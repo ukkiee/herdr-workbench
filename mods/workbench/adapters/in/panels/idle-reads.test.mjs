@@ -353,6 +353,23 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Files panel", 
   assert.ok(await reads(() => advance(10000)) > 0, `${what}: no window told, read`);
 }
 
+// A folder moved to that no frame took up, as an unseen window draws none: the Log panel doesn't go on
+// checking the refs of the repository it left, and follows once the window is seen.
+{
+  repository();
+  const one = await screen(Log), others = open, draw = one.draw;
+  await advance(LEFT);
+  seen(false);
+  one.draw = () => { one.redraws = 0; };
+  const left = one.s.repo.root;
+  repository(); open = others; seen(false);
+  await during(() => advance(30000));
+  assert.equal(calls.filter((args) => args.includes("for-each-ref") || args.includes("gittools-refs")).length, 0, "the repository left isn't read");
+  one.draw = draw; seen(true); one.draw();
+  await advance(2000);
+  assert.deepEqual([one.s.repo.root === REPO, one.s.repo.root === left], [true, false]);
+}
+
 // A write's "changed" that met the repository's lock is read once the lock is let go of, also unseen
 // and with no frame drawn since to take it up.
 for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Log], ["the VCS widget block", WidgetBlock]]) {

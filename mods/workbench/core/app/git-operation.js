@@ -82,7 +82,8 @@ export async function readOperation(git, root, { status, ongoing = false } = {})
     if (change.status === "conflict") conflicts.push({ path: change.path, xy: change.xy, ours: SIDE[change.xy[0]] ?? "modified", theirs: SIDE[change.xy[1]] ?? "modified" });
     else if (change.xy && change.xy[0] !== ".") staged.push(change.path);
   }
-  const files = early?.ok ? early : await readStateFiles(git, root);
+  // Read after status, also when the first look found an operation: one that ended meanwhile is over.
+  const files = await readStateFiles(git, root);
   if (!files.ok) return { ...failed(files), ...NONE, head: st.head };
   const has = (name) => files.read.has(name);
   const first = (name) => firstLineOf(files.read, name);

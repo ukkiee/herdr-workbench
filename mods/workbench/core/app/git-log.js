@@ -182,7 +182,9 @@ export function stateChanged(dir, paths) {
 // the panel's timer reads it.
 export function folderChanged(root, paths) {
   const inside = `${root}/.git/`;
-  return !paths.length || paths.some((path) => !path.startsWith(inside) || path.startsWith(`${inside}reftable/`)) || stateChanged(`${root}/.git`, paths);
+  return !paths.length || paths.some((path) => !path.startsWith(inside) || path.startsWith(`${inside}reftable/`))
+    // Without the folder's own path, where a folder called refs or sequencer would tell of git's.
+    || stateChanged("/.git", paths.map((path) => path.slice(root.length)));
 }
 
 // resolveCommit(git, root, text) → { ok, err, hash }: the full hash of the commit a

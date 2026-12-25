@@ -409,6 +409,11 @@ const all = await readLog(git, repo);
     "an operation's state": [...quiet, `${dir}/rebase-merge/done`],
     "refs kept as a reftable": [...quiet, `${dir}/reftable/0x01-0x02.ref`],
   })) assert.equal(folderChanged(root, paths), true, what);
+  // The folder's own path says nothing, whatever its folders are called.
+  for (const at of ["/work/refs/main", "/work/sequencer/main"]) {
+    assert.equal(folderChanged(at, [`${at}/.git/fsmonitor--daemon/cookies/1`]), false, at);
+    assert.equal(folderChanged(at, [`${at}/.git/HEAD`]), true, at);
+  }
   // A folder inside the repository holds no .git: everything under it is seen.
   assert.equal(folderChanged(`${root}/src`, [`${root}/src/a.txt`]), true);
 }
