@@ -2334,7 +2334,8 @@ layout is told the same as a peek, so the screens hold then too.
 
 - **Reads**: on Refresh and when the folder changes; after that only when a branch, tag
   or HEAD moved: the panel watches the repository's git folder (this computer; a change
-  is checked at once and again 1 s later) and checks every 10 s (one `for-each-ref`). While the panel is hidden, or behind
+  is checked at once and again 1 s later) and checks every 10 s (one `for-each-ref`, whose list
+  comes back as one `hash-object` hash). While the panel is hidden, or behind
   the Git console in the Git panel (the same as hidden), it doesn't check, and a watch or
   another screen's change only marks it behind; a move to another folder is still read, as
   while hidden. Then one timer looks at the layout every second, all the while it stays

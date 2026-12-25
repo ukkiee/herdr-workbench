@@ -244,35 +244,25 @@ const all = await readLog(git, repo);
   assert.equal(empty.ok, true);
 }
 
-// Every kind of ref changes the state when it is added, moved or deleted: a branch, a
-// remote branch, a lightweight and an annotated tag (loose or packed), HEAD. The state
-// is git's own list of refs, each tag cut to a hash its object's id starts with.
+// Every kind of ref changes the state when it is added, moved, renamed or deleted: a branch, a
+// remote branch, a lightweight and an annotated tag (loose or packed), HEAD. A repository
+// where nothing moved keeps its state.
 {
   const kinds = `${tmp}/kinds`;
   raw(tmp, ["clone", "-q", repo, kinds]);
   const [x, y] = [raw(kinds, ["rev-parse", "HEAD~1"]), raw(kinds, ["rev-parse", "HEAD"])];
-  const stateNow = async () => (await readRefsState(git, kinds)).state;
-  const listed = (state) => {
-    const lines = state.split("\n");
-    assert.equal(lines.pop(), "", "the list ends with a newline");
-    const want = raw(kinds, ["for-each-ref", "--format=%(objectname) %(refname) %(HEAD)"]).split("\n");
-    assert.equal(lines[0], raw(kinds, ["rev-parse", "HEAD"]));
-    assert.equal(lines.length - 1, want.length, "one line per ref");
-    want.forEach((line, i) => {
-      const [hash, ref] = line.split(" ");
-      // raw trims git's output, and with it the last line's blank HEAD mark.
-      if (!ref.startsWith("refs/tags/")) assert.equal(lines[i + 1].trimEnd(), line.trimEnd());
-      else assert.ok(lines[i + 1].length >= 4 && hash.startsWith(lines[i + 1]), `${ref}: ${lines[i + 1]} starts ${hash}`);
-    });
-    assert.ok(!state.includes("refs/tags/"), "tag names are not read");
+  const stateNow = async () => {
+    const r = await readRefsState(git, kinds);
+    assert.deepEqual([r.ok, r.err], [true, ""]);
+    return r.state;
   };
   let last = await stateNow();
-  listed(last);
   assert.equal(await stateNow(), last, "nothing moved");
   const steps = [
     ["a branch added", ["branch", "k-side", x]],
     ["a branch moved", ["branch", "-f", "k-side", y]],
-    ["a branch deleted", ["branch", "-D", "k-side"]],
+    ["a branch renamed", ["branch", "-m", "k-side", "k-sidf"]],
+    ["a branch deleted", ["branch", "-D", "k-sidf"]],
     ["a remote branch added", ["update-ref", "refs/remotes/origin/k-remote", x]],
     ["a remote branch moved", ["update-ref", "refs/remotes/origin/k-remote", y]],
     ["a remote branch deleted", ["update-ref", "-d", "refs/remotes/origin/k-remote"]],
@@ -285,6 +275,7 @@ const all = await readLog(git, repo);
     ["the refs packed (nothing moves)", ["pack-refs", "--all"], "same"],
     ["a packed tag moved", ["tag", "-f", "v1.0", y]],
     ["a packed tag deleted", ["tag", "-d", "v1.0"]],
+    ["another branch checked out at the same commit", ["checkout", "-q", "-b", "k-twin"]],
     ["HEAD detached at the same commit", ["checkout", "-q", "--detach"]],
     ["a detached HEAD moved", ["checkout", "-q", x]],
     ["HEAD back on its branch", ["checkout", "-q", "main"]],
@@ -292,18 +283,77 @@ const all = await readLog(git, repo);
   for (const [what, args, same] of steps) {
     raw(kinds, args);
     const now = await stateNow();
-    listed(now);
     if (same) assert.equal(now, last, what);
     else assert.notEqual(now, last, what);
     last = now;
   }
-  // The known limit (design.md): a tag renamed between two polls, kept between the same
-  // neighbours on the same commit, leaves the hashes in the same order.
+  // A tag renamed between two polls, kept between the same neighbours on the same commit.
   raw(kinds, ["tag", "k-before", x]);
   const named = await stateNow();
   raw(kinds, ["tag", "k-renamed", x]);
   raw(kinds, ["tag", "-d", "k-before"]);
-  assert.equal(await stateNow(), named, "a tag renamed in place is not seen");
+  const renamed = await stateNow();
+  assert.notEqual(renamed, named, "a tag renamed in place");
+
+  // The answer is as long with hundreds of refs more, and nothing is written for it.
+  const objects = raw(kinds, ["count-objects", "-v"]);
+  for (let i = 0; i < 300; i++) writeFileSync(`${kinds}/.git/refs/tags/many-${i}`, `${x}\n`);
+  const many = await stateNow();
+  assert.notEqual(many, renamed);
+  assert.equal(many.length, renamed.length, "the state doesn't grow with the refs");
+  assert.equal(raw(kinds, ["count-objects", "-v"]), objects, "no object is written");
+
+  // A linked worktree and a bare repository answer too.
+  raw(kinds, ["worktree", "add", "-q", `${tmp}/kinds-linked`, "-b", "k-linked"]);
+  assert.equal((await readRefsState(git, `${tmp}/kinds-linked`)).ok, true);
+  assert.equal((await readRefsState(git, `${tmp}/origin.git`)).ok, true);
+}
+
+// A git that can't list the refs is a failure with git's words, not the state of an empty list:
+// outside a repository, in a folder that isn't there, on a packed-refs file git can't read.
+{
+  const outside = await readRefsState(git, `${tmp}/plain`);
+  assert.deepEqual([outside.ok, outside.state], [false, ""]);
+  assert.match(outside.err, /not a git repository/);
+  const gone = await readRefsState(git, `${tmp}/no-such-folder`);
+  assert.deepEqual([gone.ok, gone.state], [false, ""]);
+  assert.ok(gone.err.length > 0);
+  const broken = `${tmp}/broken-refs`;
+  raw(tmp, ["clone", "-q", repo, broken]);
+  writeFileSync(`${broken}/.git/packed-refs`, "nonsense\n");
+  const r = await readRefsState(git, broken);
+  assert.deepEqual([r.ok, r.state], [false, ""]);
+  assert.match(r.err, /packed-refs/);
+}
+
+// Where the summary can't be made (git finds no shell to run it in, or the shell answers with
+// something else) the refs are listed instead, once, and the list tells moves too.
+{
+  const kinds = `${tmp}/kinds`;
+  for (const [what, answer] of [
+    ["no shell", { code: 128, stdout: "", stderr: "fatal: while expanding alias" }],
+    ["not a hash", { code: 0, stdout: "hello\n", stderr: "" }],
+    ["an empty answer", { code: 0, stdout: "", stderr: "" }],
+  ]) {
+    const calls = [];
+    const odd = makeGit((cmd, args, options) => {
+      calls.push(args);
+      return args.some((a) => a.startsWith("alias.")) ? Promise.resolve(answer) : exec(cmd, args, options);
+    }, null);
+    const before = await readRefsState(odd, kinds);
+    assert.equal(before.ok, true, what);
+    assert.equal(calls.filter((args) => args.includes("for-each-ref")).length, 1, `${what}: listed once`);
+    assert.ok(before.state.includes("refs/heads/main"), `${what}: the list itself`);
+    assert.equal((await readRefsState(odd, kinds)).state, before.state, what);
+    raw(kinds, ["branch", "k-odd"]);
+    assert.notEqual((await readRefsState(odd, kinds)).state, before.state, what);
+    raw(kinds, ["branch", "-D", "k-odd"]);
+  }
+  // A git that can't be run at all isn't asked twice.
+  let runs = 0;
+  const down = makeGit((_cmd, args) => { if (!args.includes("rev-parse")) runs++; return Promise.reject(new Error("cannot run git")); }, null);
+  assert.deepEqual(await readRefsState(down, kinds), { ok: false, err: "cannot run git", state: "" });
+  assert.equal(runs, 1);
 }
 
 // The folder to watch for moving refs: the checkout's own .git, and for a linked
