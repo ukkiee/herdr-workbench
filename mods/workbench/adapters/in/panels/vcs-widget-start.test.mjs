@@ -109,15 +109,19 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
   assert.ok(cx.notified >= 1);
 }
 
-// The folder comes: the wait is over, and the block shows its waiting bar until the folder's
-// first answer (read once it has stayed DWELL ms, not here).
+// The folder comes: the wait is over, its read starts at once, and the block shows its waiting
+// bar until that answers (not here).
 {
   const at = { now: startingUp };
   const { widget, cx, ringNow } = start(at);
   widget.refresh(cx);
   at.now = { folder: "/w/repo", on: null, space: "s1", loading: false };
+  let reads = 0;
+  cx.spawn = () => { reads++; };
   widget.catchUp(cx);
+  assert.equal(reads, 0, "not from render itself");
   ringNow();
+  assert.equal(reads, 1);
   assert.equal(widget.pending, false);
   assert.equal(widget.read, false);
 }
@@ -222,8 +226,6 @@ const startingUp = { folder: null, on: null, space: undefined, loading: true };
   assert.ok(widget.watcher, "the repository's git folder is watched");
   renameSync(join(repo, ".git"), join(repo, "was-git"));
   widget.leave();
-  // The read comes at once rather than after the folder's dwell, which this host's timers never ring.
-  widget.stay = { moved() {}, hold: () => false, late: () => false };
   widget.refresh(cx);
   await settle();
   assert.equal(widget.repo, null);

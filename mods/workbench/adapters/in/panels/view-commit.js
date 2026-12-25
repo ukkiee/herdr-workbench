@@ -172,7 +172,7 @@ export default class CommitView {
     this.reads = readTurns(); // the reads of the folder shown (refresh)
     this.moving = oneTimer(); // what render leaves to a timer, one at a time
     this.parted = false; // a move was taken up and no refresh ran since (see move)
-    this.stay = dwell(); // a folder moved to is read once it has stayed DWELL ms (refresh)
+    this.stay = dwell(); // whether a folder moved to is read now or once it has stayed (refresh)
     this.peek = peekHold(peeking, (cx, asks) => this.afterPeek(cx, asks)); // a read under a peek waits for it to close (holdRead)
     this.away = awayHold(unseen, (cx) => this.refresh(cx)); // what the timer and the watches leave unread (idleRefresh)
     this.watching = null; // the watches of the shown root: { root, stops } (watch)
@@ -333,8 +333,9 @@ export default class CommitView {
     // the read ends: the window would keep the folder left on screen until then. Never
     // called from render (render takes a move up itself, see there).
     if (context !== this.context) { this.move(context); cx.notify(); }
-    // Leaving for reads and watches: the folder left stops being watched, and the one moved
-    // to is read once it has stayed DWELL ms. Here, not in move: render may stop nothing.
+    // Leaving for reads and watches: the folder left stops being watched, and the reads
+    // of the one moved to start or wait (later.js dwell). Here, not in move: render may stop
+    // nothing.
     if (this.parted) { this.parted = false; this.unwatch(); this.stay.moved(); }
     // A change that lands while this folder is read is read once that read is done.
     // Another folder doesn't wait for it (move dropped its reads), nor does anything once
@@ -343,9 +344,9 @@ export default class CommitView {
     if (this.reads.busy()) { this.again = true; return; }
     if (this.readBlocked()) { this.waiting = true; return; }
     this.waiting = false;
-    // Under a peek nothing is read until it closes (holdRead). A folder moved to is read
-    // once it has stayed DWELL ms: one passed through is never read. What it shows
-    // meanwhile is its remembered view or the skeleton, and settled() holds already, so a
+    // Under a peek nothing is read until it closes (holdRead). A folder moved to
+    // right after another is read once it has stayed DWELL ms: one passed through is never
+    // read. What it shows meanwhile is its remembered view or the skeleton, and settled() holds already, so a
     // press writes to the repository shown, never to the one left.
     if (this.holdRead(cx) || !folder || this.stay.hold(cx, (cx) => this.refresh(cx))) return;
     const turn = this.reads.start();

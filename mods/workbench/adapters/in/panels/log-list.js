@@ -1,7 +1,8 @@
 // Commit list: the middle column of the Log panel. One row per commit: graph, subject,
 // Ref labels, author, time. Reads 1,000 commits at a time and the next 1,000 when the
 // end comes near. The first look at a repository, a branch or a filter is read twice:
-// without tags, which answers at once, and in full (see preview).
+// without tags, which answers at once, and in full (see preview). So is a list read again
+// where the full read is slow (leads).
 //
 // A part of the Log panel, like log-branches.js, log-filters.js and log-details.js.
 // The panel (view-log.js) makes one of each, calls init once and render on every render.
@@ -81,6 +82,8 @@ import { readsShort, rereadCount } from "../logic/reread.js";
 import { oneTimer, each } from "../logic/later.js";
 
 const BATCH = 1000;
+// ms: a list whose last full read took longer than this is read again without tags too (quicker).
+const SLOW = 300;
 // Rows below the last one drawn within which the next batch starts reading.
 const NEAR = 60;
 const LANE = 14, PAD = 5, MID = ROW / 2;
@@ -101,6 +104,35 @@ const STRIP = 3; // the sideways scroll strip under the graph part
 
 // A row's long edge cut when it has none: shared, never changed.
 const NONE = Object.freeze([]);
+
+// Of a read without tags, the commits the full read's one batch will hold too, given `held`, the
+// batch read in full before: commits only tags reach take rows there, so the last ones here may
+// lie past it, and one picked or scrolled to would be lost. Each commit held keeps its row but for
+// the new ones above it; past the last one held nothing is known.
+function lasting(commits, held) {
+  const rows = new Map(held.map((c, i) => [c.hash, i]));
+  let added = 0, end = 0;
+  for (const [i, c] of commits.entries()) {
+    const row = rows.get(c.hash);
+    if (row === undefined) added++;
+    else if (row + added < BATCH) end = i + 1;
+    else break;
+  }
+  return commits.slice(0, end);
+}
+
+// The commits of a read without tags, with the tag labels the commits held now have.
+function withTags(commits, held) {
+  const tags = new Map();
+  for (const c of held) {
+    const own = c.refs.filter((ref) => ref.kind === "tag");
+    if (own.length) tags.set(c.hash, own);
+  }
+  return commits.map((c) => (tags.has(c.hash) ? { ...c, refs: [...c.refs, ...tags.get(c.hash)] } : c));
+}
+
+// How long this repository's reads took: nothing known yet (LogList cost).
+const UNTIMED = Object.freeze({ full: 0, bare: Infinity });
 
 // A straight line from (x1, y1) to (x2, y2) in dashes, on a path builder.
 function dashed(p, x1, y1, x2, y2) {
@@ -186,6 +218,12 @@ export default class LogList {
     // while one is live. One taken over waits for git before it ends, and keeps none.
     this.seeking = new Set();
     this.awaited = null; // the turn whose full read a preview may still stand in for
+    this.leading = null; // the same, for the preview of a list read again (leads)
+    // While such a preview's rows show: what was read in full before them, for a full read
+    // that fails (putBack) and for keep. { commits, seen, through }, else null.
+    this.whole = null;
+    // ms the last read of one batch took here: with the tags (full) and without (bare).
+    this.cost = UNTIMED;
     // How far the graph part is scrolled sideways, px. One for the whole list, so lanes
     // stay joined from row to row. Kept as asked; each frame shows it clamped to what
     // the rows in view need (graphWindow), so scrolling down into narrower history
@@ -205,7 +243,7 @@ export default class LogList {
   // r: a readLog answer. Collapsed, the whole list is laid out again (a commit read now
   // may make one above it a fork); else the new rows go on from the carry.
   add(r, fresh) {
-    if (fresh) { this.commits = []; this.loaded = new Set(); this.seen = 0; this.through = []; this.carry = null; this.previewed = false; this.clearRows(); }
+    if (fresh) { this.commits = []; this.loaded = new Set(); this.seen = 0; this.through = []; this.carry = null; this.previewed = false; this.whole = null; this.clearRows(); }
     this.commits.push(...r.commits);
     for (const c of r.commits) this.loaded.add(c.hash);
     this.seen += r.read ?? r.commits.length;
@@ -352,7 +390,9 @@ export default class LogList {
     let count = fresh ? need() : BATCH;
     this.loading = true;
     const work = (async () => {
+      const from = Date.now();
       let r = await read(count);
+      if (fresh && turn === this.turn && r.ok && count === BATCH) this.cost = { ...this.cost, full: Date.now() - from };
       // A full answer cut short of `all` is read once more as far as the list was read when
       // it may not hold what the person sees or uses (misses), or they scrolled or picked
       // past it while git answered. The answer it replaces is let go first: held until the
@@ -366,7 +406,7 @@ export default class LogList {
       this.loading = false; this.read = true; this.pending = null;
       // The full read is here (or failed): a preview that lands after it is void, also
       // while a next batch is being read.
-      if (fresh) { this.awaited = null; if (!r.ok) this.previewed = false; }
+      if (fresh) { this.awaited = null; this.leading = null; if (!r.ok) { this.previewed = false; r = { ...r, back: this.putBack() }; } }
       // A failed next batch keeps `more` and the rows read: the poll or the next scroll
       // reads that batch again (stalled holds where the list stood, so a redraw alone
       // doesn't retry it over and over).
@@ -405,16 +445,29 @@ export default class LogList {
   // of that. So the rows without tags show first, and the full read replaces them when it
   // lands (it brings the tag labels and the commits only tags reach). Nothing is read on
   // from a preview: the next batch waits for the full read.
-  preview(turn, moved, cx) {
+  // again: over rows of this view, where leads() holds. They keep their tag labels: one
+  // deleted or moved since stays where it was until the full read lands.
+  preview(turn, moved, cx, again = false) {
     const { host } = this, repo = host.repo, view = this.view;
     cx.spawn(async (cx) => {
+      const from = Date.now();
       const r = await readLog(repo.git, repo.root, { count: BATCH, branch: host.branch, extra: host.filterArgs, tags: false, ...readArgs(host.options) });
       // Void when the full read landed first or a newer reload began (`awaited` is this
       // turn only until then; `loading` won't do, a next batch sets it again).
       // An empty answer may only mean every commit hangs on a tag: the full read says.
-      if (this.awaited !== turn || !r.ok || !r.commits.length) return;
-      if (this.rowsView !== view) this.deepest = 0;
-      this.add(r, true);
+      if (r.ok && turn === this.turn) this.cost = { ...this.cost, bare: Date.now() - from };
+      if ((again ? this.leading : this.awaited) !== turn || !r.ok || !r.commits.length) return;
+      if (again) {
+        // Looked at again: the person may have scrolled, picked or searched while git answered.
+        if (!this.leads()) return;
+        const { commits, seen, through } = this, sure = lasting(r.commits, commits);
+        if (this.misses({ commits: sure })) return;
+        this.add({ ...r, commits: withTags(sure, commits) }, true);
+        this.whole = { commits, seen, through };
+      } else {
+        if (this.rowsView !== view) this.deepest = 0;
+        this.add(r, true);
+      }
       this.rowsView = view;
       this.previewed = true; this.read = true;
       if (moved) this.list.top = 0;
@@ -422,14 +475,44 @@ export default class LogList {
     });
   }
 
+  // Whether the reads timed here say a read again is slow for its tags: the full read took over
+  // SLOW ms, and the one without tags less than half of it. A repository slow for another
+  // reason would only do the same work twice.
+  quicker() { return this.cost.full > SLOW && this.cost.bare < this.cost.full / 2; }
+
+  // Whether a preview may take the place of the rows held, read in full: only where nobody
+  // loses anything by it. The list is at its top with one batch read, each row one commit git
+  // gave (lasting counts on it), nothing folds or dims rows by what is read, no search reads on,
+  // no failure is shown, and every pick is a row.
+  // The answer must hold the picks and the rows drawn too (misses): a commit only a tag
+  // reaches would go and come back.
+  leads() {
+    const { picks } = this.host;
+    return this.rows.length > 0 && this.rowsView === this.view && this.list.top === 0 && this.seen <= BATCH && this.seen === this.commits.length
+      && !this.whole && !this.collapsed && !this.notPicked && !this.failed && !this.stalled && !this.searching()
+      && [...picks.picked, picks.anchor].every((hash) => hash == null || this.index.has(hash));
+  }
+
+  // The full read after a preview of a list read again failed: the rows read in full before
+  // it come back. The preview's lack the commits only tags reach, and its tag labels are old.
+  // → true when there were such rows.
+  putBack() {
+    const { whole } = this;
+    if (!whole) return false;
+    const top = this.list.top > 0 ? this.rows[this.list.top]?.commit.hash : null;
+    this.add({ commits: whole.commits, read: whole.seen, through: whole.through }, true);
+    this.list.top = (top && this.index.get(top)) || 0;
+    return true;
+  }
+
   // The panel calls this after host.reload and when host.branch or host.filterArgs change.
   // What is shown stays until the new commits are there.
   reload(cx) {
     const { host } = this, repo = host.repo;
-    if (!repo) { this.turn++; this.forget(); this.carry = null; this.more = false; this.stalled = null; this.loading = false; this.read = false; this.previewed = false; this.awaited = null; this.key = null; return; }
+    if (!repo) { this.turn++; this.forget(); this.carry = null; this.more = false; this.stalled = null; this.loading = false; this.read = false; this.previewed = false; this.awaited = null; this.leading = null; this.key = null; return; }
     // Another sort or graph option is another view: read from the top, at the top.
     const key = JSON.stringify([repo.root, repo.on]), view = JSON.stringify([host.branch, host.filterArgs, readArgs(host.options)]);
-    if (key !== this.key) { this.key = key; this.forget(); this.stalled = null; this.read = false; this.previewed = false; this.list.top = 0; this.left = 0; }
+    if (key !== this.key) { this.key = key; this.forget(); this.stalled = null; this.read = false; this.previewed = false; this.list.top = 0; this.left = 0; this.cost = UNTIMED; }
     const moved = view !== this.view;
     this.view = view;
     // Rows still on screen from the view before are not a preview of this one: where they
@@ -437,16 +520,23 @@ export default class LogList {
     // of the new view land (fetch, preview): the new view's first read reads that deep.
     if (moved) this.previewed = false;
     const stalled = this.stalled;
-    // Rows of this view already on screen are left as they are until the full read lands.
+    // Rows of this view already on screen are left as they are until the full read lands, or
+    // a preview that takes nothing from them (leads).
     const first = moved || !this.rows.length;
     cx.spawn(async (cx) => {
+      const again = !first && !this.loading && this.quicker() && this.leads();
       const work = this.fetch(true, moved);
       this.awaited = first ? this.turn : null;
+      this.leading = again ? this.turn : null;
       // A preview the host refuses leaves the full read to land alone.
-      if (first) each(() => this.preview(this.turn, moved, cx));
+      if (first || again) each(() => this.preview(this.turn, moved, cx, again));
       const r = await work;
       if (!r) return;
-      if (!r.ok) { this.failed = r.err; host.fail(r.err, cx); this.failedMark = host.errorMark; }
+      if (!r.ok) {
+        this.failed = r.err; host.fail(r.err, cx); this.failedMark = host.errorMark;
+        // One picked, or left as the anchor, from a preview's rows may be none of those put back.
+        if (r.back && (host.picks.picked.size || host.picks.anchor != null)) host.keepPicks(cx);
+      }
       else {
         // The read works again: its own old error goes, anyone else's stays, even in the
         // same words.
@@ -470,15 +560,17 @@ export default class LogList {
   // What the panel keeps of the list when it leaves the folder (view-log.js remember): the
   // commits of the first batch, not the rows (restore lays them out again), and the commit
   // on top. null when there is nothing whole to keep: not read yet, a first look whose
-  // full read hasn't landed, a failed read, or a list recent.js firstBatch can't cut.
+  // full read hasn't landed, a failed read, or a list recent.js firstBatch can't cut. While a
+  // list read again shows a preview, what was read in full before it is kept.
   // Copies: a list kept shown (a move inside the repository) reads on into its own arrays.
   keep() {
     if (!this.read || this.awaited !== null || this.failed || !this.key) return null;
-    const first = firstBatch({ commits: this.commits, seen: this.seen, through: this.through }, BATCH);
+    const held = this.whole ?? this;
+    const first = firstBatch({ commits: held.commits, seen: held.seen, through: held.through }, BATCH);
     if (!first) return null;
     return {
-      ...first, commits: [...first.commits], through: [...first.through], key: this.key, view: this.view, more: this.more || first.seen < this.seen,
-      collapsed: this.collapsed, top: this.rows[this.list.top]?.commit.hash ?? null, left: this.left,
+      ...first, commits: [...first.commits], through: [...first.through], key: this.key, view: this.view, more: this.more || first.seen < held.seen,
+      collapsed: this.collapsed, top: this.rows[this.list.top]?.commit.hash ?? null, left: this.left, cost: this.cost,
     };
   }
 
@@ -499,13 +591,14 @@ export default class LogList {
     this.read = true;
     this.list.top = (was.top && this.index.get(was.top)) ?? 0;
     this.left = was.left;
+    this.cost = was.cost ?? UNTIMED;
   }
 
   // Nothing read is kept: another repository, or none.
   forget() {
     this.clearRows();
     this.commits = []; this.loaded = new Set(); this.seen = 0; this.deepest = 0; this.through = []; this.current = new Set(); this.notPicked = null;
-    this.rowsView = null;
+    this.rowsView = null; this.whole = null;
   }
 
   // Under Herdr's peek the next batch waits (ui.js peeking): the list's first draw once it

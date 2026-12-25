@@ -1,7 +1,7 @@
 // node files-tree.test.mjs: the Files panel's pure decisions (search order, marks and dots,
 // visible rows, what a refresh keeps, arrow keys).
 import assert from "node:assert/strict";
-import { markLookup, rankSearch, visibleRows, keepPressed, pressLands, moveKey, stripFailure, pressFailure, failureKey, pressOf, repeatedOpen, rowFacts, changedAt, openTo, diffTarget, LETTER, searchShown, focusTarget } from "./files-tree.js";
+import { markLookup, rankSearch, SEARCH_SHOWN, visibleRows, keepPressed, pressLands, moveKey, stripFailure, pressFailure, failureKey, pressOf, repeatedOpen, rowFacts, changedAt, openTo, diffTarget, LETTER, searchShown, focusTarget } from "./files-tree.js";
 
 // The search box shows while the panel has a folder it could read, and Herdr's "focus" goes
 // back to it only then: once the folder is gone or unreadable the box is not drawn, and the
@@ -102,6 +102,51 @@ import { markLookup, rankSearch, visibleRows, keepPressed, pressLands, moveKey, 
   const exact = rankSearch(files, "a", { limit: 5 });
   assert.equal(exact.limited, false);
   assert.deepEqual(exact.items.map((i) => i.path), ["f/a1", "f/a2", "f/a3", "a-folder/x", "a-folder/y"]);
+}
+
+// The order, whatever order the files come in: a name match before a folder match, then by path
+// in any case, then the raw compare. Each expected list is written in that order.
+{
+  const paths = (r) => r.items.map((i) => i.path);
+  // The same files forwards, backwards, and dealt from both ends and the middle.
+  const dealt = (list) => list.map((_, i) => list[(i * 7) % list.length]);
+  const everyWay = (list) => { assert.equal(new Set(dealt(list)).size, new Set(list).size); return [list, [...list].reverse(), dealt(list)]; };
+  const inOrder = [
+    "a/Log.txt", "a/log.txt", // the same but for case: capitals first
+    "B/log.txt", "b/log2.txt", "C/log.txt", // any case: B with b, before C
+    "z/changelog", "가/log.txt", "나/LOG.txt",
+    "log/a.txt", "LOG/b.txt", "log/나.txt", // only their folder matches
+  ];
+  for (const files of everyWay(inOrder)) {
+    assert.deepEqual(rankSearch(files, "Log"), { items: inOrder.map((path) => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: path.slice(0, path.lastIndexOf("/")) })), limited: false });
+    // Cut anywhere, the ones kept are the first of that order.
+    for (let limit = 0; limit <= inOrder.length; limit++) {
+      const r = rankSearch(files, "log", { limit });
+      assert.deepEqual([paths(r), r.limited], [inOrder.slice(0, limit), limit < inOrder.length], `limit ${limit}`);
+    }
+    assert.deepEqual(paths(rankSearch(files, "log", { limit: -1 })), []);
+  }
+  for (const files of everyWay(["문서/가.md", "문서/나.md", "문서/다.md", "가/문서/a.md", "기타/문서.md"])) {
+    assert.deepEqual(paths(rankSearch(files, "문서")), ["기타/문서.md", "가/문서/a.md", "문서/가.md", "문서/나.md", "문서/다.md"]);
+  }
+
+  // Thousands match: the first of them all, though most come after a cut was made, and matches of
+  // one group leave the other's alone.
+  const number = (i) => String(i).padStart(4, "0");
+  const named = Array.from({ length: 3001 }, (_, i) => `d${number(i)}/${i % 2 ? "Key" : "key"}.js`);
+  const foldered = Array.from({ length: 2003 }, (_, i) => `key/${number(i)}.js`);
+  for (const files of [...everyWay([...named, ...foldered]), ...everyWay([...foldered, ...named])]) {
+    assert.deepEqual([paths(rankSearch(files, "key")), rankSearch(files, "key").limited], [named.slice(0, SEARCH_SHOWN), true]);
+    assert.deepEqual(paths(rankSearch(files, "key", { limit: 1 })), [named[0]]);
+    assert.deepEqual(paths(rankSearch(files, "key", { limit: 3100 })), [...named, ...foldered.slice(0, 99)]);
+  }
+  // As many as the limit, and just one more.
+  for (const [n, limited] of [[SEARCH_SHOWN, false], [SEARCH_SHOWN + 1, true]]) {
+    for (const files of [...everyWay(named.slice(0, n)), ...everyWay([...named.slice(0, 1), ...foldered.slice(0, n - 1)])]) {
+      const r = rankSearch(files, "key");
+      assert.deepEqual([r.items.length, r.limited], [SEARCH_SHOWN, limited]);
+    }
+  }
 }
 
 // Visible rows: the loaded folders drawn as a tree, open folders showing what they hold,
@@ -382,9 +427,12 @@ const entries = new Map([
   // A row's facts: another machine's space is remote, this computer's not; a folder opens nothing
   // and has no git mark of its own to compare.
   assert.deepEqual(rowFacts({ on: "devbox", platform: "macos", diff: true, beside: true, repo: true }),
-    { remote: true, platform: "macos", folder: false, diff: true, beside: true, repo: true, clipboard: null });
+    { remote: true, platform: "macos", folder: false, diff: true, beside: true, repo: true, relative: true, clipboard: null });
   assert.deepEqual(rowFacts({ on: null, platform: "linux", folder: true, diff: true, beside: true, repo: true }),
-    { remote: false, platform: "linux", folder: true, diff: false, beside: false, repo: true, clipboard: null });
+    { remote: false, platform: "linux", folder: true, diff: false, beside: false, repo: true, relative: true, clipboard: null });
+  // Not read yet stays not read: neither known to be there nor known to be missing.
+  const unread = rowFacts({ platform: "macos", diff: null, repo: null, relative: null });
+  assert.deepEqual([unread.diff, unread.repo, unread.relative], [null, null, null]);
   assert.equal(rowFacts({ platform: "macos", clipboard: true }).clipboard, true);
   assert.equal(rowFacts({ platform: "macos", clipboard: false }).clipboard, false);
 }

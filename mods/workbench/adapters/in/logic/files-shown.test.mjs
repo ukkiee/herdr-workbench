@@ -122,6 +122,7 @@ const LEFT_OUT = {
   revealing: "whether that path is a reveal's; nothing draws it",
   revealWaiting: "a request not taken up yet; nothing draws it",
   revealTaken: "the last request taken up; nothing draws it",
+  marking: "the marks a menu waits for; nothing draws it",
   repoRoot: "where a menu's Show Diff looks; nothing draws it",
   errorFailure: "which failure the error strip shows; error is its words",
   closedFailures: "the failures closed by hand; error is what is left",

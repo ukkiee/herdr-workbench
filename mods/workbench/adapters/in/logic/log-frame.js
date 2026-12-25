@@ -9,8 +9,8 @@ import { underRoot } from "../../../core/domain/under-root.js";
 // logFrame({ repo, notRepo, read }) → { columns, waiting, empty }, from the panel's state:
 //   repo: the repository found (or recalled for the folder moved to), or null
 //   notRepo: the last search found the folder outside any repository (or not there)
-//   read: the search for this folder ended; false until then, and while the folder moved
-//         to waits its DWELL ms before it is read
+//   read: the search for this folder ended; false until then, and while the read of the
+//         folder moved to waits for it to stay (later.js dwell)
 // and what each means:
 //   columns  the three columns stand; false only for a folder outside any repository
 //   waiting  no repository yet: the parts draw nothing of one (rows, picks, the branch

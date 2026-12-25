@@ -200,8 +200,8 @@ export default class LogBranches {
   // What the panel keeps of the tree when it leaves the folder (view-log.js remember): what
   // was read and the folding, not the rows (restore builds them again). null when there is
   // nothing read to keep. The tags are not kept: a repository can have tens of thousands,
-  // megabytes of names in each folder kept, and the read that follows a return (DWELL,
-  // view-log.js refresh) brings them back.
+  // megabytes of names in each folder kept, and the read that follows a return
+  // (view-log.js refresh) brings them back.
   keep() {
     if (!this.read || !this.data || this.failed || !this.key) return null;
     const { tags: _tags, ...data } = this.data;

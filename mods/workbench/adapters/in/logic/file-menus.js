@@ -22,6 +22,7 @@
 //   beside     a pane has the focus to open beside (diff-popup.js anchorPane)
 //   diff       the file has a git mark Show Diff can show; null while that is being read
 //   repo       the file is in a git repository; null while that is being read
+//   relative   null while the path Copy Relative Path copies is being read
 //   clipboard  the file clipboard holds files to paste; null while that is being read
 //   at, last   the tab's place in its pane and the pane's last place (at -1: no such tab)
 //   preview    the tab is the pane's preview tab
@@ -51,7 +52,7 @@ export const ACTIONS = {
   newFolder: { key: "files.newFolder", shown: runsSh },
   copy: { key: "files.copy", shown: clips },
   path: { key: "files.copyPath" },
-  relative: { key: "files.copyRelativePath" },
+  relative: { key: "files.copyRelativePath", off: (f) => f.relative === null },
   paste: { key: "files.paste", shown: clips, off: (f) => f.clipboard !== true },
   tab: { key: "files.openInNewTab", shown: file },
   rename: { key: "files.rename", shown: runsSh },

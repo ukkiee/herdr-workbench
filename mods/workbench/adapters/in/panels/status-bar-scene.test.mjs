@@ -1581,6 +1581,35 @@ const readNow = async (bar, h) => { bar.tick(h.cx); await h.settle(); };
 }
 
 {
+  // The Git Section's folder: one visit is one move, read at once. A visit that soon follows another
+  // waits until the focus has stayed, so a folder passed through is never read.
+  const { DWELL, dwell } = await import("../logic/later.js");
+  onA();
+  const one = open();
+  clocked(one.bar);
+  let now = 0;
+  one.bar.widget.stay = dwell({ now: () => now });
+  one.bar.where = () => ({ folder: { s1: repo, s2: ghRepo, s3: join(tmp, "repo-c") }[ws.focused?.space] ?? null, on: "m2", space: ws.focused?.space ?? null });
+  const visit = async (go) => { go(); one.bar.render(one.h.cx); await readGitAndPr(one.bar, one.h); };
+  const root = () => one.bar.widget.repo?.root ?? null;
+  await readGitAndPr(one.bar, one.h);
+  assert.equal(root(), repo);
+  now += DWELL;
+  await visit(onB);
+  assert.equal(root(), ghRepo, "one visit: read with no wait");
+  now += DWELL;
+  await visit(onA);
+  await visit(onShell);
+  now += DWELL - 1;
+  await visit(onB);
+  assert.equal(one.bar.gitLive(), false, "visits in a row wait");
+  now += DWELL;
+  await ringGit(one.h, (t) => t.after === DWELL);
+  assert.deepEqual([one.bar.gitLive(), root()], [true, ghRepo]);
+  ws = { focused: null, agents: [], spaces: [], terminals: [] };
+}
+
+{
   // Past SWAP_MS with git answered and the pull request not yet: the Git Section shows its read,
   // and the pull request place holds only what is kept for this folder. One borrowed from the
   // folder before (the frame before) would sit beside another branch.
