@@ -27,13 +27,15 @@ function setOnce(state, cx, ms, fn) {
 }
 
 // Switching spaces or tabs quickly passes through folders the person never stops on. A
-// panel that follows the focused folder reads one only once it has stayed the same this
-// long: what a move shows at once (the folder's remembered view, or its skeleton) still
-// shows at once.
+// panel that follows the focused folder reads one moved to within this long of the move
+// before only once it has stayed the same this long. A move by itself, which most are, is
+// read at once. What a move shows at once (the folder's remembered view, or its skeleton)
+// shows at once either way.
 export const DWELL = 500;
 
-// dwell({ now? }) → {
-//   moved()            the followed folder changed now: its reads wait DWELL ms from now.
+// dwell({ now?, eachWaits? }) → {
+//   moved()            the followed folder changed now. With no other move in the DWELL ms
+//                      before, its reads start at once; else they wait DWELL ms from now.
 //                      A read held for the folder left is dropped: only a hold made after
 //                      the move counts for late()
 //   hold(cx, fn) → bool  true while the folder hasn't stayed DWELL ms: the read waits, and
@@ -43,13 +45,21 @@ export const DWELL = 500;
 //                      screen's render or poll takes it up. A timer that rang took its hold
 //                      with it, whatever fn did then
 // }
+// eachWaits: a move by itself waits too. For a read ahead nobody asked for (log-details.js
+// warm): read at once, the first commit of every walk through the list would cost its git calls.
 // Before the first move nothing is held: a panel's first look reads at once. A place with no
 // folder never calls hold, so it is never late: a late() that held there would have the
 // screen's render ask for a read that returns before hold, on every redraw.
-export function dwell({ now = Date.now } = {}) {
-  const state = { now, until: 0, held: false, set: false };
+export function dwell({ now = Date.now, eachWaits = false } = {}) {
+  // turn: moves on when the timer set is no longer wanted, so that one calls nothing.
+  const state = { now, last: -Infinity, until: 0, held: false, set: false, turn: 0 };
   return {
-    moved: () => { state.until = state.now() + DWELL; state.held = false; },
+    moved: () => {
+      const at = state.now(), waits = eachWaits || at - state.last < DWELL;
+      state.last = at; state.until = waits ? at + DWELL : at; state.held = false;
+      // A timer still set here is one the app is late to ring: this move is read without it.
+      if (!waits && state.set) { state.set = false; state.turn++; }
+    },
     hold: (cx, fn) => hold(state, cx, fn),
     late: () => state.held && !state.set && state.now() >= state.until,
   };
@@ -61,7 +71,8 @@ function hold(state, cx, fn) {
   state.held = true;
   if (state.set) return true;
   state.set = true;
-  try { cx.timer.after(left, (cx) => { state.set = false; state.held = false; fn(cx); }); }
+  const turn = state.turn;
+  try { cx.timer.after(left, (cx) => { if (turn !== state.turn) return; state.set = false; state.held = false; fn(cx); }); }
   catch { state.set = false; }
   return true;
 }

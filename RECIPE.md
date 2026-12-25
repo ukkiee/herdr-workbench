@@ -984,7 +984,8 @@ dialog's own (`openDialog` in its file).
   still loading (`machines()`: the active space's machine; before a space is active, any
   machine, or none listed yet), no folder is not taken as an answer and the bar stays at its width until
   the folder comes. Moving to another folder does the same until that folder's
-  first answer (read once the folder has stayed the focused one 500 ms), except for the 8
+  first answer (read at once, or, moved to within 500 ms of the move before, once the folder
+  has stayed the focused one 500 ms), except for the 8
   folders it last left: those show what they showed
   (branch, ↓ ↑, operation) at once at their own width, and the read that follows
   changes only what moved since. Until that whole read answers (git's root for the folder,
@@ -2004,7 +2005,7 @@ under way goes on, with what its answer leads to, and so do the reads a press be
 peek asked for (a commit picked). The Commit list's next batch waits too, until the list
 is drawn after the peek, and graph options another screen saved meanwhile are taken at
 once, the reads they ask for made once it closes. A screen started under the peek
-takes its folder up within 1 s of the close and reads it after the usual 500 ms stay. The
+takes its folder up within 1 s of the close and reads it then. The
 hold lasts while the peek's terminal holds the keyboard: its terminal search (Cmd-F) takes
 the keyboard to the search field, and Herdr then names the pane under it, so reads go on
 meanwhile (in the same place). A screen that put one off reads once
@@ -2116,8 +2117,9 @@ write, a dialog or a button. A window Herdr tells nothing of counts as showing.
   Refresh, when the focused folder changes, and when another screen reports a change to
   this repository (none of these under a peek, and the first two not while the window is
   unseen: Where git runs). A folder moved to shows at once (as left, or the skeleton) and is read
-  once it has stayed the focused one 500 ms: switching spaces or tabs quickly reads none of
-  the folders passed through, and what would read meanwhile waits for that read. A change on disk is read at once and again 1 s later: a terminal's
+  at once too. One moved to within 500 ms of the move before is read once it has stayed the
+  focused one 500 ms: switching spaces or tabs quickly reads the first folder and the last, none
+  of those between (the first one's answer is dropped), and what would read meanwhile waits for that read. A change on disk is read at once and again 1 s later: a terminal's
   `git merge` or `checkout` writes many files, and the watch may wake at the first and
   miss the rest. While the working tree keeps changing (a dev server's cache, a log file,
   `npm install`, ignored by git or not), it is read once a second, the last time after the
@@ -2223,9 +2225,9 @@ write, a dialog or a button. A window Herdr tells nothing of counts as showing.
   permission) is an error, not an empty folder: `<folder> can't be read: no permission.`
   in the states' place for the top folder, in the error strip for an unfolded one.
 - **Reads**: when the folder changes on disk (this computer only), every 10 s (also
-  while the panel is hidden, neither under a peek nor while the window is unseen: Where git runs), and when the focused folder changes: once the folder has
-  stayed the focused one 500 ms, with a search still typed (a folder passed through
-  quickly is never read). A read asked for during a read runs once
+  while the panel is hidden, neither under a peek nor while the window is unseen: Where git runs), and when the focused folder changes: at once,
+  or once the folder has stayed the focused one 500 ms when it was moved to within 500 ms of the
+  move before (a folder passed through quickly is never read), with a search still typed. A read asked for during a read runs once
   that ends. A folder that keeps changing is read as in the Commit panel: at the first
   change, then once a second, the last time after the last change, and what is written inside
   its `.git` that moves nothing shown makes no read. A read that finds what the panel shows
@@ -2357,8 +2359,9 @@ write, a dialog or a button. A window Herdr tells nothing of counts as showing.
   fetch or push it reads again without Refresh. While any screen writes to the repository it doesn't check; it
   catches up once the write lets go. Refresh and a move to another folder look for the
   repository again, also while a search is still going (on any space: the
-  panel shows every space it follows): Refresh at once, a move once the folder has stayed
-  the focused one 500 ms (at once it shows as left or, outside the repository shown, the
+  panel shows every space it follows): Refresh at once, a move at once too, or
+  once the folder has stayed the focused one 500 ms when it was moved to within 500 ms of the
+  move before (meanwhile it shows as left or, outside the repository shown, the
   columns with their skeletons and none of the folder left's commits; a folder passed
   through quickly is never read).
 - **Failed reads**: when finding the repository or reading the branches, commits or
@@ -2378,7 +2381,7 @@ write, a dialog or a button. A window Herdr tells nothing of counts as showing.
   come with that read, and a tree left scrolled into its open Tags group scrolls back
   there when they come, unless its rows or its place changed meanwhile. Commit details
   shows what the list knows of them (subject, author, date) at once and reads their files
-  and branches again once the folder has stayed half a second. The branch limit is not
+  and branches again once the folder is read. The branch limit is not
   kept. A folder remembered in the repository shown keeps what is shown instead. The
   Commit list is read afresh with its skeleton (the Branch tree still shows at once) when
   it was kept under a branch limit, or under other filters or graph and sort options than
@@ -2917,7 +2920,7 @@ The rules and their reasons are in `docs/design.md` (section 4, "Status bar").
 - **When the Git Section reads.** The bar's own VCS widget reads as the widget block does
   (`readHeads` without tags, `readOperation`, the favorites; on the space's machine): from a 0 ms
   timer after the bar starts, again once at 6 s if still unanswered, every 10 s (`POLL`), when
-  the folder followed changes (once it has stayed), on `changed` for its repository, and when
+  the folder followed changes (at once, or once it has stayed), on `changed` for its repository, and when
   the watch on the git folder (this computer only) sees a ref, HEAD or an operation change.
   Never while the window isn't visible or while every Git item is off; a read held back then is
   made once that ends. The bar's Git states go to `latestGitStates` on every draw.
@@ -4940,7 +4943,7 @@ repositories):
 | `git-root.js` | `repoRoot(git, folder)` → `{ ok: true, root }` or `{ ok: false, notRepo, gone, err }` (`gone`, one case of `notRepo`: the folder isn't there; git is given the folder with `-C`, never started in it) |
 | `read-turns.js` | `readTurns({ stuck, now, most })` → `{ start, ask, again, busy, stuck, use, end, drop }` (a screen's repeated read: going only for `stuck` ms after it starts, a newer one may always start, up to `most` going at once through `ask`, the asks past it kept as one that `again` starts once a read ends; an answer is dropped only when a newer one was used), `pageAt(list, skip, page)` (the list with a page read from `skip` after it, or null when the list no longer ends there: a next page answered twice is placed once), `STUCK` (80 s) |
 | `clock.js` | `makeClock(arm, now?)` → `{ wait(ms, ring) → stop, close() }` (the copy's one clock for its git runners: one host timer, `arm` = `cx.timer.after`, set for the soonest deadline and cancelled once no call waits; `wait` throws when the host refuses the timer and none is set; `close` drops every deadline and the timer) |
-| `later.js` | `oneTimer()` → `{ after(cx, ms, fn), busy() }` (what render leaves to a timer, one at a time; a refused timer leaves nothing set), `DWELL` (500 ms), `dwell({ now })` → `{ moved, hold(cx, fn), late }` (a followed folder is read once it has stayed `DWELL` ms; `hold` sets one timer for the time left; `late` says a held read lost its timer and the time is up), `GRACE` (300 ms), `grace({ now })` → `{ start(cx, fn), skip, waiting, over, end }` (a wait a screen shows only once it has lasted `GRACE` ms: `start` counts from the first start until `end`, so starting again doesn't push it back, and sets one timer per wait; `skip` makes a wait already shown over at once), `each(...fns)` (calls every fn, also past one whose task or timer the host refuses; the refusal is not thrown on, any other error is once all have run), `spawnOrUndo(cx, undo, body)` (`cx.spawn`; a refused task runs `undo` and is thrown on), `PEEK_LOOK` (1000 ms), `peekHold(peeking, resume)` → `{ hold(cx, ask?), pending }` (asked where a read would start: under a peek the read is put off with its ask, and one timer looks every `PEEK_LOOK` ms, then calls `resume(cx, asks)` once the peek is over; a hold after the peek and before that timer is true too, its ask kept, and resume runs from a 0 ms timer; false with no peek and nothing put off; `pending` says reads are put off: a screen whose own check reads nothing asks `hold` anyway then, so reads left by refused timers are made), `awayHold(away, resume)` → `{ hold(cx, ask?), read(ask?) }` (`peekHold` for the reads a screen makes on its own while nobody can see the window: `read` says a read that answers `ask` starts, so what was put off before it isn't read again; `resume(cx, asks)` gets what is still owed) |
+| `later.js` | `oneTimer()` → `{ after(cx, ms, fn), busy() }` (what render leaves to a timer, one at a time; a refused timer leaves nothing set), `DWELL` (500 ms), `dwell({ now, eachWaits })` → `{ moved, hold(cx, fn), late }` (a followed folder is read at once, or once it has stayed `DWELL` ms when moved to within `DWELL` ms of the move before; with `eachWaits` always the second; `hold` sets one timer for the time left; `late` says a held read lost its timer and the time is up), `GRACE` (300 ms), `grace({ now })` → `{ start(cx, fn), skip, waiting, over, end }` (a wait a screen shows only once it has lasted `GRACE` ms: `start` counts from the first start until `end`, so starting again doesn't push it back, and sets one timer per wait; `skip` makes a wait already shown over at once), `each(...fns)` (calls every fn, also past one whose task or timer the host refuses; the refusal is not thrown on, any other error is once all have run), `spawnOrUndo(cx, undo, body)` (`cx.spawn`; a refused task runs `undo` and is thrown on), `PEEK_LOOK` (1000 ms), `peekHold(peeking, resume)` → `{ hold(cx, ask?), pending }` (asked where a read would start: under a peek the read is put off with its ask, and one timer looks every `PEEK_LOOK` ms, then calls `resume(cx, asks)` once the peek is over; a hold after the peek and before that timer is true too, its ask kept, and resume runs from a 0 ms timer; false with no peek and nothing put off; `pending` says reads are put off: a screen whose own check reads nothing asks `hold` anyway then, so reads left by refused timers are made), `awayHold(away, resume)` → `{ hold(cx, ask?), read(ask?) }` (`peekHold` for the reads a screen makes on its own while nobody can see the window: `read` says a read that answers `ask` starts, so what was put off before it isn't read again; `resume(cx, asks)` gets what is still owed) |
 | `folder-watch.js` | `SETTLE` (1 s), `WATCH_GAP` (1 s: the `gap` of the Commit and Files panels' folder watches), `watchSettled(watchFolder, dir, { live, wakes, wake, failed, settle, gap }, cx)` → `{ stop }` (wakes after each change and once more `settle` ms later; with `gap` (default 0: none), a wake after another waits until `gap` ms have passed and the changes and second looks of that time make one wake at its end; `stop` cancels the pending `watchFolder` call at once; a refused second look, a refused gap timer (the next wake comes at once) or a wake that throws keeps the watch going) |
 | `head-watch.js` | `POLL` (10 s), `makeHeadWatches({ gitOf, every? })` → `{ listen({ on, root }, { head?, tell, shown? }, cx) → { show(shown, cx), stop, retry, know }, poke(repo?, cx?), pokeRoot(root, cx?), drawn(cx), close() }` (one watch per machine and root, shared by its listeners; reads `rev-parse HEAD` on `poke` and every `every` ms while a listener is shown and the copy was drawn (`drawn`, from its render) since the last timer, none without listeners; a timer finding the copy not drawn reads nothing and sets no timer, and the next `drawn` reads once in a 0 ms timer; a poke with no cx, or a task the host refuses, waits for the next `drawn`; every timer and task is asked of the cx of the call that wants it, and the timer's read ends in `cx.notify()`; `tell(hash, cx)`, cx being the read's task, only when a read that worked names another commit than the listener's `head`, or after `retry()` whatever commit it names; `know(hash)` sets the listener's `head` to the commit its file was read at outside the watch; `pokeRoot` pokes that root's watches on every machine; a poke during a read waits for it and reads once more; a failed read tells nothing) |
 | `mod-name.js` | `SHIPPED` (`"workbench"`), `KEPT` (`"git-tools"`: the name repositories and every installed copy's shared values keep), `TITLE` (`"Workbench"`, the name on screen and `mod.json`'s `title`), `modName(stack)` (the name of the folder that holds `mod-name.js` in an Error's stack, else `SHIPPED`), `MOD` (the installed name, read when the module loads), `ASSETS` (`mods/<name>/`), `appFolder(name)` (`workbench`, else `workbench/installed-as/<name>`), `APP_FOLDER` (this one's), `sharedKey(key)` (`<name>.<key>`) and `commonKey(key)` (`git-tools.<key>`, shared by every installed copy) |
@@ -6520,7 +6523,7 @@ plain strings (`VIEWER_TABLES`).
   counts too. So each copy's git calls share one timer (`clock.js`; a timer, since a
   cancelled one gives its place back and a `cx.sleep` can't be cancelled), a folder's watch
   is cancelled when the screen leaves the folder (`folder-watch.js`), the panels read a folder
-  only once they have stayed on it 500 ms (`later.js` `dwell`), and what a screen set for a
+  moved to right after another only once they have stayed on it 500 ms (`later.js` `dwell`), and what a screen set for a
   timer or a task (a move to take up, `loading`, a write lock, the bus's pump) goes back when
   Herdr refuses it, so the next render tries again instead of the screen staying stuck.
 - A closed screen stays as well (it and its handlers point at each other), so a closing

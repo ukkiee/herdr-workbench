@@ -245,7 +245,7 @@ export default class LogDetails {
     this.list = new WindowedList("log-detail-files");
     this.handle = cx.focus_handle();
     this.checkoutError = null; // the error strip text checkoutCommit put there last
-    this.warmStay = dwell(); // how long the selection has stayed, before reading ahead (warm)
+    this.warmStay = dwell({ eachWaits: true }); // how long the selection has stayed, before reading ahead (warm)
     this.warmKey = null; // the commits whose edit facts are being read ahead, one read at a time
     this.grace = grace(); // the wait for the picked commits' files, short or shown (holdShown)
     this.held = null; // what the column showed before that wait, drawn while it is short
@@ -336,7 +336,7 @@ export default class LogDetails {
 
   // A view kept comes back (view-log.js putBack): what the list knows of `commits` (the
   // commits picked, newest first) shows at once, and the rest is read on the next retry,
-  // which the panel makes once the folder has stayed (reload).
+  // which the panel makes once the folder is read (reload).
   showLater(commits) {
     this.turn++;
     this.holdShown(false);
@@ -397,7 +397,7 @@ export default class LogDetails {
   }
 
   // The edit facts of the commits picked, read ahead of a right-click (openWithFacts) once
-  // the selection has stayed DWELL ms (later.js dwell: each move starts the wait again, so
+  // the selection has stayed DWELL ms (later.js dwell eachWaits: each move starts the wait again, so
   // moving through the list reads nothing), and again on a poll after a ref moved: the menu
   // then opens with its items settled. One read ahead at a time; when it ends on commits no
   // longer picked, the picked ones are read next. Facts already kept at the refs' present

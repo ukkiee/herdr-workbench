@@ -987,19 +987,12 @@ for (const [name, kept] of [["main", 4], ["feature/a-branch-name-much-wider-than
     SPACES = [{ id: "s2", active: true, folder: "/c", machine: null }];
     FOCUSED = { ...PEEK, space: "s2" }; fresh();
     const f = screen(Files);
-    let now = 0;
-    f.stay = dwell({ now: () => now });
     f.refresh(spy);
     assert.deepEqual([f.root, spawned, looks().length], [null, 0, 1], "no folder under the peek, and a look");
     FOCUSED = null;
     looks()[0][1](spy);
     assert.equal(f.root, "/c", "the space's folder once it closes");
-    // A folder moved to is read once it has stayed DWELL ms.
-    const stayed = afters.filter(([ms]) => ms === 500);
-    assert.equal(stayed.length, 1, "the look takes the folder up");
-    now += 500;
-    stayed[0][1](spy);
-    assert.ok(spawned > 0, "and reads it");
+    assert.ok(spawned > 0, "read at once: the look takes up one move, with none before it");
     SPACES = [{ id: "s1", active: true, folder: "/b", machine: null }];
   }
   // The Commit list's next batch waits under the peek.

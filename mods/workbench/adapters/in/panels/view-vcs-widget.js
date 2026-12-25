@@ -35,7 +35,7 @@
 // Delete Branch (view-branch-new.js serveBranch) and Push (view-push.js servePush).
 //
 // The widget reads (readHeads without the tags, readOperation) when it starts, when the folder it follows
-// changes (once it has stayed DWELL ms, later.js), on "changed" for its repository, when its git folder changes (this computer
+// changes (at once, or once it has stayed when moves follow each other: later.js dwell), on "changed" for its repository, when its git folder changes (this computer
 // only), and every POLL while shown. Its writes
 // (Abort, Continue, Skip, Checkout, Delete) run as the host copy's own work under the
 // repository's lock; their failures and stops show as notifications.
@@ -98,7 +98,7 @@ export class VcsWidget {
     this.watching = null; // the repository its git folder watch belongs to (watch)
     this.watcher = null; // that watch, stopped when the widget leaves the folder or the repository
     this.catching = oneTimer(); // render's catchUp, one timer at a time
-    this.stay = dwell(); // a folder moved to is read once it has stayed DWELL ms (refresh)
+    this.stay = dwell(); // whether a folder moved to is read now or once it has stayed (refresh)
     // context key → what the widget showed there when it left (see remember), newest last.
     this.seen = new Map();
     this.recalled = false; // what shows was recalled, and no read has answered since
@@ -163,7 +163,8 @@ export class VcsWidget {
     // Once Herdr is done without a folder, that is the answer, drawn now: the folder never
     // came, so the context is unchanged and nothing else redraws the waiting bar.
     if (!folder) { if (!this.pending && !this.read) { this.read = true; cx.notify(); } return; }
-    // A folder moved to is read once it has stayed DWELL ms: one passed through is never read.
+    // A folder moved to right after another is read once it has stayed DWELL ms: one passed
+    // through is never read.
     if (this.stay.hold(cx, (cx) => this.refresh(cx))) return;
     // A write running there would be seen half done: read once it ends (catchUp).
     if (this.repo && readBlocked(this.host, this.repo)) { this.waiting = true; return; }

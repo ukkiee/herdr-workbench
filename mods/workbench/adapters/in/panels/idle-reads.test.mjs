@@ -50,15 +50,20 @@ function inputState({ value = "" } = {}) {
   return new Proxy(state, { get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : ANY) });
 }
 
-// ---- git, run for real and counted. refuse(args): git fails for those.
+// ---- git, run for real and counted. refuse(args): git fails for those. held(args, folder): a
+// promise their answer waits for, or nothing; one held doesn't keep settle() waiting.
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-let running = 0, calls = [], refuse = () => false;
+let running = 0, calls = [], folders = [], refuse = () => false, held = () => null;
 async function exec(cmd, args = [], { cwd } = {}) {
   // The Log panel's PR button asks GitHub through a script that runs gh: never from a test.
   if (cmd !== "git" && args.some((arg) => /\bgh\b/.test(arg))) return { code: 127, stdout: "", stderr: "" };
-  running++; calls.push(args);
+  // The folder read: git runs in it, the script that lists one is given it.
+  const folder = cwd ?? args.find((arg) => arg.startsWith("/"));
+  running++; calls.push(args); folders.push(folder);
   try {
+    const wait = held(args, folder);
+    if (wait) { running--; await wait; running++; }
     if (refuse(args)) return { code: 128, stdout: "", stderr: "fatal: refused" };
     return await new Promise((resolve, reject) => {
       execFile(cmd, args, { cwd, env, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -124,10 +129,10 @@ const { translator } = await import("../../../core/i18n/i18n.js");
 
 // Everything git was asked has answered, and nothing more is asked.
 const settle = async () => { for (let calm = 0; calm < 3;) { await new Promise((done) => setTimeout(done, 1)); calm = running ? 0 : calm + 1; } };
-let open = [];
+let open = [], refuseTimers = () => false;
 async function screen(Screen, props = {}) {
   const timers = new Set(), one = { redraws: 0 };
-  const timer = (ms, fn, every) => { const t = { due: clock + ms, ms, fn, every }; timers.add(t); return { cancel: () => timers.delete(t) }; };
+  const timer = (ms, fn, every) => { if (refuseTimers(ms)) throw new Error("exceeded the per-runtime outstanding host task limit of 1024"); const t = { due: clock + ms, ms, fn, every }; timers.add(t); return { cancel: () => timers.delete(t) }; };
   const cx = one.cx = new Proxy({}, {
     get: (_t, k) => (k === "spawn" ? (fn) => { fn(cx); return ANY; } : k === "notify" ? () => { one.redraws++; }
       : k === "timer" ? { after: (ms, fn) => timer(ms, fn, false), every: (ms, fn) => timer(ms, fn, true) } : k === "then" ? undefined : ANY),
@@ -189,7 +194,7 @@ function repository() {
   put("a.txt", "a\n"); put("src/b.txt", "b\n");
   git("add", "."); git("commit", "-qm", "one");
   put("a.txt", "changed\n");
-  open = []; watches = []; kept = new Map(); refuse = () => false; FOCUSED = null; WINDOW = { platform: "macos", visible: true, active: true };
+  open = []; watches = []; kept = new Map(); refuse = () => false; held = () => null; refuseTimers = () => false; FOCUSED = null; WINDOW = { platform: "macos", visible: true, active: true };
   SPACES = [{ id: "s1", active: true, folder: REPO, machine: null }];
 }
 
@@ -400,6 +405,92 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Lo
   assert.equal((await during(async () => { await head(); await advance(LEFT); })).reads, 0);
   seen(true);
   assert.ok((await during(() => advance(1000))).reads > 0);
+}
+
+// ==== Another folder followed: one move is read at once. Moves that follow each other within DWELL
+// ms read the first folder and the last, once that one has stayed DWELL ms, and none passed
+// through. An answer that comes for a folder left since is dropped.
+{
+  const { DWELL } = await import("../logic/later.js");
+  const shows = { root: (s) => s.repo?.root ?? null, files: (s) => (s.rows.length ? s.root : null), widget: (s) => s.widget.repo?.root ?? null };
+  for (const [what, Screen, shown] of [["the Commit panel", Commit, shows.root], ["the Files panel", Files, shows.files], ["the Log panel", Log, shows.root], ["the VCS widget block", WidgetBlock, shows.widget]]) {
+    const [A, B, C, D, E] = [1, 2, 3, 4, 5].map(() => { repository(); return REPO; });
+    const one = await screen(Screen);
+    await advance(LEFT);
+    const go = async (folder) => { SPACES = [{ ...SPACES[0], folder }]; one.draw(); await advance(0); };
+    const read = (folder) => folders.includes(folder);
+    const watched = (folder) => watches.some((w) => under(folder, w.dir));
+    assert.equal(shown(one.s), E, `${what} shows its first folder`);
+
+    folders = [];
+    await go(A);
+    assert.equal(shown(one.s), A, `${what}: one move is read and shown with no wait`);
+    await advance(DWELL);
+
+    // B's answers come only once the panel is on C, and C is only passed through.
+    let letGo;
+    const answers = new Promise((done) => { letGo = done; });
+    folders = [];
+    held = (_args, folder) => (folder === B ? answers : null);
+    await go(B);
+    assert.ok(read(B), `${what}: a move DWELL ms after the last is one move again`);
+    await advance(100);
+    await go(C);
+    letGo();
+    await advance(100);
+    assert.notEqual(shown(one.s), B, `${what}: an answer for the folder left is dropped`);
+    await go(D);
+    await advance(DWELL - 1);
+    assert.deepEqual([read(C), read(D)], [false, false], `${what}: moves in a row wait`);
+    await advance(1);
+    assert.deepEqual([read(C), shown(one.s)], [false, D], `${what}: the last is read, the one passed through never`);
+    assert.deepEqual([B, C].filter(watched), [], `${what}: nor is one left watched`);
+
+    // Host timers refused: the move that waits is taken up by the next frame once its time is up.
+    await advance(DWELL);
+    await go(A);
+    folders = [];
+    refuseTimers = (ms) => ms > 0;
+    await go(B);
+    await advance(DWELL);
+    assert.equal(read(B), false, `${what}: no timer to read it`);
+    one.draw();
+    await advance(0);
+    assert.equal(shown(one.s), B, `${what}: read at the next frame`);
+    refuseTimers = () => false;
+
+    // Moved under a peek: read with no more wait once the peek is closed.
+    await advance(DWELL);
+    folders = [];
+    FOCUSED = PEEK;
+    await go(C);
+    await advance(1000);
+    assert.equal(read(C), false, `${what}: nothing under a peek`);
+    FOCUSED = null;
+    one.draw();
+    await advance(0);
+    assert.equal(shown(one.s), C, `${what}: read once it closes`);
+  }
+}
+
+// The commit menu's facts, read ahead for the commit picked, wait DWELL ms from every pick.
+{
+  const { DWELL } = await import("../logic/later.js");
+  repository();
+  git("commit", "-qam", "two");
+  globalThis.window = ANY; // the graph's lines paint through the app's window
+  const log = await screen(Log);
+  await advance(LEFT);
+  const [newer, older] = log.s.list.rows.map((r) => r.commit.hash);
+  for (const hash of [newer, older]) {
+    log.s.pick(hash, log.cx);
+    await advance(DWELL - 1);
+    const kept = log.s.facts.size();
+    await advance(1);
+    assert.equal(log.s.facts.size(), kept + 1, "read once the pick has stayed");
+    await advance(DWELL);
+  }
+  delete globalThis.window;
 }
 
 console.log("idle-reads: ok");

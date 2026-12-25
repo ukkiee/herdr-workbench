@@ -107,7 +107,7 @@ export default class FilesView {
     this.context = null;
     // What render leaves to a timer, each one at a time: a move, a new search input.
     this.moving = oneTimer(); this.relabeling = oneTimer();
-    this.stay = dwell(); // a folder moved to is read once it has stayed DWELL ms (refresh)
+    this.stay = dwell(); // whether a folder moved to is read now or once it has stayed (refresh)
     // A refresh under a peek waits for it to close (refresh); one that takes a move up then
     // draws it, as the first read does.
     this.peek = peekHold(peeking, (cx) => { if (this.refresh(cx)) cx.notify(); });
@@ -223,8 +223,8 @@ export default class FilesView {
     if (this.list) this.list.top = 0;
     this.recall(moveRecent(this.seen, left, kept, key, SEEN));
     if (this.found) this.found.top = 0;
-    // A search still typed is read with the folder, once it has stayed DWELL ms (refresh): a
-    // folder passed through reads nothing.
+    // A search still typed is read with the folder (refresh): a folder passed through reads
+    // nothing.
     this.arrived = true;
     if (left !== undefined) this.stay.moved();
     return true;
@@ -256,7 +256,7 @@ export default class FilesView {
   }
 
   // → false when it changed nothing to draw: the same folder, and nothing read (no folder
-  // here, or one that hasn't stayed DWELL ms yet).
+  // here, or one whose read waits for it to stay: later.js dwell).
   refresh(cx) {
     const moved = this.enter(cx);
     if (this.revealWaiting && this.root) {

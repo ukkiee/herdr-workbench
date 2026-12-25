@@ -42,13 +42,18 @@ const fakeCx = () => {
   assert.equal(ran, 2);
 }
 
-// dwell: the first look reads at once. After a move, reads wait until the folder has been the
-// same DWELL ms: one timer then, the time still left, however often a read is asked meanwhile.
+// dwell: the first look reads at once, and so does a move with none in the DWELL ms before it.
+// After a move that follows another sooner, reads wait until the folder has been the same DWELL
+// ms: one timer then, the time still left, however often a read is asked meanwhile.
 {
   let now = 1000;
   const f = fakeCx(), d = dwell({ now: () => now });
   assert.equal(DWELL, 500);
   assert.equal(d.hold(f.cx, () => {}), false, "nothing moved yet: read now");
+  d.moved();
+  assert.equal(d.hold(f.cx, () => {}), false, "one move: read now");
+  assert.deepEqual([f.timers(), d.late()], [[], false], "and nothing waits");
+  now += DWELL - 1;
   d.moved();
   const asked = [];
   assert.equal(d.hold(f.cx, () => asked.push(now)), true);
@@ -60,13 +65,52 @@ const fakeCx = () => {
   d.moved();
   now += 100;
   f.fire();
-  assert.deepEqual(asked, [1500]);
+  assert.deepEqual(asked, [1999]);
   assert.equal(d.hold(f.cx, () => asked.push(now)), true);
   assert.deepEqual(f.timers(), [400]);
   now += 400;
   f.fire();
   assert.equal(d.hold(f.cx, () => {}), false, "stayed DWELL ms: read now");
   assert.equal(d.late(), false);
+  // The last move was DWELL ms ago by now: the next one is a move by itself again.
+  d.moved();
+  assert.equal(d.hold(f.cx, () => {}), false, "a move DWELL ms after the last: read now");
+  assert.deepEqual([f.timers(), d.late()], [[], false]);
+}
+
+// dwell, a timer that rings late: the app was busy when it was due, and a move by itself has read
+// since. The timer reads nothing: its read would be one more of the same folder.
+{
+  let now = 0;
+  const f = fakeCx(), d = dwell({ now: () => now }), asked = [];
+  d.moved(); d.moved();
+  assert.equal(d.hold(f.cx, () => asked.push("old")), true);
+  now += DWELL;
+  d.moved();
+  assert.equal(d.hold(f.cx, () => asked.push("lone")), false);
+  // One more move before it rings: its own hold sets its own timer.
+  now += 10;
+  d.moved();
+  assert.equal(d.hold(f.cx, () => asked.push("next")), true);
+  assert.deepEqual(f.timers(), [DWELL, DWELL]);
+  f.fire();
+  assert.deepEqual(asked, ["next"]);
+}
+
+// dwell({ eachWaits: true }): every move waits, the first one too (Log's reading ahead).
+{
+  let now = 0;
+  const f = fakeCx(), d = dwell({ now: () => now, eachWaits: true });
+  assert.equal(d.hold(f.cx, () => {}), false, "nothing moved yet");
+  for (let i = 0; i < 2; i++) {
+    d.moved();
+    assert.equal(d.hold(f.cx, () => {}), true, "a move by itself waits");
+    assert.deepEqual(f.timers(), [DWELL]);
+    now += DWELL;
+    f.fire();
+    assert.equal(d.hold(f.cx, () => {}), false, "stayed DWELL ms");
+    now += DWELL;
+  }
 }
 
 // dwell, with the timer refused: late() says so once the time is up, so the screen's render
@@ -74,7 +118,7 @@ const fakeCx = () => {
 {
   let now = 0;
   const f = fakeCx(), d = dwell({ now: () => now });
-  d.moved();
+  d.moved(); d.moved();
   f.refuse(true);
   assert.equal(d.hold(f.cx, () => {}), true);
   assert.equal(d.late(), false);
@@ -92,7 +136,7 @@ const fakeCx = () => {
 {
   let now = 0;
   const f = fakeCx(), d = dwell({ now: () => now });
-  d.moved();
+  d.moved(); d.moved();
   assert.equal(d.hold(f.cx, () => {}), true);
   now += 100;
   d.moved();
@@ -107,7 +151,7 @@ const fakeCx = () => {
 {
   let now = 0;
   const f = fakeCx(), d = dwell({ now: () => now });
-  d.moved();
+  d.moved(); d.moved();
   assert.equal(d.hold(f.cx, () => {}), true);
   now += DWELL;
   f.fire();
@@ -120,7 +164,7 @@ const fakeCx = () => {
 {
   let now = 0;
   const f = fakeCx(), d = dwell({ now: () => now });
-  d.moved();
+  d.moved(); d.moved();
   f.refuse(true);
   assert.equal(d.hold(f.cx, () => {}), true);
   f.refuse(false);

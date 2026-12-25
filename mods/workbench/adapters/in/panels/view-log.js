@@ -251,7 +251,7 @@ export default class LogView {
     this.finding = readTurns(); // the searches for the shown folder's repository (refresh)
     this.polls = readTurns(); // the poll's look at the refs
     this.catching = oneTimer(); // render's catchUp, one timer at a time
-    this.stay = dwell(); // a folder moved to is read once it has stayed DWELL ms (refresh)
+    this.stay = dwell(); // whether a folder moved to is read now or once it has stayed (refresh)
     this.peek = peekHold(peeking, (cx, asks) => this.afterPeek(cx, asks)); // reads asked under a peek (afterPeek)
     this.away = awayHold(unseen, (cx, asks) => this.afterAway(cx, asks)); // what the timer and the watches leave unread (idlePoll)
     this.checkOnly = false; // a move kept what was shown: the search after it only checks (refresh)
@@ -674,8 +674,8 @@ export default class LogView {
   // Refresh button; changes in the repository come through poll(). Never from render.
   // It never waits for a search still going: one whose answer never comes would keep the
   // panel on "Loading…" for every space it shows (read-turns.js). A folder moved to is read
-  // once it has stayed DWELL ms (later.js): switching spaces quickly reads none of the
-  // folders passed through.
+  // at once, or right after another move once it has stayed DWELL ms (later.js dwell):
+  // switching spaces quickly reads none of the folders passed through.
   // A folder the panel remembers in the repository shown (another tab's terminal in it, the
   // space's folder a Console tab follows) shows the same log: what is shown stays, the
   // commits picked and the branch limit included, and the search below only checks it:
@@ -765,7 +765,7 @@ export default class LogView {
   // laid out again here (a timer: refresh never runs in render), and what was picked there.
   // → true when there was one. setRepo(null) ran just before, so a tree not kept shows its
   // skeleton, not the last one. Nothing is read here, the watch included: the folder may
-  // only be passed through, and refresh starts the watch once it reads (DWELL).
+  // only be passed through, and refresh starts the watch once it reads (later.js dwell).
   recall(was) {
     if (!was) return false;
     // A new record, not the one kept: the watch belongs to the record it was started for
@@ -778,7 +778,7 @@ export default class LogView {
 
   // What a kept view puts back (recall, foundRepo), read from nothing: the Branch tree, the
   // Commit list, and the commits picked that the list still has. Commit details shows what
-  // the list knows of them, and reads the rest on its next retry, once the folder has stayed
+  // the list knows of them, and reads the rest on its next retry, once the folder is read
   // (reload). A list kept under another view (the filter of a repository left, which
   // log-filters.js clears) doesn't show: the commits picked wait for the first list read
   // (keepPicks).
@@ -941,8 +941,8 @@ export default class LogView {
     if ((this.pollReads() || this.peek.pending()) && this.peek.hold(cx, "poll")) return;
     // The widget's read is its own: one the host refuses costs this poll nothing.
     if (this.drawsWidget() && this.shown()) each(() => this.widget.refresh(cx), () => this.prs.tick(cx));
-    // A folder moved to is read once it has stayed DWELL ms (refresh): nothing of it before
-    // then, and a read that lost its timer to the host's limit is made now.
+    // While a folder moved to waits to stay DWELL ms (refresh), nothing of it is read, and a
+    // read that lost its timer to the host's limit is made now.
     if (this.stay.late()) { this.refresh(cx); return; }
     const repo = this.repo, lost = this.lost || this.finding.stuck();
     // Only a read is held. With no repository and nothing lost there is none (a place with
