@@ -109,6 +109,7 @@ const LEFT_OUT = {
   moving: "render's timer",
   stashTab: "the Stash tab redraws what it reads itself (commit-stash-tab.js)",
   form: "the commit form redraws what it changes itself (commit-form.js)",
+  keeper: "reads and saves the Read marks; what it read is in marks, which is in SHOWN",
   dark: "set by render from the theme",
   listSize: "the skeleton's size, measured by render",
   list: "the list's scroll place, moved by presses that redraw",
@@ -126,8 +127,8 @@ const read = refresh.slice(start);
 const readPath = [read, ...reached(read, ["refresh"]).values()];
 const setByRead = new Set(readPath.flatMap((body) => [...sets(body)]));
 const render = methodBody(panelText, "render");
-const drawing = [render, ...["renderRow", "check", "isLocked", "current"].map((name) => methodBody(panelText, name))];
-if (drawing.some((body) => !body)) problems.push("render, renderRow, check, isLocked or current not found");
+const drawing = [render, ...["renderRow", "readMark", "check", "isLocked", "current"].map((name) => methodBody(panelText, name))];
+if (drawing.some((body) => !body)) problems.push("render, renderRow, readMark, check, isLocked or current not found");
 const readByRender = new Set(drawing.flatMap((body) => [...reads(body)]));
 // → the fields read or drawn that `shown` misses, one line each.
 function missing(shown) {
