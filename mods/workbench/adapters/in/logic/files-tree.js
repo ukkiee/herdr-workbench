@@ -57,11 +57,32 @@ export function markLookup(marks) {
 
 export const SEARCH_SHOWN = 200;
 
-// Case-insensitive first, then the raw compare, so the order is the same on every run.
+// Case-insensitive first, then the raw compare, so the order is the same on every run. a, b:
+// { path, lower }, lower the path in lower case: made once per file, not at each compare.
 function byPath(a, b) {
-  const la = a.toLowerCase(), lb = b.toLowerCase();
-  if (la !== lb) return la < lb ? -1 : 1;
-  return a < b ? -1 : a > b ? 1 : 0;
+  if (a.lower !== b.lower) return a.lower < b.lower ? -1 : 1;
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+}
+
+// The first `room` of the matches added, in byPath order. A letter or two match nearly every
+// file, and sorting them all holds up the key being typed: the ones added are cut to the first
+// `room` each time several times that many are held, and one past the last of those isn't held.
+const firstOf = (room) => ({ room, items: [], last: null });
+
+function addTo(first, match) {
+  if (first.last && byPath(match, first.last) >= 0) return;
+  first.items.push(match);
+  if (first.items.length >= first.room * 4) cut(first);
+}
+
+// → the matches kept, in order.
+function cut(first) {
+  first.items.sort(byPath);
+  if (first.items.length >= first.room) {
+    first.items.length = first.room;
+    first.last = first.items.at(-1) ?? null;
+  }
+  return first.items;
 }
 
 // rankSearch: the search box's results.
@@ -74,19 +95,19 @@ function byPath(a, b) {
 export function rankSearch(files, query, { limit = SEARCH_SHOWN } = {}) {
   const q = query.trim().toLowerCase();
   if (!q) return { items: [], limited: false };
-  const named = [], pathed = [];
+  const room = Math.max(limit, 0), named = firstOf(room), pathed = firstOf(room);
+  let matched = 0;
   for (const path of files) {
     const lower = path.toLowerCase();
     if (!lower.includes(q)) continue;
-    const at = path.lastIndexOf("/");
-    (lower.slice(at + 1).includes(q) ? named : pathed).push(path);
+    matched++;
+    addTo(lower.slice(path.lastIndexOf("/") + 1).includes(q) ? named : pathed, { path, lower });
   }
-  const ranked = [...named.sort(byPath), ...pathed.sort(byPath)];
-  const items = ranked.slice(0, Math.max(limit, 0)).map((path) => {
+  const items = [...cut(named), ...cut(pathed)].slice(0, room).map(({ path }) => {
     const at = path.lastIndexOf("/");
     return { path, name: path.slice(at + 1), dir: at < 0 ? "" : path.slice(0, at) };
   });
-  return { items, limited: ranked.length > items.length };
+  return { items, limited: matched > items.length };
 }
 
 // Nesting deeper than this isn't drawn: a link back to a parent folder would otherwise
