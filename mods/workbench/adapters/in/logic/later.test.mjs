@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { viewerModules } from "../../../../../tools/viewer-modules.mjs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { oneTimer, dwell, DWELL, grace, GRACE, peekHold, PEEK_LOOK, each, spawnOrUndo } from "./later.js";
+import { oneTimer, dwell, DWELL, grace, GRACE, peekHold, awayHold, PEEK_LOOK, each, spawnOrUndo } from "./later.js";
 
 const REFUSED = "exceeded the per-runtime outstanding host task limit of 1024";
 
@@ -263,6 +263,50 @@ const fakeCx = () => {
   assert.deepEqual(made[5], ["poll"]);
   assert.equal(made.length, 6);
   refusing = false;
+}
+
+// awayHold: the reads a screen makes on its own are put off while nobody can see it and made once
+// after, but not when a read made meanwhile, or by a peek's end, had what they would read.
+{
+  let away = true, open = true, refusing = false, everies = [], afters = [];
+  const refuse = () => { if (refusing) throw new Error(`cx.timer ${REFUSED}`); };
+  const cx = { timer: {
+    every: (ms, fn) => { refuse(); const t = { ms, fn, cancel: () => { everies = everies.filter((e) => e !== t); } }; everies.push(t); return t; },
+    after: (ms, fn) => { refuse(); afters.push({ ms, fn }); },
+  } };
+  const ring = () => { for (const t of [...everies, ...afters.splice(0)]) t.fn(cx); };
+  const made = [];
+  // A screen: its own read, and one put off under a peek as well.
+  const read = (why) => { if (peek.hold(cx)) return; a.read("poll"); a.read("widget"); made.push(why); };
+  const peek = peekHold(() => open, () => read("peek"));
+  const a = awayHold(() => away, (_cx, asks) => read([...asks].sort().join()));
+  const own = (ask) => { if (!a.hold(cx, ask)) read(`own ${ask}`); };
+  open = false;
+  own("poll"); own("poll"); own("widget"); ring();
+  assert.deepEqual([made, everies.map((t) => t.ms)], [[], [PEEK_LOOK]], "nothing read, one look");
+  away = false; ring();
+  assert.deepEqual([made.splice(0), everies.length], [["poll,widget"], 0], "once, with all that was asked");
+  own("poll");
+  assert.deepEqual(made.splice(0), ["own poll"], "seen: read now");
+  // Read by name meanwhile: nothing is owed, unless more was put off after it.
+  away = true; own("poll"); read("command"); away = false; ring();
+  assert.deepEqual(made.splice(0), ["command"]);
+  away = true; own("poll"); read("command"); own("poll"); away = false; ring();
+  assert.deepEqual(made.splice(0), ["command", "poll"]);
+  // The timer's own ring before the look: with what was put off, once.
+  away = true; own("poll"); away = false; own("widget");
+  assert.deepEqual(made, []);
+  ring(); ring();
+  assert.deepEqual(made.splice(0), ["poll,widget"]);
+  // Under a peek as well, whichever ends first and whichever looks first.
+  for (const [first, last] of [[() => { open = false; }, () => { away = false; }], [() => { away = false; }, () => { open = false; }]]) {
+    open = true; away = false; read("asked"); away = true; own("poll");
+    first(); ring(); last(); ring(); ring();
+    assert.equal(made.splice(0).length, 1, "read once");
+  }
+  // Timers refused all through: the first hold after it reads at once, and nothing is lost.
+  refusing = true; away = true; own("poll"); away = false; own("poll");
+  assert.deepEqual(made.splice(0), ["poll"]);
 }
 
 // each: a refused task or timer costs only its own call; the calls after it still run, and the

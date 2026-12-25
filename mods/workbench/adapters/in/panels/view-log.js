@@ -17,13 +17,13 @@ import { exec, theme, settings, layout } from "herdr";
 import { makeGit } from "../../out/git.js";
 import { repoRoot } from "../../../core/app/git-root.js";
 import { readTurns, STUCK } from "../logic/read-turns.js";
-import { oneTimer, dwell, peekHold, each, spawnOrUndo } from "../logic/later.js";
+import { oneTimer, dwell, peekHold, awayHold, each, spawnOrUndo } from "../logic/later.js";
 import { moveRecent, newestKept } from "../logic/recent.js";
 import { readRefsState, readGitDir, refsChanged, resolveCommit } from "../../../core/app/git-log.js";
 import { factsCache } from "../logic/facts-cache.js";
 import { fetchAll, restoreBranch, trackedBranch } from "../../../core/app/git-branch.js";
 import { remoteFailure } from "../../../core/app/git-remote.js";
-import { location, peeking, watchSettled, panelFrame, toolbar, spacer, iconButton, notice, notRepository, errorStrip, noteBar, sentence, toggleLogPanel, logInFront, broadcast, scriptedRepo, takeWrite, releaseWrite, writeBlock, writeName, writingOn, readBlocked, fromRepo, gitButtonPlaced, openMenu, progressBar, TOOLBAR_PAD, TOOLBAR_GAP, ICON_BUTTON, failure, reworded, activeSpaceId, notify, movedHere } from "../shared/ui.js";
+import { location, peeking, unseen, watchSettled, panelFrame, toolbar, spacer, iconButton, notice, notRepository, errorStrip, noteBar, sentence, toggleLogPanel, logInFront, broadcast, scriptedRepo, takeWrite, releaseWrite, writeBlock, writeName, writingOn, readBlocked, fromRepo, gitButtonPlaced, openMenu, progressBar, TOOLBAR_PAD, TOOLBAR_GAP, ICON_BUTTON, failure, reworded, activeSpaceId, notify, movedHere } from "../shared/ui.js";
 import { sameRepo, writeTarget } from "../../out/lock.js";
 import { serveBranch } from "../dialogs/view-branch-new.js";
 import { serveDeletedBranches } from "../dialogs/view-deleted-branches.js";
@@ -253,6 +253,7 @@ export default class LogView {
     this.catching = oneTimer(); // render's catchUp, one timer at a time
     this.stay = dwell(); // a folder moved to is read once it has stayed DWELL ms (refresh)
     this.peek = peekHold(peeking, (cx, asks) => this.afterPeek(cx, asks)); // reads asked under a peek (afterPeek)
+    this.away = awayHold(unseen, (cx, asks) => this.afterAway(cx, asks)); // what the timer and the watches leave unread (idlePoll)
     this.checkOnly = false; // a move kept what was shown: the search after it only checks (refresh)
     this.confirmed = false; // the search has found the repository shown for the folder followed now (writeRepo)
     this.watching = null; this.watcher = null; // the git folder's watch: its record and handle (watch)
@@ -298,7 +299,7 @@ export default class LogView {
     this.firstDraws = cx.timer.every(FIRST_DRAW, (cx) => this.drawLanded(cx, since));
     // The watch below covers this computer; this covers other machines and a watch that
     // could not start. Cheap: one for-each-ref, and only while the panel shows.
-    cx.timer.every(10000, (cx) => this.poll(cx));
+    cx.timer.every(10000, (cx) => this.idlePoll(cx));
   }
 
   // → whether it read. Under a peek it looks again once the peek is over, with these checks
@@ -845,7 +846,7 @@ export default class LogView {
         const where = await readGitDir(repo.git, repo.root);
         if (!where.ok || !live()) { if (this.watching === repo) this.watching = null; return; }
         // A folder that can't be watched is not tried again for this record: the poll reads.
-        this.watcher = watchSettled(where.dir, { live, wakes: (paths) => refsChanged(where.dir, paths), wake: (cx) => this.poll(cx) }, cx);
+        this.watcher = watchSettled(where.dir, { live, wakes: (paths) => refsChanged(where.dir, paths), wake: (cx) => this.idlePoll(cx) }, cx);
       });
     } catch { this.watching = null; }
   }
@@ -881,6 +882,27 @@ export default class LogView {
     if (search) this.refresh(cx, listRead);
     else if (!(asks.has("look") && this.firstLook(cx, !listRead) && !lost) && asks.has("poll")) { this.poll(cx); return; }
     if (asks.has("widget") || (asks.has("poll") && this.drawsWidget() && this.shown())) each(() => this.widget.refresh(cx));
+  }
+
+  // The timer's poll and the watch's: put off while nobody can see the window, and made once
+  // someone can (afterAway). What is still being found or read for the first time, or waited for
+  // a write to end (stale), is not put off, and the PR button, which rests by itself, gets its
+  // tick as from a poll.
+  idlePoll(cx) {
+    const due = !this.read || this.contextKey() !== this.context || this.stay.late() || this.finding.stuck() || (this.stale && this.shown())
+      || Boolean(this.repo && !(this.confirmed && this.list.read && this.branches.read));
+    if (due || !this.pollReads() || !this.away.hold(cx, "poll")) { this.poll(cx); return; }
+    if (this.drawsWidget() && this.shown() && !peeking()) each(() => this.prs.tick(cx));
+  }
+
+  // The toolbar widget's own idle reads (view-vcs-widget.js idleRefresh) go with the panel's: a
+  // poll reads the widget it draws too, so both put off make one poll.
+  holdAway(cx) { return this.away.hold(cx, "widget"); }
+  widgetReads() { this.away.read("widget"); }
+
+  afterAway(cx, asks) {
+    const both = asks.has("poll") && this.drawsWidget() && this.shown();
+    each(() => { if (asks.has("poll")) this.poll(cx); }, () => { if (asks.has("widget") && !both) this.widget.refresh(cx); });
   }
 
   // Whether a poll now would read anything (poll, below): the widget it draws, a move whose
@@ -944,6 +966,7 @@ export default class LogView {
     if (!repo) { this.stale = false; return; }
     if (this.polls.busy()) { this.again = true; return; }
     const turn = this.polls.start();
+    this.away.read("poll");
     this.stale = false;
     cx.spawn(async (cx) => {
       const r = await readRefsState(repo.git, repo.root);

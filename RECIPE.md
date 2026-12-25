@@ -2017,6 +2017,13 @@ other overlays (Workbench's own dialogs, other mods') change nothing: Herdr tell
 none. Known limit: a terminal holding the keyboard in a window another mod opened with a
 layout is told the same as a peek, so the screens hold then too.
 
+While nobody can see the window (`window().visible` false: minimized, hidden, wholly covered, on
+another Space, its display asleep), the 10 s reads and folder watches of the Log panel and its
+toolbar widget, the Commit panel, the Files panel and the VCS widget read nothing. Within 1 s of
+the window showing again, a screen that left something unread reads once. What is asked for
+still reads unseen: a screen's first read, a folder moved to, a command, another screen's
+write, a dialog or a button. A window Herdr tells nothing of counts as showing.
+
 ### Language
 
 - The words follow the computer the window is on, also for a space on another machine:
@@ -2107,7 +2114,8 @@ layout is told the same as a peek, so the screens hold then too.
 - **Reads**: when the folder changes on disk (this computer only; for a linked worktree
   also its own git folder: HEAD, the index, an operation's state files), every 10 s, on
   Refresh, when the focused folder changes, and when another screen reports a change to
-  this repository (none of these under a peek: Where git runs). A folder moved to shows at once (as left, or the skeleton) and is read
+  this repository (none of these under a peek, and the first two not while the window is
+  unseen: Where git runs). A folder moved to shows at once (as left, or the skeleton) and is read
   once it has stayed the focused one 500 ms: switching spaces or tabs quickly reads none of
   the folders passed through, and what would read meanwhile waits for that read. A change on disk is read at once and again 1 s later: a terminal's
   `git merge` or `checkout` writes many files, and the watch may wake at the first and
@@ -2215,7 +2223,7 @@ layout is told the same as a peek, so the screens hold then too.
   permission) is an error, not an empty folder: `<folder> can't be read: no permission.`
   in the states' place for the top folder, in the error strip for an unfolded one.
 - **Reads**: when the folder changes on disk (this computer only), every 10 s (also
-  while the panel is hidden, not under a peek: Where git runs), and when the focused folder changes: once the folder has
+  while the panel is hidden, neither under a peek nor while the window is unseen: Where git runs), and when the focused folder changes: once the folder has
   stayed the focused one 500 ms, with a search still typed (a folder passed through
   quickly is never read). A read asked for during a read runs once
   that ends. A folder that keeps changing is read as in the Commit panel: at the first
@@ -2345,7 +2353,7 @@ layout is told the same as a peek, so the screens hold then too.
   another screen's change only marks it behind; a move to another folder is still read, as
   while hidden. Then one timer looks at the layout every second, all the while it stays
   hidden or behind (the 10 s check alone marks it, also one a write held off), and the panel
-  catches up with one check within a second of being in front again. Under a peek it doesn't check either (Where git runs). After a commit, checkout, branch, delete,
+  catches up with one check within a second of being in front again. Under a peek or while the window is unseen it doesn't check either (Where git runs). After a commit, checkout, branch, delete,
   fetch or push it reads again without Refresh. While any screen writes to the repository it doesn't check; it
   catches up once the write lets go. Refresh and a move to another folder look for the
   repository again, also while a search is still going (on any space: the
@@ -2857,7 +2865,7 @@ The rules and their reasons are in `docs/design.md` (section 4); what a person s
   VCS widget when it starts, when its folder changes, on a write to its repository, when
   its git folder shows a moved ref or HEAD, an operation's state files or the index
   (this computer only; at once and again 1 s later) and every 10 s while shown, none of
-  these under a peek (Where git runs); the
+  these under a peek and the last two not while the window is unseen (Where git runs); the
   Conflicts dialog every 2 s, and beside a read that hasn't answered in 6 s (so one that
   opens as the operation stops fills in even if its first read gets no answer; an answer
   older than one shown is dropped), at most 2 reads at once: while 2 go unanswered, the
@@ -4932,7 +4940,7 @@ repositories):
 | `git-root.js` | `repoRoot(git, folder)` → `{ ok: true, root }` or `{ ok: false, notRepo, gone, err }` (`gone`, one case of `notRepo`: the folder isn't there; git is given the folder with `-C`, never started in it) |
 | `read-turns.js` | `readTurns({ stuck, now, most })` → `{ start, ask, again, busy, stuck, use, end, drop }` (a screen's repeated read: going only for `stuck` ms after it starts, a newer one may always start, up to `most` going at once through `ask`, the asks past it kept as one that `again` starts once a read ends; an answer is dropped only when a newer one was used), `pageAt(list, skip, page)` (the list with a page read from `skip` after it, or null when the list no longer ends there: a next page answered twice is placed once), `STUCK` (80 s) |
 | `clock.js` | `makeClock(arm, now?)` → `{ wait(ms, ring) → stop, close() }` (the copy's one clock for its git runners: one host timer, `arm` = `cx.timer.after`, set for the soonest deadline and cancelled once no call waits; `wait` throws when the host refuses the timer and none is set; `close` drops every deadline and the timer) |
-| `later.js` | `oneTimer()` → `{ after(cx, ms, fn), busy() }` (what render leaves to a timer, one at a time; a refused timer leaves nothing set), `DWELL` (500 ms), `dwell({ now })` → `{ moved, hold(cx, fn), late }` (a followed folder is read once it has stayed `DWELL` ms; `hold` sets one timer for the time left; `late` says a held read lost its timer and the time is up), `GRACE` (300 ms), `grace({ now })` → `{ start(cx, fn), skip, waiting, over, end }` (a wait a screen shows only once it has lasted `GRACE` ms: `start` counts from the first start until `end`, so starting again doesn't push it back, and sets one timer per wait; `skip` makes a wait already shown over at once), `each(...fns)` (calls every fn, also past one whose task or timer the host refuses; the refusal is not thrown on, any other error is once all have run), `spawnOrUndo(cx, undo, body)` (`cx.spawn`; a refused task runs `undo` and is thrown on), `PEEK_LOOK` (1000 ms), `peekHold(peeking, resume)` → `{ hold(cx, ask?), pending }` (asked where a read would start: under a peek the read is put off with its ask, and one timer looks every `PEEK_LOOK` ms, then calls `resume(cx, asks)` once the peek is over; a hold after the peek and before that timer is true too, its ask kept, and resume runs from a 0 ms timer; false with no peek and nothing put off; `pending` says reads are put off: a screen whose own check reads nothing asks `hold` anyway then, so reads left by refused timers are made) |
+| `later.js` | `oneTimer()` → `{ after(cx, ms, fn), busy() }` (what render leaves to a timer, one at a time; a refused timer leaves nothing set), `DWELL` (500 ms), `dwell({ now })` → `{ moved, hold(cx, fn), late }` (a followed folder is read once it has stayed `DWELL` ms; `hold` sets one timer for the time left; `late` says a held read lost its timer and the time is up), `GRACE` (300 ms), `grace({ now })` → `{ start(cx, fn), skip, waiting, over, end }` (a wait a screen shows only once it has lasted `GRACE` ms: `start` counts from the first start until `end`, so starting again doesn't push it back, and sets one timer per wait; `skip` makes a wait already shown over at once), `each(...fns)` (calls every fn, also past one whose task or timer the host refuses; the refusal is not thrown on, any other error is once all have run), `spawnOrUndo(cx, undo, body)` (`cx.spawn`; a refused task runs `undo` and is thrown on), `PEEK_LOOK` (1000 ms), `peekHold(peeking, resume)` → `{ hold(cx, ask?), pending }` (asked where a read would start: under a peek the read is put off with its ask, and one timer looks every `PEEK_LOOK` ms, then calls `resume(cx, asks)` once the peek is over; a hold after the peek and before that timer is true too, its ask kept, and resume runs from a 0 ms timer; false with no peek and nothing put off; `pending` says reads are put off: a screen whose own check reads nothing asks `hold` anyway then, so reads left by refused timers are made), `awayHold(away, resume)` → `{ hold(cx, ask?), read(ask?) }` (`peekHold` for the reads a screen makes on its own while nobody can see the window: `read` says a read that answers `ask` starts, so what was put off before it isn't read again; `resume(cx, asks)` gets what is still owed) |
 | `folder-watch.js` | `SETTLE` (1 s), `WATCH_GAP` (1 s: the `gap` of the Commit and Files panels' folder watches), `watchSettled(watchFolder, dir, { live, wakes, wake, failed, settle, gap }, cx)` → `{ stop }` (wakes after each change and once more `settle` ms later; with `gap` (default 0: none), a wake after another waits until `gap` ms have passed and the changes and second looks of that time make one wake at its end; `stop` cancels the pending `watchFolder` call at once; a refused second look, a refused gap timer (the next wake comes at once) or a wake that throws keeps the watch going) |
 | `head-watch.js` | `POLL` (10 s), `makeHeadWatches({ gitOf, every? })` → `{ listen({ on, root }, { head?, tell, shown? }, cx) → { show(shown, cx), stop, retry, know }, poke(repo?, cx?), pokeRoot(root, cx?), drawn(cx), close() }` (one watch per machine and root, shared by its listeners; reads `rev-parse HEAD` on `poke` and every `every` ms while a listener is shown and the copy was drawn (`drawn`, from its render) since the last timer, none without listeners; a timer finding the copy not drawn reads nothing and sets no timer, and the next `drawn` reads once in a 0 ms timer; a poke with no cx, or a task the host refuses, waits for the next `drawn`; every timer and task is asked of the cx of the call that wants it, and the timer's read ends in `cx.notify()`; `tell(hash, cx)`, cx being the read's task, only when a read that worked names another commit than the listener's `head`, or after `retry()` whatever commit it names; `know(hash)` sets the listener's `head` to the commit its file was read at outside the watch; `pokeRoot` pokes that root's watches on every machine; a poke during a read waits for it and reads once more; a failed read tells nothing) |
 | `mod-name.js` | `SHIPPED` (`"workbench"`), `KEPT` (`"git-tools"`: the name repositories and every installed copy's shared values keep), `TITLE` (`"Workbench"`, the name on screen and `mod.json`'s `title`), `modName(stack)` (the name of the folder that holds `mod-name.js` in an Error's stack, else `SHIPPED`), `MOD` (the installed name, read when the module loads), `ASSETS` (`mods/<name>/`), `appFolder(name)` (`workbench`, else `workbench/installed-as/<name>`), `APP_FOLDER` (this one's), `sharedKey(key)` (`<name>.<key>`) and `commonKey(key)` (`git-tools.<key>`, shared by every installed copy) |

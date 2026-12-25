@@ -55,6 +55,8 @@ function inputState({ value = "" } = {}) {
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 let running = 0, calls = [], refuse = () => false;
 async function exec(cmd, args = [], { cwd } = {}) {
+  // The Log panel's PR button asks GitHub through a script that runs gh: never from a test.
+  if (cmd !== "git" && args.some((arg) => /\bgh\b/.test(arg))) return { code: 127, stdout: "", stderr: "" };
   running++; calls.push(args);
   try {
     if (refuse(args)) return { code: 128, stdout: "", stderr: "fatal: refused" };
@@ -114,6 +116,8 @@ Bun.plugin({
 const { default: Commit } = await import("./view-commit.js");
 const { default: Files } = await import("./view-files.js");
 const { WATCH_GAP } = await import("../../out/folder-watch.js");
+const { default: Log } = await import("./view-log.js");
+const { default: WidgetBlock } = await import("./view-vcs-widget.js");
 const { translator } = await import("../../../core/i18n/i18n.js");
 
 // ---- a screen open, with its own timers on the clock.
@@ -284,6 +288,101 @@ for (const [what, Screen] of [["the Commit panel", Commit], ["the Files panel", 
   assert.ok(after <= 1 + 4);
   await advance(3 * WATCH_GAP);
   assert.equal(statuses(), after, "and then nothing is read");
+}
+
+// ==== The window hidden, covered or asleep: the timers and the watches read nothing, and once it is
+// seen again what they left is read once, within 1 s. What is asked for by name still reads: the
+// first read, a folder moved to, a command, "changed" after a write.
+const PEEK = { space: "s1", tab: "c1", pane: null, terminal: "t9", cwd: "/elsewhere", shown: null, agent: null };
+const seen = (visible) => { WINDOW = { platform: "macos", visible, active: visible }; };
+const LEFT = 2000; // past the timers' last ring, so none is due in the second a check waits
+for (const [what, Screen] of [["the Commit panel", Commit], ["the Files panel", Files], ["the Log panel", Log], ["the VCS widget block", WidgetBlock]]) {
+  repository();
+  const one = await screen(Screen);
+  await advance(10000); await advance(10000); await advance(LEFT);
+  const reads = async (fn) => (await during(fn)).reads;
+  const terminal = () => touch(join(REPO, "a.txt"), join(REPO, ".git/index"), join(REPO, ".git/HEAD"));
+  // Refresh, or for the Files panel, which has none, a dialog's word that it made a file. The block
+  // has no command.
+  const ask = () => (Screen === Files ? one.s.event({ type: "files-changed", on: null, folder: REPO, path: join(REPO, "a.txt") }, one.cx)
+    : Screen === WidgetBlock ? one.s.event({ type: "changed" }, one.cx) : one.s.command("refresh", one.cx));
+  await advance(8000 - LEFT);
+  const poll = await reads(() => advance(LEFT + LEFT));
+  assert.ok(poll > 0, `${what}: the timer reads while the window shows`);
+
+  seen(false);
+  assert.equal(await reads(async () => { await terminal(); await advance(30000); await terminal(); await advance(LEFT); }), 0, `${what}: unseen, neither the watch nor the timer reads`);
+  seen(true);
+  assert.equal(await reads(() => advance(1000)), poll, `${what}: seen again, read once within 1 s`);
+  assert.equal(await reads(() => advance(LEFT)), 0, `${what}: and not again`);
+
+  // Asked for by name.
+  seen(false);
+  await advance(10000);
+  assert.ok(await reads(async () => { ask(); await advance(0); }) > 0, `${what}: a command reads unseen`);
+  if (Screen !== Files) assert.ok(await reads(async () => { one.s.event({ type: "changed", root: REPO }, one.cx); await advance(0); }) > 0, `${what}: a write's "changed" reads unseen`);
+  // That read has what the timer left, so nothing is left to read.
+  seen(true);
+  assert.equal(await reads(() => advance(1000)), 0, `${what}: nothing left since that read`);
+
+  // A peek over it as well, whichever ends first: read once. The timer last rang LEFT ago, and
+  // rings no more in the 3 s looked at.
+  await advance(10000 + LEFT - 8000);
+  for (const [order, first, last] of [["the peek first", () => { FOCUSED = null; }, () => seen(true)], ["the window first", () => seen(true), () => { FOCUSED = null; }], ["both", () => {}, () => { FOCUSED = null; seen(true); }]]) {
+    FOCUSED = PEEK;
+    await advance(10000);
+    seen(false);
+    await advance(10000);
+    calls = [];
+    first(); await advance(1500);
+    last(); await advance(1500);
+    assert.equal(calls.length, poll, `${what}, under a peek and unseen, ${order}`);
+    await advance(7000);
+  }
+
+  // Another folder followed meanwhile is read, and so is a copy's first folder.
+  seen(false);
+  const old = REPO, others = open;
+  repository(); open = others; seen(false);
+  one.draw();
+  assert.ok(await reads(() => advance(1000)) > 0, `${what}: a folder moved to is read unseen`);
+  assert.notEqual(REPO, old);
+  assert.ok(await reads(() => screen(Screen)) > 0, `${what}: a first read is made unseen`);
+  // Herdr not telling whether it shows is no reason to rest.
+  open = [open[0]]; await advance(10000); WINDOW = null;
+  assert.ok(await reads(() => advance(10000)) > 0, `${what}: no window told, read`);
+}
+
+// A write's "changed" that met the repository's lock is read once the lock is let go of, also unseen
+// and with no frame drawn since to take it up.
+for (const [what, Screen] of [["the Commit panel", Commit], ["the Log panel", Log], ["the VCS widget block", WidgetBlock]]) {
+  repository();
+  const one = await screen(Screen);
+  await advance(LEFT);
+  seen(false);
+  one.draw = () => { one.redraws = 0; };
+  one.s.locks.holder = () => ({ copy: "another", work: { key: "ui.fetching" } });
+  assert.equal((await during(async () => { one.s.event({ type: "changed", root: REPO }, one.cx); await advance(10000); })).reads, 0, `${what}: not while it writes`);
+  one.s.locks.holder = () => null;
+  assert.ok((await during(() => advance(10000))).reads > 0, `${what}: once it is done`);
+  assert.equal((await during(() => advance(10000))).reads, 0, `${what}: and then it rests`);
+}
+
+// A linked worktree's own git folder, watched apart by the Commit panel, wakes nothing unseen either.
+{
+  repository();
+  const main = REPO, linked = join(realpathSync(tempDir("workbench-idle-linked-")), "linked");
+  git("worktree", "add", "-q", "-b", "linked", linked);
+  SPACES = [{ ...SPACES[0], folder: linked }];
+  await screen(Commit);
+  await advance(LEFT);
+  const head = () => touch(join(main, ".git/worktrees/linked/HEAD"));
+  assert.ok((await during(head)).reads > 0, "seen: its HEAD moved, read");
+  await advance(LEFT);
+  seen(false);
+  assert.equal((await during(async () => { await head(); await advance(LEFT); })).reads, 0);
+  seen(true);
+  assert.ok((await during(() => advance(1000))).reads > 0);
 }
 
 console.log("idle-reads: ok");

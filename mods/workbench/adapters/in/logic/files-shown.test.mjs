@@ -125,7 +125,7 @@ const LEFT_OUT = {
   saved: "the open folders of the folders left",
   seen: "the trees of the folders left",
   watching: "the watch's handle",
-  peek: "the reads a peek puts off",
+  peek: "the reads a peek puts off", away: "the reads put off while the window is unseen",
   stay: "the wait before a folder moved to is read",
   moving: "render's timer", relabeling: "render's timer", unpopping: "render's timer",
   popup: "the File popup this panel opened; nothing draws it",

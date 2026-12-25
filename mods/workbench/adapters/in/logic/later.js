@@ -114,6 +114,37 @@ export function peekHold(peeking, resume) {
   };
 }
 
+// awayHold(away, resume) → {
+//   hold(cx, ask?) → bool  peekHold's, for the reads a screen makes on its own (its timer's, its
+//                          folder watch's) while nobody can see it: put off while away(), and
+//                          resume(cx, asks) makes what is still owed within PEEK_LOOK ms of its end
+//   read(ask?)             a read that answers `ask` starts now, whoever asked for it: what was
+//                          put off before it is not owed any more
+// }
+// ask defaults to "read". Reads asked for by name don't come here, and a read may also be put
+// off under a peek (peekHold) at the same time: whichever ends last, the screen reads once,
+// because the read made first takes the other's off. A read put off after it started is owed
+// again. Call read() after every hold, where the read is sure to start.
+export function awayHold(away, resume) {
+  const owed = new Set();
+  const inner = peekHold(away, (cx) => {
+    if (!owed.size) return;
+    const asks = new Set(owed);
+    owed.clear();
+    resume(cx, asks);
+  });
+  return {
+    // Owed before it is held: a hold whose timers the host refuses may resume at once.
+    hold: (cx, ask = "read") => {
+      owed.add(ask);
+      if (inner.hold(cx)) return true;
+      owed.delete(ask);
+      return false;
+    },
+    read: (ask = "read") => { owed.delete(ask); },
+  };
+}
+
 // A read that most often answers at once (a commit's files) would flash its skeleton for a
 // frame or two each time. For this long a screen keeps what it showed, and the answer
 // replaces it in one step; past it, the screen shows that it waits.

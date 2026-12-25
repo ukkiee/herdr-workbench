@@ -54,15 +54,15 @@ export function initBody(classText) {
   return classText.slice(from, end < 0 ? classText.length : end);
 }
 
-// Each `cx.timer.after(…)` or `cx.timer.every(…)` call in text, and each `peekHold(…)`
-// (kind "peek": later.js, whose resume runs once a peek closes): where it is, its delay's
-// text, the whole call, up to the `)` that closes it (parens counted, so a callback over
+// Each `cx.timer.after(…)` or `cx.timer.every(…)` call in text, and each `peekHold(…)` or
+// `awayHold(…)` (kind "hold": later.js, whose resume runs once a peek closes or the window
+// shows): where it is, its delay's text, the whole call, up to the `)` that closes it (parens counted, so a callback over
 // several lines is whole), and its callback's body: what follows the first `=>` of its
-// callback argument (from `bodyFrom`; a timer's after its delay, peekHold's its second
+// callback argument (from `bodyFrom`; a timer's after its delay, a hold's its second
 // argument), empty when it has none. Only that body runs later.
 export function timerCalls(text) {
   const out = [];
-  const re = /\bcx\.timer\.(after|every)\(|\bpeekHold\(/g;
+  const re = /\bcx\.timer\.(after|every)\(|\b(?:peek|away)Hold\(/g;
   for (let m; (m = re.exec(text));) {
     let depth = 1, i = re.lastIndex;
     for (; i < text.length && depth > 0; i++) depth += text[i] === "(" ? 1 : text[i] === ")" ? -1 : 0;
@@ -77,7 +77,7 @@ export function timerCalls(text) {
     }
     const arrow = text.slice(from, i).indexOf("=>");
     const bodyFrom = arrow < 0 ? i : from + arrow + 2;
-    out.push({ from: m.index, to: i, bodyFrom, kind: m[1] ?? "peek", delay: text.slice(re.lastIndex).match(/^\s*([\w.]*)/)[1], call, body: text.slice(bodyFrom, i) });
+    out.push({ from: m.index, to: i, bodyFrom, kind: m[1] ?? "hold", delay: text.slice(re.lastIndex).match(/^\s*([\w.]*)/)[1], call, body: text.slice(bodyFrom, i) });
     re.lastIndex = i;
   }
   return out;
@@ -208,7 +208,7 @@ export function panelProblems(classText) {
   assert.deepEqual(panelProblems(screenClass(`\n${eager}\n`)), ["init reads directly", "no first read at timer 0"]);
   assert.deepEqual(panelProblems(screenClass("\nexport default class B {\n  init() {}\n}\n")), []);
   // What a peek puts off runs once it closes, not as init runs; it is no first read either.
-  const held = good.replace("    this.widget.init(this);\n", "    this.widget.init(this);\n    this.peek = peekHold(peeking, (cx) => this.refresh(cx));\n");
+  const held = good.replace("    this.widget.init(this);\n", "    this.widget.init(this);\n    this.peek = peekHold(peeking, (cx) => this.refresh(cx));\n    this.away = awayHold(unseen, (cx) => this.refresh(cx));\n");
   assert.notEqual(held, good);
   assert.deepEqual(panelProblems(screenClass(`\n${held}\n`)), []);
   const heldOnly = held.replace("    cx.timer.after(0, (cx) => this.widget.refresh(cx));\n", "");

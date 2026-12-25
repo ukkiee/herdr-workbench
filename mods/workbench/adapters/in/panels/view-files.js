@@ -1,8 +1,9 @@
 // Files panel: the focused pane's folder as a tree that opens folder by folder, with the
 // Icon theme's icons and git marks (the name in its status color, a letter on the right, a
 // dot beside a folder with changed files below it, ignored ones dim). Kept fresh by a folder
-// watch (this computer) and a 10 s timer (everywhere), like the Commit panel; the timer
-// keeps reading while the panel is hidden. Each space and folder keeps its open folders.
+// watch (this computer) and a 10 s timer (everywhere), like the Commit panel; both keep
+// reading while the panel is hidden and rest while the window is (idleRefresh). Each space and
+// folder keeps its open folders.
 //
 // A file pressed opens in the preview tab of the editor pane in the focused pane's tab, and a
 // double press pins it there (editor-pane.js, through a request: open-file.js); in a tab with no
@@ -53,13 +54,13 @@ import { menuItems, labeled } from "../logic/file-menus.js";
 import { liveMenu } from "../logic/tab-close.js";
 import { readFiles } from "../../out/file-clipboard.js";
 import { revealAction, FILES_REVEAL } from "../logic/files-reveal.js";
-import { tip, location, peeking, watchSettled, ICON, icon, uiGlyph, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, readFailure, reworded, openFilePopup, popupClosed, canOpenBeside, notify, requestLogPath, activeSpaceId, broadcast } from "../shared/ui.js";
+import { tip, location, peeking, unseen, watchSettled, ICON, icon, uiGlyph, fileGlyph, folderGlyph, darkLook, panelFrame, toolbar, row, notice, skeleton, skeletonSize, errorStrip, WindowedList, openMenu, readFailure, reworded, openFilePopup, popupClosed, canOpenBeside, notify, requestLogPath, activeSpaceId, broadcast } from "../shared/ui.js";
 import { waitingRequest, tookRequest } from "../shared/panel-requests.js";
 import { WATCH_GAP } from "../../out/folder-watch.js";
 import { runFileAction, failureText, FILE_ACTIONS } from "../shared/file-actions.js";
 import { openFileName } from "../dialogs/view-file-name.js";
 import { openTrash } from "../dialogs/view-trash.js";
-import { oneTimer, dwell, peekHold, each, spawnOrUndo } from "../logic/later.js";
+import { oneTimer, dwell, peekHold, awayHold, each, spawnOrUndo } from "../logic/later.js";
 import { openDiff } from "../tabs/view-diff.js";
 import { openEditorTab } from "../tabs/view-file.js";
 import { anchorPane } from "../logic/diff-popup.js";
@@ -110,6 +111,7 @@ export default class FilesView {
     // A refresh under a peek waits for it to close (refresh); one that takes a move up then
     // draws it, as the first read does.
     this.peek = peekHold(peeking, (cx) => { if (this.refresh(cx)) cx.notify(); });
+    this.away = awayHold(unseen, (cx) => this.refresh(cx)); // what the timer and the watch leave unread (idleRefresh)
     this.watching = null;
     // What the last frame drew (files-shown.js shownOf), for a read to tell whether it changed any.
     this.drawn = null;
@@ -144,7 +146,7 @@ export default class FilesView {
     // and that one then finds nothing to do: so this one redraws when refresh moved or read.
     cx.timer.after(0, (cx) => { if (this.refresh(cx)) cx.notify(); });
     // The watch misses things (a remote space has none at all), so the timer stays on.
-    cx.timer.every(POLL, (cx) => this.refresh(cx));
+    cx.timer.every(POLL, (cx) => this.idleRefresh(cx));
   }
 
   where() { return location(); }
@@ -246,6 +248,13 @@ export default class FilesView {
     if (this.list) this.list.top = was.top;
   }
 
+  // The timer's read and the watch's: put off while nobody can see the window, and made once
+  // someone can (ui.js unseen). A folder not read yet, or a reveal still to take up, is not put off.
+  idleRefresh(cx) {
+    const due = !this.read || this.contextKey() !== this.context?.key || this.stay.late() || Boolean(this.revealWaiting);
+    if (due || !this.away.hold(cx)) this.refresh(cx);
+  }
+
   // → false when it changed nothing to draw: the same folder, and nothing read (no folder
   // here, or one that hasn't stayed DWELL ms yet).
   refresh(cx) {
@@ -273,6 +282,7 @@ export default class FilesView {
     // A change that lands while a read is running is read once that one is done.
     if (this.loading) { this.again = true; return true; }
     this.loading = true; this.again = false;
+    this.away.read();
     const platform = hostWindow()?.platform ?? null;
     spawnOrUndo(cx, () => { this.loading = false; }, async (cx) => {
       // A path wanted before this read began is given up once it is drawn: it may be past the
@@ -332,7 +342,7 @@ export default class FilesView {
     // The folder can't be watched (too large on Linux, gone): the timer still reads, and
     // the next read tries again.
     const failed = () => { if (live()) this.unwatch(); };
-    mine.handle = watchSettled(mine.root, { live, settle: 0, gap: WATCH_GAP, wakes: (paths) => folderChanged(mine.root, paths), wake: (cx) => this.refresh(cx), failed }, cx);
+    mine.handle = watchSettled(mine.root, { live, settle: 0, gap: WATCH_GAP, wakes: (paths) => folderChanged(mine.root, paths), wake: (cx) => this.idleRefresh(cx), failed }, cx);
   }
 
   unwatch() {
